@@ -61,12 +61,21 @@ module Services
         end
 
         if book?
-          {book_authors_not_transferred: "author", credits_not_transferred: "credit"}.each do |key, noun|
-            count = stats[key].to_i
-            next unless count.positive?
+          authors = stats[:book_authors_not_transferred].to_i
+          if authors.positive?
+            names = Array(stats[:dropped_authors]).map { |a| "#{a[:name]} (author #{a[:id]})" }.join("; ")
+            warnings << {code: "book_authors_not_transferred",
+                         detail: "#{authors} author(s) on the duplicate are not on the surviving book and did not transfer: #{names}. " \
+                           "Each is either a duplicate author record (merge it into the survivor's author with merge_author) " \
+                           "or a co-author missing from the survivor (add it with add_book_author)."}
+          end
 
-            warnings << {code: key.to_s,
-                         detail: "#{count} #{noun}(s) did not transfer because the surviving book already has its own."}
+          credits = stats[:credits_not_transferred].to_i
+          if credits.positive?
+            names = Array(stats[:dropped_credits]).map { |c| "#{c[:name]} as #{c[:role]} (author #{c[:id]})" }.join("; ")
+            warnings << {code: "credits_not_transferred",
+                         detail: "#{credits} credit(s) on the duplicate are not on the surviving book and did not transfer: #{names}. " \
+                           "Each is either a duplicate author record (merge it with merge_author) or a credit missing from the survivor."}
           end
         end
 

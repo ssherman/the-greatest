@@ -340,6 +340,61 @@ module Services
           assert_equal "move", decide(row(e2, legacy: @crime)).data[:verdict].payload["action"]
         end
 
+        # A move takes every entry the reader has on its from-book, so a row of theirs that belongs on that book
+        # from anywhere else would lose its entry whenever it applied first (2026-11-28: 7 readers in production).
+        test "a row of the same reader adding to the from-book makes the move a copy" do
+          leaving, arriving = edition, edition
+          match(leaving, @war)
+          match(arriving, @crime)
+          move_row = row(leaving, legacy: @crime)
+          add_row = row(arriving)
+
+          assert_equal ["copy", @crime.id, @war.id], decide(move_row).data[:verdict].payload.values_at("action", "from_book_id", "to_book_id")
+          assert_equal "add", payload_for(add_row).payload["action"]
+        end
+
+        test "a row of the same reader moving onto the from-book from another book makes the move a copy" do
+          leaving, arriving = edition, edition
+          match(leaving, @war)
+          match(arriving, @crime)
+          move_row = row(leaving, legacy: @crime)
+          other = row(arriving, legacy: books_books(:got))
+
+          assert_equal "copy", decide(move_row).data[:verdict].payload["action"]
+          assert_equal ["move", books_books(:got).id, @crime.id], payload_for(other).payload.values_at("action", "from_book_id", "to_book_id")
+        end
+
+        test "a copy made so is not proposed even off a trusted book" do
+          leaving, arriving = edition, edition
+          match(leaving, @war)
+          match(arriving, @crime)
+          ::Services::Books::GoodreadsRebuild::Cohort.stubs(:trusted?).returns(true)
+          move_row = row(leaving, legacy: @crime)
+          row(arriving)
+
+          assert decide(move_row).data[:verdict].approved?
+        end
+
+        test "another reader's row heading to the from-book leaves the move a move" do
+          leaving, arriving = edition, edition
+          match(leaving, @war)
+          match(arriving, @crime)
+          move_row = row(leaving, legacy: @crime)
+          row(arriving, import: replay_import(users(:admin_user)))
+
+          assert_equal "move", decide(move_row).data[:verdict].payload["action"]
+        end
+
+        test "a keep stays a keep when another row of the reader heads to the same book" do
+          e1, e2 = edition, edition
+          match(e1, @war)
+          match(e2, @war)
+          keep_row = row(e1, legacy: @war)
+          row(e2)
+
+          assert_equal "keep", decide(keep_row).data[:verdict].payload["action"]
+        end
+
         test "Review Focus 2: the same edition in a newer completed import supersedes the older row" do
           e = edition
           match(e, @war)
