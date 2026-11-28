@@ -14,7 +14,8 @@ module Services
       # retry.
       #
       # Candidates, ISBN-13 only and de-duplicated: the buy edition's ISBN-13, the
-      # row's legacy_code, then the other physical editions in popularity order.
+      # row's legacy_code, then the other physical editions, English or unknown
+      # language first, then by popularity.
       class BookshopCheck
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
 
@@ -80,8 +81,8 @@ module Services
         def physical_editions
           @book.editions
             .where(book_binding: ::Services::Books::AmazonProductService::PHYSICAL_BINDINGS)
-            .preload(:identifiers)
-            .sort_by { |edition| [edition.popularity || Float::INFINITY, edition.id] }
+            .preload(:identifiers, :language)
+            .sort_by { |edition| [::Books::BuyEditionQuery.english_or_unknown?(edition) ? 0 : 1, edition.popularity || Float::INFINITY, edition.id] }
         end
 
         def edition_isbn13(edition)

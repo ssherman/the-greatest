@@ -78,7 +78,7 @@ for `https://bookshop.org/a/<affiliate id>/<ISBN-13>` with `wait_until: "load"`.
   retries. Fetcher errors propagate the same way.
 
 Candidates are ISBN-13 only, de-duplicated, in this order: the Amazon row's buy edition, the row's
-`legacy_code`, then the book's other physical editions by popularity then id. The first one stocked
+`legacy_code`, then the book's other physical editions, English or unknown-language first, then by popularity, then id. The first one stocked
 wins. If none is, the row is `unavailable` with no code. Either way `checked_at` is stamped. A pinned
 or hidden row is skipped without a request.
 

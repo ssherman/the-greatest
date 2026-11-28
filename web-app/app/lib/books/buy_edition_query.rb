@@ -26,6 +26,11 @@ module Books
       candidates.min_by { |edition| sort_key(edition) }
     end
 
+    # The English rule shared with the Bookshop.org fallback order.
+    def self.english_or_unknown?(edition)
+      edition.language_id.nil? || edition.language&.iso_639_1 == "en"
+    end
+
     def self.new_listing?(edition)
       listings = edition.metadata.dig("amazon", "offersV2", "listings")
       Array(listings).any? { |listing| listing.dig("condition", "value") == "New" }
@@ -43,9 +48,7 @@ module Books
 
     private
 
-    def english_or_unknown?(edition)
-      edition.language_id.nil? || edition.language&.iso_639_1 == "en"
-    end
+    def english_or_unknown?(edition) = self.class.english_or_unknown?(edition)
 
     def fresh?(edition)
       @fresh_edition_ids.empty? || @fresh_edition_ids.include?(edition.id)

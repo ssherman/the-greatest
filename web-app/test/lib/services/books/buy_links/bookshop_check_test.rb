@@ -14,11 +14,11 @@ module Services
           @client = mock
         end
 
-        def make_edition(isbn13: nil, asin: nil, rank: 100, binding: :hardcover)
+        def make_edition(isbn13: nil, asin: nil, rank: 100, binding: :hardcover, language: :english)
           @seq += 1
           edition = @book.editions.create!(
             title: "Edition #{@seq}", book_binding: binding, popularity: rank,
-            language: languages(:english), metadata: {}
+            language: languages(language), metadata: {}
           )
           edition.identifiers.create!(identifier_type: :books_edition_isbn13, value: isbn13) if isbn13
           edition.identifiers.create!(identifier_type: :books_edition_asin, value: asin) if asin
@@ -92,6 +92,21 @@ module Services
           check
 
           assert_equal [unranked, "9780141439570"], [row.variantable, row.code]
+        end
+
+        test "an English edition with a worse rank is tried before a better-ranked French one" do
+          buy = make_edition(isbn13: "9780385474542", rank: 50)
+          make_edition(isbn13: "9780140449136", rank: 1, language: :french)
+          make_edition(isbn13: "9780679734505", rank: 90)
+          amazon_row(buy)
+          sequence = sequence("fetches")
+          @client.expects(:fetch).with(url("9780385474542"), anything).returns(not_found).in_sequence(sequence)
+          @client.expects(:fetch).with(url("9780679734505"), anything).returns(product("9780679734505")).in_sequence(sequence)
+          @client.expects(:fetch).with(url("9780140449136"), anything).never
+
+          check
+
+          assert_equal "9780679734505", row.code
         end
 
         test "a B0 ASIN with no ISBN-13 skips straight to the next candidate" do
