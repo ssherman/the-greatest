@@ -572,7 +572,7 @@ paths:
           optional and shown to admins reviewing the queue. A 422 saying the records are
           not this pair's, or a 404, means another merge changed the queue: list it again. After the real merge, report its
           `warnings`: they name follow-up work (search reindexing, ranking recalculation) that will need to be
-          re-run, and for a book pair the authors or credits that did not transfer.
+          re-run, and for a book pair each author or credit on the duplicate that is not on the survivor and did not transfer.
         destructive: true
       parameters:
         - $ref: "#/components/parameters/id"
@@ -3617,7 +3617,8 @@ paths:
           with no undelete. `dry_run` defaults to false, so call with `dry_run: true` first, check the
           two records it returns are the right way round (`id` survives, `source_id` is deleted), then run it
           again with `dry_run: false` yourself. Ids come from search_admin_books, not slugs. After the real merge, report its `warnings` to the user: they
-          name source authors or credits that did not transfer because the surviving book already has its own,
+          name each source author or credit that did not transfer because it is not on the surviving book (a
+          duplicate author record or a missing co-author),
           and follow-up work (search reindexing, ranking recalculation) that will need to be re-run; a dry run
           never has warnings.
         destructive: true
