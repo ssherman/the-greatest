@@ -21,8 +21,9 @@ require "test_helper"
 #
 # Indexes
 #
-#  index_buy_links_on_purchasable_and_store            (purchasable_type,purchasable_id,store) UNIQUE
-#  index_buy_links_on_store_and_status_and_checked_at  (store,status,checked_at)
+#  index_buy_links_on_purchasable_and_store                (purchasable_type,purchasable_id,store) UNIQUE
+#  index_buy_links_on_store_and_status_and_checked_at      (store,status,checked_at)
+#  index_buy_links_on_variantable_type_and_variantable_id  (variantable_type,variantable_id)
 #
 class BuyLinkTest < ActiveSupport::TestCase
   test "amazon url uses the partner tag" do
