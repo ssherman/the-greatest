@@ -4,7 +4,7 @@ require "test_helper"
 
 class Books::ReadingGoals::BookCardComponentTest < ViewComponent::TestCase
   test "renders the standard book card content with its completion date" do
-    book = books_books(:war_and_peace)
+    book = Books::Book.includes(:buy_links).find(books_books(:war_and_peace).id)
     item = UserListItem.new(listable: book, completed_on: Date.new(2026, 8, 26))
 
     render_inline Books::ReadingGoals::BookCardComponent.new(item: item, index: 0)

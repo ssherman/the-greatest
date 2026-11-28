@@ -45,7 +45,7 @@ module Books
 
       scope = ::Books::Book
         .where(id: ids)
-        .preload(book_authors: :author, primary_image: {file_attachment: :blob})
+        .preload(:buy_links, book_authors: :author, primary_image: {file_attachment: :blob})
 
       scope = if rc
         scope

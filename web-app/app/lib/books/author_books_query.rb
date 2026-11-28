@@ -17,7 +17,7 @@ module Books
       return Books::Book.none if ranking_configuration.nil? && ranked_only
 
       relation = authored_books(author)
-        .preload({book_authors: :author}, {primary_image: {file_attachment: :blob}})
+        .preload(:buy_links, {book_authors: :author}, {primary_image: {file_attachment: :blob}})
 
       if ranking_configuration.nil?
         return relation

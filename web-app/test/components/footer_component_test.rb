@@ -159,6 +159,19 @@ class FooterComponentTest < ViewComponent::TestCase
     assert_selector "footer", count: 1
   end
 
+  test "books footer carries the affiliate disclosure" do
+    render_footer(:books)
+
+    assert_text "As an Amazon Associate we earn from qualifying purchases."
+    assert_text "Bookshop.org purchases support independent bookstores."
+  end
+
+  test "music footer does not carry the affiliate disclosure" do
+    render_footer(:music)
+
+    assert_no_text "As an Amazon Associate"
+  end
+
   # A domain with no entry must fail loudly at render time rather than produce a
   # footer with no links, which looks deliberate.
   test "refuses to render for a domain it has no link set for" do

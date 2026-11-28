@@ -95,7 +95,7 @@ module Books
           "AND ranked_items.item_type = 'Books::Book' " \
           "AND ranked_items.ranking_configuration_id = #{rc.id.to_i}"
         )
-        .preload(book_authors: :author, primary_image: {file_attachment: :blob})
+        .preload(:buy_links, book_authors: :author, primary_image: {file_attachment: :blob})
         .index_by(&:id)
 
       ids.filter_map { |id| books[id] }

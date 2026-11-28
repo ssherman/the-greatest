@@ -95,7 +95,7 @@ module Services
           .catalog
           .where(id: hits.map { |hit| hit[:id].to_i })
           .includes(book_authors: :author)
-          .includes(primary_image: {file_attachment: {blob: {variant_records: {image_attachment: :blob}}}})
+          .includes(:buy_links, primary_image: {file_attachment: {blob: {variant_records: {image_attachment: :blob}}}})
           .index_by(&:id)
       end
 

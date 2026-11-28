@@ -3,7 +3,7 @@ require "test_helper"
 module Books
   module Authors
     class RankedItemsControllerTest < ActionDispatch::IntegrationTest
-      EXPECTED_INDEX_QUERIES = 11
+      EXPECTED_INDEX_QUERIES = 12
 
       setup do
         host! "dev-new.thegreatestbooks.org"

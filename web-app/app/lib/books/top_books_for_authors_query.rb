@@ -34,7 +34,7 @@ module Books
 
       books = ::Books::Book
         .where(id: rows.map { |row| row["book_id"] }.uniq)
-        .includes(primary_image: {file_attachment: :blob})
+        .includes(:buy_links, primary_image: {file_attachment: :blob})
         .index_by(&:id)
 
       rows.each_with_object({}) do |row, grouped|

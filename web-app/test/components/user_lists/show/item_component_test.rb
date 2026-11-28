@@ -5,6 +5,13 @@ require "test_helper"
 class UserLists::Show::ItemComponentTest < ViewComponent::TestCase
   Component = UserLists::Show::ItemComponent
 
+  # Production loads buy_links through Books::UserList.listable_display_includes;
+  # a bare fixture item has not, and the card line raises in test when it is missing.
+  def with_buy_links(item)
+    ActiveRecord::Associations::Preloader.new(records: [item], associations: {listable: :buy_links}).call
+    item
+  end
+
   test "table_layout? is false for card-capable listables outside table_view" do
     refute Component.table_layout?(listable_class: "Music::Album", view_mode: "grid_view")
     refute Component.table_layout?(listable_class: "Games::Game", view_mode: "grid_view")
@@ -78,7 +85,7 @@ class UserLists::Show::ItemComponentTest < ViewComponent::TestCase
   end
 
   test "renders a book card in grid_view" do
-    item = user_list_items(:regular_user_books_item_1)
+    item = with_buy_links(user_list_items(:regular_user_books_item_1))
     render_inline(Component.new(item: item, view_mode: "grid_view", position: 1))
 
     assert_no_selector "tr"
@@ -92,10 +99,11 @@ class UserLists::Show::ItemComponentTest < ViewComponent::TestCase
     image.file.attach(io: StringIO.new("fake image data"), filename: "cover.jpg", content_type: "image/jpeg")
     image.save!
     book.reload
+    book.buy_links.load
   end
 
   test "grid_view eager-loads covers by page index, not by list position" do
-    item = user_list_items(:regular_user_books_item_1)
+    item = with_buy_links(user_list_items(:regular_user_books_item_1))
     attach_cover(item.listable)
 
     # A ranking-sorted page can put list position 40 first. The cover must still
@@ -108,7 +116,7 @@ class UserLists::Show::ItemComponentTest < ViewComponent::TestCase
   end
 
   test "grid_view falls back to lazy covers when no index is given" do
-    item = user_list_items(:regular_user_books_item_1)
+    item = with_buy_links(user_list_items(:regular_user_books_item_1))
     attach_cover(item.listable)
 
     render_inline(Component.new(item: item, view_mode: "grid_view", position: 1))
@@ -117,14 +125,14 @@ class UserLists::Show::ItemComponentTest < ViewComponent::TestCase
   end
 
   test "a book grid card carries the item's list position as its rank badge" do
-    item = user_list_items(:regular_user_books_item_1)
+    item = with_buy_links(user_list_items(:regular_user_books_item_1))
     render_inline(Component.new(item: item, view_mode: "grid_view", position: 12, index: 11))
 
     assert_selector "div.card .badge", text: "#12"
   end
 
   test "renders a book table row in table_view with authors and year" do
-    item = user_list_items(:regular_user_books_item_1)
+    item = with_buy_links(user_list_items(:regular_user_books_item_1))
     render_inline(Component.new(item: item, view_mode: "table_view", position: 1))
 
     assert_selector "tr td", text: "War and Peace"
@@ -133,7 +141,7 @@ class UserLists::Show::ItemComponentTest < ViewComponent::TestCase
   end
 
   test "grid view renders no completion buttons" do
-    item = user_list_items(:regular_user_books_item_3)
+    item = with_buy_links(user_list_items(:regular_user_books_item_3))
     render_inline(Component.new(item: item, view_mode: "grid_view", position: 1, completion_editable: true))
 
     assert_no_selector "button", text: /completion date/i
@@ -142,7 +150,7 @@ class UserLists::Show::ItemComponentTest < ViewComponent::TestCase
   end
 
   test "table view renders the editable date trigger only for the owner" do
-    item = user_list_items(:regular_user_books_item_3)
+    item = with_buy_links(user_list_items(:regular_user_books_item_3))
     render_inline(Component.new(item: item, view_mode: "table_view", position: 1, completion_editable: true))
     assert_selector "button[data-action='user-list-completion#open'][data-variant='table'][data-item-id='#{item.id}']"
 
@@ -153,7 +161,7 @@ class UserLists::Show::ItemComponentTest < ViewComponent::TestCase
   # "Not yet reviewed" on a provisional book, for the owner only
 
   def provisional_item
-    item = user_list_items(:regular_user_books_item_1)
+    item = with_buy_links(user_list_items(:regular_user_books_item_1))
     item.listable.update_columns(provisional: true)
     item
   end
@@ -178,7 +186,7 @@ class UserLists::Show::ItemComponentTest < ViewComponent::TestCase
   end
 
   test "a reviewed book shows no badge to the owner" do
-    item = user_list_items(:regular_user_books_item_1)
+    item = with_buy_links(user_list_items(:regular_user_books_item_1))
     ["table_view", "grid_view"].each do |mode|
       render_inline(Component.new(item: item, view_mode: mode, position: 1, owner: true))
       assert_no_selector "[data-testid='not-yet-reviewed']"

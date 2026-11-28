@@ -23,7 +23,7 @@ class Books::BooksController < ApplicationController
     # primary keys, so 137 books with purely numeric slugs would otherwise be
     # ambiguous with a book id.
     @book = Books::Book
-      .includes(:categories, :descriptions, :review_summary, :countries, :original_language, {book_authors: :author})
+      .includes(:categories, :descriptions, :review_summary, :countries, :original_language, :buy_links, {book_authors: :author})
       .includes(primary_image: {file_attachment: {blob: {variant_records: {image_attachment: :blob}}}})
       .find_by!(slug: params[:slug])
 

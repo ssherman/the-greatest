@@ -439,7 +439,7 @@ module Books
       ::Services::Books::SimilarBooks.stubs(:call).returns(
         ::Services::Books::SimilarBooks::Result.new(
           success?: true,
-          data: {books: [books_books(:war_and_peace)], more_available: false},
+          data: {books: [::Books::Book.includes(:buy_links).find(books_books(:war_and_peace).id)], more_available: false},
           errors: []
         )
       )
@@ -495,7 +495,7 @@ module Books
       ::Services::Books::SimilarBooks.stubs(:call).returns(
         ::Services::Books::SimilarBooks::Result.new(
           success?: true,
-          data: {books: [books_books(:war_and_peace)], more_available: false},
+          data: {books: [::Books::Book.includes(:buy_links).find(books_books(:war_and_peace).id)], more_available: false},
           errors: []
         )
       )
@@ -580,7 +580,7 @@ module Books
 
       similar_books = ::Books::Book
         .where(id: [books_books(:got).id, books_books(:clash).id])
-        .includes(book_authors: :author)
+        .includes(:buy_links, book_authors: :author)
         .includes(primary_image: {file_attachment: {blob: {variant_records: {image_attachment: :blob}}}})
         .to_a
 
@@ -657,7 +657,7 @@ module Books
       ::Services::Books::SimilarBooks.stubs(:call).returns(
         ::Services::Books::SimilarBooks::Result.new(
           success?: true,
-          data: {books: [books_books(:war_and_peace)], more_available: false},
+          data: {books: [::Books::Book.includes(:buy_links).find(books_books(:war_and_peace).id)], more_available: false},
           errors: []
         )
       )
