@@ -81,7 +81,7 @@ module Admin
       end
 
       test "clearing an amazon pin re-syncs the row from the book's editions" do
-        edition = buyable_edition
+        buyable_edition
         link = BuyLink.create!(purchasable: @book, store: :amazon, code: "B0ABCDEFG1", status: :available, pinned_code: "B0ABCDEFG2", checked_at: 2.days.ago)
         sign_in_as(@admin_user, stub_auth: true)
         patch admin_books_buy_link_path(link), params: {buy_link: {pinned_code: ""}}
