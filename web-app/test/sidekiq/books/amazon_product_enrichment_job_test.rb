@@ -43,6 +43,17 @@ class Books::AmazonProductEnrichmentJobTest < ActiveSupport::TestCase
     assert_not_nil @book.reload.amazon_enriched_at
   end
 
+  test "perform raises on a locked result and leaves amazon_enriched_at nil" do
+    ::Services::Books::AmazonProductService.stubs(:call).returns(
+      {success: false, locked: true, error: "Book #{@book.id} is already being enriched"}
+    )
+
+    error = assert_raises(StandardError) { Books::AmazonProductEnrichmentJob.new.perform(@book.id) }
+
+    assert_match(/already being enriched/, error.message)
+    assert_nil @book.reload.amazon_enriched_at
+  end
+
   test "perform logs loudly when a successful result still carries per-product errors" do
     ::Services::Books::AmazonProductService.stubs(:call).returns(
       {success: true, data: "2 products, 0 links created", errors: ["Failed to persist ASIN 1: boom", "Failed to persist ASIN 2: boom"]}

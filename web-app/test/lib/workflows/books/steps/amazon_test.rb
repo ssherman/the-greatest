@@ -43,6 +43,17 @@ module Workflows
           assert_equal Time.current, @book.reload.amazon_enriched_at
         end
 
+        test "a locked result raises and does not stamp amazon_enriched_at" do
+          ::Services::Books::AmazonProductService.stubs(:call).returns(
+            {success: false, locked: true, error: "Book #{@book.id} is already being enriched"}
+          )
+
+          error = assert_raises(StandardError) { call }
+
+          assert_match(/already being enriched/, error.message)
+          assert_nil @book.reload.amazon_enriched_at
+        end
+
         test "a single error string is reported in the message" do
           ::Services::Books::AmazonProductService.stubs(:call).returns({success: false, error: "no match"})
 

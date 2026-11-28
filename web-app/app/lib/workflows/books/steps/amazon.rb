@@ -2,7 +2,9 @@
 
 # The Amazon step of the book workflow: a copy of the body of
 # Books::AmazonProductEnrichmentJob. That job is still live (the
-# books:amazon_enrich* rake tasks call it), so the two must be kept in step.
+# books:amazon_enrich* rake tasks call it), so the two must be kept in step: a
+# change to how either handles the service's result (the locked result, the
+# amazon_enriched_at stamp, failure) goes in both.
 # Failure raises, so the coordinator retries it (three attempts, where the
 # job's implicit Sidekiq retry count was 25).
 module Workflows
@@ -13,6 +15,12 @@ module Workflows
           Rails.logger.info "Starting Amazon product enrichment for book: #{target.title}"
 
           result = ::Services::Books::AmazonProductService.call(book: target)
+
+          # Another process holds this book's enrichment lock. Raise so the
+          # coordinator retries it later, and leave amazon_enriched_at alone:
+          # nothing was enriched, so the sweep must still count this book as
+          # not covered.
+          raise StandardError, "Amazon enrichment locked: #{result[:error]}" if result[:locked]
 
           # Stamped before the raise on purpose. The coordinator owns retries; this
           # column owns sweep coverage. Stamping only on success would make a
