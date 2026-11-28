@@ -933,6 +933,7 @@ Rails.application.routes.draw do
       end
 
       resources :book_authors, only: [:update, :destroy]
+      resources :buy_links, only: [:update]
       resources :book_relationships, only: [:update, :destroy]
       resources :credits, only: [:update, :destroy]
       resources :author_relationships, only: [:update, :destroy]

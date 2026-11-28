@@ -1,0 +1,61 @@
+<%# Buy links: one row per store. A pinned code wins over the synced one; hidden keeps the link off the public site. %>
+<% rows = book.buy_links.index_by(&:store) %>
+<div class="overflow-x-auto">
+  <table class="table table-sm">
+    <thead>
+      <tr>
+        <th>Store</th>
+        <th>Code</th>
+        <th>Edition</th>
+        <th>Status</th>
+        <th>Checked</th>
+        <th>Legacy</th>
+        <th>Pin / hide</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% BuyLink.stores.each_key do |store| %>
+        <% link = rows[store] %>
+        <tr>
+          <% if link.nil? %>
+            <td><%= store.humanize %></td>
+            <td colspan="6" class="text-base-content/60">No link</td>
+          <% else %>
+            <td><%= link.display_name %></td>
+            <td>
+              <% if link.url %>
+                <%= link_to link.effective_code, link.url, class: "link", target: "_blank", rel: "noopener nofollow sponsored" %>
+              <% else %>
+                —
+              <% end %>
+            </td>
+            <td>
+              <% if link.variantable %>
+                <%= link_to link.variantable.display_title, admin_books_edition_path(link.variantable), class: "link" %>
+              <% else %>
+                —
+              <% end %>
+            </td>
+            <td>
+              <%= link.status.humanize %>
+              <% if link.pinned_code.present? %><span class="badge badge-sm badge-info">Pinned</span><% end %>
+              <% if link.hidden? %><span class="badge badge-sm badge-warning">Hidden</span><% end %>
+            </td>
+            <td><%= link.checked_at ? time_ago_in_words(link.checked_at) + " ago" : "—" %></td>
+            <td><%= link.legacy_code.presence || "—" %></td>
+            <td>
+              <% if current_user_can_write? %>
+                <%= form_with model: link, url: admin_books_buy_link_path(link), method: :patch, scope: :buy_link, class: "flex items-center gap-2" do |f| %>
+                  <%= f.text_field :pinned_code, class: "input input-sm w-40", placeholder: "Pin a code", "aria-label": "Pinned code for #{link.display_name}" %>
+                  <%= f.submit "Save pin", class: "btn btn-sm btn-primary" %>
+                <% end %>
+                <%= button_to (link.hidden? ? "Unhide" : "Hide"), admin_books_buy_link_path(link), method: :patch,
+                      params: {buy_link: {hidden: link.hidden? ? "0" : "1"}}, class: "btn btn-sm btn-ghost" %>
+              <% end %>
+            </td>
+          <% end %>
+        </tr>
+      <% end %>
+    </tbody>
+  </table>
+</div>
