@@ -25,4 +25,10 @@ module BuyLinks::DisplayableLinks
   def link_attributes
     {target: "_blank", rel: "sponsored noopener"}
   end
+
+  # The visible text is a bare store name ("Amazon"), which says nothing out of
+  # context in a screen reader's links list, so each link names the book and the new tab.
+  def link_label(link)
+    "Buy #{@purchasable.title} at #{link.display_name} (opens in a new tab)"
+  end
 end

@@ -26,6 +26,15 @@ class BuyLinks::BoxComponentTest < ViewComponent::TestCase
     end
   end
 
+  test "each link's accessible name carries the book title and the store" do
+    render_inline(BuyLinks::BoxComponent.new(purchasable: book_with_links))
+
+    assert_equal [
+      "Buy #{@book.title} at Bookshop.org (opens in a new tab)",
+      "Buy #{@book.title} at Amazon (opens in a new tab)"
+    ], page.all("a").map { |a| a[:"aria-label"] }
+  end
+
   test "renders nothing without displayable rows" do
     BuyLink.where(purchasable: @book).update_all(hidden: true)
 

@@ -4,6 +4,6 @@
 <p class="text-xs text-base-content/70 relative z-10" data-testid="buy-links-card-line">
   Buy:
   <% links.each_with_index do |link, i| %>
-    <%= " · " if i.positive? %><%= link_to short_name(link), link.url, **link_attributes, class: "link" %>
+    <%= " · " if i.positive? %><%= link_to short_name(link), link.url, **link_attributes, "aria-label": link_label(link), class: "link" %>
   <% end %>
 </p>
