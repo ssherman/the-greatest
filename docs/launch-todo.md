@@ -122,13 +122,14 @@ Do not merge to `main` (a merge deploys) while the sync runs.
     `bin/rails "books:categorize:backfill[all,all,weekly]"`, then again with `APPLY=1`. It plans only
     the books the sync added and the books a deferral or failure left undone. Before that backfill
     has run, `all` would plan the whole catalog: do not run it early.
-12. **Legacy Bookshop.org links, once section 4 step 25 has run.**
-    `bin/rails "books:buy_links:import_legacy_bookshop[apply]"` (queues a job; the counts are in the
-    worker log). It picks up the books the sync added. Idempotent: it never changes a row that already
-    has a code, a pin, a hide or a stock check. Keep running it until legacy goes offline.
-13. **Rankings.** On the admin page of the books primary ranking configuration, use **Refresh
+12. **Rankings.** On the admin page of the books primary ranking configuration, use **Refresh
     Rankings**. It reweighs the lists, ranks the books and requests the author rankings when it lands
     (the 04:00 UTC author cron is the safety net).
+13. **Legacy Bookshop.org links, once section 4 step 25 has run.**
+    `bin/rails "books:buy_links:import_legacy_bookshop[apply]"` (queues a job; the counts are in the
+    worker log). It picks up the books the sync added. Idempotent: it only ever adds `legacy_code` to a
+    row that already has a code, a pin, a hide or a stock check, and fills `code` only on a row that has
+    never been checked and has none. Keep running it until legacy goes offline.
 
 The recommendations export (02:30 UTC), training (04:00 UTC) and model load (hourly) pick up the
 synced data by themselves.
@@ -380,7 +381,7 @@ In order. Each step says whether it is safe now or what it waits for.
     `unchanged`). Then `bin/rails "books:buy_links:import_legacy_bookshop[apply]"`, which queues
     `Books::LegacyBookshopImportJob` on `low`; the counts are in the worker log ("Legacy Bookshop.org
     import applied"). Safe to re-run: it fills a code only on a row that has never been checked and has
-    no code, pin or hide. Re-run it after each weekly sync (section 3, step 12). Details:
+    no code, pin or hide. Re-run it after each weekly sync (section 3, step 13). Details:
     `docs/features/affiliate-buy-links.md`.
 26. **Buy links: backfill the Amazon links. Shane runs with `!`.** Safe now, after the deploy. Local data
     only, no Amazon calls. `bin/rails books:buy_links:backfill` queues a job on `low` that re-enqueues
@@ -406,7 +407,7 @@ In order. Each step says whether it is safe now or what it waits for.
 2. `FINAL=1 bin/rails data_migration:sync_report`, then `FINAL=1 bin/rails data_migration:sync`, then
    `FINAL=1 bin/rails data_migration:sync_report`. `FINAL=1` drops the 24-hour delay, so the last day's
    books come over too.
-3. Section 3, steps 4-12, with a re-import pass (3.2) if `goodreads_replay:load` brought new imports.
+3. Section 3, steps 4-13 (step 13, the legacy Bookshop.org import, runs one last time here, while the legacy database can still be read), with a re-import pass (3.2) if `goodreads_replay:load` brought new imports.
 4. **Finish the failed and stuck legacy Goodreads imports.** Only now: they write into legacy users'
    lists, which a sync would rewrite. `DRY_RUN=1 bin/rails books:goodreads_replay:finish_legacy` lists
    what it would do. Then `bin/rails "books:goodreads_replay:finish_legacy[1]"`, one import at a time:

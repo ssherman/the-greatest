@@ -3,8 +3,9 @@
 Every book page shows a "Buy this book" box with up to two affiliate links, Bookshop.org first and
 Amazon second, and every book card shows a one-line version ("Buy: Bookshop · Amazon"). The links go
 straight to the store: no prices are shown and nothing is tracked. Each link opens in a new tab with
-`rel="sponsored noopener"`. Where an Amazon link shows, the box carries the sentence "As an Amazon
-Associate we earn from qualifying purchases." Design: `docs/superpowers/specs/2026-11-28-affiliate-buy-links-design.md`.
+`rel="sponsored noopener"`. The box says "We may earn a commission."; the full disclosure, which
+includes "As an Amazon Associate we earn from qualifying purchases.", is
+`FooterComponent::AFFILIATE_DISCLOSURE`, shown in the footer of every books-domain page. Design: `docs/superpowers/specs/2026-11-28-affiliate-buy-links-design.md`.
 This is books only; music and games keep their import-time Amazon enrichment untouched.
 
 ## The `buy_links` table
