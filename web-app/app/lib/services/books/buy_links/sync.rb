@@ -27,12 +27,17 @@ module Services
         def call
           edition = ::Books::BuyEditionQuery.new(book: @book, fresh_edition_ids: @fresh_edition_ids).call
 
-          amazon, amazon_changed = sync_amazon(edition)
-          bookshop = sync_bookshop(amazon_changed)
+          # One transaction: a failed Bookshop.org save must not leave the Amazon row
+          # re-picked without the recheck that follows it.
+          amazon = bookshop = nil
+          ActiveRecord::Base.transaction do
+            amazon, amazon_changed = sync_amazon(edition)
+            bookshop = sync_bookshop(amazon_changed)
+          end
 
           Result.new(success?: true, data: {amazon: amazon, bookshop: bookshop}, errors: [])
         rescue => e
-          Result.new(success?: false, data: nil, errors: [e.message])
+          Result.new(success?: false, data: nil, errors: ["#{e.class}: #{e.message}"])
         end
 
         private

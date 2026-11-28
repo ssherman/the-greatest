@@ -25,6 +25,17 @@ module Services
 
         def row(store) = @book.buy_links.reload.find_by(store: store)
 
+        test "a failure on the bookshop row rolls the amazon row back" do
+          make_edition
+          Sync.any_instance.stubs(:sync_bookshop).raises(ActiveRecord::StatementInvalid, "boom")
+
+          result = sync
+
+          assert_not result.success?
+          assert_match(/ActiveRecord::StatementInvalid: boom/, result.errors.first)
+          assert_nil row(:amazon)
+        end
+
         test "creates an available amazon row from the picked edition and marks bookshop due" do
           edition = make_edition
 
