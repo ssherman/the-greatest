@@ -534,10 +534,19 @@ module Books
       # an author's books. So the transfer happens only onto a book that has no
       # authors at all. Merging the duplicate AUTHOR first makes this moot, because
       # book_authors then dedupe on author_id automatically.
+      #
+      # Only a source author the survivor does not already have is reported as
+      # not transferred: the same person on both books is the ordinary duplicate,
+      # and reporting it made every merge look like it had lost something.
       def merge_book_authors
+        @stats[:dropped_authors] = []
+
         if @target_had_authors
+          kept = target_book.book_authors.pluck(:author_id)
+          dropped = source_book.book_authors.includes(:author).order(:position).reject { |ba| kept.include?(ba.author_id) }
           @stats[:book_authors] = 0
-          @stats[:book_authors_not_transferred] = source_book.book_authors.count
+          @stats[:dropped_authors] = dropped.map { |ba| {id: ba.author_id, name: ba.author.name} }
+          @stats[:book_authors_not_transferred] = dropped.size
           return
         end
 
@@ -552,11 +561,17 @@ module Books
       end
 
       # Gated independently of authors: a book can legitimately have authors but no
-      # credits, or the reverse.
+      # credits, or the reverse. A credit counts as already on the survivor only
+      # when the same author holds it in the same role.
       def merge_credits
+        @stats[:dropped_credits] = []
+
         if @target_had_credits
+          kept = target_book.credits.pluck(:author_id, :role)
+          dropped = source_book.credits.includes(:author).order(:position).reject { |c| kept.include?([c.author_id, c.role]) }
           @stats[:credits] = 0
-          @stats[:credits_not_transferred] = source_book.credits.count
+          @stats[:dropped_credits] = dropped.map { |c| {id: c.author_id, name: c.author.name, role: c.role} }
+          @stats[:credits_not_transferred] = dropped.size
           return
         end
 

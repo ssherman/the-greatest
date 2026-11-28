@@ -810,6 +810,44 @@ module Books
         assert result.success?, "Merger failed: #{result.errors.inspect}"
         assert_equal [books_authors(:tolstoy)], @target.reload.authors.to_a
         assert_equal 1, merger.stats[:book_authors_not_transferred]
+        king = books_authors(:king)
+        assert_equal [{id: king.id, name: king.name}], merger.stats[:dropped_authors]
+      end
+
+      test "an author already on the target is not counted as dropped" do
+        ::Books::BookAuthor.create!(book: @source, author: books_authors(:tolstoy), position: 1)
+
+        merger = ::Books::Book::Merger.new(source: @source, target: @target)
+        result = merger.call
+
+        assert result.success?, "Merger failed: #{result.errors.inspect}"
+        assert_equal [books_authors(:tolstoy)], @target.reload.authors.to_a
+        assert_equal 0, merger.stats[:book_authors_not_transferred]
+        assert_empty merger.stats[:dropped_authors]
+      end
+
+      test "only authors missing from the target are counted as dropped" do
+        ::Books::BookAuthor.create!(book: @source, author: books_authors(:tolstoy), position: 1)
+        ::Books::BookAuthor.create!(book: @source, author: books_authors(:king), position: 2)
+
+        merger = ::Books::Book::Merger.new(source: @source, target: @target)
+        merger.call
+
+        king = books_authors(:king)
+        assert_equal 1, merger.stats[:book_authors_not_transferred]
+        assert_equal [{id: king.id, name: king.name}], merger.stats[:dropped_authors]
+      end
+
+      test "a transfer leaves nothing dropped" do
+        target = books_books(:crime_and_punishment) # has no authors
+        source = books_books(:got)                  # has king
+
+        merger = ::Books::Book::Merger.new(source: source, target: target)
+        merger.call
+
+        assert_equal 0, merger.stats[:book_authors_not_transferred]
+        assert_empty merger.stats[:dropped_authors]
+        assert_empty merger.stats[:dropped_credits]
       end
 
       test "transfers credits when the target has none" do
@@ -839,6 +877,31 @@ module Books
         assert result.success?, "Merger failed: #{result.errors.inspect}"
         assert_equal 1, @target.reload.credits.count
         assert_equal 1, merger.stats[:credits_not_transferred]
+        tolstoy = books_authors(:tolstoy)
+        assert_equal [{id: tolstoy.id, name: tolstoy.name, role: "editor"}], merger.stats[:dropped_credits]
+      end
+
+      test "a credit already on the target is not counted as dropped" do
+        ::Books::Credit.create!(author: books_authors(:garnett), creditable: @target, role: :translator)
+        ::Books::Credit.create!(author: books_authors(:garnett), creditable: @source, role: :translator)
+
+        merger = ::Books::Book::Merger.new(source: @source, target: @target)
+        merger.call
+
+        assert_equal 0, merger.stats[:credits_not_transferred]
+        assert_empty merger.stats[:dropped_credits]
+      end
+
+      test "the same author in a different credit role is counted as dropped" do
+        ::Books::Credit.create!(author: books_authors(:garnett), creditable: @target, role: :translator)
+        ::Books::Credit.create!(author: books_authors(:garnett), creditable: @source, role: :editor)
+
+        merger = ::Books::Book::Merger.new(source: @source, target: @target)
+        merger.call
+
+        garnett = books_authors(:garnett)
+        assert_equal 1, merger.stats[:credits_not_transferred]
+        assert_equal [{id: garnett.id, name: garnett.name, role: "editor"}], merger.stats[:dropped_credits]
       end
 
       test "gates authors and credits independently" do
