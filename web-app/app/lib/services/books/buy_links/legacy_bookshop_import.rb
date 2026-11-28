@@ -68,6 +68,24 @@ module Services
         # Returns :imported or :unchanged.
         def import_row(row, book_id, ean)
           row ||= ::BuyLink.new(purchasable_type: "Books::Book", purchasable_id: book_id, store: :bookshop_org)
+          apply_ean(row, ean)
+
+          return :unchanged unless row.new_record? || row.changed?
+
+          row.save! unless @dry_run
+          :imported
+        rescue ActiveRecord::RecordNotUnique
+          # The backfill (or another run) created this book's row between the
+          # preload and this save. Re-find it and apply the same rules once.
+          row = ::BuyLink.find_by!(purchasable_type: "Books::Book", purchasable_id: book_id, store: :bookshop_org)
+          apply_ean(row, ean)
+          return :unchanged unless row.changed?
+
+          row.save!
+          :imported
+        end
+
+        def apply_ean(row, ean)
           row.legacy_code = ean
           # Only a row that has never been checked may take the legacy code as its
           # own. An unavailable row (code cleared by the stock check), a hidden row
@@ -75,11 +93,6 @@ module Services
           if row.code.blank? && row.unchecked? && row.pinned_code.blank? && !row.hidden?
             row.assign_attributes(code: ean, status: :unchecked, checked_at: nil)
           end
-
-          return :unchanged unless row.new_record? || row.changed?
-
-          row.save! unless @dry_run
-          :imported
         end
       end
     end

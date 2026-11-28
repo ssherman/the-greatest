@@ -32,6 +32,20 @@ module Services
           assert link.displayable?
         end
 
+        test "a row created between the preload and the save is handled, not raised" do
+          BuyLink.create!(purchasable: @book, store: :bookshop_org, status: :unchecked)
+          real = ::BuyLink.where(purchasable_type: "Books::Book", purchasable_id: @book.id, store: :bookshop_org)
+          # The preload misses the row; the re-find after the conflict sees it.
+          ::BuyLink.stubs(:where).returns(stub(index_by: {})).then.returns(real)
+
+          result = import([LegacyRow.new(@book.id, url("9780385474542"))])
+
+          assert result.success?, result.errors.inspect
+          assert_equal 1, result.data[:imported]
+          link = row(@book)
+          assert_equal ["9780385474542", "9780385474542"], [link.legacy_code, link.code]
+        end
+
         test "a valid ISBN-10 is stored as its ISBN-13" do
           import([LegacyRow.new(@book.id, url("0385474547"))])
 

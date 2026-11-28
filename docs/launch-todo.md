@@ -383,8 +383,11 @@ In order. Each step says whether it is safe now or what it waits for.
     import applied"). Safe to re-run: it fills a code only on a row that has never been checked and has
     no code, pin or hide. Re-run it after each weekly sync (section 3, step 13). Details:
     `docs/features/affiliate-buy-links.md`.
-26. **Buy links: backfill the Amazon links. Shane runs with `!`.** Safe now, after the deploy. Local data
-    only, no Amazon calls. `bin/rails books:buy_links:backfill` queues a job on `low` that re-enqueues
+26. **Buy links: backfill the Amazon links. Shane runs with `!`.** Safe now, after the deploy, but wait
+    until step 25's apply has finished: look in the worker log for the line "Legacy Bookshop.org import
+    applied: imported=..." (a failure logs "Legacy Bookshop.org import failed"). Running both at once
+    can make one of them hit a duplicate row; the import tolerates it, but do not rely on that. Local
+    data only, no Amazon calls. `bin/rails books:buy_links:backfill` queues a job on `low` that re-enqueues
     itself 500 books at a time over every book with editions. Safe to re-run.
 27. **Buy links: turn on the Bookshop.org stock checks.** Waits for step 25 (so the imported links show
     meanwhile) and for step 26. Set `BOOKS_BOOKSHOP_CHECKS_ENABLED=1` in `secrets/.env.production` (SOPS)
