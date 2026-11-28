@@ -12,6 +12,15 @@ module Services
         assert_nil RateLimit.acquire!
       end
 
+      test "a zero or negative rate disables the limiter instead of raising" do
+        [0.0, -1.0].each do |rps|
+          Rails.application.config.x.amazon.stubs(:requests_per_second).returns(rps)
+          DistributedRateLimiter.expects(:new).never
+
+          assert_nil RateLimit.acquire!
+        end
+      end
+
       test "acquires from the shared Amazon limiter" do
         Rails.application.config.x.amazon.stubs(:requests_per_second).returns(1.0)
         limiter = mock("limiter")
