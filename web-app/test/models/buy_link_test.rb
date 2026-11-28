@@ -68,4 +68,13 @@ class BuyLinkTest < ActiveSupport::TestCase
       BuyLink.new(purchasable: book, store: :amazon, code: "DUPLICATE").save!(validate: false)
     end
   end
+
+  test "a pinned code must be in its store's normalized form" do
+    book = books_books(:got)
+    assert BuyLink.new(purchasable: book, store: :amazon, pinned_code: "B0ABCDEFGH").valid?
+    assert_not BuyLink.new(purchasable: book, store: :amazon, pinned_code: "B0XXXX?tag=other#").valid?
+    assert_not BuyLink.new(purchasable: book, store: :amazon, pinned_code: "b0abcdefgh").valid?
+    assert_not BuyLink.new(purchasable: book, store: :bookshop_org, pinned_code: "978-0-14-044793-4").valid?
+    assert BuyLink.new(purchasable: book, store: :bookshop_org, pinned_code: "9780140447934").valid?
+  end
 end

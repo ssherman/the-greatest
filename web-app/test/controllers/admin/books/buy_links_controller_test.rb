@@ -20,8 +20,50 @@ module Admin
         assert_equal ["9780140447934", "available"], [@link.pinned_code, @link.status]
       end
 
+      test "a hyphenated ISBN is stored as the bare ISBN-13" do
+        sign_in_as(@admin_user, stub_auth: true)
+        patch admin_books_buy_link_path(@link), params: {buy_link: {pinned_code: "978-0-14-044793-4"}}
+        assert_equal "9780140447934", @link.reload.pinned_code
+      end
+
+      test "garbage and injection pins are rejected with nothing changed" do
+        sign_in_as(@admin_user, stub_auth: true)
+        amazon = BuyLink.create!(purchasable: @book, store: :amazon, code: "B0ABCDEFG1", status: :unavailable)
+        before = [@link.attributes, amazon.attributes]
+        patch admin_books_buy_link_path(@link), params: {buy_link: {pinned_code: "not an isbn"}}
+        assert_redirected_to admin_books_book_path(@book)
+        patch admin_books_buy_link_path(amazon), params: {buy_link: {pinned_code: "B0XXXX?tag=other#"}}
+        assert_redirected_to admin_books_book_path(@book)
+        assert_equal before, [@link.reload.attributes, amazon.reload.attributes]
+      end
+
+      test "pinning an edition's ASIN sets variantable to that edition" do
+        edition = books_editions(:wp_volume_one)
+        edition.identifiers.create!(identifier_type: :books_edition_asin, value: "B0ABCDEFG3")
+        amazon = BuyLink.create!(purchasable: @book, store: :amazon, code: "B0ABCDEFG1", status: :available, variantable: books_editions(:wp_maude))
+        sign_in_as(@admin_user, stub_auth: true)
+        patch admin_books_buy_link_path(amazon), params: {buy_link: {pinned_code: "b0abcdefg3"}}
+        assert_equal edition, amazon.reload.variantable
+      end
+
+      test "pinning an unknown valid ASIN sets variantable to nil" do
+        amazon = BuyLink.create!(purchasable: @book, store: :amazon, code: "B0ABCDEFG1", status: :available, variantable: books_editions(:wp_maude))
+        sign_in_as(@admin_user, stub_auth: true)
+        patch admin_books_buy_link_path(amazon), params: {buy_link: {pinned_code: "B0ZZZZZZZ9"}}
+        assert_equal "B0ZZZZZZZ9", amazon.reload.pinned_code
+        assert_nil amazon.variantable
+      end
+
+      test "clearing a pin leaves variantable alone" do
+        edition = books_editions(:wp_maude)
+        amazon = BuyLink.create!(purchasable: @book, store: :amazon, code: "B0ABCDEFG1", status: :available, pinned_code: "B0ABCDEFG2", variantable: edition)
+        sign_in_as(@admin_user, stub_auth: true)
+        patch admin_books_buy_link_path(amazon), params: {buy_link: {pinned_code: ""}}
+        assert_equal edition, amazon.reload.variantable
+      end
+
       test "clearing a bookshop pin stores nil and queues a recheck" do
-        @link.update!(pinned_code: "999", status: :available)
+        @link.update!(pinned_code: "9780140447934", status: :available)
         sign_in_as(@admin_user, stub_auth: true)
         patch admin_books_buy_link_path(@link), params: {buy_link: {pinned_code: ""}}
         @link.reload
@@ -31,7 +73,7 @@ module Admin
 
       test "clearing an amazon pin leaves checked_at alone" do
         stamp = 2.days.ago.change(usec: 0)
-        link = BuyLink.create!(purchasable: @book, store: :amazon, code: "B1", status: :available, pinned_code: "B2", checked_at: stamp)
+        link = BuyLink.create!(purchasable: @book, store: :amazon, code: "B0ABCDEFG1", status: :available, pinned_code: "B0ABCDEFG2", checked_at: stamp)
         sign_in_as(@admin_user, stub_auth: true)
         patch admin_books_buy_link_path(link), params: {buy_link: {pinned_code: ""}}
         link.reload
@@ -65,7 +107,7 @@ module Admin
         get admin_books_book_path(@book)
         assert_response :success
         edition = @book.editions.first
-        @link.update!(variantable: edition, pinned_code: "5", hidden: true) if edition
+        @link.update!(variantable: edition, pinned_code: "9780140447934", hidden: true) if edition
         get admin_books_book_path(@book)
         assert_response :success
         BuyLink.where(purchasable: @book).delete_all

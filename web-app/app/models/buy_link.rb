@@ -36,6 +36,8 @@ class BuyLink < ApplicationRecord
     links.select(&:displayable?).sort_by { |link| DISPLAY_ORDER.index(link.store) || DISPLAY_ORDER.size }
   end
 
+  validate :pinned_code_is_normalized, if: -> { pinned_code.present? }
+
   def effective_code
     pinned_code.presence || code
   end
@@ -58,5 +60,14 @@ class BuyLink < ApplicationRecord
     when "bookshop_org" then available? || (unchecked? && code == legacy_code)
     else false
     end
+  end
+
+  private
+
+  # A pinned row is always displayable and exempt from every check, so the code
+  # must already be in its store's bare form.
+  def pinned_code_is_normalized
+    return if BuyLinks::Stores.for(store).normalize_code(pinned_code) == pinned_code
+    errors.add(:pinned_code, "is not a valid code for #{store}")
   end
 end
