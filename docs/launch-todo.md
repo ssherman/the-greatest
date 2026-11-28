@@ -66,6 +66,7 @@ Checked read-only in production on 2026-11-26 at about 03:50 UTC. DONE means the
 | Title notes repair | DONE 2026-11-26 | Ran about 02:39 UTC with #551 deployed (book 11563 changed then). A dry run now finds 0. |
 | V1 Firebase accounts | NOT RUN | 0 users carry a `tgbv1-` uid. A cutover step. |
 | Membership emails, search indexing | NOT YET (correct) | `MEMBERSHIP_EMAIL_SCOPE` and `BOOKS_PUBLIC_INDEXING` are unset; `BOOKS_DOMAIN` is `new.thegreatestbooks.org`. Hostname-switch steps. |
+| Affiliate buy links | NOT RUN | Code merged, nothing run in production. The legacy Bookshop.org import, the backfill and the two switches are section 4, steps 25 to 28. `docs/features/affiliate-buy-links.md`. |
 | `SIDEKIQ_CONCURRENCY` | 25 | Stays at 25 (Shane, 2026-11-26). |
 
 ## 3. Every week until cutover
@@ -121,7 +122,11 @@ Do not merge to `main` (a merge deploys) while the sync runs.
     `bin/rails "books:categorize:backfill[all,all,weekly]"`, then again with `APPLY=1`. It plans only
     the books the sync added and the books a deferral or failure left undone. Before that backfill
     has run, `all` would plan the whole catalog: do not run it early.
-12. **Rankings.** On the admin page of the books primary ranking configuration, use **Refresh
+12. **Legacy Bookshop.org links, once section 4 step 25 has run.**
+    `bin/rails "books:buy_links:import_legacy_bookshop[apply]"` (queues a job; the counts are in the
+    worker log). It picks up the books the sync added. Idempotent: it never changes a row that already
+    has a code, a pin, a hide or a stock check. Keep running it until legacy goes offline.
+13. **Rankings.** On the admin page of the books primary ranking configuration, use **Refresh
     Rankings**. It reweighs the lists, ranks the books and requests the author rankings when it lands
     (the 04:00 UTC author cron is the safety net).
 
@@ -368,6 +373,30 @@ In order. Each step says whether it is safe now or what it waits for.
     (2026-11-27): 72,833 editions checked, 46,933 would add 71,829 identifiers to their books, and 38 raise a
     duplicate pair for step 13 instead. A rerun writes nothing new. Running it again after step 19 covers the
     editions step 19 adds.
+
+25. **Buy links: import the legacy Bookshop.org links. Shane runs with `!`.** Safe now, and before the
+    legacy database goes offline. `bin/rails "books:buy_links:import_legacy_bookshop[dry_run]"` runs inline
+    and writes nothing: read the counts (`imported`, `skipped_missing_book`, `skipped_bad_url`,
+    `unchanged`). Then `bin/rails "books:buy_links:import_legacy_bookshop[apply]"`, which queues
+    `Books::LegacyBookshopImportJob` on `low`; the counts are in the worker log ("Legacy Bookshop.org
+    import applied"). Safe to re-run: it fills a code only on a row that has never been checked and has
+    no code, pin or hide. Re-run it after each weekly sync (section 3, step 12). Details:
+    `docs/features/affiliate-buy-links.md`.
+26. **Buy links: backfill the Amazon links. Shane runs with `!`.** Safe now, after the deploy. Local data
+    only, no Amazon calls. `bin/rails books:buy_links:backfill` queues a job on `low` that re-enqueues
+    itself 500 books at a time over every book with editions. Safe to re-run.
+27. **Buy links: turn on the Bookshop.org stock checks.** Waits for step 25 (so the imported links show
+    meanwhile) and for step 26. Set `BOOKS_BOOKSHOP_CHECKS_ENABLED=1` in `secrets/.env.production` (SOPS)
+    and merge, which deploys. One book at a time through the page fetcher, ranked books first, every
+    book again after 90 days. Setting it back to unset stops it, and re-enabling is safe.
+28. **Buy links: turn on the Amazon refresh, then check the pages.** Waits for step 26. Set
+    `BOOKS_AMAZON_FIRST_PASS_CUTOFF` to the deploy time in ISO 8601 (for example `2026-12-01T09:00:00Z`;
+    a malformed value stops the app booting) and `BOOKS_AMAZON_REFRESH_ENABLED=1` in the SOPS file, and
+    merge. The cutoff makes every book enriched before the deploy due, ranked books first, at about 20 a
+    minute and within `AMAZON_REQUESTS_PER_SECOND` (default 1) shared with music and games. Safe to
+    re-run: a book refreshed in the last day is skipped. Before the hostname switch, open a ranked book
+    page and confirm the box shows both the Bookshop.org and Amazon buttons, and a book card shows the
+    "Buy:" line.
 
 ## 5. Cutover, hostname switch, after launch
 

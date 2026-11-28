@@ -33,6 +33,26 @@ the matches.
 domain services go through it, so credentials, marketplace and — most importantly
 — the response status check live in exactly one place.
 
+## Rate limit and entry points
+
+Every Creators API call, books, music and games alike, first calls `Services::Amazon::RateLimit.acquire!`.
+All three domains share one Associates quota, so there is one limiter (a `DistributedRateLimiter`, key
+`amazon:creators_api`), set by `AMAZON_REQUESTS_PER_SECOND` (default 1; disabled in test). Books also has
+its own pace for the refresher (`docs/features/affiliate-buy-links.md`).
+
+Two entry points were added for books, beside the enrichment job:
+
+- `Books::AmazonRefreshJob`, queued by `Books::AmazonRefreshSchedulerJob` when
+  `BOOKS_AMAZON_REFRESH_ENABLED` is set. It re-reads books already enriched, in its own one-thread
+  `amazon_refresh` capsule, and calls `Services::Books::AmazonProductService`.
+- The refresh job's capsule is the only consumer of the `amazon_refresh` queue, so it never competes with
+  the import jobs for Sidekiq threads, only for the account's quota.
+
+`Services::Books::AmazonProductService` now holds a per-book advisory lock for the whole run, and syncs
+the book's `buy_links` rows at the end of every successful run. Book-level Amazon `ExternalLink` rows are
+no longer created; the Amazon link on a book is its `BuyLink` row. Existing ones (36,302 on 2026-11-28)
+stay until a later cleanup. Music and games still create `ExternalLink` records as described above.
+
 ## Credentials
 
 Registered at Associates Central → CreatorsAPI → Create Application → Create

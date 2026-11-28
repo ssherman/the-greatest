@@ -1,0 +1,181 @@
+# Affiliate buy links
+
+Every book page shows a "Buy this book" box with up to two affiliate links, Bookshop.org first and
+Amazon second, and every book card shows a one-line version ("Buy: Bookshop · Amazon"). The links go
+straight to the store: no prices are shown and nothing is tracked. Each link opens in a new tab with
+`rel="sponsored noopener"`. Where an Amazon link shows, the box carries the sentence "As an Amazon
+Associate we earn from qualifying purchases." Design: `docs/superpowers/specs/2026-11-28-affiliate-buy-links-design.md`.
+This is books only; music and games keep their import-time Amazon enrichment untouched.
+
+## The `buy_links` table
+
+One row per (purchasable, store), unique on `purchasable_type, purchasable_id, store`. Today the
+purchasable is always a `Books::Book`; the columns are polymorphic so another domain can use it.
+
+| Column | Meaning |
+|---|---|
+| `store` | enum `amazon: 0`, `bookshop_org: 1` |
+| `code` | what the store's URL is built from: an ASIN (Amazon) or an ISBN-13 (Bookshop.org) |
+| `legacy_code` | the ISBN-13 imported from the legacy site's Bookshop.org URL, kept apart from `code` |
+| `pinned_code` | an admin's override. A pinned row is always shown and no job rewrites it |
+| `hidden` | an admin's switch. A hidden row is never shown and no job rewrites it |
+| `status` | enum `unchecked`, `available`, `unavailable` |
+| `checked_at` | when the row was last decided. `nil` means due |
+| `variantable` | the edition the code belongs to (polymorphic) |
+
+`BuyLink#effective_code` is the pin, else `code`. `BuyLink#displayable?` decides what shows:
+
+- a hidden row, or one with no effective code, never shows;
+- a pinned row always shows;
+- an Amazon row shows when `available`;
+- a Bookshop.org row shows when `available`, or when `unchecked` and its `code` is still the
+  `legacy_code`. That is what lets the imported legacy links render before any stock check has run.
+
+`BuyLink.for_display` filters to displayable rows and puts Bookshop.org first. URLs come from the
+store classes (below): Amazon `https://www.amazon.com/dp/<ASIN>?tag=<AMAZON_PRODUCT_API_PARTNER_KEY>`,
+Bookshop.org `https://bookshop.org/a/<affiliate id>/<ISBN-13>`. The Bookshop.org affiliate id is
+`config.x.buy_links.bookshop_affiliate_id`.
+
+## The edition rule
+
+Both links point at the same edition, chosen by `Books::BuyEditionQuery`:
+
+1. Candidates are the book's physical editions (hardcover, paperback, mass market: the list
+   `Services::Books::AmazonProductService::PHYSICAL_BINDINGS`) that carry an ASIN.
+2. English or unknown-language editions win over translations. A book that only has translations
+   still gets one.
+3. Among those: editions whose Amazon data was just refreshed first, then an edition with a `New`
+   listing, then the best (lowest) Amazon sales rank, then the lowest id.
+
+When an edition holds several ASINs, `BuyEditionQuery.asin_for` takes the one in the edition's last
+written `metadata["amazon"]`, else the lowest identifier id.
+
+`Services::Books::BuyLinks::Sync` applies the rule. It is called at the end of every successful
+`Services::Books::AmazonProductService` run (including the "no products found" returns) and by the
+backfill. It sets the Amazon row to the picked edition's ASIN and `available`, or clears the code and
+marks it `unavailable` when no edition qualifies. When the Amazon code changed (or the Bookshop.org
+row is new) it sets the Bookshop.org row's `checked_at` to `nil` so the scheduled check looks again.
+It never clears a Bookshop.org `code` or `legacy_code`, and never touches a pinned or hidden row.
+
+## How Bookshop.org stock is decided
+
+`Services::Books::BuyLinks::BookshopCheck` asks the page fetcher (`docs/features/page-fetcher-service.md`)
+for `https://bookshop.org/a/<affiliate id>/<ISBN-13>` with `wait_until: "load"`. A candidate's answer is:
+
+- **200 whose final URL path starts with `/p/`**: stocked. The row takes that ISBN-13 as `code`, the
+  candidate's edition as `variantable`, status `available`.
+- **404**: not stocked. The next candidate is tried.
+- **Anything else** (a 403, a 5xx, a 200 that ends on another page such as the home page): says
+  nothing about stock. The service raises `BookshopCheck::Inconclusive` and writes nothing, so the job
+  retries. Fetcher errors propagate the same way.
+
+Candidates are ISBN-13 only, de-duplicated, in this order: the Amazon row's buy edition, the row's
+`legacy_code`, then the book's other physical editions by popularity then id. The first one stocked
+wins. If none is, the row is `unavailable` with no code. Either way `checked_at` is stamped. A pinned
+or hidden row is skipped without a request.
+
+## The two schedulers
+
+Both run from `config/schedule.yml` every minute, do nothing unless their switch is on, and only top
+up a queue once it has drained below `scheduler_low_water` (10), adding `scheduler_batch_size` (50)
+books. Ranked books (in the default primary books ranking configuration) come first, best rank first;
+unranked books only fill what ranked ones leave of the batch.
+
+| | Amazon refresh | Bookshop.org check |
+|---|---|---|
+| Scheduler | `Books::AmazonRefreshSchedulerJob` | `Books::BookshopCheckSchedulerJob` |
+| Switch | `BOOKS_AMAZON_REFRESH_ENABLED` (`1` or `true`) | `BOOKS_BOOKSHOP_CHECKS_ENABLED` (`1` or `true`) |
+| Due query | `Books::AmazonRefreshDueQuery` | `Books::BookshopCheckDueQuery` |
+| Worker job | `Books::AmazonRefreshJob` | `Books::BookshopCheckJob` |
+| Queue and capsule | `amazon_refresh`, concurrency 1 | `bookshop_check`, concurrency 1 |
+| Due when | `amazon_enriched_at` is nil, older than 90 days, or older than the first-pass cutoff | row unpinned and unhidden, `checked_at` nil or older than 90 days |
+
+- **First-pass cutoff.** `BOOKS_AMAZON_FIRST_PASS_CUTOFF` (ISO 8601, for example
+  `2026-12-01T00:00:00Z`) makes every book enriched before that instant due, so the first pass also
+  covers books enriched in October and November. Set it to the deploy time. Unset, only the 90-day rule
+  applies. A malformed value raises at boot.
+- **Amazon pacing.** The refresh job takes its slots from its own limiter (`amazon:refresh`,
+  `refresh_books_per_minute`, 20 a minute), and each call goes through `Services::Amazon::RateLimit`
+  (below). A job whose book was refreshed within the last day returns without a call. It stamps
+  `amazon_enriched_at` before it raises on a failure: Sidekiq owns retries (3), the column owns
+  coverage, so an unmatchable book does not re-enqueue on every sweep. A locked book is not stamped
+  and stays due.
+- **Bookshop.org pacing.** One check at a time (one capsule thread), so it holds at most one of the
+  page fetcher's browsers. A job returns without a request when the row was checked within the last
+  day. After the 5 retries are used up, `checked_at` is stamped (status untouched) so the scheduler
+  moves on.
+
+Tunables are Rails config in `config/initializers/buy_links.rb`, not an admin screen:
+`config.x.buy_links.{bookshop_affiliate_id, books_refresh_enabled, bookshop_checks_enabled,
+refresh_interval, bookshop_recheck_interval, scheduler_low_water, scheduler_batch_size,
+refresh_books_per_minute, card_line_enabled, first_pass_cutoff}`. `card_line_enabled` turns off the
+card line only; the book page box is unaffected.
+
+## The shared Amazon limit
+
+All Creators API calls (books, music, games, the refresher) share one Associates quota, so every call
+passes through `Services::Amazon::RateLimit.acquire!`, a `DistributedRateLimiter` on the key
+`amazon:creators_api`. The rate is `AMAZON_REQUESTS_PER_SECOND` (default 1; stored as
+`config.x.amazon.requests_per_second`). It is `nil` in test, which disables the limiter so tests never
+reach Redis. See `docs/features/amazon-creators-api.md`.
+
+## The per-book lock
+
+`Services::Books::AmazonProductService#call` takes a session-level Postgres advisory lock keyed
+`(LOCK_NAMESPACE, book id)` for the whole run, so two enrichments of one book never pick a buy edition
+from a half-written set. A run that finds the book locked does nothing and returns
+`{success: false, locked: true}`. The refresher leaves a locked book unstamped so it stays due. The
+lock is released in an `ensure`, and Postgres frees it if the worker dies.
+
+## Day-one fill and the legacy import
+
+- **Backfill.** `bin/rails books:buy_links:backfill` queues `Books::BuyLinksBackfillJob` from id 0 on
+  `low`. It runs `Sync` for 500 books at a time and re-enqueues itself after the last id, over every
+  book that has editions. Local data only, no Amazon calls, safe to re-run.
+- **Legacy import.** The legacy site stored a Bookshop.org URL per book, ending in the EAN.
+  `bin/rails "books:buy_links:import_legacy_bookshop[dry_run]"` runs
+  `Services::Books::BuyLinks::LegacyBookshopImport` inline and prints the counts (`imported`,
+  `skipped_missing_book`, `skipped_bad_url`, `unchanged`), writing nothing. `[apply]` enqueues
+  `Books::LegacyBookshopImportJob` on `low` (about 77,000 rows) and the counts go to the worker log
+  ("Legacy Bookshop.org import applied: ..."). The import always stores the ISBN-13 in `legacy_code`.
+  It fills `code` (status `unchecked`) only on a row that is `unchecked`, codeless, unpinned and
+  unhidden, so it never resurrects an `unavailable` row, a hidden one or a pinned one. That makes it
+  safe to re-run after each legacy sync. An argument other than `dry_run` or `apply` aborts with a
+  usage line.
+
+## Admin: pin and hide
+
+On the admin book page (`app/views/admin/books/books/_buy_links.html.erb`,
+`Admin::Books::BuyLinksController#update`) each store has a row with a pin field and a hide toggle.
+
+- **Pin** an ASIN (Amazon) or an ISBN-13 or ISBN-10 (Bookshop.org). The code is normalized to the bare
+  form (an Amazon ASIN is 10 upper-case letters or digits; a Bookshop.org code becomes an ISBN-13); an
+  invalid code is refused with a message, and the model validates the same on save. A pin sets the row
+  `available` and sets `variantable` to the book's edition that carries that code (or none), so a card
+  never shows another edition beside the pin. A pinned row is exempt from every job.
+- **Clear the pin** (empty field). A cleared Bookshop.org row gets `checked_at` nil so the scheduler
+  re-checks it in ranked order.
+- **Hide** removes the link from every page without deleting the row; no job touches a hidden row.
+
+## Rendering
+
+`BuyLinks::BoxComponent` (book page) and `BuyLinks::CardLineComponent` (cards) both read
+`purchasable.buy_links` through `BuyLinks::DisplayableLinks`, so every query that lists books must
+`preload(:buy_links)`; in test a missing preload raises, outside test it logs. Pages are edge-cached,
+so nothing in either component depends on the visitor. Book-level Amazon `ExternalLink` rows are no
+longer created: the Amazon link on a book is its `buy_links` row.
+
+## Adding a store
+
+1. Add a class under `app/lib/buy_links/stores/` (in the `BuyLinks::Stores` module) with
+   `display_name`, `normalize_code(raw)` (the bare code, or nil) and `url_for(code)`, and add it to
+   `BuyLinks::Stores::REGISTRY`.
+2. Add the value to the `store` enum in `BuyLink` (and to `DISPLAY_ORDER`).
+3. Add a short name to `BuyLinks::CardLineComponent::SHORT_NAMES`, and the store's identifier type to
+   `IDENTIFIER_TYPES` in the admin controller.
+4. Decide how the store's `code` is filled (a job like the two above) and when `displayable?` should
+   show an unchecked row.
+
+## Launch
+
+The steps to run in production are in `docs/launch-todo.md`, section 4, steps 25 to 28.
