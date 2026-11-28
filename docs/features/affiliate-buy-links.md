@@ -107,10 +107,12 @@ unranked books only fill what ranked ones leave of the batch.
   the whole 1 rps budget and starve live imports), and each call goes through
   `Services::Amazon::RateLimit` (below). A job whose book was refreshed within the last day returns
   without a call. Books created in the last day are not due: the import workflow enriches them.
-- **Failures and throttling.** A transient failure (error starting "Amazon API search failed" or "AI
-  validation failed") is not stamped: the job raises, Sidekiq retries (3), and the book stays due. Any
-  other failure (no title or authors) stamps `amazon_enriched_at` and raises, so an unmatchable book
-  does not re-enqueue on every sweep. A 429 ("responded 429") writes a 10-minute pause
+- **Failures and throttling.** Only a book that cannot be searched at all
+  (`AmazonProductService::PERMANENT_ERRORS`: no title, no authors) is stamped at once. Every other
+  failure (Amazon, the AI call, the buy-link sync, an unexpected error) is not stamped: the job raises,
+  Sidekiq retries (3), and the one-day guard does not skip the retry. When the retries run out,
+  `sidekiq_retries_exhausted` stamps `amazon_enriched_at`, so a failure that never clears goes to the
+  back of the 90-day cycle instead of leading every ranked batch. A 429 ("responded 429") writes a 10-minute pause
   (`Books::AmazonRefreshPause`, cache key `buy_links:amazon_refresh:paused_until`): the scheduler
   enqueues nothing and a running job re-schedules itself until it is over. A locked book is not
   stamped and stays due.

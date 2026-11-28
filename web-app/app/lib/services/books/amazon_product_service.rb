@@ -24,6 +24,13 @@ module Services
 
       TRUSTED_ISBN_SOURCES = %w[open_library worldcat goodreads].freeze
 
+      # The only failures that will repeat on every run for this book: it cannot
+      # be searched at all until someone edits it. Every other failure (Amazon,
+      # the AI call, the buy-link sync, an unexpected error) may clear on retry.
+      TITLE_REQUIRED = "Book title required"
+      AUTHORS_REQUIRED = "Book must have at least one author"
+      PERMANENT_ERRORS = [TITLE_REQUIRED, AUTHORS_REQUIRED].freeze
+
       # First key of the two-key Postgres advisory lock that serialises
       # enrichment of one book, keyed (LOCK_NAMESPACE, book id). A literal
       # integer, not a hash, so it cannot collide with the app's other locks:
@@ -110,8 +117,8 @@ module Services
       end
 
       def validation_errors
-        return ["Book title required"] if book.title.blank?
-        return ["Book must have at least one author"] if book.authors.empty?
+        return [TITLE_REQUIRED] if book.title.blank?
+        return [AUTHORS_REQUIRED] if book.authors.empty?
         []
       end
 

@@ -43,12 +43,45 @@ class Books::AmazonRefreshJobTest < ActiveSupport::TestCase
     assert_not_nil @book.reload.amazon_enriched_at
   end
 
-  test "a non-transient failure stamps amazon_enriched_at and raises" do
-    ::Services::Books::AmazonProductService.stubs(:call).returns({success: false, error: "Book has no title"})
+  test "a permanent failure (the book cannot be searched) stamps amazon_enriched_at and raises" do
+    ::Services::Books::AmazonProductService::PERMANENT_ERRORS.each do |error|
+      @book.update_column(:amazon_enriched_at, nil)
+      ::Services::Books::AmazonProductService.stubs(:call).returns({success: false, error: error})
+
+      assert_raises(StandardError) { @job.perform(@book.id) }
+
+      assert_not_nil @book.reload.amazon_enriched_at, error
+    end
+  end
+
+  test "a buy-link sync failure raises without stamping, so the retry runs" do
+    ::Services::Books::AmazonProductService.stubs(:call)
+      .returns({success: false, error: "Buy link sync failed: PG::ConnectionBad: connection lost"})
 
     assert_raises(StandardError) { @job.perform(@book.id) }
 
+    assert_nil @book.reload.amazon_enriched_at
+  end
+
+  test "an unexpected service error raises without stamping" do
+    ::Services::Books::AmazonProductService.stubs(:call)
+      .returns({success: false, error: "Amazon service error: undefined method"})
+
+    assert_raises(StandardError) { @job.perform(@book.id) }
+
+    assert_nil @book.reload.amazon_enriched_at
+  end
+
+  test "retries exhausted stamps amazon_enriched_at so a failure that never clears stops coming back" do
+    Books::AmazonRefreshJob.sidekiq_retries_exhausted_block.call({"args" => [@book.id]}, RuntimeError.new("x"))
+
     assert_not_nil @book.reload.amazon_enriched_at
+  end
+
+  test "retries exhausted for a book that no longer exists does nothing" do
+    assert_nothing_raised do
+      Books::AmazonRefreshJob.sidekiq_retries_exhausted_block.call({"args" => [0]}, RuntimeError.new("x"))
+    end
   end
 
   test "a transient failure raises without stamping" do

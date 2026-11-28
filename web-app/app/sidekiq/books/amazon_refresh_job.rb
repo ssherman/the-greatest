@@ -3,15 +3,21 @@
 # Re-reads one book's Amazon data. Runs alone in the amazon_refresh capsule and
 # takes its slots from a limiter of its own, so the books import jobs keep the
 # rest of the account's quota. Handles the service result as
-# Books::AmazonProductEnrichmentJob does: a locked result is left for the
-# scheduler to pick up again; a transient failure is retried unstamped; anything
-# else stamps amazon_enriched_at.
+# Books::AmazonProductEnrichmentJob does, except for stamping: a locked result is
+# left for the scheduler to pick up again; only a failure that will repeat on
+# every run (the book cannot be searched) is stamped at once; anything else is
+# retried unstamped, and stamped only when the retries run out.
 class Books::AmazonRefreshJob
   include Sidekiq::Job
 
   sidekiq_options queue: :amazon_refresh, retry: 3
 
-  TRANSIENT_ERRORS = ["Amazon API search failed", "AI validation failed"].freeze
+  # A failure that never clears would otherwise stay unstamped, stay due, and
+  # lead every ranked batch forever, spending Amazon and AI calls each time.
+  # Stamping here sends it to the back of the 90-day cycle instead.
+  sidekiq_retries_exhausted do |job, _exception|
+    ::Books::Book.where(id: job["args"].first).update_all(amazon_enriched_at: Time.current)
+  end
 
   def initialize(limiter: nil)
     @limiter = limiter
@@ -44,11 +50,11 @@ class Books::AmazonRefreshJob
     error_message = result[:error] || result[:errors]&.join(", ") || "Unknown error"
     ::Books::AmazonRefreshPause.start! if error_message.include?("responded 429")
 
-    # A transient failure (Amazon unreachable or throttling, the AI call failing)
-    # is not stamped, so the book stays due and Sidekiq's retry is not skipped by
-    # the one-day guard. Anything else (no title or authors) is permanently
-    # unmatchable: stamped, so it does not re-enqueue on every sweep.
-    unless TRANSIENT_ERRORS.any? { |prefix| error_message.start_with?(prefix) }
+    # Only a book that cannot be searched at all (no title or authors) is stamped
+    # now. Anything else (Amazon unreachable or throttling, the AI call, the
+    # buy-link sync, an unexpected error) stays unstamped so Sidekiq's retry is
+    # not skipped by the one-day guard; retries_exhausted stamps it at the end.
+    if ::Services::Books::AmazonProductService::PERMANENT_ERRORS.include?(error_message)
       book.update_column(:amazon_enriched_at, Time.current)
     end
 
