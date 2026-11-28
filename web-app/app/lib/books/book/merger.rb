@@ -152,6 +152,7 @@ module Books
         merge_editions
         merge_goodreads_editions
         merge_external_links
+        merge_buy_links
         merge_ai_chats
         merge_enrichments
         merge_enrichment_requests
@@ -243,6 +244,14 @@ module Books
 
       def merge_external_links
         @stats[:external_links] = source_book.external_links.update_all(parent_id: target_book.id)
+      end
+
+      # One row per (book, store): stores the target lacks move over, the rest
+      # are dropped with the source.
+      def merge_buy_links
+        have = target_book.buy_links.pluck(:store)
+        @stats[:buy_links] = source_book.buy_links.where.not(store: have).update_all(purchasable_id: target_book.id)
+        source_book.buy_links.delete_all
       end
 
       def merge_ai_chats

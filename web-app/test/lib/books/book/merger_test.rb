@@ -27,6 +27,21 @@ module Books
         assert_equal 0, ::Books::EditionCandidate.where(book_id: @source.id).count
       end
 
+      test "buy links: stores the target lacks move over, the target's own rows stay" do
+        BuyLink.create!(purchasable: @source, store: :amazon, code: "SRC", status: :available)
+        source_shop = BuyLink.create!(purchasable: @source, store: :bookshop_org, code: "9780000000002", status: :available)
+        target_amazon = BuyLink.create!(purchasable: @target, store: :amazon, code: "TGT", status: :available)
+
+        result = ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert result.success?, "Merger failed: #{result.errors.inspect}"
+        links = BuyLink.where(purchasable_type: "Books::Book", purchasable_id: @target.id)
+        assert_equal 2, links.count
+        assert_equal target_amazon.id, links.find_by(store: :amazon).id
+        assert_equal source_shop.id, links.find_by(store: :bookshop_org).id
+        assert_equal 0, BuyLink.where(purchasable_type: "Books::Book", purchasable_id: @source.id).count
+      end
+
       test "merges successfully and returns the target book" do
         result = ::Books::Book::Merger.call(source: @source, target: @target)
 
