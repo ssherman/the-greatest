@@ -11,7 +11,7 @@ require "test_helper"
 #  legacy_code      :string
 #  pinned_code      :string
 #  purchasable_type :string           not null
-#  status           :integer          default(0), not null
+#  status           :integer          default("unchecked"), not null
 #  store            :integer          not null
 #  variantable_type :string
 #  created_at       :datetime         not null

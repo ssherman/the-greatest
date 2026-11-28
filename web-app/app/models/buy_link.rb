@@ -9,7 +9,7 @@
 #  legacy_code      :string
 #  pinned_code      :string
 #  purchasable_type :string           not null
-#  status           :integer          default(0), not null
+#  status           :integer          default("unchecked"), not null
 #  store            :integer          not null
 #  variantable_type :string
 #  created_at       :datetime         not null
@@ -20,6 +20,8 @@
 # Indexes
 #
 #  index_buy_links_on_purchasable_and_store            (purchasable_type,purchasable_id,store) UNIQUE
+#  index_buy_links_on_store_and_status_and_checked_at  (store,status,checked_at)
+#
 class BuyLink < ApplicationRecord
   DISPLAY_ORDER = %w[bookshop_org amazon].freeze
 
