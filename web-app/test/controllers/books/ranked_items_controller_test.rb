@@ -204,7 +204,7 @@ module Books
     end
 
     test "a filtered page does not N+1 on authors or covers" do
-      assert_queries_count(9) { get "/the-greatest/novels/books" }
+      assert_queries_count(10) { get "/the-greatest/novels/books" }
     end
 
     test "the index renders the filter bar and modal" do

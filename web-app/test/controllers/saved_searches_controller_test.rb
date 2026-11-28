@@ -301,7 +301,7 @@ class SavedSearchesControllerTest < ActionDispatch::IntegrationTest
     # notification counter below -- same pattern as books/lists_controller_test.rb.
     ActiveRecord::Base.connection.clear_query_cache
     stub_advanced(ids: ids, total: 2)
-    assert_queries_count(9) { get saved_search_path(@public_search) }
+    assert_queries_count(10) { get saved_search_path(@public_search) }
   end
 
   # The owner-only branch in show.html.erb. A public search is the case that

@@ -24,6 +24,20 @@ module Services
 
       TRUSTED_ISBN_SOURCES = %w[open_library worldcat goodreads].freeze
 
+      # The only failures that will repeat on every run for this book: it cannot
+      # be searched at all until someone edits it. Every other failure (Amazon,
+      # the AI call, the buy-link sync, an unexpected error) may clear on retry.
+      TITLE_REQUIRED = "Book title required"
+      AUTHORS_REQUIRED = "Book must have at least one author"
+      PERMANENT_ERRORS = [TITLE_REQUIRED, AUTHORS_REQUIRED].freeze
+
+      # First key of the two-key Postgres advisory lock that serialises
+      # enrichment of one book, keyed (LOCK_NAMESPACE, book id). A literal
+      # integer, not a hash, so it cannot collide with the app's other locks:
+      # EnrichmentQueue::Apply uses hashtext(...) as its first key, and every
+      # other advisory lock in the app uses the one-key form.
+      LOCK_NAMESPACE = 1_866_190_341
+
       def self.call(book:)
         new(book).call
       end
@@ -33,13 +47,78 @@ module Services
         @persisted = []
       end
 
+      # One enrichment per book at a time. Two runs would each pick a buy
+      # edition from a half-written set and the slower writer would win. The
+      # lock is session-level (the run makes HTTP calls and must not sit in one
+      # transaction) and Postgres frees it if the worker dies. A run that finds
+      # the book locked does nothing and says so; its caller retries later.
+      #
+      # Every successful run, including the early "No products found" and "No
+      # matching products found" returns, then syncs the book's buy links with
+      # the editions this run refreshed. A failed run does not.
+      def call
+        ::Books::Book.with_connection do |connection|
+          # Set before the acquire: if that raises after the server granted the
+          # lock, the ensure must still release it. Only a plain false skips it.
+          release = true
+          begin
+            return locked_result unless (release = acquire_lock(connection))
+
+            result = super
+            result[:success] ? sync_buy_links(result) : result
+          ensure
+            release_lock(connection) if release
+          end
+        end
+      end
+
       private
 
       alias_method :book, :record
 
+      def locked_result
+        {success: false, locked: true, error: "Book #{book.id} is already being enriched"}
+      end
+
+      def sync_buy_links(result)
+        sync = ::Services::Books::BuyLinks::Sync.call(
+          book: book, fresh_edition_ids: @persisted.map { |entry| entry[:edition].id }
+        )
+        return result if sync.success?
+
+        failure("Buy link sync failed: #{Array(sync.errors).join(", ")}")
+      end
+
+      # The only place that takes the lock (tests stub it). Uncached: inside the
+      # Rails executor select_value is answered from the query cache, so a
+      # repeated lock or unlock would never reach the server.
+      def acquire_lock(connection) = lock_query(connection, "pg_try_advisory_lock")
+
+      # Never raises: it runs in an ensure and must not mask the run's own error.
+      def release_lock(connection)
+        return if lock_query(connection, "pg_advisory_unlock")
+
+        Rails.logger.warn "Books::AmazonProductService #{book.id}: advisory lock was already lost"
+      rescue => e
+        Rails.logger.warn "Books::AmazonProductService #{book.id}: releasing the advisory lock failed: #{e.class}: #{e.message}"
+        # The lock may still sit on this pooled session, where it would lock the
+        # book out of every later run. Dropping the session makes Postgres free it.
+        begin
+          connection.disconnect!
+        rescue
+          nil
+        end
+      end
+
+      def lock_query(connection, function)
+        connection.uncached do
+          connection.select_value("SELECT #{function}($1::integer, $2::integer)", "Books::AmazonProductService lock", [LOCK_NAMESPACE, book.id])
+        end
+      end
+
       def validation_errors
-        return ["Book title required"] if book.title.blank?
-        return ["Book must have at least one author"] if book.authors.empty?
+        return [TITLE_REQUIRED] if book.title.blank?
+        return [AUTHORS_REQUIRED] if book.authors.empty?
         []
       end
 
@@ -103,7 +182,6 @@ module Services
 
       def after_persist(_validated_results, _search_results)
         attach_book_cover
-        attach_book_affiliate_link
       end
 
       # The cover comes from the best-selling physical edition THAT HAS ONE.
@@ -114,23 +192,6 @@ module Services
         return if entry.nil?
 
         attach_primary_image(parent: book, image_url: image_url_for(entry[:product]))
-      end
-
-      # Legacy's set_primary_amazon_url: the book-level affiliate link points at
-      # the best-selling physical edition, image or not.
-      def attach_book_affiliate_link
-        return if book.external_links.exists?(source: :amazon)
-
-        entry = best_physical
-        return if entry.nil?
-
-        upsert_external_link(parent: book, product: entry[:product])
-      rescue => e
-        # The editions and their links are already persisted; a bad book-level link
-        # must not turn a successful run into a failure and 25 retries of it.
-        @errors << "Failed to create book-level Amazon link: #{e.message}"
-        Rails.logger.error "Book-level link error for book #{book.id}: #{e.message}"
-        nil
       end
 
       def best_physical

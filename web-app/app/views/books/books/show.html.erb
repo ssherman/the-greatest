@@ -36,6 +36,8 @@
           <div class="badge badge-primary">First published <%= @book.first_published_year %></div>
         </div>
       <% end %>
+      <%# Plain links, not a form: this page is edge-cached. %>
+      <%= render BuyLinks::BoxComponent.new(purchasable: @book) %>
     </div>
   </div>
 

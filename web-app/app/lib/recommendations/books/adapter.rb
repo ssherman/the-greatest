@@ -104,7 +104,7 @@ module Recommendations
       def load_items(item_ids)
         ::Books::Book.where(id: item_ids)
           .includes(book_authors: :author)
-          .includes(primary_image: {file_attachment: :blob})
+          .includes(:buy_links, primary_image: {file_attachment: :blob})
           .index_by(&:id)
       end
 

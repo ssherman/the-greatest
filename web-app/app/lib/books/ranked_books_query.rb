@@ -23,7 +23,7 @@ module Books
       relation = with_year_bounds(relation, year_start, year_end)
 
       relation
-        .includes(item: [{book_authors: :author}, {primary_image: {file_attachment: :blob}}])
+        .includes(item: [:buy_links, {book_authors: :author}, {primary_image: {file_attachment: :blob}}])
         .order(:rank)
     end
 

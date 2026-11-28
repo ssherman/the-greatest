@@ -169,7 +169,7 @@ module Books
     def ranked_items_for(ids)
       ::RankedItem
         .where(ranking_configuration_id: @ranking_configuration.id, item_type: "Books::Book", item_id: ids)
-        .includes(item: [{book_authors: :author}, {primary_image: {file_attachment: :blob}}])
+        .includes(item: [:buy_links, {book_authors: :author}, {primary_image: {file_attachment: :blob}}])
         .order(:rank)
     end
   end

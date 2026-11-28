@@ -1,0 +1,10 @@
+<div class="card-body pt-0 gap-2" data-testid="buy-links-box">
+  <h2 class="text-sm font-semibold">Buy this book</h2>
+  <% links.each do |link| %>
+    <%= link_to link.url, **link_attributes, "aria-label": link_label(link), class: "btn btn-sm btn-outline w-full" do %>
+      <%= link.display_name %>
+      <%= helpers.icon "external-link", library: "lucide", class: "size-4", aria_hidden: "true" %>
+    <% end %>
+  <% end %>
+  <p class="text-xs text-base-content/70">We may earn a commission.</p>
+</div>

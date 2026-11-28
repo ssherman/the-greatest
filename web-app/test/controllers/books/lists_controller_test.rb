@@ -184,7 +184,7 @@ module Books
       assert_response :success
 
       ActiveRecord::Base.connection.clear_query_cache
-      assert_queries_count(12) { get "/lists/#{@list.id}" }
+      assert_queries_count(13) { get "/lists/#{@list.id}" }
     end
 
     test "legacy sorted-by weight redirects to the canonical index" do

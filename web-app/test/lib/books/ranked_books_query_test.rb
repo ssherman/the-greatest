@@ -46,7 +46,7 @@ module Books
 
       relation = Books::RankedBooksQuery.call(ranking_configuration: @rc)
 
-      assert_queries_count(7) do
+      assert_queries_count(8) do
         relation.to_a.each do |ri|
           ri.item.book_authors.map { |ba| ba.author.name }
           ri.item.primary_image&.file&.attached?

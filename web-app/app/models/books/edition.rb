@@ -42,6 +42,7 @@ class Books::Edition < ApplicationRecord
   has_many :images, as: :parent, dependent: :destroy
   has_one :primary_image, -> { where(primary: true) }, as: :parent, class_name: "Image"
   has_many :external_links, as: :parent, dependent: :destroy
+  has_many :buy_links, as: :variantable, dependent: :nullify
   has_many :ai_chats, as: :parent, dependent: :destroy
 
   validates :book, presence: true

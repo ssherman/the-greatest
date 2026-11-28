@@ -16,7 +16,7 @@ class Books::ListsController < PublicListsController
 
     @pagy, @list_items = pagy_path(
       @list.list_items
-        .includes(listable: [{book_authors: :author}, {primary_image: {file_attachment: :blob}}])
+        .includes(listable: [:buy_links, {book_authors: :author}, {primary_image: {file_attachment: :blob}}])
         .order(Arel.sql("list_items.position ASC NULLS LAST, list_items.id ASC")),
       limit: 100
     )

@@ -83,6 +83,13 @@ class FooterComponent < ViewComponent::Base
       ["Deletion Policy", helpers.deletion_policy_path]]
   end
 
+  AFFILIATE_DISCLOSURE = "We earn a commission when you buy through links on this site. " \
+    "As an Amazon Associate we earn from qualifying purchases. " \
+    "Bookshop.org purchases support independent bookstores."
+
+  # Only the books site carries buy links.
+  def affiliate_disclosure? = domain == :books
+
   def social_links = (domain == :books) ? SOCIAL_LINKS : []
 
   # Brand marks, inlined. The vendored rails_icons set is lucide, which has no

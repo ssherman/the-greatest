@@ -80,3 +80,13 @@ book_submissions_requeue_stuck:
   class: Books::RequeueStuckBookSubmissionsJob
   cron: "*/10 * * * *"
   description: "Queue again the book submissions a lost job left queued or looking up for over 30 minutes"
+
+books_amazon_refresh_scheduler:
+  class: Books::AmazonRefreshSchedulerJob
+  cron: "* * * * *"
+  description: "Top up the amazon_refresh queue with books whose Amazon data is due, ranked books first (does nothing unless BOOKS_AMAZON_REFRESH_ENABLED is set)"
+
+books_bookshop_check_scheduler:
+  class: Books::BookshopCheckSchedulerJob
+  cron: "* * * * *"
+  description: "Top up the bookshop_check queue with books whose Bookshop.org link is due a stock check, ranked books first (does nothing unless BOOKS_BOOKSHOP_CHECKS_ENABLED is set)"

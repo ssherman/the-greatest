@@ -29,6 +29,8 @@ class Admin::Books::BooksController < Admin::Books::BaseController
   end
 
   def show
+    # The buy links card lists every row with its edition: load them once.
+    ActiveRecord::Associations::Preloader.new(records: [@book], associations: {buy_links: :variantable}).call
   end
 
   def new

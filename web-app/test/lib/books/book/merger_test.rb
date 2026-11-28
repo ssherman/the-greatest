@@ -27,6 +27,80 @@ module Books
         assert_equal 0, ::Books::EditionCandidate.where(book_id: @source.id).count
       end
 
+      test "buy links: stores the target lacks move over, the target's own rows stay" do
+        BuyLink.create!(purchasable: @source, store: :amazon, code: "SRC", status: :available)
+        source_shop = BuyLink.create!(purchasable: @source, store: :bookshop_org, code: "9780000000002", status: :available)
+        target_amazon = BuyLink.create!(purchasable: @target, store: :amazon, code: "TGT", status: :available)
+
+        result = ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert result.success?, "Merger failed: #{result.errors.inspect}"
+        links = BuyLink.where(purchasable_type: "Books::Book", purchasable_id: @target.id)
+        assert_equal 2, links.count
+        assert_equal target_amazon.id, links.find_by(store: :amazon).id
+        assert_equal source_shop.id, links.find_by(store: :bookshop_org).id
+        assert_equal 0, BuyLink.where(purchasable_type: "Books::Book", purchasable_id: @source.id).count
+      end
+
+      test "buy links: the source's legacy code is carried onto a target row that has none" do
+        BuyLink.create!(purchasable: @source, store: :bookshop_org, code: "9780000000002", legacy_code: "9780000000002", status: :unchecked)
+        target_shop = BuyLink.create!(purchasable: @target, store: :bookshop_org, code: "9781111111111", status: :available)
+
+        merger = ::Books::Book::Merger.new(source: @source, target: @target)
+        result = merger.call
+
+        assert result.success?, "Merger failed: #{result.errors.inspect}"
+        target_shop.reload
+        assert_equal "9780000000002", target_shop.legacy_code
+        assert_equal "9781111111111", target_shop.code
+        assert_equal 1, merger.stats[:buy_links_dropped]
+      end
+
+      test "buy links: a codeless unchecked target row also takes the source's code" do
+        BuyLink.create!(purchasable: @source, store: :bookshop_org, code: "9780000000002", legacy_code: "9780000000002", status: :unchecked)
+        target_shop = BuyLink.create!(purchasable: @target, store: :bookshop_org, status: :unchecked, checked_at: Time.current)
+
+        result = ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert result.success?, "Merger failed: #{result.errors.inspect}"
+        target_shop.reload
+        assert_equal ["9780000000002", "9780000000002"], [target_shop.code, target_shop.legacy_code]
+        assert_nil target_shop.checked_at
+      end
+
+      test "buy links: a pinned target row keeps its code when the legacy code is carried" do
+        BuyLink.create!(purchasable: @source, store: :bookshop_org, code: "9780000000002", legacy_code: "9780000000002", status: :unchecked)
+        target_shop = BuyLink.create!(purchasable: @target, store: :bookshop_org, status: :unchecked, pinned_code: "9780306406157")
+
+        ::Books::Book::Merger.call(source: @source, target: @target)
+
+        target_shop.reload
+        assert_equal "9780000000002", target_shop.legacy_code
+        assert_nil target_shop.code
+      end
+
+      test "buy links: the target gets an Amazon pick from the source's moved edition" do
+        edition = @source.editions.create!(
+          title: "Moved", book_binding: :hardcover, popularity: 1, language: languages(:english), metadata: {}
+        )
+        edition.identifiers.create!(identifier_type: :books_edition_asin, value: "B00MERGE1")
+
+        result = ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert result.success?, "Merger failed: #{result.errors.inspect}"
+        amazon = @target.buy_links.reload.find_by(store: :amazon)
+        assert_equal "B00MERGE1", amazon.code
+        assert amazon.available?
+      end
+
+      test "buy links: a failing Sync never fails the merge" do
+        ::Services::Books::BuyLinks::Sync.stubs(:call).raises(StandardError, "boom")
+
+        result = ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert result.success?
+      end
+
       test "merges successfully and returns the target book" do
         result = ::Books::Book::Merger.call(source: @source, target: @target)
 

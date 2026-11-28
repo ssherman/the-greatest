@@ -121,6 +121,13 @@
 
   <div class="card bg-base-100 shadow">
     <div class="card-body">
+      <h2 class="card-title text-base">Buy links</h2>
+      <%= render "admin/books/books/buy_links", book: @book %>
+    </div>
+  </div>
+
+  <div class="card bg-base-100 shadow">
+    <div class="card-body">
       <div class="flex items-center justify-between">
         <h2 class="card-title text-base">Authors <span class="badge badge-ghost"><%= @book.book_authors.count %></span></h2>
         <% if current_user_can_write? %>

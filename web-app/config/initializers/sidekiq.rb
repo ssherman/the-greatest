@@ -40,6 +40,19 @@ Sidekiq.configure_server do |config|
     cap.queues = %w[evidence]
   end
 
+  # Bookshop.org stock checks, one at a time: holds at most one of the page fetcher's two browsers.
+  config.capsule("bookshop_check") do |cap|
+    cap.concurrency = 1
+    cap.queues = %w[bookshop_check]
+  end
+
+  # Amazon refresh of already-enriched books, one at a time, paced by its own limiter
+  # so the import jobs keep the rest of the Creators API quota.
+  config.capsule("amazon_refresh") do |cap|
+    cap.concurrency = 1
+    cap.queues = %w[amazon_refresh]
+  end
+
   # Load cron jobs
   schedule_file = "config/schedule.yml"
 

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_27_150532) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_28_194306) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -731,6 +731,25 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_27_150532) do
     t.index ["run_id"], name: "index_books_verifications_on_run_id"
     t.index ["stage"], name: "index_books_verifications_on_stage"
     t.index ["work_outcome"], name: "index_books_verifications_on_work_outcome"
+  end
+
+  create_table "buy_links", force: :cascade do |t|
+    t.string "purchasable_type", null: false
+    t.bigint "purchasable_id", null: false
+    t.integer "store", null: false
+    t.string "code"
+    t.integer "status", default: 0, null: false
+    t.datetime "checked_at"
+    t.string "legacy_code"
+    t.string "pinned_code"
+    t.boolean "hidden", default: false, null: false
+    t.string "variantable_type"
+    t.bigint "variantable_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["purchasable_type", "purchasable_id", "store"], name: "index_buy_links_on_purchasable_and_store", unique: true
+    t.index ["store", "status", "checked_at"], name: "index_buy_links_on_store_and_status_and_checked_at"
+    t.index ["variantable_type", "variantable_id"], name: "index_buy_links_on_variantable_type_and_variantable_id"
   end
 
   create_table "categories", force: :cascade do |t|

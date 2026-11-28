@@ -159,18 +159,18 @@ module Services
         assert_equal 1, @book.reload.images.where(primary: true).count
       end
 
-      test "creates the book level affiliate link from the physical edition" do
+      test "creates no book level amazon ExternalLink, only a BuyLink" do
         ::Services::Amazon::Client.stubs(:search_items).returns([amazon_product])
         stub_ai_match
         stub_image
 
         AmazonProductService.call(book: @book)
 
-        assert_equal "https://amazon.com/dp/1400079985",
-          @book.external_links.find_by(source: :amazon)&.url
+        assert_nil @book.external_links.find_by(source: :amazon)
+        assert_equal "1400079985", @book.buy_links.find_by(store: :amazon).code
       end
 
-      test "does not build a book level link from an audiobook only match" do
+      test "an audiobook only match leaves the amazon buy link unavailable" do
         audiobook = amazon_product.deep_merge(
           "itemInfo" => {"classifications" => {"binding" => {"displayValue" => "Audible Audiobook"}}}
         )
@@ -181,6 +181,7 @@ module Services
         AmazonProductService.call(book: @book)
 
         assert_nil @book.external_links.find_by(source: :amazon)
+        assert @book.buy_links.find_by(store: :amazon).unavailable?
       end
 
       test "surfaces AI failures" do
@@ -251,20 +252,12 @@ module Services
         assert_match(/2 products, 1 links created/, result[:data])
       end
 
-      # upsert_external_link alone dedups by URL, so a byte-identical re-run
-      # would look idempotent even with the guard deleted. The guard actually
-      # earns its keep when a LATER run's best-selling physical edition is a
-      # different product: without it, attach_book_affiliate_link would point
-      # the book at the new product's URL and add a second amazon link
-      # instead of leaving the first one alone.
-      test "leaves an existing book level amazon link alone on a re-run" do
+      test "a re-run with a better ranked edition re-points the amazon buy link and adds no book level ExternalLink" do
         ::Services::Amazon::Client.stubs(:search_items).returns([amazon_product])
         stub_ai_match
         stub_image
         AmazonProductService.call(book: @book)
-        original = @book.external_links.find_by(source: :amazon)
-        assert original
-        assert_equal "https://amazon.com/dp/1400079985", original.url
+        assert_equal "1400079985", @book.buy_links.find_by(store: :amazon).code
 
         better_ranked = amazon_product.deep_merge(
           "asin" => "0140449175",
@@ -274,32 +267,95 @@ module Services
         ::Services::Amazon::Client.stubs(:search_items).returns([amazon_product, better_ranked])
         stub_ai_match_for(%w[1400079985 0140449175])
 
-        assert_no_difference -> { @book.external_links.where(source: :amazon).count } do
+        assert_no_difference -> { @book.buy_links.count } do
           AmazonProductService.call(book: @book)
         end
 
-        assert_equal original.id, @book.external_links.find_by(source: :amazon).id
-        assert_equal "https://amazon.com/dp/1400079985", @book.external_links.find_by(source: :amazon).url
+        assert_equal "0140449175", @book.buy_links.find_by(store: :amazon).code
+        assert_nil @book.external_links.find_by(source: :amazon)
       end
 
-      # Music's after_persist only attaches an image, which rescues internally.
-      # Books also creates a book-level link, which does not -- an editions-only
-      # success must not be turned into a failure (and 25 Sidekiq retries of
-      # already-persisted work) by a bad book-level link write.
-      test "a failing book-level affiliate link does not fail an otherwise successful run" do
+      test "syncs buy links with the ids of the editions persisted this run" do
         ::Services::Amazon::Client.stubs(:search_items).returns([amazon_product])
         stub_ai_match
         stub_image
 
-        AmazonProductService.any_instance.stubs(:upsert_external_link).returns(nil)
-        AmazonProductService.any_instance.stubs(:upsert_external_link)
-          .with(has_entries(parent: @book))
-          .raises(StandardError, "boom")
+        ::Services::Books::BuyLinks::Sync.expects(:call).with do |book:, fresh_edition_ids:|
+          edition = ::Books::Edition.joins(:identifiers).find_by(identifiers: {value: "1400079985"})
+          book == @book && fresh_edition_ids == [edition.id]
+        end.returns(sync_ok)
+
+        assert AmazonProductService.call(book: @book)[:success]
+      end
+
+      test "syncs buy links with no fresh editions when no products are found" do
+        ::Services::Amazon::Client.stubs(:search_items).returns([])
+
+        ::Services::Books::BuyLinks::Sync.expects(:call).with(book: @book, fresh_edition_ids: []).returns(sync_ok)
 
         result = AmazonProductService.call(book: @book)
 
         assert result[:success]
-        assert_match(/Failed to create book-level Amazon link: boom/, result[:errors].join(" "))
+        assert_equal "No products found", result[:data]
+      end
+
+      test "syncs buy links when no product matches" do
+        ::Services::Amazon::Client.stubs(:search_items).returns([amazon_product])
+        stub_ai_match_for([])
+
+        ::Services::Books::BuyLinks::Sync.expects(:call).with(book: @book, fresh_edition_ids: []).returns(sync_ok)
+
+        assert AmazonProductService.call(book: @book)[:success]
+      end
+
+      test "does not sync buy links after an Amazon API failure" do
+        ::Services::Amazon::Client.stubs(:search_items).raises(::Services::Amazon::Client::Error, "down")
+
+        ::Services::Books::BuyLinks::Sync.expects(:call).never
+
+        refute AmazonProductService.call(book: @book)[:success]
+      end
+
+      test "a failing buy link sync fails the run" do
+        ::Services::Amazon::Client.stubs(:search_items).returns([])
+        ::Services::Books::BuyLinks::Sync.stubs(:call).returns(
+          ::Services::Books::BuyLinks::Sync::Result.new(success?: false, data: nil, errors: ["boom"])
+        )
+
+        result = AmazonProductService.call(book: @book)
+
+        refute result[:success]
+        assert_match(/Buy link sync failed: boom/, result[:error])
+      end
+
+      test "returns a locked result and does nothing when another process holds the book's lock" do
+        AmazonProductService.any_instance.stubs(:acquire_lock).returns(false)
+        ::Services::Amazon::Client.expects(:search_items).never
+        ::Services::Books::BuyLinks::Sync.expects(:call).never
+
+        result = AmazonProductService.call(book: @book)
+
+        assert_equal({success: false, locked: true, error: "Book #{@book.id} is already being enriched"}, result)
+      end
+
+      test "releases the lock after a run, even one that fails" do
+        ::Services::Amazon::Client.stubs(:search_items).raises(::Services::Amazon::Client::Error, "down")
+        AmazonProductService.any_instance.stubs(:acquire_lock).returns(true)
+        AmazonProductService.any_instance.expects(:release_lock).once
+
+        AmazonProductService.call(book: @book)
+      end
+
+      test "the advisory lock is taken on the book's key and release frees it" do
+        service = AmazonProductService.new(@book)
+        connection = ::Books::Book.lease_connection
+        held = "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND classid = #{AmazonProductService::LOCK_NAMESPACE} AND objid = #{@book.id} AND pid = pg_backend_pid()"
+
+        assert service.send(:acquire_lock, connection)
+        assert_equal 1, connection.uncached { connection.select_value(held) }
+
+        service.send(:release_lock, connection)
+        assert_equal 0, connection.uncached { connection.select_value(held) }
       end
 
       test "an AI-accepted box set writes no edition, link or cover" do
@@ -427,6 +483,10 @@ module Services
         end
         ai_result = stub(success?: true, data: {matching_results: matching_results})
         ::Services::Ai::Tasks::Books::AmazonBookMatchTask.any_instance.stubs(:call).returns(ai_result)
+      end
+
+      def sync_ok
+        ::Services::Books::BuyLinks::Sync::Result.new(success?: true, data: {amazon: nil, bookshop: nil}, errors: [])
       end
 
       def stub_image

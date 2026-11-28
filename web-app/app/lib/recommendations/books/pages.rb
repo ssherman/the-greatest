@@ -110,7 +110,7 @@ module Recommendations
 
         ::Books::Book.where(id: ids)
           .includes(book_authors: :author)
-          .includes(primary_image: {file_attachment: :blob})
+          .includes(:buy_links, primary_image: {file_attachment: :blob})
           .index_by(&:id)
       end
     end

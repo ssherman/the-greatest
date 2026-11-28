@@ -15,7 +15,7 @@ class Books::RankingArchivesController < ApplicationController
   PER_PAGE = 100
 
   # Same preload Books::RankedBooksQuery uses for the live ranking's cards.
-  ENTRY_PRELOAD = [{book_authors: :author}, {primary_image: {file_attachment: :blob}}].freeze
+  ENTRY_PRELOAD = [:buy_links, {book_authors: :author}, {primary_image: {file_attachment: :blob}}].freeze
 
   def index
     # summaries leaves out the three big arrays; the list needs none of them.

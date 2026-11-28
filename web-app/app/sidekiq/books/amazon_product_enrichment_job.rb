@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+# Workflows::Books::Steps::Amazon is a deliberate copy of this job's body. This
+# job is still live (the books:amazon_enrich* rake tasks call it), so the two
+# must be kept in step: a change to how either handles the service's result
+# (the locked result, the amazon_enriched_at stamp, failure) goes in both.
 class Books::AmazonProductEnrichmentJob
   include Sidekiq::Job
 
@@ -11,6 +15,11 @@ class Books::AmazonProductEnrichmentJob
     Rails.logger.info "Starting Amazon product enrichment for book: #{book.title}"
 
     result = ::Services::Books::AmazonProductService.call(book: book)
+
+    # Another process holds this book's enrichment lock. Raise so Sidekiq retries
+    # it later, and leave amazon_enriched_at alone: nothing was enriched, so the
+    # sweep must still count this book as not covered.
+    raise StandardError, "Amazon enrichment locked: #{result[:error]}" if result[:locked]
 
     # Stamped before the raise on purpose. Sidekiq owns retries; this column owns
     # sweep coverage. Stamping only on success would make a permanently

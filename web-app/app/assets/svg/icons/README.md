@@ -18,6 +18,7 @@ Only icons actually referenced in the codebase live here. Currently:
 | `book-open` | `Books::UserList.list_type_icons[:reading]` |
 | `check` | `Games::UserList.list_type_icons[:played]` |
 | `download` | `CsvExports::DownloadButtonComponent` button |
+| `external-link` | `BuyLinks::BoxComponent` store buttons |
 | `eye` | `Movies::UserList.list_type_icons[:watched]` |
 | `arrow-down-to-line` | `UserLists::Edit::RowComponent` ⋯ menu |
 | `arrow-up-to-line` | `UserLists::Edit::RowComponent` ⋯ menu |
