@@ -85,6 +85,18 @@ module Books
       assert_operator queries.size, :<=, 3, queries.join("\n")
     end
 
+    test "asin_for prefers the metadata ASIN, else the lowest-id identifier" do
+      edition = make_edition(rank: 1, asin: false)
+      edition.identifiers.create!(identifier_type: :books_edition_asin, value: "B0OLDASIN")
+      edition.identifiers.create!(identifier_type: :books_edition_asin, value: "B0NEWASIN")
+
+      edition.update!(metadata: edition.metadata.deep_merge("amazon" => {"asin" => "B0NEWASIN"}))
+      assert_equal "B0NEWASIN", Books::BuyEditionQuery.asin_for(Books::Edition.find(edition.id))
+
+      edition.update!(metadata: edition.metadata.deep_merge("amazon" => {"asin" => nil}))
+      assert_equal "B0OLDASIN", Books::BuyEditionQuery.asin_for(Books::Edition.find(edition.id))
+    end
+
     test "new_listing? and asin_for read the edition" do
       edition = make_edition(rank: 1)
       used = make_edition(rank: 2, new_listing: false)

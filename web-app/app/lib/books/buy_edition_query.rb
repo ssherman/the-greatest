@@ -31,9 +31,14 @@ module Books
       Array(listings).any? { |listing| listing.dig("condition", "value") == "New" }
     end
 
-    # Uses the loaded association so a preloaded edition costs no query.
+    # An edition can hold several ASINs (an Amazon reissue adds one). Prefer the
+    # ASIN of the product last written to metadata["amazon"], else the lowest id,
+    # so the answer is deterministic. Uses the loaded association: no query.
     def self.asin_for(edition)
-      edition.identifiers.find { |identifier| identifier.identifier_type == ASIN_TYPE }&.value
+      asins = edition.identifiers.select { |identifier| identifier.identifier_type == ASIN_TYPE }
+      current = edition.metadata.dig("amazon", "asin")
+      match = asins.find { |identifier| identifier.value == current } if current.present?
+      (match || asins.min_by(&:id))&.value
     end
 
     private
