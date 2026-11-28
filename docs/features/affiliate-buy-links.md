@@ -167,8 +167,12 @@ On the admin book page (`app/views/admin/books/books/_buy_links.html.erb`,
   invalid code is refused with a message, and the model validates the same on save. A pin sets the row
   `available` and sets `variantable` to the book's edition that carries that code (or none), so a card
   never shows another edition beside the pin. A pinned row is exempt from every job.
-- **Clear the pin** (empty field). A cleared Bookshop.org row gets `checked_at` nil so the scheduler
-  re-checks it in ranked order.
+- **Clear the pin** (empty field). The row's status resets to `unchecked`, so a codeless row never reads
+  "Available". A cleared Bookshop.org row gets `checked_at` nil so the scheduler re-checks it in ranked
+  order. A cleared Amazon row runs `Sync`, which re-picks its code and edition from the book's editions.
+- **Amazon pin or clear aligns Bookshop.org.** Setting or clearing an Amazon pin sets the Bookshop.org
+  row's `checked_at` to nil (it follows the Amazon edition), unless that row is pinned or hidden.
+  Unhiding the Amazon row also runs `Sync`.
 - **Hide** removes the link from every page without deleting the row; no job touches a hidden row.
 
 ## Rendering
