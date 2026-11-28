@@ -56,7 +56,7 @@ module Services
         end
 
         test "an existing checked row keeps its code, pin and hide and gains legacy_code" do
-          @book.buy_links.create!(store: :bookshop_org, code: "9781111111111", pinned_code: "9782222222222",
+          @book.buy_links.create!(store: :bookshop_org, code: "9781111111111", pinned_code: "9780385474542",
             hidden: true, status: :available, checked_at: 1.day.ago)
 
           result = import([LegacyRow.new(@book.id, url("9780385474542"))])
@@ -65,7 +65,7 @@ module Services
           link = row(@book)
           assert_equal "9780385474542", link.legacy_code
           assert_equal "9781111111111", link.code
-          assert_equal "9782222222222", link.pinned_code
+          assert_equal "9780385474542", link.pinned_code
           assert link.hidden?
           assert link.available?
           assert_not_nil link.checked_at
@@ -89,7 +89,7 @@ module Services
 
         test "hidden and pinned rows with blank code gain only legacy_code" do
           @book.buy_links.create!(store: :bookshop_org, code: nil, hidden: true)
-          @other.buy_links.create!(store: :bookshop_org, code: nil, pinned_code: "9782222222222")
+          @other.buy_links.create!(store: :bookshop_org, code: nil, pinned_code: "9780385474542")
 
           import([
             LegacyRow.new(@book.id, url("9780385474542")),

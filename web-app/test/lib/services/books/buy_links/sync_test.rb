@@ -79,9 +79,9 @@ module Services
 
         test "a pinned or hidden amazon row is never rewritten" do
           make_edition
-          pinned = @book.buy_links.create!(store: :amazon, code: "KEEP", pinned_code: "PIN", status: :unavailable)
+          pinned = @book.buy_links.create!(store: :amazon, code: "KEEP", pinned_code: "B0PINNED01", status: :unavailable)
           sync
-          assert_equal ["KEEP", "PIN", "unavailable", nil], row(:amazon).then { |r| [r.code, r.pinned_code, r.status, r.checked_at] }
+          assert_equal ["KEEP", "B0PINNED01", "unavailable", nil], row(:amazon).then { |r| [r.code, r.pinned_code, r.status, r.checked_at] }
 
           pinned.destroy!
           @book.buy_links.create!(store: :amazon, code: "KEEP", hidden: true, status: :unavailable)
