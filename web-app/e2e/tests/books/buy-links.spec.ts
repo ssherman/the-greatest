@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-const AMAZON_HREF = /^https:\/\/www\.amazon\.com\/dp\/[A-Z0-9]+\?tag=/;
+const AMAZON_HREF = /^https:\/\/www\.amazon\.com\/dp\/[A-Z0-9]+\?tag=[^&]+/;
 const DISCLOSURE = 'As an Amazon Associate we earn from qualifying purchases.';
 
 test.describe('Buy links', () => {

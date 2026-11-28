@@ -395,12 +395,13 @@ In order. Each step says whether it is safe now or what it waits for.
     book again after 90 days. Setting it back to unset stops it, and re-enabling is safe.
 28. **Buy links: turn on the Amazon refresh, then check the pages.** Waits for step 26. Set
     `BOOKS_AMAZON_FIRST_PASS_CUTOFF` to the deploy time in ISO 8601 (for example `2026-12-01T09:00:00Z`;
-    a malformed value stops the app booting) and `BOOKS_AMAZON_REFRESH_ENABLED=1` in the SOPS file, and
-    merge. The cutoff makes every book enriched before the deploy due, ranked books first, at about 20 a
+    a malformed value is logged as an error and ignored, so check the worker log) and `BOOKS_AMAZON_REFRESH_ENABLED=1` in the SOPS file, and
+    merge. The cutoff makes every book enriched before the deploy due, ranked books first, at about 10 a
     minute and within `AMAZON_REQUESTS_PER_SECOND` (default 1) shared with music and games. Safe to
     re-run: a book refreshed in the last day is skipped. Before the hostname switch, open a ranked book
-    page and confirm the box shows both the Bookshop.org and Amazon buttons, and a book card shows the
-    "Buy:" line.
+    page and confirm the box shows both the Bookshop.org and Amazon buttons, that the Amazon href carries
+    the partner tag (a non-empty `tag=` value: `https://www.amazon.com/dp/<ASIN>?tag=<tag>`; an empty or
+    missing tag earns nothing), and that a book card shows the "Buy:" line.
 
 ## 5. Cutover, hostname switch, after launch
 

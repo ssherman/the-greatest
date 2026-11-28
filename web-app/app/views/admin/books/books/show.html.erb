@@ -129,7 +129,7 @@
   <div class="card bg-base-100 shadow">
     <div class="card-body">
       <div class="flex items-center justify-between">
-        <h2 class="card-title text-base">Authors<span class="badge badge-ghost"><%= @book.book_authors.count %></span></h2>
+        <h2 class="card-title text-base">Authors <span class="badge badge-ghost"><%= @book.book_authors.count %></span></h2>
         <% if current_user_can_write? %>
           <button class="btn btn-sm btn-primary" onclick="add_book_author_modal.showModal()">+ Add</button>
         <% end %>
