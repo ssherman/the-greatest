@@ -71,6 +71,16 @@ module Services
         assert_equal ["B001", "B002"], items.map { |i| i["asin"] }
       end
 
+      test "search_items and get_items each acquire the shared rate limit once" do
+        stub_vacuum(code: 200, payload: {"searchResult" => {"items" => []}, "itemsResult" => {"items" => []}})
+        RateLimit.expects(:acquire!).twice
+
+        with_env do
+          Client.search_items(keywords: "Kid A")
+          Client.get_items(item_ids: ["B001"])
+        end
+      end
+
       test "search_items returns an empty array when the response carries no items" do
         stub_vacuum(code: 200, payload: {"searchResult" => {}})
 

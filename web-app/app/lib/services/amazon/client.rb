@@ -27,6 +27,7 @@ module Services
       # nothing. Raises Error on any non-2xx response — never returns [] for a
       # failed call, because callers cannot tell the two apart.
       def search_items(**params)
+        RateLimit.acquire!
         parse_items(client.search_items(marketplace: MARKETPLACE, partner_tag: partner_tag, **params), "searchResult")
       end
 
@@ -40,6 +41,7 @@ module Services
       # "itemsResult" key is unverified until one real call confirms it
       # (docs/features/amazon-creators-api.md).
       def get_items(item_ids:, **params)
+        RateLimit.acquire!
         parse_items(client.get_items(marketplace: MARKETPLACE, partner_tag: partner_tag, item_ids: item_ids, **params), "itemsResult")
       end
 
