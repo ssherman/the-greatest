@@ -96,9 +96,29 @@ module Services
           assert_nil link.code
           assert link.unavailable?
           assert_not link.displayable?
+          assert_nil link.checked_at
 
           second = import(rows)
           assert_equal [0, 1], [second.data[:imported], second.data[:unchanged]]
+        end
+
+        test "an unchanged legacy code on an unavailable row keeps its checked_at" do
+          stamp = 1.day.ago.change(usec: 0)
+          @book.buy_links.create!(store: :bookshop_org, code: nil, legacy_code: "9780385474542", status: :unavailable, checked_at: stamp)
+
+          result = import([LegacyRow.new(@book.id, url("9780385474542"))])
+
+          assert_equal 1, result.data[:unchanged]
+          assert_equal stamp, row(@book).checked_at
+        end
+
+        test "a hidden unavailable row keeps its checked_at when the legacy code changes" do
+          stamp = 1.day.ago.change(usec: 0)
+          @book.buy_links.create!(store: :bookshop_org, code: nil, status: :unavailable, hidden: true, checked_at: stamp)
+
+          import([LegacyRow.new(@book.id, url("9780385474542"))])
+
+          assert_equal stamp, row(@book).checked_at
         end
 
         test "hidden and pinned rows with blank code gain only legacy_code" do

@@ -86,6 +86,10 @@ module Services
         end
 
         def apply_ean(row, ean)
+          # A new legacy code on an unavailable row is a candidate the last check never
+          # tried: make the row due again. It still does not render until a check finds
+          # it stocked.
+          row.checked_at = nil if row.unavailable? && row.legacy_code != ean && row.pinned_code.blank? && !row.hidden?
           row.legacy_code = ean
           # Only a row that has never been checked may take the legacy code as its
           # own. An unavailable row (code cleared by the stock check), a hidden row

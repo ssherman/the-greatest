@@ -153,7 +153,9 @@ lock is released in an `ensure`, and Postgres frees it if the worker dies.
   `Books::LegacyBookshopImportJob` on `low` (about 77,000 rows) and the counts go to the worker log
   ("Legacy Bookshop.org import applied: ..."). The import always stores the ISBN-13 in `legacy_code`.
   It fills `code` (status `unchecked`) only on a row that is `unchecked`, codeless, unpinned and
-  unhidden, so it never resurrects an `unavailable` row, a hidden one or a pinned one. That makes it
+  unhidden, so it never resurrects an `unavailable` row, a hidden one or a pinned one. A changed
+  `legacy_code` on an unpinned, unhidden `unavailable` row sets `checked_at` to nil so the check tries
+  the new candidate (the row still does not render until a check finds it stocked). That makes it
   safe to re-run after each legacy sync. An argument other than `dry_run` or `apply` aborts with a
   usage line.
 
