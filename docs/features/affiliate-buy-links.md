@@ -58,6 +58,13 @@ marks it `unavailable` when no edition qualifies. When the Amazon code changed (
 row is new) it sets the Bookshop.org row's `checked_at` to `nil` so the scheduled check looks again.
 It never clears a Bookshop.org `code` or `legacy_code`, and never touches a pinned or hidden row.
 
+**Merging books.** `Books::Book::Merger` keeps one row per store on the target: stores the target
+lacks move over, the source's other rows are dropped (counted in `stats[:buy_links_dropped]`). Before
+that, a source Bookshop.org `legacy_code` is copied onto the target's Bookshop.org row when that row
+has none; when the row is also codeless, `unchecked`, unpinned and unhidden it takes the legacy code as
+`code` too, with `checked_at` nil. After the merge commits, `Sync` runs for the target so the moved
+editions are considered. A failure there is logged, never raised.
+
 ## How Bookshop.org stock is decided
 
 `Services::Books::BuyLinks::BookshopCheck` asks the page fetcher (`docs/features/page-fetcher-service.md`)

@@ -247,11 +247,28 @@ module Books
       end
 
       # One row per (book, store): stores the target lacks move over, the rest
-      # are dropped with the source.
+      # are dropped with the source -- except that a source Bookshop.org row's
+      # legacy_code is carried onto the target's row when that row has none, and
+      # onto its code too when the row is still an unchecked, unpinned, unhidden
+      # blank (the legacy-code render rule then shows it). Sync runs after commit.
       def merge_buy_links
         have = target_book.buy_links.pluck(:store)
+        carry_legacy_bookshop_code
         @stats[:buy_links] = source_book.buy_links.where.not(store: have).update_all(purchasable_id: target_book.id)
-        source_book.buy_links.delete_all
+        @stats[:buy_links_dropped] = source_book.buy_links.delete_all
+      end
+
+      def carry_legacy_bookshop_code
+        source_row = source_book.buy_links.find_by(store: :bookshop_org)
+        target_row = target_book.buy_links.find_by(store: :bookshop_org)
+        return unless source_row&.legacy_code.present? && target_row && target_row.legacy_code.blank?
+
+        target_row.legacy_code = source_row.legacy_code
+        if target_row.code.blank? && target_row.unchecked? && target_row.pinned_code.blank? && !target_row.hidden?
+          target_row.code = source_row.legacy_code
+          target_row.checked_at = nil
+        end
+        target_row.save!
       end
 
       def merge_ai_chats
@@ -669,6 +686,7 @@ module Books
       def run_post_commit_steps
         run_existing_post_commit_steps
         purge_reading_goal_cached_pages
+        sync_buy_links
       rescue => error
         record_post_commit_error(error)
       end
@@ -683,6 +701,17 @@ module Books
         end
       rescue => error
         record_post_commit_error(error)
+      end
+
+      # The moved editions may now give the target an Amazon pick it lacked. A
+      # buy-link problem must never fail a merge, so this logs and carries on.
+      def sync_buy_links
+        result = ::Services::Books::BuyLinks::Sync.call(book: target_book)
+        return if result.success?
+
+        Rails.logger.error("Books::Book::Merger: buy link sync for book #{target_book.id} failed: #{result.errors.join(", ")}")
+      rescue => error
+        Rails.logger.error("Books::Book::Merger: buy link sync for book #{target_book.id} raised: #{error.class}: #{error.message}")
       end
 
       def record_post_commit_error(error)
