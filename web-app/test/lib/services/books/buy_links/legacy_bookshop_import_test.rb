@@ -71,6 +71,38 @@ module Services
           assert_not_nil link.checked_at
         end
 
+        test "an unavailable row with no code is not resurrected and settles to unchanged" do
+          @book.buy_links.create!(store: :bookshop_org, code: nil, status: :unavailable, checked_at: 1.day.ago)
+          rows = [LegacyRow.new(@book.id, url("9780385474542"))]
+
+          first = import(rows)
+          link = row(@book)
+          assert_equal 1, first.data[:imported]
+          assert_equal "9780385474542", link.legacy_code
+          assert_nil link.code
+          assert link.unavailable?
+          assert_not link.displayable?
+
+          second = import(rows)
+          assert_equal [0, 1], [second.data[:imported], second.data[:unchanged]]
+        end
+
+        test "hidden and pinned rows with blank code gain only legacy_code" do
+          @book.buy_links.create!(store: :bookshop_org, code: nil, hidden: true)
+          @other.buy_links.create!(store: :bookshop_org, code: nil, pinned_code: "9782222222222")
+
+          import([
+            LegacyRow.new(@book.id, url("9780385474542")),
+            LegacyRow.new(@other.id, url("9780385474542"))
+          ])
+
+          [@book, @other].each do |book|
+            link = row(book)
+            assert_equal "9780385474542", link.legacy_code
+            assert_nil link.code
+          end
+        end
+
         test "dry run writes nothing but counts" do
           result = import([LegacyRow.new(@book.id, url("9780385474542"))], dry_run: true)
 

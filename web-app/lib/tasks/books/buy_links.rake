@@ -8,10 +8,16 @@ namespace :books do
       else abort "usage: books:buy_links:import_legacy_bookshop[dry_run|apply]"
       end
 
-      result = Services::Books::BuyLinks::LegacyBookshopImport.call(dry_run: dry_run)
+      unless dry_run
+        Books::LegacyBookshopImportJob.perform_async
+        puts "queued Books::LegacyBookshopImportJob on the low queue. The counts are logged by the worker when it finishes."
+        next
+      end
+
+      result = Services::Books::BuyLinks::LegacyBookshopImport.call(dry_run: true)
       abort "import failed: #{result.errors.join("; ")}" unless result.success?
 
-      puts "#{dry_run ? "dry run (nothing written)" : "applied"}:"
+      puts "dry run (nothing written):"
       result.data.each { |key, count| puts "  #{key}: #{count}" }
     end
 

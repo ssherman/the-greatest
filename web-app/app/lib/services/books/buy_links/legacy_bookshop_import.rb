@@ -29,7 +29,10 @@ module Services
 
           each_slice do |slice|
             parsed = slice.map { |legacy| [legacy.id, ean_from(legacy.primary_bookshop_org_url)] }
-            existing = ::Books::Book.where(id: parsed.map(&:first)).pluck(:id).to_set
+            ids = parsed.map(&:first)
+            existing = ::Books::Book.where(id: ids).pluck(:id).to_set
+            rows = ::BuyLink.where(purchasable_type: "Books::Book", purchasable_id: ids, store: :bookshop_org)
+              .index_by(&:purchasable_id)
 
             parsed.each do |book_id, ean|
               if ean.nil?
@@ -37,7 +40,7 @@ module Services
               elsif !existing.include?(book_id)
                 counts[:skipped_missing_book] += 1
               else
-                counts[import_row(book_id, ean)] += 1
+                counts[import_row(rows[book_id], book_id, ean)] += 1
               end
             end
           end
@@ -51,7 +54,7 @@ module Services
 
         def each_slice(&block)
           if @scope.respond_to?(:in_batches)
-            @scope.in_batches(of: BATCH) { |batch| yield batch.to_a }
+            @scope.select(:id, :primary_bookshop_org_url).in_batches(of: BATCH) { |batch| yield batch.to_a }
           else
             @scope.each_slice(BATCH, &block)
           end
@@ -63,10 +66,13 @@ module Services
         end
 
         # Returns :imported or :unchanged.
-        def import_row(book_id, ean)
-          row = BuyLink.find_or_initialize_by(purchasable_type: "Books::Book", purchasable_id: book_id, store: :bookshop_org)
+        def import_row(row, book_id, ean)
+          row ||= ::BuyLink.new(purchasable_type: "Books::Book", purchasable_id: book_id, store: :bookshop_org)
           row.legacy_code = ean
-          if row.code.blank?
+          # Only a row that has never been checked may take the legacy code as its
+          # own. An unavailable row (code cleared by the stock check), a hidden row
+          # or a pinned row keeps its state; refilling would resurrect the link.
+          if row.code.blank? && row.unchecked? && row.pinned_code.blank? && !row.hidden?
             row.assign_attributes(code: ean, status: :unchecked, checked_at: nil)
           end
 
