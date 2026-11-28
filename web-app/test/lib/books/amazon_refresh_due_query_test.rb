@@ -10,7 +10,7 @@ module Books
       @ranked_first = books_books(:war_and_peace)
       @ranked_second = books_books(:crime_and_punishment)
       @unranked = books_books(:got)
-      ::Books::Book.update_all(amazon_enriched_at: @now)
+      ::Books::Book.update_all(amazon_enriched_at: @now, created_at: @now - 30.days)
       ::Books::Book.where(id: [@ranked_first, @ranked_second, @unranked].map(&:id)).update_all(amazon_enriched_at: nil)
       RankedItem.where(item_type: "Books::Book").delete_all
     end
@@ -29,6 +29,12 @@ module Books
       ids = query
       assert_equal ranked.id, ids.first
       assert_equal 3, ids.size
+    end
+
+    test "a book created within the last day is not due" do
+      rank!(@ranked_first, 1)
+      @ranked_first.update_column(:created_at, @now - 1.hour)
+      assert_not_includes query, @ranked_first.id
     end
 
     test "ranked books come back in rank order" do

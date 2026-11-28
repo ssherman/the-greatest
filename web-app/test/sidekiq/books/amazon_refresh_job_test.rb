@@ -43,12 +43,49 @@ class Books::AmazonRefreshJobTest < ActiveSupport::TestCase
     assert_not_nil @book.reload.amazon_enriched_at
   end
 
-  test "failure stamps amazon_enriched_at and raises" do
-    ::Services::Books::AmazonProductService.stubs(:call).returns({success: false, error: "API error"})
+  test "a non-transient failure stamps amazon_enriched_at and raises" do
+    ::Services::Books::AmazonProductService.stubs(:call).returns({success: false, error: "Book has no title"})
 
     assert_raises(StandardError) { @job.perform(@book.id) }
 
     assert_not_nil @book.reload.amazon_enriched_at
+  end
+
+  test "a transient failure raises without stamping" do
+    ::Services::Books::AmazonProductService.stubs(:call).returns({success: false, error: "Amazon API search failed: timeout"})
+
+    assert_raises(StandardError) { @job.perform(@book.id) }
+
+    assert_nil @book.reload.amazon_enriched_at
+  end
+
+  test "an AI validation failure raises without stamping" do
+    ::Services::Books::AmazonProductService.stubs(:call).returns({success: false, error: "AI validation failed: nope"})
+
+    assert_raises(StandardError) { @job.perform(@book.id) }
+
+    assert_nil @book.reload.amazon_enriched_at
+  end
+
+  test "a 429 writes the pause" do
+    ::Services::Books::AmazonProductService.stubs(:call)
+      .returns({success: false, error: "Amazon API search failed: Amazon responded 429"})
+    ::Books::AmazonRefreshPause.expects(:start!)
+
+    assert_raises(StandardError) { @job.perform(@book.id) }
+  end
+
+  test "reschedules itself without calling Amazon while paused" do
+    ::Books::AmazonRefreshPause.stubs(:remaining).returns(120.0)
+    ::Services::Books::AmazonProductService.expects(:call).never
+    @limiter.expects(:acquire!).never
+
+    Sidekiq::Testing.fake! do
+      Books::AmazonRefreshJob.jobs.clear
+      @job.perform(@book.id)
+
+      assert_equal [[@book.id]], Books::AmazonRefreshJob.jobs.map { |j| j["args"] }
+    end
   end
 
   test "builds a limiter from the refresh rate when none is injected" do

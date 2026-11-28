@@ -10,7 +10,7 @@ Rails.application.configure do
   config.x.buy_links.bookshop_recheck_interval = 90.days
   config.x.buy_links.scheduler_low_water = 10
   config.x.buy_links.scheduler_batch_size = 50
-  config.x.buy_links.refresh_books_per_minute = 20
+  config.x.buy_links.refresh_books_per_minute = 10
   config.x.buy_links.card_line_enabled = true
   # Books enriched before this are due, so the first pass also covers the
   # October and November books.

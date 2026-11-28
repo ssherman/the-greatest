@@ -29,14 +29,18 @@ module Books
 
     def due
       cutoff = @now - settings.refresh_interval
-      scope = ::Books::Book.where("books_books.amazon_enriched_at IS NULL OR books_books.amazon_enriched_at < ?", cutoff)
       first_pass = settings.first_pass_cutoff
-      return scope unless first_pass
-
-      ::Books::Book.where(
-        "books_books.amazon_enriched_at IS NULL OR books_books.amazon_enriched_at < ? OR books_books.amazon_enriched_at < ?",
-        cutoff, first_pass
-      )
+      scope = if first_pass
+        ::Books::Book.where(
+          "books_books.amazon_enriched_at IS NULL OR books_books.amazon_enriched_at < ? OR books_books.amazon_enriched_at < ?",
+          cutoff, first_pass
+        )
+      else
+        ::Books::Book.where("books_books.amazon_enriched_at IS NULL OR books_books.amazon_enriched_at < ?", cutoff)
+      end
+      # A book created within the last day is still in the import workflow, which
+      # enriches it; refreshing it too would double the spend and fight for its lock.
+      scope.where("books_books.created_at < ?", @now - 1.day)
     end
 
     def ranked_items

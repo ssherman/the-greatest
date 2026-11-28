@@ -9,6 +9,7 @@ class Books::AmazonRefreshSchedulerJob
   def perform
     settings = Rails.configuration.x.buy_links
     return unless settings.books_refresh_enabled
+    return if ::Books::AmazonRefreshPause.remaining
     return if Sidekiq::Queue.new("amazon_refresh").size >= settings.scheduler_low_water
 
     ::Books::AmazonRefreshDueQuery.new(limit: settings.scheduler_batch_size).call.each do |book_id|

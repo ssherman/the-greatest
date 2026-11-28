@@ -94,13 +94,19 @@ unranked books only fill what ranked ones leave of the batch.
 - **First-pass cutoff.** `BOOKS_AMAZON_FIRST_PASS_CUTOFF` (ISO 8601, for example
   `2026-12-01T00:00:00Z`) makes every book enriched before that instant due, so the first pass also
   covers books enriched in October and November. Set it to the deploy time. Unset, only the 90-day rule
-  applies. A malformed value raises at boot.
+  applies. A malformed value is logged as an error and ignored.
 - **Amazon pacing.** The refresh job takes its slots from its own limiter (`amazon:refresh`,
-  `refresh_books_per_minute`, 20 a minute), and each call goes through `Services::Amazon::RateLimit`
-  (below). A job whose book was refreshed within the last day returns without a call. It stamps
-  `amazon_enriched_at` before it raises on a failure: Sidekiq owns retries (3), the column owns
-  coverage, so an unmatchable book does not re-enqueue on every sweep. A locked book is not stamped
-  and stays due.
+  `refresh_books_per_minute`, 10 a minute: a book makes up to 3 searches, so a higher rate could take
+  the whole 1 rps budget and starve live imports), and each call goes through
+  `Services::Amazon::RateLimit` (below). A job whose book was refreshed within the last day returns
+  without a call. Books created in the last day are not due: the import workflow enriches them.
+- **Failures and throttling.** A transient failure (error starting "Amazon API search failed" or "AI
+  validation failed") is not stamped: the job raises, Sidekiq retries (3), and the book stays due. Any
+  other failure (no title or authors) stamps `amazon_enriched_at` and raises, so an unmatchable book
+  does not re-enqueue on every sweep. A 429 ("responded 429") writes a 10-minute pause
+  (`Books::AmazonRefreshPause`, cache key `buy_links:amazon_refresh:paused_until`): the scheduler
+  enqueues nothing and a running job re-schedules itself until it is over. A locked book is not
+  stamped and stays due.
 - **Bookshop.org pacing.** One check at a time (one capsule thread), so it holds at most one of the
   page fetcher's browsers. A job returns without a request when the row was checked within the last
   day. After the 5 retries are used up, `checked_at` is stamped (status untouched) so the scheduler

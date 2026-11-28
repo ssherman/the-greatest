@@ -18,6 +18,12 @@ class Books::AmazonRefreshSchedulerJobTest < ActiveSupport::TestCase
     Sidekiq::Testing.fake! { Books::AmazonRefreshSchedulerJob.new.perform }
   end
 
+  test "does nothing while Amazon refreshing is paused" do
+    Books::AmazonRefreshPause.stubs(:remaining).returns(60.0)
+    Books::AmazonRefreshDueQuery.expects(:new).never
+    Sidekiq::Testing.fake! { Books::AmazonRefreshSchedulerJob.new.perform }
+  end
+
   test "does nothing at or above low water" do
     Sidekiq::Queue.stubs(:new).with("amazon_refresh").returns(stub(size: @settings.scheduler_low_water))
     Books::AmazonRefreshDueQuery.expects(:new).never

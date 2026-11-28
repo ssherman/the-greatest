@@ -4,11 +4,14 @@
 # takes its slots from a limiter of its own, so the books import jobs keep the
 # rest of the account's quota. Handles the service result as
 # Books::AmazonProductEnrichmentJob does: a locked result is left for the
-# scheduler to pick up again, anything else stamps amazon_enriched_at first.
+# scheduler to pick up again; a transient failure is retried unstamped; anything
+# else stamps amazon_enriched_at.
 class Books::AmazonRefreshJob
   include Sidekiq::Job
 
   sidekiq_options queue: :amazon_refresh, retry: 3
+
+  TRANSIENT_ERRORS = ["Amazon API search failed", "AI validation failed"].freeze
 
   def initialize(limiter: nil)
     @limiter = limiter
@@ -20,6 +23,12 @@ class Books::AmazonRefreshJob
     # A duplicate enqueue: the book was refreshed moments ago.
     return if book.amazon_enriched_at && book.amazon_enriched_at > 1.day.ago
 
+    # Amazon throttled recently: come back once the pause is over.
+    if (remaining = ::Books::AmazonRefreshPause.remaining)
+      self.class.perform_in(remaining.ceil + 1, book_id)
+      return
+    end
+
     limiter.acquire!
 
     result = ::Services::Books::AmazonProductService.call(book: book)
@@ -27,13 +36,22 @@ class Books::AmazonRefreshJob
     # Another process holds this book's lock. Not stamped, so it stays due.
     return if result[:locked]
 
-    # Stamped before the raise on purpose: Sidekiq owns retries, this column owns
-    # coverage, and an unmatchable book must not re-enqueue on every sweep.
-    book.update_column(:amazon_enriched_at, Time.current)
-
-    return if result[:success]
+    if result[:success]
+      book.update_column(:amazon_enriched_at, Time.current)
+      return
+    end
 
     error_message = result[:error] || result[:errors]&.join(", ") || "Unknown error"
+    ::Books::AmazonRefreshPause.start! if error_message.include?("responded 429")
+
+    # A transient failure (Amazon unreachable or throttling, the AI call failing)
+    # is not stamped, so the book stays due and Sidekiq's retry is not skipped by
+    # the one-day guard. Anything else (no title or authors) is permanently
+    # unmatchable: stamped, so it does not re-enqueue on every sweep.
+    unless TRANSIENT_ERRORS.any? { |prefix| error_message.start_with?(prefix) }
+      book.update_column(:amazon_enriched_at, Time.current)
+    end
+
     Rails.logger.error "Failed to refresh Amazon data for book #{book.id}: #{error_message}"
     raise StandardError, "Amazon refresh failed: #{error_message}"
   end
