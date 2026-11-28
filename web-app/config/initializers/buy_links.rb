@@ -14,8 +14,11 @@ Rails.application.configure do
   config.x.buy_links.card_line_enabled = true
   # Books enriched before this are due, so the first pass also covers the
   # October and November books.
-  config.x.buy_links.first_pass_cutoff =
-    ENV["BOOKS_AMAZON_FIRST_PASS_CUTOFF"].present? ? Time.iso8601(ENV["BOOKS_AMAZON_FIRST_PASS_CUTOFF"]) : nil
+  # Parsed after initialization because app/lib is not autoloadable yet here.
+  config.x.buy_links.first_pass_cutoff = nil
+  config.after_initialize do
+    config.x.buy_links.first_pass_cutoff = BuyLinks::Config.parse_cutoff(ENV["BOOKS_AMAZON_FIRST_PASS_CUTOFF"])
+  end
 
   # nil disables the limiter (tests must never reach Redis).
   config.x.amazon.requests_per_second =
