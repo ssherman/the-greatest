@@ -89,17 +89,24 @@ module Actions
         # The authors/credits gate declines to transfer onto a book that already has
         # its own, to avoid two rows for the same person on the survivor. Say so, or
         # the admin has no way to know the duplicate's authors were left behind.
+        # Only people this book does not already have are named.
         def not_transferred_note(merger)
-          parts = []
-          authors = merger.stats[:book_authors_not_transferred].to_i
-          credits = merger.stats[:credits_not_transferred].to_i
+          authors = Array(merger.stats[:dropped_authors])
+          credits = Array(merger.stats[:dropped_credits])
 
-          parts << "#{authors} author#{"s" unless authors == 1}" if authors.positive?
-          parts << "#{credits} credit#{"s" unless credits == 1}" if credits.positive?
+          parts = []
+          if authors.any?
+            names = authors.map { |a| "#{a[:name]} (ID: #{a[:id]})" }.join(", ")
+            parts << "#{"author".pluralize(authors.size)} #{names}"
+          end
+          if credits.any?
+            names = credits.map { |c| "#{c[:name]} (#{c[:role]}, ID: #{c[:id]})" }.join(", ")
+            parts << "#{"credit".pluralize(credits.size)} #{names}"
+          end
           return "" if parts.empty?
 
-          "The duplicate's #{parts.join(" and ")} did not transfer, because this book " \
-            "already has its own."
+          verb = (authors.size + credits.size == 1) ? "is" : "are"
+          "The duplicate's #{parts.join(" and ")} #{verb} not on this book and did not transfer."
         end
       end
     end

@@ -78,19 +78,26 @@ module Services
           result.data[:warnings]
       end
 
-      test "untransferred authors and credits become warnings" do
-        stub_merger(::Books::Book::Merger, book_authors_not_transferred: 2, credits_not_transferred: 1)
+      test "untransferred authors and credits become warnings naming each one" do
+        stub_merger(::Books::Book::Merger,
+          book_authors_not_transferred: 2,
+          dropped_authors: [{id: 11, name: "Stephen King"}, {id: 12, name: "Peter Straub"}],
+          credits_not_transferred: 1,
+          dropped_credits: [{id: 13, name: "Constance Garnett", role: "translator"}])
 
         result = AdminMerge.call(source: @source, target: @target)
 
         assert_equal [
-          {code: "book_authors_not_transferred", detail: "2 author(s) did not transfer because the surviving book already has its own."},
-          {code: "credits_not_transferred", detail: "1 credit(s) did not transfer because the surviving book already has its own."}
+          {code: "book_authors_not_transferred",
+           detail: "2 author(s) on the duplicate are not on the surviving book and did not transfer: Stephen King (author 11); Peter Straub (author 12). Each is either a duplicate author record (merge it into the survivor's author with merge_author) or a co-author missing from the survivor (add it with add_book_author)."},
+          {code: "credits_not_transferred",
+           detail: "1 credit(s) on the duplicate are not on the surviving book and did not transfer: Constance Garnett as translator (author 13). Each is either a duplicate author record (merge it with merge_author) or a credit missing from the survivor."}
         ], result.data[:warnings]
       end
 
       test "zero counts produce no warning" do
-        stub_merger(::Books::Book::Merger, book_authors_not_transferred: 0, credits_not_transferred: 0)
+        stub_merger(::Books::Book::Merger, book_authors_not_transferred: 0, dropped_authors: [],
+          credits_not_transferred: 0, dropped_credits: [])
 
         assert_equal [], AdminMerge.call(source: @source, target: @target).data[:warnings]
       end

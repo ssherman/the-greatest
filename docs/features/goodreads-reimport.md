@@ -157,10 +157,13 @@ Goodreads id from the edition. `books` holds the from-book and the to-book.
   reader's entry from the from-book to the to-book.
 - Reject when the CSV row actually is the from-book, or when it is unclear. The move never happens and the reader
   stays where they are, which is the right outcome for a wrong move.
-- A known gap: an approved move takes every entry the reader has on the from-book (`Apply::Row.move`), and
-  `DecideRow` chooses move over copy from the rows legacy put on that book only. A second row of the same reader that
-  heads to the from-book from elsewhere (an add, or a move off another book) is not counted, and when it applied first
-  as a no-op ("the user's lists already hold the book"), approving this move takes the entry that row relied on.
+- An approved move takes every entry the reader has on the from-book (`Apply::Row.move`). So when any other row of
+  the same reader heads to the from-book (an add, or a move or copy off another book), `DecideRow` records a copy
+  instead, and the leftover sweep later removes only what none of the reader's rows explains. Before this rule
+  (2026-11-28), whichever of the two rows applied first decided whether the reader kept the book: 7 readers of the
+  first pass lost one, and were repaired by hand (`repair_2026_11_28` on each move verdict). One case remains: the
+  copy still carries the from-book's review, so a rating the other row skipped because a review was already there,
+  having applied first, can still be lost. The entries are not.
 
 There is no correct: `correct_repair_verdict` takes only `reimport_match`. That view's Copy prompt
 (`config/mcp/books/prompts/row_moves.md.erb`) gives an admin agent this rule.

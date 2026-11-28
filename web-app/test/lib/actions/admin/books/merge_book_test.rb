@@ -79,11 +79,23 @@ module Actions
 
           result = call_with(source_book_id: @source.id.to_s, confirm_merge: "1")
 
+          king = books_authors(:king)
           assert result.success?
           assert_match(
-            "The duplicate's 1 author did not transfer, because this book already has its own.",
+            "The duplicate's author #{king.name} (ID: #{king.id}) is not on this book and did not transfer.",
             result.message
           )
+        end
+
+        test "says nothing when the duplicate's author is already on this book" do
+          ::Books::BookAuthor.create!(
+            book: @source, author: books_authors(:tolstoy), position: 1
+          )
+
+          result = call_with(source_book_id: @source.id.to_s, confirm_merge: "1")
+
+          assert result.success?
+          assert_no_match(/did not transfer/, result.message)
         end
 
         test "warns rather than failing when a post-commit step fails" do

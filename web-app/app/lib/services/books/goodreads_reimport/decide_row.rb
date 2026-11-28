@@ -169,7 +169,11 @@ module Services
           from = from_id(row)
           action = if from.nil?
             "add"
-          elsif (live_rows.select { |other| from_id(other) == from }.map { |other| destination(other) } + [to]).uniq.size > 1
+          elsif (live_rows.select { |other| from_id(other) == from }.map { |other| destination(other) } + [to]).uniq.size > 1 ||
+              (from != to && live_rows.any? { |other| destination(other) == from })
+            # A move takes every entry the reader has on the from-book, so a row of theirs that belongs there, from
+            # whichever book legacy put it on, makes this a copy: otherwise whichever of the two applies first
+            # decides whether the reader keeps the book.
             "copy"
           else
             (from == to) ? "keep" : "move"
