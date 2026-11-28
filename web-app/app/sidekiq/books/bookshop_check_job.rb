@@ -19,6 +19,12 @@ class Books::BookshopCheckJob
     book = ::Books::Book.find_by(id: book_id)
     return unless book
 
+    # A duplicate enqueue: the scheduler re-offers books still queued or running,
+    # and every check is a full page-fetcher run. Sync sets checked_at to nil when
+    # a re-check is wanted, so a nil stamp (or no row) still runs.
+    checked_at = book.buy_links.find_by(store: :bookshop_org)&.checked_at
+    return if checked_at && checked_at >= 1.day.ago
+
     ::Services::Books::BuyLinks::BookshopCheck.call(book: book)
   end
 end

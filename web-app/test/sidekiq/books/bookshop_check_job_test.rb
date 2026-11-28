@@ -11,6 +11,27 @@ class Books::BookshopCheckJobTest < ActiveSupport::TestCase
     Books::BookshopCheckJob.new.perform(@book.id)
   end
 
+  test "skips a book checked within the last day" do
+    @book.buy_links.create!(store: :bookshop_org, checked_at: 1.hour.ago)
+    ::Services::Books::BuyLinks::BookshopCheck.expects(:call).never
+
+    Books::BookshopCheckJob.new.perform(@book.id)
+  end
+
+  test "checks a book whose checked_at is nil" do
+    @book.buy_links.create!(store: :bookshop_org, checked_at: nil)
+    ::Services::Books::BuyLinks::BookshopCheck.expects(:call).once
+
+    Books::BookshopCheckJob.new.perform(@book.id)
+  end
+
+  test "checks a book last checked two days ago" do
+    @book.buy_links.create!(store: :bookshop_org, checked_at: 2.days.ago)
+    ::Services::Books::BuyLinks::BookshopCheck.expects(:call).once
+
+    Books::BookshopCheckJob.new.perform(@book.id)
+  end
+
   test "a missing book is ignored" do
     ::Services::Books::BuyLinks::BookshopCheck.expects(:call).never
 
