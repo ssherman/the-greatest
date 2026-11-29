@@ -384,6 +384,26 @@ Two behaviours inherited from `BookGeneral`: results are filtered to
 `book_kind: "standalone"` (anthology/omnibus records stay out), and `min_score: 1`
 drops weak matches.
 
+`BookGeneral` is also the admin search (the admin books page and the admin API's
+`search_admin_books`, which agents use in list audits and merges with every kind and
+provisional books included), so a change to it moves both. Two parts of the query
+were measured against production's index before they shipped (2026-11-29):
+
+- **Title and author in one query** ("Howl Ginsberg", "Toni Morrison Beloved"): a
+  `cross_fields` clause over `title` and `author_names`, every word required. Before
+  it, every clause matched the whole query against one field, so such a query only
+  found books whose alternate titles held a word of it.
+- **A small boost for ranked books**: the score is multiplied by `1 + 0.25 × gauss(ranked_position)`
+  (about 1.25 at #1, 1.12 at #10,000, 1 for unranked books). It settles near-ties,
+  such as a ranked novel and an unranked book of the same title, without outweighing
+  a better text match. `ranked_position` is refreshed in the index by
+  `Books::ReindexRankedFieldsJob` after every ranking refresh.
+
+`web-app/script/search/book_general_eval.rb` is the measurement. It is read-only.
+Run it on main and on a branch against the same index and compare the tables. It
+covers famous and mid-ranked books with the public options, and unranked books with
+the admin options, including unranked books that share a title with a ranked one.
+
 All three controllers `include Cacheable` and `before_action :prevent_caching`.
 On books, `@indexable` is additionally left unset so `books_robots_content`
 emits `noindex, follow`: the page is keyed on visitor-supplied text, so an
