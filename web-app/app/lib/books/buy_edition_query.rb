@@ -26,9 +26,17 @@ module Books
       candidates.min_by { |edition| sort_key(edition) }
     end
 
-    # The English rule shared with the Bookshop.org fallback order.
+    # The English rule shared with the Bookshop.org fallback order. Matches on
+    # the name as well as the ISO codes: production's languages rows carry no
+    # ISO codes (English is just name "English"), so an ISO-only check treated
+    # every English edition as a translation.
     def self.english_or_unknown?(edition)
-      edition.language_id.nil? || edition.language&.iso_639_1 == "en"
+      return true if edition.language_id.nil?
+
+      language = edition.language
+      return false if language.nil?
+
+      language.iso_639_1 == "en" || language.iso_639_3 == "eng" || language.name.to_s.strip.casecmp?("English")
     end
 
     def self.new_listing?(edition)

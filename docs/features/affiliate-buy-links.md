@@ -33,8 +33,11 @@ purchasable is always a `Books::Book`; the columns are polymorphic so another do
   `legacy_code`. That is what lets the imported legacy links render before any stock check has run.
 
 `BuyLink.for_display` filters to displayable rows and puts Bookshop.org first. URLs come from the
-store classes (below): Amazon `https://www.amazon.com/dp/<ASIN>?tag=<AMAZON_PRODUCT_API_PARTNER_KEY>`,
-Bookshop.org `https://bookshop.org/a/<affiliate id>/<ISBN-13>`. The Bookshop.org affiliate id is
+store classes (below): Amazon
+`https://www.amazon.com/dp/<ASIN>?tag=<AMAZON_PRODUCT_API_PARTNER_KEY>&linkCode=osi&th=1&psc=1`, exactly
+the shape of the Creators API's own `detailPageURL`. Keep those parameters: Amazon credits a sale to
+the Creators API through `linkCode=osi`, and that credit sets the account's daily call allowance and
+keeps API access. Bookshop.org `https://bookshop.org/a/<affiliate id>/<ISBN-13>`. The Bookshop.org affiliate id is
 `config.x.buy_links.bookshop_affiliate_id`.
 
 ## The edition rule
@@ -44,7 +47,8 @@ Both links point at the same edition, chosen by `Books::BuyEditionQuery`:
 1. Candidates are the book's physical editions (hardcover, paperback, mass market: the list
    `Services::Books::AmazonProductService::PHYSICAL_BINDINGS`) that carry an ASIN.
 2. English or unknown-language editions win over translations. A book that only has translations
-   still gets one.
+   still gets one. English is matched by name as well as ISO code: production's `languages` rows
+   have no ISO codes (English is the row named "English").
 3. Among those: editions whose Amazon data was just refreshed first, then an edition with a `New`
    listing, then the best (lowest) Amazon sales rank, then the lowest id.
 

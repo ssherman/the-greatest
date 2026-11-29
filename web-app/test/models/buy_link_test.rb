@@ -30,7 +30,7 @@ class BuyLinkTest < ActiveSupport::TestCase
     previous = ENV["AMAZON_PRODUCT_API_PARTNER_KEY"]
     ENV["AMAZON_PRODUCT_API_PARTNER_KEY"] = "tag-20"
     link = BuyLink.new(store: :amazon, code: "0385474547", status: :available)
-    assert_equal "https://www.amazon.com/dp/0385474547?tag=tag-20", link.url
+    assert_equal "https://www.amazon.com/dp/0385474547?tag=tag-20&linkCode=osi&th=1&psc=1", link.url
   ensure
     ENV["AMAZON_PRODUCT_API_PARTNER_KEY"] = previous
   end
