@@ -131,6 +131,69 @@ module Search
           assert_equal ["3"], ids
         end
 
+        test "a query split between title and author finds the book" do
+          index_doc(1, title: "Howl and Other Poems", author_names: ["Allen Ginsberg"])
+          index_doc(2, title: "Aullido", author_names: ["Allen Ginsberg"], alternate_titles: ["Howl"])
+          index_doc(3, title: "Howl's Moving Castle", author_names: ["Diana Wynne Jones"], alternate_titles: ["Il castello errante di Howl"])
+
+          ids = ::Search::Books::Search::BookGeneral.call("Howl Ginsberg").map { |hit| hit[:id] }
+
+          assert_equal "1", ids.first
+        end
+
+        test "the author can come before the title" do
+          index_doc(1, title: "Beloved", author_names: ["Toni Morrison"])
+          index_doc(2, title: "Song of Solomon", author_names: ["Toni Morrison"])
+
+          ids = ::Search::Books::Search::BookGeneral.call("Toni Morrison Beloved").map { |hit| hit[:id] }
+
+          assert_equal "1", ids.first
+        end
+
+        test "every word of a split query must appear in the title or the author" do
+          index_doc(1, title: "Howl and Other Poems", author_names: ["Allen Ginsberg"])
+
+          ids = ::Search::Books::Search::BookGeneral.call("Howl Tolstoy").map { |hit| hit[:id] }
+
+          assert_not_includes ids, "1"
+        end
+
+        test "a ranked book comes before an unranked book of the same title" do
+          index_doc(1, title: "Fahrenheit 451", author_names: ["Tim Hamilton"])
+          index_doc(2, title: "Fahrenheit 451", author_names: ["Ray Bradbury"], ranked_position: 199)
+
+          ids = ::Search::Books::Search::BookGeneral.call("Fahrenheit 451").map { |hit| hit[:id] }
+
+          assert_equal ["2", "1"], ids
+        end
+
+        test "the author still finds the unranked book of a ranked title" do
+          index_doc(1, title: "Fahrenheit 451", author_names: ["Tim Hamilton"])
+          index_doc(2, title: "Fahrenheit 451", author_names: ["Ray Bradbury"], ranked_position: 199)
+
+          ids = ::Search::Books::Search::BookGeneral.call("Fahrenheit 451 Tim Hamilton").map { |hit| hit[:id] }
+
+          assert_equal "1", ids.first
+        end
+
+        test "a better rank gets a bigger boost" do
+          index_doc(1, title: "Summer", ranked_position: 15_000)
+          index_doc(2, title: "Summer", ranked_position: 40)
+
+          ids = ::Search::Books::Search::BookGeneral.call("Summer").map { |hit| hit[:id] }
+
+          assert_equal ["2", "1"], ids
+        end
+
+        test "the rank boost does not outweigh a better text match" do
+          index_doc(1, title: "The Outsider", ranked_position: 5)
+          index_doc(2, title: "Outsider Art", author_names: ["Jane Doe"])
+
+          ids = ::Search::Books::Search::BookGeneral.call("Outsider Art").map { |hit| hit[:id] }
+
+          assert_equal "2", ids.first
+        end
+
         private
 
         def cleanup_test_index
