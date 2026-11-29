@@ -22,6 +22,38 @@ module Books
       Books::BuyEditionQuery.new(book: @book, fresh_edition_ids: fresh).call
     end
 
+    # Production's languages rows carry no ISO codes (English is id 2, name
+    # "English", iso_639_1 nil), unlike the fixtures. Until this was handled,
+    # every English edition counted as foreign, so an old migrated edition with
+    # no language and no Amazon data won over the current English printing.
+    test "an English edition whose language row has no ISO codes counts as English" do
+      english_without_iso = Language.create!(name: "English", slug: "english-without-iso")
+      edition = make_edition(language: english_without_iso)
+
+      assert Books::BuyEditionQuery.english_or_unknown?(edition)
+    end
+
+    test "a current English edition beats an old migrated edition with no language or Amazon data" do
+      english_without_iso = Language.create!(name: "English", slug: "english-without-iso")
+      current = make_edition(rank: 3_054, language: english_without_iso)
+      old = @book.editions.create!(title: "Old migrated", book_binding: :paperback, popularity: 290_397)
+      old.identifiers.create!(identifier_type: :books_edition_asin, value: "B00QQ7R338")
+
+      assert_equal current, pick
+    end
+
+    test "a language named in another case still counts as English" do
+      lowercase = Language.create!(name: "english", slug: "english-lowercase")
+
+      assert Books::BuyEditionQuery.english_or_unknown?(make_edition(language: lowercase))
+    end
+
+    test "a language that only mentions English is not English" do
+      mixed = Language.create!(name: "English and french", slug: "english-and-french")
+
+      assert_not Books::BuyEditionQuery.english_or_unknown?(make_edition(language: mixed))
+    end
+
     test "lowest sales rank wins among New-listing physical editions" do
       make_edition(rank: 9_000)
       best = make_edition(rank: 500)
