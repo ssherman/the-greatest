@@ -33,7 +33,18 @@ A whole-work record is **established** when it has a rank of 2,000 or better on 
 5. A source entry that names a series is one row. Extra rows for its other books are removed (list 173 ends
    with one Harry Potter row and one Rabbit row).
 
-Applies to every series, with no exceptions (Shane, 2026-11-29).
+Applies to every series, with no exceptions (Shane, 2026-11-29). The whole-work record is the combined
+book we created (*In Search of Lost Time* #225), never book 1's own record.
+
+**Search for the whole work, not just the source's wording.** Searching the source's words does not surface
+the whole-work record. In production (2026-11-29), "Swann's Way" returns the unranked *Swann's Way* #97760
+first and leaves #225 out of the top 5. "Remembrance of Things Past" returns volume records and #171505 (an
+unranked duplicate "In Search of Lost Time") but not #225, even though it is one of #225's alternate titles.
+So before linking a source entry that names a series, book 1 or an alternate title, the agent also searches
+the whole work's usual English title. It then takes the established record. That record is #225 for
+"In Search of Lost Time", "Swann's Way", "Remembrance of Things Past" and "À la recherche du temps perdu" alike.
+If it sees two records for the same whole work, it uses the established one and notes the other as a likely
+duplicate. It does not merge them during an audit.
 
 ## Approaches
 
