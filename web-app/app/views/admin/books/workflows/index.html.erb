@@ -22,9 +22,9 @@
           </thead>
           <tbody>
             <% @workflows.each do |workflow| %>
-              <tr data-testid="summary-row">
+              <tr data-testid="summary-row" data-workflow="<%= workflow %>">
                 <td class="font-mono text-sm"><%= workflow %></td>
-                <% statuses.each do |status| %><td class="text-right"><%= number_with_delimiter(@summary[workflow][status].to_i) %></td><% end %>
+                <% statuses.each do |status| %><td class="text-right" data-testid="summary-<%= status %>"><%= number_with_delimiter(@summary[workflow][status].to_i) %></td><% end %>
                 <td class="text-right font-semibold"><%= number_with_delimiter(@summary[workflow].values.sum) %></td>
               </tr>
             <% end %>
@@ -55,12 +55,12 @@
           <tbody>
             <% @running_workflows.each do |workflow| %>
               <% counts = @running_counts[workflow] %>
-              <tr data-testid="running-row">
+              <tr data-testid="running-row" data-workflow="<%= workflow %>">
                 <td class="font-mono text-sm"><%= workflow %></td>
                 <% columns.each do |state| %><td class="text-right"><%= number_with_delimiter(counts[state]) %></td><% end %>
-                <td class="text-right"><%= number_with_delimiter(counts["due"]) %></td>
-                <td class="text-right"><%= number_with_delimiter(counts["scheduled"]) %></td>
-                <td class="whitespace-nowrap"><%= workflow_stamp(@last_due_at[workflow]) %></td>
+                <td class="text-right" data-testid="waiting-due"><%= number_with_delimiter(counts["due"]) %></td>
+                <td class="text-right" data-testid="waiting-scheduled"><%= number_with_delimiter(counts["scheduled"]) %></td>
+                <td class="whitespace-nowrap" data-testid="last-due-at"><%= workflow_stamp(@last_due_at[workflow]) %></td>
                 <% %w[succeeded skipped failed].each do |state| %><td class="text-right"><%= number_with_delimiter(counts[state]) %></td><% end %>
               </tr>
             <% end %>

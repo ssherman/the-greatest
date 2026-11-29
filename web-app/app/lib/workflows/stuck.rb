@@ -23,19 +23,45 @@ module Workflows
       new(...).call
     end
 
-    def initialize(older_than: 6.hours, now: Time.current)
+    # scope: a WorkflowStep relation to look inside (default every step), so a
+    # page can ask about one domain's runs. limit: when set, `call` reads at most
+    # that many rows per state (the oldest overdue first) and returns the oldest
+    # `limit` overall, so a backfill with the sweep down does not load every row.
+    def initialize(older_than: 6.hours, now: Time.current, scope: WorkflowStep.all, limit: nil)
       @older_than = older_than
       @now = now
+      @base = scope
+      @limit = limit
     end
 
     # Rows: {run_id:, workflow:, target:, step:, state:, since:, error:},
     # oldest `since` first.
     def call
-      (failed + overdue_waiting + stalled_blocked + undispatched + expired).uniq(&:id)
-        .map { |step| row(step) }.sort_by { |row| row[:since] || @now }
+      steps = relations.flat_map do |relation, since_sql|
+        relation = relation.reorder(Arel.sql(since_sql)).limit(@limit) if @limit
+        relation.to_a
+      end
+      rows = steps.uniq(&:id).map { |step| row(step) }.sort_by { |row| row[:since] || @now }
+      @limit ? rows.first(@limit) : rows
+    end
+
+    # How many steps are stuck: the sum of one COUNT per state, with no rows loaded.
+    def count
+      relations.sum { |relation, _| relation.reorder(nil).count }
     end
 
     private
+
+    # Each state's overdue steps with the SQL for its "since" (see #since).
+    def relations
+      [
+        [failed, "COALESCE(workflow_steps.finished_at, workflow_steps.updated_at)"],
+        [overdue_waiting, "workflow_steps.run_after"],
+        [stalled_blocked, "workflow_steps.updated_at"],
+        [undispatched, "COALESCE(workflow_steps.dispatched_at, workflow_steps.updated_at)"],
+        [expired, "workflow_steps.lease_expires_at"]
+      ]
+    end
 
     def failed
       scope.failed.where(finished_at: (@now - FAILED_WINDOW)..)
@@ -73,7 +99,7 @@ module Workflows
     end
 
     def scope
-      WorkflowStep.includes(:run)
+      @base.includes(:run)
     end
 
     def row(step)

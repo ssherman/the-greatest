@@ -116,7 +116,7 @@ module Admin
         assert_response :success
         assert_equal 1, sqls.count { |sql| sql.include?('FROM "books_books"') }
         assert_equal 1, sqls.count { |sql| sql.include?('FROM "books_authors"') }
-        assert_equal 1, sqls.count { |sql| sql.include?('"workflow_steps"."workflow_run_id" IN') }
+        assert_equal 1, sqls.count { |sql| sql.match?(/"workflow_run_id" IN \(\$1/) }
       end
 
       test "a removed target is labelled instead of raising" do
@@ -170,6 +170,74 @@ module Admin
         sign_in_as(@admin_user, stub_auth: true)
         get admin_books_workflow_path(0)
         assert_response :not_found
+      end
+
+      test "running now splits waiting steps into due and scheduled and reports the last due time" do
+        WorkflowRun.destroy_all
+        run = make_run(status: :running, steps: {a: :waiting, b: :waiting, c: :waiting, d: :ready})
+        steps = run.steps.index_by(&:key)
+        steps["a"].update!(run_after: 2.hours.ago)
+        steps["b"].update!(run_after: nil)
+        steps["c"].update!(run_after: Time.utc(2031, 1, 2, 3, 4))
+        run.steps.create!(key: "e", queue: "default", lease_seconds: 60, state: :waiting, run_after: Time.utc(2030, 1, 1))
+        sign_in_as(@admin_user, stub_auth: true)
+        get admin_books_workflows_path
+        assert_equal ["2", "2", "2031-01-02 03:04"], [css_select("[data-testid='waiting-due']").first.text.strip,
+          css_select("[data-testid='waiting-scheduled']").first.text.strip, css_select("[data-testid='last-due-at']").first.text.strip]
+      end
+
+      test "the summary counts runs by status" do
+        WorkflowRun.destroy_all
+        make_run(status: :completed)
+        make_run(status: :completed, enrichable: @author)
+        make_run(status: :cancelled)
+        sign_in_as(@admin_user, stub_auth: true)
+        get admin_books_workflows_path
+        row = css_select("[data-testid='summary-row'][data-workflow='books.book_enrichment']").first
+        assert_equal ["2", "1", "0"], [row.at_css("[data-testid='summary-completed']").text.strip,
+          row.at_css("[data-testid='summary-cancelled']").text.strip, row.at_css("[data-testid='summary-running']").text.strip]
+      end
+
+      test "a running music run with a failed step appears in no section" do
+        WorkflowRun.destroy_all
+        music = make_run(workflow: "music.thing", enrichable: music_artists(:david_bowie), status: :running, steps: {a: :failed, b: :waiting})
+        music.steps.find_by(key: "a").update!(finished_at: 1.hour.ago, error: "boom")
+        sign_in_as(@admin_user, stub_auth: true)
+        get admin_books_workflows_path
+        assert_response :success
+        assert_select "[data-testid='summary-row']", count: 0
+        assert_select "[data-testid='running-row']", count: 0
+        assert_select "[data-testid='attention-row']", count: 0
+        assert_equal "0", css_select("[data-testid='attention-count']").first.text.strip
+        assert_select "[data-testid='run-row']", count: 0
+        assert_not_includes response.body, "music.thing"
+      end
+
+      test "needs attention is capped at 25 rows but counts every stuck step" do
+        WorkflowRun.destroy_all
+        27.times do |i|
+          run = make_run(steps: {a: :failed}, status: :completed_with_failures, workflow: "books.w#{i}")
+          run.steps.first.update!(finished_at: 1.hour.ago)
+        end
+        sign_in_as(@admin_user, stub_auth: true)
+        get admin_books_workflows_path
+        assert_select "[data-testid='attention-row']", count: 25
+        assert_equal "27", css_select("[data-testid='attention-count']").first.text.strip
+      end
+
+      test "hash-valued filter params are ignored rather than raising" do
+        run = make_run
+        sign_in_as(@admin_user, stub_auth: true)
+        get "/admin/workflows?workflow[x]=y&initiated_by[x]=y&status[x]=y&step_state[x]=y"
+        assert_response :success
+        assert_includes run_ids_on_page, run.id
+      end
+
+      test "an unknown workflow name is ignored" do
+        run = make_run
+        sign_in_as(@admin_user, stub_auth: true)
+        get admin_books_workflows_path(workflow: "nope")
+        assert_includes run_ids_on_page, run.id
       end
 
       test "redirects a regular user" do

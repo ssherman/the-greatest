@@ -6,8 +6,6 @@ class Admin::Books::WorkflowsController < Admin::Books::BaseController
   ATTENTION_LIMIT = 25
   BOOKS_TYPE_PATTERN = "Books::%"
 
-  helper_method :filter_params
-
   def index
     @summary = summary_by_workflow
     @workflows = @summary.keys.sort
@@ -24,7 +22,7 @@ class Admin::Books::WorkflowsController < Admin::Books::BaseController
     @run = books_runs.includes(steps: {dependencies: {prerequisite_step: :run}}).find(params[:id])
     @ledger_by_step = Workflows::RunDisplayData.ledger_rows_by_step([@run])
     @targets = Workflows::RunDisplayData.targets_for([@run]).merge(Workflows::RunDisplayData.prerequisite_targets([@run]))
-    @parent_run = books_runs.find_by(id: @run.parent_run_id)
+    @parent_run = books_runs.find_by(id: @run.parent_run_id) if @run.parent_run_id
   end
 
   private
@@ -50,13 +48,12 @@ class Admin::Books::WorkflowsController < Admin::Books::BaseController
       @running_counts[workflow][state_name(state)] = count
     end
     now = Time.current
-    steps.where(state: WorkflowStep.states[:waiting])
-      .group("workflow_runs.workflow", "workflow_steps.run_after IS NULL OR workflow_steps.run_after <= #{WorkflowStep.connection.quote(now)}")
-      .count.each do |(workflow, due), count|
-        @running_counts[workflow][due ? "due" : "scheduled"] = count
-      end
-    @last_due_at = steps.where(state: WorkflowStep.states[:waiting]).where("workflow_steps.run_after > ?", now)
-      .group("workflow_runs.workflow").maximum("workflow_steps.run_after")
+    waiting = steps.where(state: WorkflowStep.states[:waiting])
+    due_sql = WorkflowStep.sanitize_sql_array(["workflow_steps.run_after IS NULL OR workflow_steps.run_after <= ?", now])
+    waiting.group("workflow_runs.workflow", Arel.sql(due_sql)).count.each do |(workflow, due), count|
+      @running_counts[workflow][due ? "due" : "scheduled"] = count
+    end
+    @last_due_at = waiting.where("workflow_steps.run_after > ?", now).group("workflow_runs.workflow").maximum("workflow_steps.run_after")
     @running_workflows = @running_counts.keys.sort
   end
 
@@ -65,24 +62,26 @@ class Admin::Books::WorkflowsController < Admin::Books::BaseController
   end
 
   def load_attention
-    rows = Workflows::Stuck.call.select { |row| row[:target].start_with?("Books::") }
-    @attention_count = rows.size
-    @attention_rows = rows.first(ATTENTION_LIMIT)
+    stuck = Workflows::Stuck.new(scope: WorkflowStep.where(workflow_run_id: books_runs.select(:id)), limit: ATTENTION_LIMIT)
+    @attention_count = stuck.count
+    @attention_rows = stuck.call
   end
 
+  # A filter applies only when its param is a plain string (a hash-valued param
+  # is ignored) and, for workflow, names a known workflow.
   def filtered_runs
     scope = books_runs
-    scope = scope.where(workflow: params[:workflow]) if params[:workflow].present?
-    scope = scope.where(status: params[:status]) if WorkflowRun.statuses.key?(params[:status])
-    scope = scope.where(initiated_by: params[:initiated_by]) if params[:initiated_by].present?
-    if WorkflowStep.states.key?(params[:step_state])
+    scope = scope.where(workflow: params[:workflow]) if string_param(:workflow) && @workflows.include?(params[:workflow])
+    scope = scope.where(status: params[:status]) if WorkflowRun.statuses.key?(string_param(:status))
+    scope = scope.where(initiated_by: params[:initiated_by]) if string_param(:initiated_by).present?
+    if WorkflowStep.states.key?(string_param(:step_state))
       scope = scope.where("EXISTS (SELECT 1 FROM workflow_steps s WHERE s.workflow_run_id = workflow_runs.id AND s.state = ?)",
         WorkflowStep.states[params[:step_state]])
     end
     scope
   end
 
-  def filter_params(extra = {})
-    params.permit(:workflow, :status, :initiated_by, :step_state).to_h.merge(extra).compact_blank
+  def string_param(key)
+    params[key] if params[key].is_a?(String)
   end
 end

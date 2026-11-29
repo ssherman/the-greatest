@@ -104,5 +104,30 @@ module Workflows
       row = Workflows::Stuck.call.find { it[:step] == "a" }
       assert_equal ["test.diamond", "Books::Author ##{books_authors(:king).id}"], [row[:workflow], row[:target]]
     end
+
+    test "scope limits the search to the given steps" do
+      set(:a, state: :waiting, run_after: 7.hours.ago)
+      set(:b, state: :running, lease_expires_at: 1.minute.ago)
+      only_a = WorkflowStep.where(key: "a")
+      assert_equal %w[a], Workflows::Stuck.call(scope: only_a).map { it[:step] }
+      assert_equal 1, Workflows::Stuck.new(scope: only_a).count
+      assert_empty Workflows::Stuck.call(scope: WorkflowStep.none)
+    end
+
+    test "limit returns the oldest rows overall and count still reports the total" do
+      set(:a, state: :waiting, run_after: 9.hours.ago)
+      set(:b, state: :running, lease_expires_at: 2.hours.ago)
+      set(:c, state: :failed, error: "x", finished_at: 1.hour.ago)
+      stuck = Workflows::Stuck.new(limit: 2)
+      assert_equal %w[a b], stuck.call.map { it[:step] }
+      assert_equal 3, stuck.count
+    end
+
+    test "limit applies per state before merging" do
+      set(:a, state: :waiting, run_after: 9.hours.ago)
+      set(:b, state: :waiting, run_after: 8.hours.ago)
+      set(:c, state: :waiting, run_after: 10.hours.ago)
+      assert_equal %w[c a], Workflows::Stuck.call(limit: 2).map { it[:step] }
+    end
   end
 end
