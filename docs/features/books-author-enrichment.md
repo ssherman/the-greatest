@@ -454,8 +454,8 @@ Two things from the old advice still hold. A book left behind is still found by
 already has (the Open Library provider can write one onto a brand-new book before a deferral was
 ever recorded). And running it while an author run is still legitimately in flight enriches the
 book before its new authors have countries; check for an active run first
-(`WorkflowRun.running.where(workflow: "books.author_enrichment")`, or the admin "Enrichment runs"
-card) instead of Sidekiq's queues. A `WikidataJob` or `ViafJob` message still sitting in Scheduled
+(`WorkflowRun.running.where(workflow: "books.author_enrichment")`, the admin Workflows page, or the
+"Enrichment runs" card) instead of Sidekiq's queues. A `WikidataJob` or `ViafJob` message still sitting in Scheduled
 or Retry from before the workflow shipped only plans a run when it fires, so it no longer needs to
 drain first.
 
@@ -723,7 +723,8 @@ Before running `books:enrich_missing`, check for active author runs
 (`WorkflowRun.running.where(workflow: "books.author_enrichment")`) -- see "A stuck chain
 (superseded)" above. A VIAF step waiting weeks for its turn during a backfill's tail does not
 count against that check once its `author_facts` step has run: the AI step does not wait for VIAF.
-`bin/rails workflows:stuck` lists runs that need attention.
+`bin/rails workflows:stuck` lists runs that need attention; the admin Workflows page (`/admin/workflows`) shows
+the backfill's progress, its end time and the same list.
 
 ### The backfill
 

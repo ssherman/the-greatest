@@ -932,6 +932,7 @@ Rails.application.routes.draw do
         end
       end
 
+      resources :workflows, only: [:index, :show]
       resources :book_authors, only: [:update, :destroy]
       resources :buy_links, only: [:update]
       resources :book_relationships, only: [:update, :destroy]

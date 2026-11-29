@@ -1,0 +1,161 @@
+<% content_for :title, "Workflows" %>
+<% statuses = WorkflowRun.statuses.keys %>
+<% step_states = WorkflowStep.states.keys %>
+
+<div class="space-y-6">
+  <h1 class="text-2xl font-bold">Workflows</h1>
+  <p class="text-sm text-base-content/70">Enrichment workflow runs for books and authors. Read-only.</p>
+
+  <section class="space-y-2" data-testid="workflow-summary">
+    <h2 class="text-lg font-semibold">Runs by workflow</h2>
+    <% if @summary.empty? %>
+      <p class="text-sm text-base-content/60">No workflow runs yet.</p>
+    <% else %>
+      <div class="overflow-x-auto">
+        <table class="table table-sm bg-base-100">
+          <thead>
+            <tr>
+              <th>Workflow</th>
+              <% statuses.each do |status| %><th class="text-right"><%= status.humanize %></th><% end %>
+              <th class="text-right">Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% @workflows.each do |workflow| %>
+              <tr data-testid="summary-row">
+                <td class="font-mono text-sm"><%= workflow %></td>
+                <% statuses.each do |status| %><td class="text-right"><%= number_with_delimiter(@summary[workflow][status].to_i) %></td><% end %>
+                <td class="text-right font-semibold"><%= number_with_delimiter(@summary[workflow].values.sum) %></td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
+    <% end %>
+  </section>
+
+  <section class="space-y-2" data-testid="workflow-running-now">
+    <h2 class="text-lg font-semibold">Running now</h2>
+    <% if @running_workflows.empty? %>
+      <p class="text-sm text-base-content/60">No running runs have steps.</p>
+    <% else %>
+      <% columns = %w[blocked ready running] %>
+      <div class="overflow-x-auto">
+        <table class="table table-sm bg-base-100">
+          <thead>
+            <tr>
+              <th>Workflow</th>
+              <% columns.each do |state| %><th class="text-right"><%= state %></th><% end %>
+              <th class="text-right">waiting (due)</th>
+              <th class="text-right">waiting (scheduled)</th>
+              <th>Last step due at</th>
+              <% %w[succeeded skipped failed].each do |state| %><th class="text-right"><%= state %></th><% end %>
+            </tr>
+          </thead>
+          <tbody>
+            <% @running_workflows.each do |workflow| %>
+              <% counts = @running_counts[workflow] %>
+              <tr data-testid="running-row">
+                <td class="font-mono text-sm"><%= workflow %></td>
+                <% columns.each do |state| %><td class="text-right"><%= number_with_delimiter(counts[state]) %></td><% end %>
+                <td class="text-right"><%= number_with_delimiter(counts["due"]) %></td>
+                <td class="text-right"><%= number_with_delimiter(counts["scheduled"]) %></td>
+                <td class="whitespace-nowrap"><%= workflow_stamp(@last_due_at[workflow]) %></td>
+                <% %w[succeeded skipped failed].each do |state| %><td class="text-right"><%= number_with_delimiter(counts[state]) %></td><% end %>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
+    <% end %>
+  </section>
+
+  <section class="space-y-2" data-testid="workflow-attention">
+    <h2 class="text-lg font-semibold">Needs attention <span class="badge badge-sm" data-testid="attention-count"><%= number_with_delimiter(@attention_count) %></span></h2>
+    <% if @attention_rows.empty? %>
+      <p class="text-sm text-base-content/60">Nothing is overdue.</p>
+    <% else %>
+      <p class="text-sm text-base-content/70">Overdue steps, oldest first (the rows behind <code>bin/rails workflows:stuck</code>).<% if @attention_count > @attention_rows.size %> Showing the first <%= @attention_rows.size %>.<% end %></p>
+      <div class="overflow-x-auto">
+        <table class="table table-sm bg-base-100">
+          <thead>
+            <tr><th>Run</th><th>Workflow</th><th>Target</th><th>Step</th><th>State</th><th>Since</th><th>Error</th></tr>
+          </thead>
+          <tbody>
+            <% @attention_rows.each do |row| %>
+              <tr data-testid="attention-row">
+                <td><%= link_to "##{row[:run_id]}", admin_books_workflow_path(row[:run_id]), class: "link link-primary" %></td>
+                <td class="font-mono text-sm"><%= row[:workflow] %></td>
+                <td><%= row[:target] %></td>
+                <td class="font-mono text-sm"><%= row[:step] %></td>
+                <td><%= workflow_step_badge(row[:state]) %></td>
+                <td class="whitespace-nowrap"><%= workflow_stamp(row[:since]) %></td>
+                <td class="text-sm break-words"><%= row[:error].to_s.squish.truncate(120) %></td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
+    <% end %>
+  </section>
+
+  <section class="space-y-3">
+    <h2 class="text-lg font-semibold">Runs <span class="badge badge-sm" data-testid="runs-count"><%= number_with_delimiter(@pagy.count) %></span></h2>
+    <%= form_with url: admin_books_workflows_path, method: :get, class: "flex flex-wrap items-end gap-3", data: {testid: "workflow-filters"} do |form| %>
+      <div>
+        <%= form.label :workflow, "Workflow", class: "label text-xs" %>
+        <%= form.select :workflow, options_for_select([["All", ""]] + @workflows, params[:workflow]), {}, class: "select select-sm" %>
+      </div>
+      <div>
+        <%= form.label :status, "Status", class: "label text-xs" %>
+        <%= form.select :status, options_for_select([["All", ""]] + statuses.map { |s| [s.humanize, s] }, params[:status]), {}, class: "select select-sm" %>
+      </div>
+      <div>
+        <%= form.label :initiated_by, "Initiated by", class: "label text-xs" %>
+        <%= form.select :initiated_by, options_for_select([["All", ""]] + @initiators, params[:initiated_by]), {}, class: "select select-sm" %>
+      </div>
+      <div>
+        <%= form.label :step_state, "Has a step in state", class: "label text-xs" %>
+        <%= form.select :step_state, options_for_select([["Any", ""]] + step_states.map { |s| [s.humanize, s] }, params[:step_state]), {}, class: "select select-sm" %>
+      </div>
+      <%= form.submit "Filter", class: "btn btn-sm" %>
+      <%= link_to "Reset", admin_books_workflows_path, class: "btn btn-sm btn-ghost" %>
+    <% end %>
+
+    <% if @runs.empty? %>
+      <p class="text-sm text-base-content/60" data-testid="no-runs">No runs match.</p>
+    <% else %>
+      <div class="overflow-x-auto">
+        <table class="table table-sm bg-base-100">
+          <thead>
+            <tr>
+              <th>Run</th><th>Workflow</th><th>Target</th><th>Status</th><th>Initiated by</th>
+              <th>Created</th><th>Started</th><th>Finished</th><th>Steps</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% @runs.each do |run| %>
+              <% total = run.steps.size %>
+              <% done = run.steps.count(&:terminal?) %>
+              <% failed = run.steps.count(&:failed?) %>
+              <tr data-testid="run-row" data-run-id="<%= run.id %>">
+                <td><%= link_to "##{run.id}", admin_books_workflow_path(run), class: "link link-primary" %></td>
+                <td class="font-mono text-sm"><%= run.workflow %></td>
+                <td><%= workflow_target_link(run.enrichable_type, run.enrichable_id, @targets) %></td>
+                <td><%= workflow_run_badge(run.status) %></td>
+                <td><%= run.initiated_by %></td>
+                <td class="whitespace-nowrap"><%= workflow_stamp(run.created_at) %></td>
+                <td class="whitespace-nowrap"><%= workflow_stamp(run.started_at) %></td>
+                <td class="whitespace-nowrap"><%= workflow_stamp(run.finished_at) %></td>
+                <td class="whitespace-nowrap"><%= done %> of <%= total %><% if failed > 0 %> <span class="text-error">(<%= failed %> failed)</span><% end %></td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
+      <% if @pagy.pages > 1 %>
+        <div class="flex justify-center"><%== @pagy.series_nav %></div>
+      <% end %>
+    <% end %>
+  </section>
+</div>
