@@ -34,15 +34,19 @@
           class: "after:absolute after:inset-0 focus-visible:outline-none hover:text-primary" %>
     </h2>
 
+    <%# grow-0: daisyUI gives every p in .card-body flex-grow:1, so in a row
+        stretched by a long title the author and buy lines would split the
+        spare height and drift apart. The spare height goes above the actions
+        instead (mt-auto), which also keeps them level across a row. %>
     <% if author_names.present? %>
-      <p class="text-sm text-base-content/70"><%= author_names %></p>
+      <p class="text-sm text-base-content/70 grow-0"><%= author_names %></p>
     <% end %>
 
     <%= render BuyLinks::CardLineComponent.new(purchasable: book) %>
 
     <%# relative z-10 keeps this above the title's after:absolute stretched-link
         overlay, which would otherwise swallow the click. %>
-    <div class="card-actions justify-end mt-2 relative z-10">
+    <div class="card-actions justify-end mt-auto pt-2 relative z-10">
       <%= render UserLists::CardWidgetComponent.new(listable: book) %>
     </div>
   </div>
