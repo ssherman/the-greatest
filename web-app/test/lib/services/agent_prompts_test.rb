@@ -430,7 +430,12 @@ module Services
           "Never link a row to a box set, omnibus, collection, translation or another edition",
           "A source entry that names a series is one row",
           "does not contradict a row these rules already point to",
-          "say which of these rules you applied"
+          "say which of these rules you applied",
+          "except as the series rules below direct",
+          "A row on any other record is wrong even when its title matches the source's wording: relink it",
+          "other than the established whole-work record above",
+          "named without its later books",
+          "When the source names several books of a series as separate entries, each goes on its own record"
         ].each { |phrase| assert_includes prompt, phrase }
       end
     end

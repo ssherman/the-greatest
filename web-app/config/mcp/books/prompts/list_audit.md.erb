@@ -46,12 +46,14 @@ Rules for fields and penalties:
 
 Rows:
 
-- Change a row only where the source contradicts it. Never add a row the source does not name.
+- Change a row only where the source contradicts it, except as the series rules below direct. Never add a row the source does not name.
 - **Series and multi-volume works.** A source entry can name a whole series ("the Harry Potter series", "In Search of Lost Time"), only its first book ("Swann's Way", "Dante's Inferno"), an alternate title of the whole work ("Remembrance of Things Past"), or a later book ("Paradiso"). A whole-work record is established when `search_admin_books` gives it a `rank` of 2,000 or better; a box set, omnibus or collection that is unranked or ranked below that is not. The rules below apply to every series, with no exceptions:
-  - A source entry that names a whole series, or only its first book, goes on the series' established whole-work record when one exists (Inferno → The Divine Comedy, The Fellowship of the Ring → The Lord of the Rings, Swann's Way → In Search of Lost Time, The Golden Compass → His Dark Materials). When none exists, it goes on the first book (the Harry Potter series → Harry Potter and the Philosopher's Stone).
+  - These rules decide which record a series entry's row belongs on. A row on any other record is wrong even when its title matches the source's wording: relink it.
+  - A source entry that names a whole series, or its first book named without its later books, goes on the series' established whole-work record when one exists (Inferno → The Divine Comedy, The Fellowship of the Ring → The Lord of the Rings, Swann's Way → In Search of Lost Time, The Golden Compass → His Dark Materials). When none exists, it goes on the first book (the Harry Potter series → Harry Potter and the Philosopher's Stone).
   - A source entry that names a later book in a series goes on that book (Paradiso, Harry Potter and the Prisoner of Azkaban).
+  - When the source names several books of a series as separate entries, each goes on its own record, the first book included (Inferno, Purgatorio and Paradiso as three entries are three rows on those three books).
   - Searching the source's wording often misses the whole-work record, so also search the whole work's usual English title, and check a candidate's `alternate_titles` with `get_admin_book`. If two records hold the same whole work, use the established one and name the other in the note as a likely duplicate; do not merge during an audit.
-  - Never link a row to a box set, omnibus, collection, translation or another edition of a book the catalogue holds under its usual title.
+  - Never link a row to a box set, omnibus, collection, translation or another edition, other than the established whole-work record above, of a book the catalogue holds under its usual title.
   - A source entry that names a series is one row. Remove the rows for the series' other books that the source does not name on their own.
   - A source that names a series or its first book does not contradict a row these rules already point to: leave that row as it is.
   - In the note, quote the source entry and say which of these rules you applied.

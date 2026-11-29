@@ -33,6 +33,10 @@ A whole-work record is **established** when it has a rank of 2,000 or better on 
 5. A source entry that names a series is one row. Extra rows for its other books are removed (list 173 ends
    with one Harry Potter row and one Rabbit row).
 
+Rule 2 applies only when book 1 is named without its later books. When a source names several books of
+a series as separate entries (Inferno, Purgatorio, Paradiso), each goes on its own record, book 1 included
+(my call in review, 2026-11-29: otherwise the list gets the whole work plus two of its parts).
+
 Applies to every series, with no exceptions (Shane, 2026-11-29). The whole-work record is the combined
 book we created (*In Search of Lost Time* #225), never book 1's own record.
 
