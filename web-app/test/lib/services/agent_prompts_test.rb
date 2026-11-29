@@ -417,6 +417,29 @@ module Services
       ].each { |text| assert_includes prompt, text }
     end
 
+    test "list audit prompt states the series rule" do
+      [AgentPrompts.for_list_audit, AgentPrompts.for_list_audit(list: lists(:books_list))].each do |prompt|
+        [
+          "a `rank` of 2,000 or better",
+          "goes on the series' established whole-work record when one exists",
+          "Swann's Way → In Search of Lost Time",
+          "When none exists, it goes on the first book",
+          "A source entry that names a later book in a series goes on that book",
+          "also search the whole work's usual English title",
+          "do not merge during an audit",
+          "Never link a row to a box set, omnibus, collection, translation or another edition",
+          "A source entry that names a series is one row",
+          "does not contradict a row these rules already point to",
+          "say which of these rules you applied",
+          "except as the series rules below direct",
+          "A row on any other record is wrong even when its title matches the source's wording: relink it",
+          "other than the established whole-work record above",
+          "named without its later books",
+          "When the source names several books of a series as separate entries, each goes on its own record"
+        ].each { |phrase| assert_includes prompt, phrase }
+      end
+    end
+
     test "list audit single-list prompt says what to do on a 409" do
       assert_includes AgentPrompts.for_list_audit(list: lists(:books_list)), "409"
     end
