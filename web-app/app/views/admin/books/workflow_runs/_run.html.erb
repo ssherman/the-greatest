@@ -1,0 +1,82 @@
+<%# One run: header line, error, and its step table. Rendered by the per-record frame and the Workflows show page.
+    Locals: run, ledger_by_step, targets, detailed (show run_after/dispatch/result per step; default false). %>
+<% detailed = local_assigns.fetch(:detailed, false) %>
+<div data-testid="workflow-run">
+  <div class="flex flex-wrap items-center gap-x-4 gap-y-1 mb-2">
+    <span class="font-semibold"><%= run.workflow %></span>
+    <%= workflow_run_badge(run.status) %>
+    <span class="text-sm text-base-content/60">by <%= run.initiated_by %></span>
+    <span class="text-sm text-base-content/60">started <%= workflow_stamp(run.started_at || run.created_at) %></span>
+    <span class="text-sm text-base-content/60">finished <%= workflow_stamp(run.finished_at) %></span>
+  </div>
+  <% if run.error_summary.present? %>
+    <p class="text-sm text-error mb-2"><%= run.error_summary %></p>
+  <% end %>
+  <div class="overflow-x-auto">
+    <table class="table table-sm">
+      <thead>
+        <tr>
+          <th>Step</th>
+          <th>State</th>
+          <th>Outcome</th>
+          <th>Attempts</th>
+          <th>Details</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% run.steps.sort_by(&:id).each do |step| %>
+          <% ledger = ledger_by_step.fetch(step.id, []) %>
+          <% open_edges = step.blocked? ? step.dependencies.reject(&:satisfied_at) : [] %>
+          <tr>
+            <td class="font-mono text-sm"><%= step.key %></td>
+            <td><%= workflow_step_badge(step.state) %></td>
+            <td><%= step.outcome.presence || "–" %></td>
+            <td><%= step.attempts %> / <%= step.max_attempts %></td>
+            <td class="text-sm">
+              <% if step.waiting? && step.run_after %>
+                <div>Waiting until <%= workflow_stamp(step.run_after) %></div>
+              <% end %>
+              <% if step.error.present? %>
+                <div class="text-error break-words"><%= step.error.truncate(300) %></div>
+              <% end %>
+              <% open_edges.each do |edge| %>
+                <% prerequisite = edge.prerequisite_step %>
+                <% target = targets[[prerequisite.run.enrichable_type, prerequisite.run.enrichable_id]] %>
+                <% target_path = Admin::DomainRouting.path_for(target) %>
+                <div>
+                  Waiting on <span class="font-mono"><%= prerequisite.key %></span> (<%= edge.kind %>)
+                  <% if prerequisite.workflow_run_id == run.id %>
+                    <%# Same record as this page: no link back to where you already are. %>
+                  <% elsif target_path %>
+                    of <%= link_to (target.try(:name) || target.try(:title) || "#{target.class.name.demodulize} ##{target.id}"), target_path,
+                          class: "link link-primary", data: {turbo_frame: "_top"} %>
+                  <% else %>
+                    of <%= prerequisite.run.enrichable_type %> #<%= prerequisite.run.enrichable_id %> (removed)
+                  <% end %>
+                </div>
+              <% end %>
+              <% ledger.each do |entry| %>
+                <div class="text-base-content/70" data-testid="ledger-row">
+                  <span class="font-mono"><%= entry.kind %></span>
+                  <%= entry.mode %>, <%= entry.outcome.to_s.humanize.downcase %>
+                </div>
+              <% end %>
+              <% if detailed %>
+                <div class="text-base-content/70" data-testid="step-timing">
+                  run after <%= workflow_stamp(step.run_after) %>, dispatched <%= workflow_stamp(step.dispatched_at) %>
+                  (<%= step.dispatch_count %>x), started <%= workflow_stamp(step.started_at) %>, finished <%= workflow_stamp(step.finished_at) %>
+                </div>
+                <% if step.result.present? %>
+                  <details>
+                    <summary class="cursor-pointer text-base-content/70">Result</summary>
+                    <pre class="text-xs whitespace-pre-wrap break-words"><%= JSON.pretty_generate(step.result) %></pre>
+                  </details>
+                <% end %>
+              <% end %>
+            </td>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+  </div>
+</div>

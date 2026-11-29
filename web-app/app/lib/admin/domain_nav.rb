@@ -107,6 +107,7 @@ module Admin
           {label: "Duplicates", icon: :list, path: -> { URL_HELPERS.admin_books_duplicate_candidates_path }},
           {label: "Repair Verdicts", icon: :list, path: -> { URL_HELPERS.admin_books_repair_verdicts_path }},
           {label: "Enrichment Queues", icon: :list, path: -> { URL_HELPERS.admin_books_enrichment_queues_path }},
+          {label: "Workflows", icon: :chart, path: -> { URL_HELPERS.admin_books_workflows_path }},
           {label: "List Audits", icon: :list, path: -> { URL_HELPERS.admin_books_list_audits_path }},
           {label: "Book Submissions", icon: :list, path: -> { URL_HELPERS.admin_books_book_submissions_path }},
           {label: "Alternate Titles", icon: :list, path: -> { URL_HELPERS.review_admin_books_alternate_titles_path }},

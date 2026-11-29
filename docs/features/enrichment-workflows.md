@@ -376,6 +376,19 @@ unsatisfied prerequisites, linked to the other record's admin page (the book -> 
 Ledger rows (`Enrichment` rows with that `workflow_step_id`) are listed under their step. Access
 follows the parent record's `show` policy, so a books-domain viewer can read it.
 
+### Admin: Workflows page
+
+The books admin sidebar has a **Workflows** page (`/admin/workflows`, `Admin::Books::WorkflowsController`,
+read-only) for watching a backfill. Top to bottom: runs per workflow by status; for running runs, step
+counts by workflow and state, with `waiting` split into *due* and *scheduled* and the latest scheduled
+`run_after` as the backfill's rough end; the first 25 rows of `Workflows::Stuck` (with the total); and a
+paginated table of every run (50 per page, newest first) filtered by workflow, status, initiated by, and
+"has a step in state X". A run id opens `/admin/workflows/:id`: the header (definition version, target,
+parent run, options) and the step table, which there also shows `run_after`, dispatch and start/finish times
+and each step's `result`. Every query is limited to runs whose `enrichable_type` starts with `Books::`;
+another domain's run is a 404 here. The per-run markup is the `workflow_runs/_run` partial the record frame
+also renders, and `Workflows::RunDisplayData` loads its ledger rows and targets for both.
+
 ## `workflows:stuck`
 
 ```bash
