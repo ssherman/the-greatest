@@ -128,7 +128,12 @@ module Services
 
           invalid.each { |type, value| entries << identifier_fact(type, value, false, "invalid") }
 
-          if holder_ids.any?
+          if goodreads_id_rejected?
+            # An admin removed this Goodreads id from the book for good: no holder
+            # check, no flag, and the rest of the page still applies.
+            entries << identifier_fact(*goodreads, false, "rejected")
+            entries.concat(write(isbn_pairs))
+          elsif holder_ids.any?
             flag_goodreads_holders
             ([goodreads] + isbn_pairs).each { |type, value| entries << identifier_fact(type, value, false, "collision") }
           else
@@ -146,7 +151,8 @@ module Services
           result = BookIdentifierWriter.call(book: @book, pairs: pairs, source: :goodreads,
             evidence: {"goodreads_book_id" => @page.goodreads_book_id})
           pairs.map do |pair|
-            if result.written.empty? then identifier_fact(*pair, false, "collision")
+            if result.rejected.include?(pair) then identifier_fact(*pair, false, "rejected")
+            elsif result.written.empty? then identifier_fact(*pair, false, "collision")
             elsif existing.include?(pair) then identifier_fact(*pair, false, "already_set")
             else
               identifier_fact(*pair, true, "filled")
@@ -187,6 +193,10 @@ module Services
         def holder_ids
           @holder_ids ||= ::Identifier.where(identifiable_type: "Books::Book", identifier_type: GOODREADS_ID,
             value: @page.goodreads_book_id.to_s).where.not(identifiable_id: @book.id).pluck(:identifiable_id).uniq
+        end
+
+        def goodreads_id_rejected?
+          ::Services::Books::IdentifierRejections::Check.new(@book).rejected?(GOODREADS_ID, @page.goodreads_book_id.to_s)
         end
 
         def flag_goodreads_holders

@@ -42,6 +42,19 @@ module Services
         assert_equal [1, 1, 1, 2, 0, true], data.values_at(:checked, :same_book, :editions_written, :identifiers_written, :editions_flagged, :done)
       end
 
+      test "a rejected value is not written and is counted, the rest still write" do
+        ::Books::IdentifierRejection.create!(book: @book, family: :isbn, value: ISBN13,
+          note: "x", rejected_by: users(:admin_user), removed_rows: [])
+        edition
+
+        data = AmazonBookIdentifiersRepair.call(dry_run: false).data
+
+        refute held?(:books_work_isbn13, ISBN13)
+        refute held?(:books_work_asin, ASIN)
+        assert_equal 2, data[:identifiers_rejected]
+        assert_equal 0, data[:identifiers_written]
+      end
+
       test "a dry run counts what it would write and writes nothing" do
         edition
 
