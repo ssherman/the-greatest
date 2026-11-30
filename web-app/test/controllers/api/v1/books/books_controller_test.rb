@@ -173,11 +173,11 @@ module Api
           assert_equal "https://dev-new.thegreatestbooks.org/api/v1/ranking_configurations/#{@rc.id}/books?page=1&per_page=2", json[:links][:prev]
         end
 
-        test "the nested index never serves a user-owned, archived or author configuration" do
+        test "the nested index never serves another medium's, archived or author configuration" do
           archived = ranking_configurations(:books_inherited)
           archived.update!(archived: true)
 
-          [archived, ranking_configurations(:books_user), ranking_configurations(:books_user_shared),
+          [archived, ranking_configurations(:music_albums_user_shared),
             ranking_configurations(:books_authors_global)].each do |configuration|
             get "/api/v1/ranking_configurations/#{configuration.id}/books", headers: bearer(ApiTokenSecrets::MEMBER)
             assert_api_conform(status: 404)
@@ -423,11 +423,11 @@ module Api
           assert_equal bare, json[:data]
         end
 
-        test "an archived, member-owned or unknown configuration is a 404, even for a known book" do
+        test "an archived, other-medium or unknown configuration is a 404, even for a known book" do
           archived = ranking_configurations(:books_inherited)
           archived.update!(archived: true)
 
-          [archived.id, ranking_configurations(:books_user).id, ranking_configurations(:books_user_shared).id,
+          [archived.id, ranking_configurations(:music_albums_user_shared).id,
             ranking_configurations(:books_authors_global).id, 999_999_999].each do |id|
             get "/api/v1/ranking_configurations/#{id}/books/#{@war_and_peace.slug}", headers: bearer(ApiTokenSecrets::MEMBER)
             assert_api_conform(status: 404)

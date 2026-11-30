@@ -145,10 +145,10 @@ module Api
           RATE_HEADERS.each { |name| assert response.headers[name].present?, name }
         end
 
-        test "show never serves a user-owned, archived or author configuration" do
+        test "show never serves another medium's, archived or author configuration" do
           @inherited.update!(archived: true)
 
-          [@inherited, ranking_configurations(:books_user), ranking_configurations(:books_user_shared),
+          [@inherited, ranking_configurations(:music_albums_user_shared),
             ranking_configurations(:books_authors_global)].each do |configuration|
             get "/api/v1/ranking_configurations/#{configuration.id}", headers: bearer(ApiTokenSecrets::MEMBER)
             assert_api_conform(status: 404)
@@ -199,6 +199,57 @@ module Api
           RATE_HEADERS.each { |name| assert_match(/\A\d+\z/, response.headers[name].to_s, name) }
           assert_includes response.headers["Cache-Control"], "no-store"
           assert_includes response.headers["Cache-Control"], "private"
+        end
+
+        # --- own and shared rankings ----------------------------------------------
+
+        def other_member_token
+          secret = "tg_#{"o" * 40}"
+          ApiToken.create!(user: users(:editor_user), name: "other", scopes: ["books:read"],
+            token_digest: Digest::SHA256.hexdigest(secret), token_prefix: secret[0, 12])
+          secret
+        end
+
+        test "the owner reads their private and shared rankings by id" do
+          [:books_user, :books_user_shared].each do |name|
+            config = ranking_configurations(name)
+            get "/api/v1/ranking_configurations/#{config.id}", headers: bearer(ApiTokenSecrets::LIBRARY_READ)
+            assert_response :success
+            assert_equal config.id, json[:data][:id]
+            assert_equal false, json[:data][:primary]
+
+            get "/api/v1/ranking_configurations/#{config.id}/books", headers: bearer(ApiTokenSecrets::LIBRARY_READ)
+            assert_response :success
+          end
+        end
+
+        test "another member reads a shared ranking but gets a 404 for a private one on every nested read" do
+          token = other_member_token
+          shared = ranking_configurations(:books_user_shared)
+          private_config = ranking_configurations(:books_user)
+
+          get "/api/v1/ranking_configurations/#{shared.id}", headers: bearer(token)
+          assert_response :success
+          get "/api/v1/ranking_configurations/#{shared.id}/books", headers: bearer(token)
+          assert_response :success
+
+          paths = ["", "/books", "/lists", "/books/war-and-peace", "/books/war-and-peace/lists",
+            "/lists/#{lists(:books_list).id}", "/authors/any-author/books", "/categories/any/books"]
+          paths.each do |suffix|
+            get "/api/v1/ranking_configurations/#{private_config.id}#{suffix}", headers: bearer(token)
+            assert_response :not_found, suffix
+          end
+        end
+
+        test "the index never lists user rankings" do
+          get "/api/v1/ranking_configurations", headers: bearer(ApiTokenSecrets::LIBRARY_READ)
+          ids = json[:data].map { |row| row[:id] }
+          assert_empty ids & [ranking_configurations(:books_user).id, ranking_configurations(:books_user_shared).id]
+        end
+
+        test "a music user ranking is a 404 on the books host" do
+          get "/api/v1/ranking_configurations/#{ranking_configurations(:music_albums_user_shared).id}", headers: bearer(ApiTokenSecrets::LIBRARY_READ)
+          assert_response :not_found
         end
       end
     end

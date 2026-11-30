@@ -363,7 +363,7 @@ paths:
       operationId: listRankingConfigurationAuthorBooks
       security: [{bearerAuth: ["books:read"]}]
       summary: An author's books on one configuration
-      description: The same rows and shape as `/api/v1/authors/{slug}/books`, ranked by the named configuration; `rank` is relative to it, and null for a book that configuration does not rank. Ranked books come first in rank order, then the unranked ones by first publication year and then title.
+      description: The same rows and shape as `/api/v1/authors/{slug}/books`, ranked by the named configuration; `rank` is relative to it, and null for a book that configuration does not rank. Ranked books come first in rank order, then the unranked ones by first publication year and then title. The ranking may be a global ranking, your own, or one shared by its owner; anyone else's is a 404.
       x-mcp:
         description: >-
           Returns an author's whole bibliography ranked by one named ranking configuration (an `id` from
@@ -453,6 +453,7 @@ paths:
       operationId: getRankingConfiguration
       security: [{bearerAuth: ["books:read"]}]
       summary: One ranking configuration
+      description: One ranking configuration by id, either a global ranking, your own, or one shared by its owner. Anyone else's private ranking, an archived one, or an id on another site is a 404. `list_ranking_configurations` lists only the global ones.
       x-mcp:
         description: >-
           Returns one ranking configuration by `id`: its name, whether it is the primary ranking, when it
@@ -494,7 +495,7 @@ paths:
       operationId: listRankingConfigurationBooks
       security: [{bearerAuth: ["books:read"]}]
       summary: Books in rank order on one configuration
-      description: The same rows and shape as `/api/v1/books`, ranked by the named configuration; `rank` is relative to it. Only ranked books appear.
+      description: The same rows and shape as `/api/v1/books`, ranked by the named configuration; `rank` is relative to it. Only ranked books appear. The ranking may be a global ranking, your own, or one shared by its owner; anyone else's is a 404.
       x-mcp:
         description: >-
           Returns the books ranked best first by one named ranking configuration (an `id` from
@@ -546,7 +547,7 @@ paths:
       operationId: getRankingConfigurationBook
       security: [{bearerAuth: ["books:read"]}]
       summary: One book on one configuration
-      description: The same record as `/api/v1/books/{slug}`, with `rank` relative to the named configuration; null when that configuration does not rank the book.
+      description: The same record as `/api/v1/books/{slug}`, with `rank` relative to the named configuration; null when that configuration does not rank the book. The ranking may be a global ranking, your own, or one shared by its owner; anyone else's is a 404.
       x-mcp:
         description: >-
           Returns one book by slug with its full record, its `rank` taken from one named ranking
@@ -589,7 +590,7 @@ paths:
       operationId: listRankingConfigurationBookLists
       security: [{bearerAuth: ["books:read"]}]
       summary: Lists a book is on, on one configuration
-      description: Only the active lists the book appears on that the named configuration feeds, with that configuration's `weight` and the book's `position` on each. Heaviest first; a fed list with no weight yet comes last.
+      description: Only the active lists the book appears on that the named configuration feeds, with that configuration's `weight` and the book's `position` on each. Heaviest first; a fed list with no weight yet comes last. The ranking may be a global ranking, your own, or one shared by its owner; anyone else's is a 404.
       x-mcp:
         description: >-
           Returns the active lists one book appears on that one named ranking configuration (an `id`
@@ -636,7 +637,7 @@ paths:
       operationId: listRankingConfigurationLists
       security: [{bearerAuth: ["books:read"]}]
       summary: Lists behind one configuration
-      description: The same rows, shape, `sort` and `q` as `/api/v1/lists`, on the named configuration; `weight` is relative to it.
+      description: The same rows, shape, `sort` and `q` as `/api/v1/lists`, on the named configuration; `weight` is relative to it. The ranking may be a global ranking, your own, or one shared by its owner; anyone else's is a 404.
       x-mcp:
         description: >-
           Returns the lists that feed one named ranking configuration, heaviest first or newest first
@@ -684,7 +685,7 @@ paths:
       operationId: getRankingConfigurationList
       security: [{bearerAuth: ["books:read"]}]
       summary: One list on one configuration
-      description: The same record as `/api/v1/lists/{id}` for any active list, with `weight` relative to the named configuration; null when that configuration does not feed the list.
+      description: The same record as `/api/v1/lists/{id}` for any active list, with `weight` relative to the named configuration; null when that configuration does not feed the list. The ranking may be a global ranking, your own, or one shared by its owner; anyone else's is a 404.
       x-mcp:
         description: >-
           Returns one list by `list_id`, with its `weight` taken from one named ranking configuration
@@ -1014,7 +1015,7 @@ paths:
       operationId: listRankingConfigurationCategoryBooks
       security: [{bearerAuth: ["books:read"]}]
       summary: Books in a category on one configuration
-      description: The same rows and shape as `/api/v1/categories/{slug}/books`, ranked by the named configuration; `rank` is relative to it. Limited to the books that carry the category. The filter parameters apply on top, so `category_id` adds categories that a book must also carry; the category in the path is never repeated in `meta.filters`. Old and merged slugs resolve as they do on `GET /api/v1/categories/{slug}`, and the `links` point at the category's current slug.
+      description: The same rows and shape as `/api/v1/categories/{slug}/books`, ranked by the named configuration; `rank` is relative to it. Limited to the books that carry the category. The filter parameters apply on top, so `category_id` adds categories that a book must also carry; the category in the path is never repeated in `meta.filters`. Old and merged slugs resolve as they do on `GET /api/v1/categories/{slug}`, and the `links` point at the category's current slug. The ranking may be a global ranking, your own, or one shared by its owner; anyone else's is a 404.
       x-mcp:
         description: >-
           Returns the books in one category ranked by one named ranking configuration (an `id` from

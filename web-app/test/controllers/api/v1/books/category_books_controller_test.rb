@@ -174,11 +174,11 @@ module Api
           assert_includes json[:links][:self], "country_id=french"
         end
 
-        test "the nested path never serves an archived, user-owned or unknown configuration" do
+        test "the nested path never serves an archived, other-medium or unknown configuration" do
           archived = ranking_configurations(:books_inherited)
           archived.update!(archived: true)
 
-          [archived.id, ranking_configurations(:books_user).id, ranking_configurations(:books_authors_global).id, 999_999_999].each do |id|
+          [archived.id, ranking_configurations(:music_albums_user_shared).id, ranking_configurations(:books_authors_global).id, 999_999_999].each do |id|
             get "/api/v1/ranking_configurations/#{id}/categories/novels/books", headers: bearer(ApiTokenSecrets::MEMBER)
             assert_api_conform(status: 404)
 

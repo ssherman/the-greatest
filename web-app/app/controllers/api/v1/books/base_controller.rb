@@ -19,20 +19,31 @@ module Api
 
         # The configuration an index reads: the one named in the path when the
         # request came in under /ranking_configurations/:ranking_configuration_id,
-        # else the site's primary (nil when there is none yet). Only global,
-        # unarchived book configurations are addressable -- a member's own,
-        # shared or not, an archived one, or the authors configuration is a 404
-        # (spec D3). Runs before Api::Page parses the page params, so a missing
-        # parent is a 404 even when the page is also bad.
+        # else the site's primary (nil when there is none yet). Addressable ids
+        # are those in addressable_configurations: an active global ranking, a
+        # member's ranking they shared, or the caller's own. Anyone else's
+        # private ranking, an archived one, or the authors configuration is a
+        # 404, never a 403 (spec D3). Runs before Api::Page parses the page
+        # params, so a missing parent is a 404 even when the page is also bad.
         #
         # This is the *books* configuration -- the authors ranking has its own
         # primary and must not use this helper.
         def ranking_configuration
           if (id = nested_configuration_id)
-            ::Books::RankingConfiguration.global.active.find(id)
+            addressable_configurations.find(id)
           else
             ::Books::RankingConfiguration.default_primary
           end
+        end
+
+        # Rankings a ranking-id read may address: active global ones, plus
+        # user-owned ones that are shared or belong to the token's user. STI
+        # keeps music and the authors ranking out without a type predicate.
+        def addressable_configurations
+          scope = ::Books::RankingConfiguration.active
+          scope.global.or(
+            scope.user_specific.where(user_shared: true).or(scope.user_specific.where(user_id: current_principal.user.id))
+          )
         end
 
         # The base path for a collection's `links`: the nested form when the

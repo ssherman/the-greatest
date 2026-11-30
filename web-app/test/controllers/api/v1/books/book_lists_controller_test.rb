@@ -227,7 +227,7 @@ module Api
 
           archived = ranking_configurations(:books_inherited)
           archived.update!(archived: true)
-          [archived.id, ranking_configurations(:books_user).id, ranking_configurations(:books_authors_global).id, 999_999_999].each do |id|
+          [archived.id, ranking_configurations(:music_albums_user_shared).id, ranking_configurations(:books_authors_global).id, 999_999_999].each do |id|
             get "/api/v1/ranking_configurations/#{id}/books/no-such-book/lists?page=0", headers: bearer(ApiTokenSecrets::MEMBER)
             assert_api_response_conform(status: 404)
             assert_equal "No ranking configuration at that address", json[:detail], id
