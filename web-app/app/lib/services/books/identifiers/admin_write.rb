@@ -16,7 +16,8 @@ module Services
       # so it becomes authoritative. Book identifiers trigger nothing.
       #
       # Failures carry data[:code]: :invalid (bad type or value) or
-      # :conflict (the author's state refuses it).
+      # :conflict (the author's state refuses it, or the book's rejection of the
+      # value does: see IdentifierRejections).
       class AdminWrite
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
 
@@ -64,6 +65,11 @@ module Services
           value, error = normalize(type, raw.to_s)
           return failure(:invalid, error) if error
 
+          rejection = book_rejection(type, value)
+          if rejection
+            return failure(:conflict, "#{value} was rejected for this book (rejection #{rejection.id}): restore it with restore_book_identifier_rejection")
+          end
+
           result = nil
           ::ActiveRecord::Base.transaction do
             @record.lock!
@@ -109,6 +115,13 @@ module Services
             rerun_enrichment(existing.identifier_type)
           end
           added(existing, created: false, promoted: true)
+        end
+
+        # The book's rejection of this value, if an admin removed it for good.
+        def book_rejection(type, value)
+          return nil unless @record.is_a?(::Books::Book)
+
+          IdentifierRejections::Check.new(@record).rejection_for(type, value)
         end
 
         def author_link?(type) = @record.is_a?(::Books::Author) && AUTHOR_LINK_TYPES.include?(type)

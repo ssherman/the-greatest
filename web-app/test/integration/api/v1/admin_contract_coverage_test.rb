@@ -98,6 +98,27 @@ module Api
         ["GET", "/api/v1/admin/books/{id}/identifiers", "403"] => -> { get "/api/v1/admin/books/#{books_books(:war_and_peace).id}/identifiers", headers: bearer(MEMBER) },
         ["GET", "/api/v1/admin/books/{id}/identifiers", "404"] => -> { get "/api/v1/admin/books/999999999/identifiers", headers: bearer(READ) },
         ["GET", "/api/v1/admin/books/{id}/identifiers", "429"] => -> { with_exhausted_limit { get "/api/v1/admin/books/#{books_books(:war_and_peace).id}/identifiers", headers: bearer(READ) } },
+        ["GET", "/api/v1/admin/books/{id}/identifier_rejections", "200"] => -> { get "/api/v1/admin/books/#{books_books(:war_and_peace).id}/identifier_rejections", headers: bearer(READ) },
+        ["GET", "/api/v1/admin/books/{id}/identifier_rejections", "400"] => -> { get "/api/v1/admin/books/#{books_books(:war_and_peace).id}/identifier_rejections?page=0", headers: bearer(READ) },
+        ["GET", "/api/v1/admin/books/{id}/identifier_rejections", "401"] => -> { get "/api/v1/admin/books/#{books_books(:war_and_peace).id}/identifier_rejections" },
+        ["GET", "/api/v1/admin/books/{id}/identifier_rejections", "403"] => -> { get "/api/v1/admin/books/#{books_books(:war_and_peace).id}/identifier_rejections", headers: bearer(MEMBER) },
+        ["GET", "/api/v1/admin/books/{id}/identifier_rejections", "404"] => -> { get "/api/v1/admin/books/999999999/identifier_rejections", headers: bearer(READ) },
+        ["GET", "/api/v1/admin/books/{id}/identifier_rejections", "429"] => -> { with_exhausted_limit { get "/api/v1/admin/books/#{books_books(:war_and_peace).id}/identifier_rejections", headers: bearer(READ) } },
+        ["DELETE", "/api/v1/admin/books/{id}/identifier_rejections/{rejection_id}", "200"] => -> {
+          book = books_books(:war_and_peace)
+          rejection = ::Books::IdentifierRejection.create!(book: book, family: :isbn, value: "9780544273443", note: "coverage",
+            rejected_by: users(:admin_user), removed_rows: [{"holder_type" => "Books::Book", "holder_id" => book.id, "identifier_type" => "books_work_isbn13", "value" => "9780544273443", "source" => nil}])
+          delete "/api/v1/admin/books/#{book.id}/identifier_rejections/#{rejection.id}", headers: bearer(MERGE)
+        },
+        ["DELETE", "/api/v1/admin/books/{id}/identifier_rejections/{rejection_id}", "401"] => -> { delete "/api/v1/admin/books/#{books_books(:war_and_peace).id}/identifier_rejections/1" },
+        ["DELETE", "/api/v1/admin/books/{id}/identifier_rejections/{rejection_id}", "403"] => -> { delete "/api/v1/admin/books/#{books_books(:war_and_peace).id}/identifier_rejections/1", headers: bearer(READ) },
+        ["DELETE", "/api/v1/admin/books/{id}/identifier_rejections/{rejection_id}", "404"] => -> { delete "/api/v1/admin/books/#{books_books(:war_and_peace).id}/identifier_rejections/999999999", headers: bearer(MERGE) },
+        ["DELETE", "/api/v1/admin/books/{id}/identifier_rejections/{rejection_id}", "429"] => -> { with_exhausted_limit { delete "/api/v1/admin/books/#{books_books(:war_and_peace).id}/identifier_rejections/1", headers: bearer(MERGE) } },
+        ["POST", "/api/v1/admin/books/{id}/identifiers", "422"] => -> {
+          book = books_books(:war_and_peace)
+          ::Books::IdentifierRejection.create!(book: book, family: :isbn, value: "9780544273443", note: "coverage", rejected_by: users(:admin_user), removed_rows: [])
+          post "/api/v1/admin/books/#{book.id}/identifiers", params: {identifier_type: "books_work_isbn13", value: "9780544273443"}, as: :json, headers: bearer(MERGE)
+        },
         ["GET", "/api/v1/admin/authors/{id}/identifiers", "200"] => -> { get "/api/v1/admin/authors/#{books_authors(:tolstoy).id}/identifiers", headers: bearer(READ) },
         ["GET", "/api/v1/admin/authors/{id}/identifiers", "400"] => -> { get "/api/v1/admin/authors/#{books_authors(:tolstoy).id}/identifiers?page=0", headers: bearer(READ) },
         ["GET", "/api/v1/admin/authors/{id}/identifiers", "401"] => -> { get "/api/v1/admin/authors/#{books_authors(:tolstoy).id}/identifiers" },

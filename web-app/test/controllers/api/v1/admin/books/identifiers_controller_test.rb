@@ -317,6 +317,20 @@ module Api
             assert_match "remove Q1 first", json[:detail]
           end
 
+          test "adding a rejected value is a 422 naming the rejection" do
+            row = add(@book, :books_work_isbn13, "9780544273443")
+            rejection = Sidekiq::Testing.fake! do
+              Services::Books::IdentifierRejections::Reject.call(book: @book, identifier: row, note: "wrong book", user: users(:admin_user)).data[:rejection]
+            end
+
+            post_identifier "/api/v1/admin/books/#{@book.id}/identifiers", {identifier_type: "books_work_isbn10", value: "0544273443"}
+            assert_api_response_conform(status: 422, api: :admin)
+
+            assert_match "rejection #{rejection.id}", json[:detail]
+            assert_match "restore_book_identifier_rejection", json[:detail]
+            assert_not Identifier.exists?(identifiable: @book, identifier_type: :books_work_isbn10, value: "0544273443")
+          end
+
           test "adding to a record that does not exist is a 404" do
             post_identifier "/api/v1/admin/books/999999999/identifiers", {identifier_type: "books_work_asin", value: "B0"}
             assert_api_response_conform(status: 404, api: :admin)

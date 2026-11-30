@@ -198,6 +198,24 @@ module Services
           @author.expects(:lock!).returns(@author)
           assert_added add(@author, "books_author_viaf", "123"), "123"
         end
+
+        test "adding a value rejected for the book is a conflict naming the rejection" do
+          rejection = ::Books::IdentifierRejection.create!(book: @book, family: :isbn, value: "9780544273443",
+            note: "wrong book", rejected_by: users(:admin_user), removed_rows: [])
+
+          result = add(@book, "books_work_isbn10", "0544273443")
+
+          assert_refused result, :conflict, "rejection #{rejection.id}"
+          assert_match "restore_book_identifier_rejection", result.errors.join(" ")
+          assert_not Identifier.exists?(identifiable: @book, value: "0544273443")
+        end
+
+        test "a rejection on one book does not refuse the same value on another" do
+          ::Books::IdentifierRejection.create!(book: @book, family: :isbn, value: "9780544273443",
+            note: "wrong book", rejected_by: users(:admin_user), removed_rows: [])
+
+          assert add(books_books(:crime_and_punishment), "books_work_isbn13", "9780544273443").success?
+        end
       end
     end
   end
