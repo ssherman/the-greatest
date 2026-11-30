@@ -48,33 +48,16 @@ module Services
           assert_nil Key.call("books_author_viaf", "96987389")
         end
 
-        test "equivalent_pairs lists every form for an ISBN" do
-          pairs = Key.equivalent_pairs("books_edition_isbn10", "0544273443")
-          assert_includes pairs, ["books_work_isbn13", "9780544273443"]
-          assert_includes pairs, ["books_edition_isbn13", "9780544273443"]
-          assert_includes pairs, ["books_edition_ean13", "9780544273443"]
-          assert_includes pairs, ["books_work_ean13", "9780544273443"]
-          assert_includes pairs, ["books_work_isbn10", "0544273443"]
-          assert_includes pairs, ["books_edition_isbn10", "0544273443"]
-          assert_includes pairs, ["books_work_asin", "0544273443"]
-          assert_includes pairs, ["books_edition_asin", "0544273443"]
+        test "a Goodreads slug, URL and bare id share a key on the id's digits" do
+          key = ["goodreads", "56269269"]
+          assert_equal key, Key.call("books_work_goodreads_id", "56269269")
+          assert_equal key, Key.call("books_edition_goodreads_id", "56269269-this-thing-between-us")
+          assert_equal key, Key.call("books_work_goodreads_id", "https://www.goodreads.com/book/show/56269269-this-thing-between-us")
+          assert_equal key, Key.call("books_work_goodreads_id", "https://www.goodreads.com/book/show/56269269")
         end
 
-        test "equivalent_pairs for a 979 ISBN has no ISBN-10 or ASIN forms" do
-          pairs = Key.equivalent_pairs("books_edition_ean13", "9791032305690")
-          assert_includes pairs, ["books_work_isbn13", "9791032305690"]
-          assert_empty pairs.select { |type, _| type.end_with?("isbn10", "asin") }
-        end
-
-        test "equivalent_pairs for other families lists work and edition types" do
-          assert_equal [["books_work_goodreads_id", "33"], ["books_edition_goodreads_id", "33"]],
-            Key.equivalent_pairs("books_edition_goodreads_id", "33")
-          assert_equal [["books_work_openlibrary_id", "OL1W"], ["books_work_openlibrary_duplicate_id", "OL1W"]],
-            Key.equivalent_pairs("books_work_openlibrary_duplicate_id", "OL1W")
-        end
-
-        test "equivalent_pairs is empty for author types" do
-          assert_equal [], Key.equivalent_pairs("books_author_viaf", "1")
+        test "a Goodreads value with no digits keeps its stripped text" do
+          assert_equal ["goodreads", "unknown"], Key.call("books_work_goodreads_id", " unknown ")
         end
 
         test "types_for isbn covers the four work and four edition types" do

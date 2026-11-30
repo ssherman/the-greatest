@@ -35,7 +35,7 @@ module Services
             isbn = book_isbn(raw)
             isbn&.isbn10 ? ["isbn", isbn.isbn13] : ["asin", raw.strip.upcase]
           elsif (family = TYPE_FAMILY[type])
-            [family, (family == "wikidata") ? raw.strip.upcase : raw.strip]
+            [family, family_value(family, raw)]
           end
         end
 
@@ -51,22 +51,16 @@ module Services
           end
         end
 
-        # Every book- and edition-level [type, value] a rejection of this key covers.
-        def self.equivalent_pairs(identifier_type, value)
-          key = call(identifier_type, value)
-          return [] unless key
-
-          family, normalised = key
-          return FAMILY_TYPES.fetch(family).map { |type| [type, normalised] } if FAMILY_TYPES.key?(family)
-
-          isbn = (family == "isbn") ? ::Books::Isbn.normalize(normalised) : nil
-          return pairs_for_text_key(family, normalised) unless isbn
-
-          pairs = %w[books_work_isbn13 books_edition_isbn13 books_work_ean13 books_edition_ean13].map { |type| [type, isbn.isbn13] }
-          if isbn.isbn10
-            pairs += %w[books_work_isbn10 books_edition_isbn10 books_work_asin books_edition_asin].map { |type| [type, isbn.isbn10] }
+        # A Goodreads id is stored bare ("56269269"), as a slug
+        # ("56269269-this-thing-between-us") or as a page URL; all of them key on
+        # the id's digits. A value with no digits keeps its stripped text.
+        def self.family_value(family, raw)
+          text = raw.strip
+          case family
+          when "wikidata" then text.upcase
+          when "goodreads" then text[%r{/show/(\d+)}, 1] || text[/\A\d+/] || text
+          else text
           end
-          pairs
         end
 
         # An EAN-13 or ASIN is an ISBN only when it is a valid one in the book
@@ -88,18 +82,7 @@ module Services
           [isbn_shaped ? "isbn" : "ean13", cleaned]
         end
 
-        # A key that fell back to cleaned text (bad-checksum ISBN, plain EAN or ASIN).
-        def self.pairs_for_text_key(family, normalised)
-          types = case family
-          when "isbn" then ISBN_TYPES
-          when "ean13" then EAN_TYPES
-          when "asin" then ASIN_TYPES
-          else []
-          end
-          types.map { |type| [type, normalised] }
-        end
-
-        private_class_method :isbn_or_ean_key, :book_isbn, :pairs_for_text_key
+        private_class_method :isbn_or_ean_key, :book_isbn, :family_value
       end
     end
   end

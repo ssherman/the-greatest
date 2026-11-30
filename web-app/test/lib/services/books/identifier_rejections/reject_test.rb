@@ -93,6 +93,18 @@ module Services
           assert_includes result.data[:rejection].note, "second"
         end
 
+        test "removing a bare Goodreads id also removes a slug-form row of the same id" do
+          bare = add(@book, :books_work_goodreads_id, "56269269", source: :goodreads)
+          slug = add(books_editions(:wp_maude), :books_edition_goodreads_id, "56269269-this-thing-between-us", source: :legacy)
+
+          result = reject(bare)
+
+          assert result.success?
+          assert_equal ["goodreads", "56269269"], [result.data[:rejection].family, result.data[:rejection].value]
+          refute Identifier.exists?(slug.id)
+          refute Identifier.exists?(bare.id)
+        end
+
         test "an ISBN removal enqueues the buy-link job" do
           row = add(@book, :books_work_isbn13, "9780544273443")
 
