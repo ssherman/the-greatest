@@ -14,6 +14,11 @@ class My::RankingConfigurations::ListsController < ApplicationController
 
   layout :resolve_layout
 
+  rescue_from Pundit::NotAuthorizedError do
+    redirect_to my_ranking_configuration_path(@ranking_configuration),
+      alert: My::RankingConfigurationsController::MEMBERS_ONLY_ALERT, status: :see_other
+  end
+
   before_action :prevent_caching
   before_action :require_domain_support!
   before_action :require_signed_in!

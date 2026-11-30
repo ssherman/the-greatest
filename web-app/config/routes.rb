@@ -638,6 +638,8 @@ Rails.application.routes.draw do
     constraints: {id: /\d+/}
   patch "my/rankings/:id", to: "my/ranking_configurations#update", constraints: {id: /\d+/}
   put "my/rankings/:id", to: "my/ranking_configurations#update", constraints: {id: /\d+/}
+  patch "my/rankings/:id/details", to: "my/ranking_configurations#update_details",
+    as: :details_my_ranking_configuration, constraints: {id: /\d+/}
   delete "my/rankings/:id", to: "my/ranking_configurations#destroy", constraints: {id: /\d+/}
   post "my/rankings/:id/refresh", to: "my/ranking_configurations#refresh",
     as: :refresh_my_ranking_configuration, constraints: {id: /\d+/}

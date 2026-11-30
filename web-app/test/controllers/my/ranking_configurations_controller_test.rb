@@ -34,11 +34,121 @@ class My::RankingConfigurationsControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  # --- membership ---
+
+  def lapse(user)
+    user.memberships.update_all(status: Membership.statuses[:canceled], current_period_end: 1.day.ago)
+    user.reload
+  end
+
+  def assert_members_only(redirect_to)
+    assert_response :see_other
+    assert_redirected_to redirect_to
+    assert_equal My::RankingConfigurationsController::MEMBERS_ONLY_ALERT, flash[:alert]
+  end
+
+  test "index renders for signed-out visitors, non-members and members" do
+    get my_ranking_configurations_path
+    assert_response :success
+
+    sign_in_as users(:books_viewer_user), stub_auth: true
+    get my_ranking_configurations_path
+    assert_response :success
+
+    sign_in_as @owner, stub_auth: true
+    get my_ranking_configurations_path
+    assert_response :success
+  end
+
+  test "a lapsed owner is turned away from new, create, edit, update and refresh and nothing changes" do
+    lapse(@owner)
+    sign_in_as @owner, stub_auth: true
+    before = @config.reload.attributes
+
+    get new_my_ranking_configuration_path
+    assert_members_only my_ranking_configurations_path
+
+    assert_no_difference ["RankingConfiguration.count", "PenaltyApplication.count", "RankedList.count"] do
+      post my_ranking_configurations_path, params: {ranking_configuration: valid_attributes}
+      assert_members_only my_ranking_configurations_path
+
+      get edit_my_ranking_configuration_path(@config)
+      assert_members_only my_ranking_configuration_path(@config)
+
+      patch my_ranking_configuration_path(@config), params: {ranking_configuration: valid_attributes(name: "Changed", exponent: "5")}
+      assert_members_only my_ranking_configuration_path(@config)
+
+      with_fake_sidekiq do
+        post refresh_my_ranking_configuration_path(@config)
+        assert_members_only my_ranking_configuration_path(@config)
+        assert_empty RankingConfigurations::RefreshJob.jobs
+      end
+    end
+
+    assert_equal before, @config.reload.attributes
+  end
+
+  test "a lapsed owner can still view their ranking" do
+    lapse(@owner)
+    sign_in_as @owner, stub_auth: true
+    get my_ranking_configuration_path(@config)
+    assert_response :success
+  end
+
+  test "a lapsed owner can un-share and rename through update_details" do
+    lapse(@owner)
+    sign_in_as @owner, stub_auth: true
+    @shared.update_columns(needs_refresh: false)
+
+    patch details_my_ranking_configuration_path(@shared),
+      params: {ranking_configuration: {user_shared: "0", name: "Renamed"}}
+
+    assert_redirected_to my_ranking_configuration_path(@shared)
+    @shared.reload
+    refute @shared.user_shared
+    assert_equal "Renamed", @shared.name
+    refute @shared.needs_refresh?
+  end
+
+  test "update_details refuses the whole request when settings or penalties are smuggled in" do
+    lapse(@owner)
+    sign_in_as @owner, stub_auth: true
+    before = @shared.reload.attributes
+
+    assert_no_difference "PenaltyApplication.count" do
+      patch details_my_ranking_configuration_path(@shared),
+        params: {ranking_configuration: {user_shared: "0", name: "Renamed", exponent: "5"}}
+      assert_response :unprocessable_entity
+      assert_equal before, @shared.reload.attributes
+
+      patch details_my_ranking_configuration_path(@shared),
+        params: {ranking_configuration: {user_shared: "0", name: "Renamed"}, penalties: {"1" => {enabled: "1", value: "5"}}}
+      assert_response :unprocessable_entity
+    end
+    assert_equal before, @shared.reload.attributes
+  end
+
+  test "update_details on someone else's ranking is a 404" do
+    sign_in_as @stranger, stub_auth: true
+    patch details_my_ranking_configuration_path(@shared), params: {ranking_configuration: {user_shared: "0"}}
+    assert_response :not_found
+    assert @shared.reload.user_shared
+  end
+
+  test "a lapsed owner can delete a ranking" do
+    lapse(@owner)
+    sign_in_as @owner, stub_auth: true
+    assert_difference "RankingConfiguration.count", -1 do
+      delete my_ranking_configuration_path(@config)
+    end
+    assert_redirected_to my_ranking_configurations_path
+  end
+
   # --- access ---
 
-  test "every page requires sign-in" do
+  test "every page but the index requires sign-in" do
     get my_ranking_configurations_path
-    assert_redirected_to "/"
+    assert_response :success
     get new_my_ranking_configuration_path
     assert_redirected_to "/"
     get my_ranking_configuration_path(@config)
@@ -339,7 +449,7 @@ class My::RankingConfigurationsControllerTest < ActionDispatch::IntegrationTest
     assert @config.reload.refresh_queued?
   end
 
-  test "the sixth refresh in a day is limited and claims nothing" do
+  test "the refresh past the daily cap is limited and claims nothing" do
     sign_in_as @owner, stub_auth: true
 
     with_fake_sidekiq do

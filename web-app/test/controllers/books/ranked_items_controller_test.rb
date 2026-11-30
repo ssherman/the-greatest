@@ -251,6 +251,15 @@ module Books
 
     # --- user-owned configurations at /rc/:id (spec §9) ---
 
+    test "a shared ranking still renders anonymously after its owner's membership lapses" do
+      config = ranking_configurations(:books_user_shared)
+      config.user.memberships.update_all(status: Membership.statuses[:canceled], current_period_end: 1.day.ago)
+
+      get "/rc/#{config.id}"
+
+      assert_response :success
+    end
+
     test "a shared user-owned configuration renders for an anonymous visitor and is never cached" do
       config = ranking_configurations(:books_user_shared)
 
