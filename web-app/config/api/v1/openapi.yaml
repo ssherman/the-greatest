@@ -2504,7 +2504,7 @@ components:
           $ref: "#/components/schemas/RankingConfiguration"
     List:
       type: object
-      required: [id, name, source, year_published, yearly_award, number_of_voters, item_count, weight, activated_at, url, api_url, items_api_url]
+      required: [id, name, source, year_published, yearly_award, number_of_voters, item_count, weight, activated_at, url, api_url, items_api_url, penalty_tags]
       properties:
         id: {type: integer}
         name: {type: string}
@@ -2528,6 +2528,15 @@ components:
         url: {type: string, format: uri, description: The list's page on the site.}
         api_url: {type: string, format: uri}
         items_api_url: {type: string, format: uri, description: The list's books, in list order.}
+        penalty_tags:
+          type: array
+          description: The penalties attached to the list itself, in name order. Not the same as `penalties` on a single list, which are the ones in effect on a ranking. Empty when the list has none.
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: {type: integer, description: "The penalty's id, as `GET /api/v1/penalties` lists it."}
+              name: {type: string}
     ListFull:
       allOf:
         - $ref: "#/components/schemas/List"
@@ -2657,8 +2666,9 @@ components:
           $ref: "#/components/schemas/PaginationLinks"
     Penalty:
       type: object
-      required: [name, category, category_title, description]
+      required: [id, name, category, category_title, description]
       properties:
+        id: {type: integer, description: The value a ranking's penalty changes name a penalty by.}
         name: {type: string}
         category: {type: [string, "null"], description: "Machine name of the penalty's category; null when uncategorized."}
         category_title: {type: string, description: "The category as shown to readers."}

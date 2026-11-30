@@ -66,7 +66,7 @@ module Api
           assert_api_conform(status: 200)
 
           heavy = json[:data].first
-          assert_equal %i[id name source year_published yearly_award number_of_voters item_count weight activated_at url api_url items_api_url], heavy.keys
+          assert_equal %i[id name source year_published yearly_award number_of_voters item_count weight activated_at url api_url items_api_url penalty_tags], heavy.keys
           assert_equal 2, heavy[:item_count], "item_count must exclude the row with no listable"
           assert_equal "https://dev-new.thegreatestbooks.org/lists/#{@heavy.id}", heavy[:url]
           assert_equal "https://dev-new.thegreatestbooks.org/api/v1/lists/#{@heavy.id}", heavy[:api_url]
@@ -356,7 +356,7 @@ module Api
           assert_api_conform(status: 200)
 
           assert_response :success
-          assert_equal %i[id name source year_published yearly_award number_of_voters item_count weight activated_at url api_url items_api_url description voter_details source_url penalties], json[:data].keys
+          assert_equal %i[id name source year_published yearly_award number_of_voters item_count weight activated_at url api_url items_api_url penalty_tags description voter_details source_url penalties], json[:data].keys
           assert_equal @heavy.id, json[:data][:id]
           assert_equal 90, json[:data][:weight]
           assert_equal 2, json[:data][:item_count]
@@ -382,7 +382,35 @@ module Api
           get "/api/v1/lists/#{@heavy.id}", headers: bearer(ApiTokenSecrets::MEMBER)
           assert_api_conform(status: 200)
 
-          assert_equal [{name: pen.name, category: pen.category, category_title: ::Penalty.category_title(pen.category), description: pen.description}], json[:data][:penalties]
+          assert_equal [{id: pen.id, name: pen.name, category: pen.category, category_title: ::Penalty.category_title(pen.category), description: pen.description}], json[:data][:penalties]
+        end
+
+        test "index and show carry the list's own penalty tags in name order, and show's penalties are unchanged" do
+          tag_b = ::Books::Penalty.create!(name: "Zeta tag", description: "z")
+          tag_a = ::Books::Penalty.create!(name: "Alpha tag", description: "a")
+          ListPenalty.create!(list: @heavy, penalty: tag_b)
+          ListPenalty.create!(list: @heavy, penalty: tag_a)
+
+          get "/api/v1/lists", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+          rows = json[:data].index_by { |row| row[:id] }
+          assert_equal [{id: tag_a.id, name: "Alpha tag"}, {id: tag_b.id, name: "Zeta tag"}], rows[@heavy.id][:penalty_tags]
+          assert_equal [], rows[@mid_a.id][:penalty_tags]
+
+          get "/api/v1/lists/#{@heavy.id}", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+          assert_equal [{id: tag_a.id, name: "Alpha tag"}, {id: tag_b.id, name: "Zeta tag"}], json[:data][:penalty_tags]
+          assert_equal [], json[:data][:penalties]
+        end
+
+        test "a page of lists runs the same number of queries whatever its size" do
+          ListPenalty.create!(list: @heavy, penalty: ::Books::Penalty.create!(name: "Some tag", description: "t"))
+          headers = bearer(ApiTokenSecrets::MEMBER)
+          get "/api/v1/lists?per_page=1", headers: headers # warm caches
+
+          one = capture_sql { get "/api/v1/lists?per_page=1", headers: headers }
+          three = capture_sql { get "/api/v1/lists?per_page=3", headers: headers }
+          assert_equal one.size, three.size
         end
 
         test "show has no penalties without a ranked list or without details" do

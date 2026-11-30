@@ -66,6 +66,20 @@ module Api
           scope.by_listable_type("Books::Book").where(listable_id: ::Books::Book.catalog.select(:id))
         end
 
+        # {list_id => [{id:, name:}, ...]} of each list's own static penalty
+        # tags, name order, in one query. Every requested id is a key; an
+        # untagged list maps to [].
+        def penalty_tags_for(list_ids)
+          tags = list_ids.index_with { [] }
+          return tags if list_ids.empty?
+
+          ::ListPenalty.where(list_id: list_ids).joins(:penalty)
+            .order("penalties.name", "penalties.id")
+            .pluck(:list_id, "penalties.id", "penalties.name")
+            .each { |list_id, id, name| tags[list_id] << {id: id, name: name} }
+          tags
+        end
+
         # {list_id => item_count} in one grouped query for a page of lists, and
         # none at all for an empty page. A list with no served items has no
         # key -- callers fetch with a default of 0.

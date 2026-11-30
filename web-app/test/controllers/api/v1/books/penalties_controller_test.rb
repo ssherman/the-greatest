@@ -17,7 +17,7 @@ module Api
           assert_includes names, penalties(:global_penalty).name
           assert_not_includes names, penalties(:movies_penalty).name
           assert_not_includes names, penalties(:user_penalty).name
-          assert_equal %i[name category category_title description], json[:data].first.keys
+          assert_equal %i[id name category category_title description], json[:data].first.keys
         end
 
         test "an uncategorized penalty has a null category and the Other title" do

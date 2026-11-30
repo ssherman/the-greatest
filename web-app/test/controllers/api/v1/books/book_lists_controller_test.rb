@@ -55,7 +55,7 @@ module Api
 
           row = json[:data].first
           assert_equal %i[position list], row.keys
-          assert_equal %i[id name source year_published yearly_award number_of_voters item_count weight activated_at url api_url items_api_url], row[:list].keys
+          assert_equal %i[id name source year_published yearly_award number_of_voters item_count weight activated_at url api_url items_api_url penalty_tags], row[:list].keys
           assert_equal [1, 1, 1, 1], json[:data].map { |r| r[:list][:item_count] }
           assert_equal "https://dev-new.thegreatestbooks.org/api/v1/lists/#{@weighted_high.id}/items", row[:list][:items_api_url]
         end

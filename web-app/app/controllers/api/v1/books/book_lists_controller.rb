@@ -24,8 +24,9 @@ module Api
 
           render_page(listings_for(book, configuration), path: collection_path("books/#{book.slug}/lists")) do |items|
             counts = item_counts_for(items.map(&:list_id))
+            tags = penalty_tags_for(items.map(&:list_id))
             items.map do |item|
-              {position: item.position, list: ListResource.new(item.list, params: {weight: item.weight, item_count: counts.fetch(item.list_id, 0)}).to_h}
+              {position: item.position, list: ListResource.new(item.list, params: {weight: item.weight, item_count: counts.fetch(item.list_id, 0), penalty_tags: tags.fetch(item.list_id)}).to_h}
             end
           end
         end
