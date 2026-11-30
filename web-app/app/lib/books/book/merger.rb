@@ -149,6 +149,7 @@ module Books
 
       def merge_all_associations
         capture_gate_state
+        merge_identifier_rejections
         merge_editions
         merge_goodreads_editions
         merge_external_links
@@ -296,6 +297,57 @@ module Books
         end
 
         @stats[:images] = count
+      end
+
+      # Runs before any identifier or edition moves, so the Identifier backstop
+      # never meets a rejection the merge contradicts. A rejection whose key the
+      # other book (or its editions) holds is dropped and reported; the source's
+      # remaining rejections move to the survivor, the survivor's own row winning
+      # when both rejected the same key. Must happen before destroy_source_book,
+      # whose dependent: :destroy would otherwise delete them unreported.
+      def merge_identifier_rejections
+        source_keys = identifier_keys_for(source_book)
+        target_keys = identifier_keys_for(target_book)
+        dropped = []
+
+        source_book.identifier_rejections.to_a.each do |rejection|
+          next unless target_keys.include?([rejection.family, rejection.value])
+          dropped << {family: rejection.family, value: rejection.value, from_book_id: source_book.id}
+          rejection.destroy!
+        end
+        target_book.identifier_rejections.to_a.each do |rejection|
+          next unless source_keys.include?([rejection.family, rejection.value])
+          dropped << {family: rejection.family, value: rejection.value, from_book_id: target_book.id}
+          rejection.destroy!
+        end
+
+        moved = 0
+        ::Books::IdentifierRejection.where(book_id: source_book.id).find_each do |rejection|
+          existing = ::Books::IdentifierRejection.find_by(book_id: target_book.id, family: rejection.family, value: rejection.value)
+          if existing
+            existing.update!(note: "#{existing.note}\n#{rejection.note}") if existing.note != rejection.note
+            rejection.destroy!
+          else
+            rejection.update!(book_id: target_book.id)
+            moved += 1
+          end
+        end
+
+        # The loaded associations still hold the pre-move rows, and the source's
+        # dependent: :destroy would walk that stale target and delete moved rows.
+        source_book.identifier_rejections.reset
+        target_book.identifier_rejections.reset
+
+        @stats[:identifier_rejections_dropped] = dropped
+        @stats[:identifier_rejections_moved] = moved
+      end
+
+      def identifier_keys_for(book)
+        ::Identifier.where(identifiable_type: "Books::Book", identifiable_id: book.id)
+          .or(::Identifier.where(identifiable_type: "Books::Edition", identifiable_id: ::Books::Edition.where(book_id: book.id).select(:id)))
+          .pluck(:identifier_type, :value)
+          .filter_map { |type, value| ::Services::Books::IdentifierRejections::Key.call(type, value) }
+          .to_set
       end
 
       def merge_identifiers

@@ -3,11 +3,63 @@ require "test_helper"
 module Books
   class Book
     class MergerTest < ActiveSupport::TestCase
+      def reject_on(book, family, value)
+        ::Books::IdentifierRejection.create!(book: book, family: family, value: value, note: "wrong",
+          rejected_by: users(:admin_user), removed_rows: [])
+      end
+
       def setup
         @source = books_books(:crime_and_punishment)
         @target = books_books(:war_and_peace)
         ::Books::PurgeShowPagesJob.stubs(:perform_async)
         ::Books::ReadingGoals::PurgeCachedPagesJob.stubs(:perform_async)
+      end
+
+      test "the source's rejections move to the survivor" do
+        rejection = reject_on(@source, "goodreads", "777")
+
+        result = ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert result.success?, result.errors.inspect
+        assert_equal @target.id, rejection.reload.book_id
+      end
+
+      test "a survivor rejection of a value the source's edition holds is dropped and reported, and the merge succeeds" do
+        reject_on(@target, "goodreads", "888")
+        edition = ::Books::Edition.create!(book: @source, title: "Ed")
+        edition.identifiers.create!(identifier_type: :books_edition_goodreads_id, value: "888")
+
+        merger = ::Books::Book::Merger.new(source: @source, target: @target)
+        result = merger.call
+
+        assert result.success?, result.errors.inspect
+        assert_equal [{family: "goodreads", value: "888", from_book_id: @target.id}], merger.stats[:identifier_rejections_dropped]
+        assert_equal 0, ::Books::IdentifierRejection.where(book_id: @target.id).count
+      end
+
+      test "a source rejection of a value the survivor holds is dropped and reported" do
+        reject_on(@source, "goodreads", "999")
+        @target.identifiers.create!(identifier_type: :books_work_goodreads_id, value: "999")
+
+        merger = ::Books::Book::Merger.new(source: @source, target: @target)
+        result = merger.call
+
+        assert result.success?, result.errors.inspect
+        assert_equal [{family: "goodreads", value: "999", from_book_id: @source.id}], merger.stats[:identifier_rejections_dropped]
+        assert_equal 0, ::Books::IdentifierRejection.where(family: "goodreads", value: "999").count
+        assert_equal 0, merger.stats[:identifier_rejections_moved]
+      end
+
+      test "a key rejected on both books keeps the survivor's row" do
+        kept = reject_on(@target, "goodreads", "555")
+        reject_on(@source, "goodreads", "555")
+
+        merger = ::Books::Book::Merger.new(source: @source, target: @target)
+        assert merger.call.success?
+
+        assert_equal [kept.id], ::Books::IdentifierRejection.where(family: "goodreads", value: "555").pluck(:id)
+        assert_equal 0, merger.stats[:identifier_rejections_moved]
+        assert_empty merger.stats[:identifier_rejections_dropped]
       end
 
       test "the merged-away book's verification, findings and candidates go; the target's stay" do
