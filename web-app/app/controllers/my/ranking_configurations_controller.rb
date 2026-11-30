@@ -8,9 +8,6 @@ class My::RankingConfigurationsController < ApplicationController
   include DomainLayout
   include RankingConfigurationOwnerScoped
 
-  REFRESH_LIMIT = 5
-  REFRESH_WINDOW = 24.hours
-
   layout :resolve_layout
 
   before_action :prevent_caching
@@ -19,15 +16,17 @@ class My::RankingConfigurationsController < ApplicationController
   before_action :set_ranking_configuration, only: [:show, :edit, :update, :destroy, :refresh, :state]
   before_action :reject_refresh_in_progress, only: :refresh
 
-  # Five manual refreshes per user per rolling day. Declared after the two
+  # Manual refreshes per user per rolling day, one counter shared with the API
+  # (RankingConfigurations::RefreshCap). Declared after the two
   # filters above so a click during a run is rejected before it counts, and
   # keyed by user id, since the action requires sign-in. with: is required:
   # Rails' default raises and renders an HTML error body.
-  rate_limit to: REFRESH_LIMIT, within: REFRESH_WINDOW,
+  rate_limit to: ::RankingConfigurations::RefreshCap::LIMIT, within: ::RankingConfigurations::RefreshCap::WINDOW,
     by: -> { current_user.id },
     with: -> { refresh_limited },
     store: Rails.application.config.x.rate_limit_store,
-    name: "ranking-configuration-refresh",
+    scope: ::RankingConfigurations::RefreshCap::SCOPE,
+    name: ::RankingConfigurations::RefreshCap::NAME,
     only: :refresh
 
   def index
@@ -159,7 +158,7 @@ class My::RankingConfigurationsController < ApplicationController
 
   def refresh_limited
     redirect_to my_ranking_configuration_path(@ranking_configuration),
-      alert: "You've used all #{REFRESH_LIMIT} refreshes for today. Try again later.", status: :see_other
+      alert: "You've used all #{::RankingConfigurations::RefreshCap::LIMIT} refreshes for today. Try again later.", status: :see_other
   end
 
   def entry_for_new

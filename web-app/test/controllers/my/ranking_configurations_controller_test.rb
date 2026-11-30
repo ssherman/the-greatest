@@ -311,7 +311,7 @@ class My::RankingConfigurationsControllerTest < ActionDispatch::IntegrationTest
     sign_in_as @owner, stub_auth: true
 
     with_fake_sidekiq do
-      (My::RankingConfigurationsController::REFRESH_LIMIT + 2).times do
+      (RankingConfigurations::RefreshCap::LIMIT + 2).times do
         post refresh_my_ranking_configuration_path(@config)
         assert_redirected_to my_ranking_configuration_path(@config)
         assert flash[:alert].present?
@@ -343,7 +343,7 @@ class My::RankingConfigurationsControllerTest < ActionDispatch::IntegrationTest
     sign_in_as @owner, stub_auth: true
 
     with_fake_sidekiq do
-      My::RankingConfigurationsController::REFRESH_LIMIT.times do
+      RankingConfigurations::RefreshCap::LIMIT.times do
         @config.update_columns(refresh_status: RankingConfiguration.refresh_statuses[:idle])
         post refresh_my_ranking_configuration_path(@config)
         assert flash[:notice].present?
@@ -355,14 +355,14 @@ class My::RankingConfigurationsControllerTest < ActionDispatch::IntegrationTest
       assert_redirected_to my_ranking_configuration_path(@config)
       assert flash[:alert].present?
       assert @config.reload.refresh_idle?
-      assert_equal My::RankingConfigurationsController::REFRESH_LIMIT, RankingConfigurations::RefreshJob.jobs.size
+      assert_equal RankingConfigurations::RefreshCap::LIMIT, RankingConfigurations::RefreshJob.jobs.size
     end
   end
 
   test "the daily limit is per user" do
     sign_in_as @owner, stub_auth: true
     with_fake_sidekiq do
-      My::RankingConfigurationsController::REFRESH_LIMIT.times do
+      RankingConfigurations::RefreshCap::LIMIT.times do
         @config.update_columns(refresh_status: RankingConfiguration.refresh_statuses[:idle])
         post refresh_my_ranking_configuration_path(@config)
       end

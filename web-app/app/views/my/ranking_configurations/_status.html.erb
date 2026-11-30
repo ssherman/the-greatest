@@ -26,7 +26,7 @@
             class: "btn btn-primary btn-sm", disabled: !config.refresh_claimable?,
             data: {turbo_submits_with: "Starting…"} %>
       <p class="mt-2 text-xs text-base-content/70">
-        Up to <%= My::RankingConfigurationsController::REFRESH_LIMIT %> refreshes a day. The first calculation after creating a ranking doesn't count.
+        Up to <%= RankingConfigurations::RefreshCap::LIMIT %> refreshes a day. The first calculation after creating a ranking doesn't count.
       </p>
     </div>
   </div>
