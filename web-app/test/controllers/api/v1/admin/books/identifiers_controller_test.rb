@@ -400,6 +400,16 @@ module Api
             assert_equal 0, ::Books::IdentifierRejection.where(book_id: @book.id).count
           end
 
+          test "an identifier on an edition of another book is a 404, stays, and records no rejection" do
+            other_edition = ::Books::Edition.create!(book: @other_book, title: "Other Ed")
+            row = add(other_edition, :books_edition_isbn13, "9780140449136")
+
+            delete_identifier "/api/v1/admin/books/#{@book.id}/identifiers/#{row.id}?note=x"
+            assert_api_response_conform(status: 404, api: :admin)
+            assert Identifier.exists?(row.id)
+            assert_equal 0, ::Books::IdentifierRejection.where(book_id: [@book.id, @other_book.id]).count
+          end
+
           test "removing another record's identifier is a 404 and deletes nothing" do
             row = identifiers(:war_and_peace_asin)
 
