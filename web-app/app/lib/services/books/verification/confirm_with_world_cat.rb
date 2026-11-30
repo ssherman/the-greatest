@@ -57,7 +57,8 @@ module Services
               Stamp.confirm(verification: @row, identifier: identifier, source: :worldcat, evidence: evidence)
             end
             agreeing.map(&:oclc).compact.uniq.each do |oclc|
-              Stamp.call(verification: @row, type: "books_work_oclc_id", value: oclc.to_s, source: :worldcat, evidence: evidence)
+              Stamp.call(verification: @row, type: "books_work_oclc_id", value: oclc.to_s, source: :worldcat, evidence: evidence,
+                check: (@rejection_check ||= ::Services::Books::IdentifierRejections::Check.new(@book)))
             end
           elsif found.any? && !listed_by_open_library?(isbn) && found.all? { |record| WorldCatCheck.clearly_different?(@book, record) }
             Stamp.finding(@row, :wrong_identifier, "books_work_isbn13", isbn, evidence: {"records" => found.map { |record| summary(record) }})

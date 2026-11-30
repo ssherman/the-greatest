@@ -74,6 +74,21 @@ module Services
           assert_empty stored_values
         end
 
+        test "a rejected QID is no evidence and never touches the holder" do
+          other = conflict_setup(:wikidata)
+          ::Books::IdentifierRejection.create!(book: @book, family: :wikidata, value: "Q161531", note: "wrong", rejected_by: users(:admin_user), removed_rows: [])
+
+          assert_no_difference -> { DuplicateCandidate.count } do
+            data = call.data
+
+            assert_nil data[:qid]
+            assert_nil data[:work]
+            assert_includes data[:rejected], {"id" => "Q161531", "reason" => "rejected_for_book"}
+          end
+          assert Identifier.exists?(identifiable: other, identifier_type: :books_work_wikidata_qid, value: "Q161531")
+          assert_empty stored_values
+        end
+
         test "an edition of several works is rejected as ambiguous" do
           Identifier.create!(identifiable: @book, identifier_type: :books_work_oclc_id, value: "12345")
           @client.stubs(:by_statements).returns(["Q900"])

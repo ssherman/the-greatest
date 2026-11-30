@@ -53,6 +53,21 @@ module Services
           assert_equal ["OL9W"], work_keys
         end
 
+        test "a rejected answer is unsure: no new_key, no flag, no duplicates, no author keys" do
+          add_key("OL9W")
+          make_other_a_real_holder
+          add_key("OL1W", book: @other)
+          ::Books::IdentifierRejection.create!(book: @book, family: :openlibrary_work, value: "OL1W", note: "wrong", rejected_by: users(:admin_user), removed_rows: [])
+          resolution = ol_resolution(verdict: "accept", work: @work, duplicates: ["OL4W"])
+
+          before = DuplicateCandidate.count
+          row = ApplyBook.call(book: @book, client: resolve_client(resolution), run_id: "run-1").data
+
+          assert_equal [["unsure", nil, []], ["OL9W"], []], [[row.work_outcome, row.new_key, row.duplicate_keys], work_keys, duplicate_keys]
+          assert_equal({}, row.author_changes)
+          assert_equal before, DuplicateCandidate.count
+        end
+
         test "save_duplicates skips a duplicate the book rejected" do
           ::Books::IdentifierRejection.create!(book: @book, family: :openlibrary_work, value: "OL3W", note: "wrong", rejected_by: users(:admin_user), removed_rows: [])
           resolution = ol_resolution(verdict: "accept", work: @work, duplicates: ["OL3W", "OL4W"])

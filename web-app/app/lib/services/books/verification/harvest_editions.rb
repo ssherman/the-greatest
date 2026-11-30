@@ -108,10 +108,12 @@ module Services
           evidence = {"edition_key" => edition.key, "title" => [edition.title, edition.subtitle].compact.join(": ")}
           FIELDS.each do |field, type|
             values(edition, field).each do |value|
-              Stamp.call(verification: @row, type: type, value: value, source: :open_library, evidence: evidence)
+              Stamp.call(verification: @row, type: type, value: value, source: :open_library, evidence: evidence, check: rejection_check)
             end
           end
         end
+
+        def rejection_check = @rejection_check ||= ::Services::Books::IdentifierRejections::Check.new(@book)
 
         def values(edition, field)
           raw = Array(edition.public_send(field))

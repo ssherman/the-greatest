@@ -12,9 +12,11 @@ module Services
 
         # Returns :added, :confirmed, :unchanged, :conflict, or :rejected (the
         # book rejected this identifier for good: nothing is written or recorded).
-        def call(verification:, type:, value:, source:, evidence: {})
+        # A loop over many values passes one `check:` for the book.
+        def call(verification:, type:, value:, source:, evidence: {}, check: nil)
           book = verification.book
-          if ::Services::Books::IdentifierRejections::Check.new(book).rejected?(type, value)
+          check ||= ::Services::Books::IdentifierRejections::Check.new(book)
+          if check.rejected?(type, value)
             Rails.logger.info "event=identifier_rejected_skip book_id=#{book.id} identifier_type=#{type} value=#{value}"
             return :rejected
           end
