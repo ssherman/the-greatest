@@ -15,6 +15,18 @@ module Books
       assert_response :success
     end
 
+    test "the hero links to custom rankings" do
+      get "/"
+
+      assert_select "a[data-testid='build-your-own-ranking'][href=?]", my_ranking_configurations_path
+    end
+
+    test "the hero link is absent once the hero is hidden" do
+      get "/page/2"
+
+      assert_select "a[data-testid='build-your-own-ranking']", count: 0
+    end
+
     test "path-based pagination resolves the page" do
       seed_ranked_books(100)
 
