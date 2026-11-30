@@ -300,6 +300,17 @@ module Api
             assert lock < base, "the lock must come before the penalty base is read"
           end
 
+          test "a penalty save that fails after the ranking saved rolls the whole update back" do
+            mine = make_ranking
+            PenaltyApplication.any_instance.stubs(:save!).raises(ActiveRecord::RecordInvalid.new(PenaltyApplication.new))
+
+            patch "/api/v1/my/ranking_configurations/#{mine.id}", params: {name: "Changed", penalties: {@review_focus.id.to_s => {enabled: true, value: 5}}}, as: :json, headers: @headers
+            assert_api_response_conform(status: 422)
+
+            assert_equal "Mine", mine.reload.name
+            assert_empty mine.penalty_applications
+          end
+
           test "delete returns the ranking as it was and removes it" do
             mine = make_ranking
 

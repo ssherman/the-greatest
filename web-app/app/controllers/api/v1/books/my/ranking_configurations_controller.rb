@@ -103,6 +103,9 @@ module Api
               result = ::Services::RankingConfigurations::Save.call(
                 config: config, entry: entry, attributes: attributes.merge(settings.symbolize_keys), penalties: penalties
               )
+              # Save rescues RecordInvalid itself, so inside this transaction a
+              # failure after config.save! would otherwise commit the half-write.
+              raise ActiveRecord::Rollback unless result.success?
             end
             return if penalties.nil?
             return refuse_ranking(result.errors.join(", ")) unless result.success?
