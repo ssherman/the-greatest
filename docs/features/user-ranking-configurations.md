@@ -10,7 +10,9 @@ rankings are recalculated in the background on creation and on demand.
 
 Books only for now. The core is domain-generic; see "Switching on a domain".
 
-Design: `docs/superpowers/specs/2026-09-12-user-ranking-configurations-design.md`.
+Design: `docs/superpowers/specs/2026-09-12-user-ranking-configurations-design.md`;
+members-only creation and the rankings API:
+`docs/superpowers/specs/2026-11-29-members-only-rankings-and-api-design.md`.
 
 ## Data model
 

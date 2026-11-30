@@ -20,7 +20,7 @@ test.describe('My rankings for a non-member', () => {
     await page.goto('/my/rankings/new');
 
     await expect(page).toHaveURL(/\/my\/rankings$/);
-    await expect(page.getByText('Become a member to keep tuning this ranking.')).toBeVisible();
+    await expect(page.getByText('Become a member to build your own rankings.')).toBeVisible();
   });
 });
 

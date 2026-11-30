@@ -10,15 +10,18 @@ class My::RankingConfigurationsController < ApplicationController
 
   DETAIL_KEYS = %w[name description user_shared].freeze
   MEMBERS_ONLY_ALERT = "Become a member to keep tuning this ranking."
+  # For new/create, where no ranking exists yet.
+  MEMBERS_ONLY_CREATE_ALERT = "Become a member to build your own rankings."
 
   layout :resolve_layout
 
   # A non-owner never reaches authorize (the owner-scoped lookup 404s
   # first), so a refusal here is always the membership rule.
   rescue_from Pundit::NotAuthorizedError do
+    creating = action_name.in?(%w[new create])
     redirect_to(
-      (action_name.in?(%w[new create]) ? my_ranking_configurations_path : my_ranking_configuration_path(@ranking_configuration)),
-      alert: MEMBERS_ONLY_ALERT, status: :see_other
+      creating ? my_ranking_configurations_path : my_ranking_configuration_path(@ranking_configuration),
+      alert: creating ? MEMBERS_ONLY_CREATE_ALERT : MEMBERS_ONLY_ALERT, status: :see_other
     )
   end
 

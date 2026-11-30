@@ -5,7 +5,7 @@
 
   <%# Non-members get the pitch; with no rankings of their own it is the whole page. %>
   <% unless @can_tune %>
-    <%= render "my/ranking_configurations/pitch" %>
+    <%= render "my/ranking_configurations/pitch", heading: (@pitch ? "h1" : "h2") %>
   <% end %>
 
   <% unless @pitch %>

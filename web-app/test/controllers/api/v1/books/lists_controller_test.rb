@@ -385,6 +385,16 @@ module Api
           assert_equal [{id: pen.id, name: pen.name, category: pen.category, category_title: ::Penalty.category_title(pen.category), description: pen.description}], json[:data][:penalties]
         end
 
+        test "a user-owned static penalty never appears in a list's penalty_tags" do
+          owned = ::Books::Penalty.create!(name: "Mine only", description: "m", user: users(:regular_user))
+          ListPenalty.create!(list: @heavy, penalty: owned)
+
+          get "/api/v1/lists", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+          rows = json[:data].index_by { |row| row[:id] }
+          assert_equal [], rows[@heavy.id][:penalty_tags]
+        end
+
         test "index and show carry the list's own penalty tags in name order, and show's penalties are unchanged" do
           tag_b = ::Books::Penalty.create!(name: "Zeta tag", description: "z")
           tag_a = ::Books::Penalty.create!(name: "Alpha tag", description: "a")

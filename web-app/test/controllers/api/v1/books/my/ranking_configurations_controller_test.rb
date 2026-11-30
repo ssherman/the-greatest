@@ -351,6 +351,7 @@ module Api
 
             post "/api/v1/my/ranking_configurations", params: {name: "y"}, as: :json, headers: bearer(token)
             assert_api_response_conform(status: 403)
+            assert_equal ::My::RankingConfigurationsController::MEMBERS_ONLY_CREATE_ALERT, json[:detail]
           end
         end
       end

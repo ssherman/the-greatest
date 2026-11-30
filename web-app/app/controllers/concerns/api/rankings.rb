@@ -52,8 +52,13 @@ module Api
     def authorize_ranking!(record, query)
       return true if ::RankingConfigurationPolicy.new(ranking_user, record).public_send(query)
 
-      render_problem(::Api::Problem.new(:membership_required, detail: ::My::RankingConfigurationsController::MEMBERS_ONLY_ALERT))
+      render_problem(::Api::Problem.new(:membership_required, detail: refusal_detail(record)))
       false
+    end
+
+    # Creating has no ranking to keep tuning, so it gets its own wording.
+    def refusal_detail(record)
+      (record == ::RankingConfiguration) ? ::My::RankingConfigurationsController::MEMBERS_ONLY_CREATE_ALERT : ::My::RankingConfigurationsController::MEMBERS_ONLY_ALERT
     end
 
     def refuse_ranking(detail)

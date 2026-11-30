@@ -76,7 +76,7 @@ test.describe.serial('user-owned ranking configurations', () => {
     await expect(page.getByRole('heading', { name: /^Your lists \(1\)/ })).toBeVisible();
     await expect(page.getByText('Needs refresh', { exact: true })).toBeVisible();
 
-    // Refresh (one of five for the day) and wait for the poller to reload.
+    // Refresh (one of twenty for the day) and wait for the poller to reload.
     await page.getByRole('button', { name: 'Refresh weights and rankings' }).click();
     await expect(page).toHaveURL(`/my/rankings/${configId}`);
     await expect(page.getByText('Up to date', { exact: true })).toBeVisible({ timeout: 120_000 });

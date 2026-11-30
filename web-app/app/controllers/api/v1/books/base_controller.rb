@@ -84,7 +84,7 @@ module Api
           tags = list_ids.index_with { [] }
           return tags if list_ids.empty?
 
-          ::ListPenalty.where(list_id: list_ids).joins(:penalty)
+          ::ListPenalty.where(list_id: list_ids).joins(:penalty).merge(::Penalty.books_catalogue)
             .order("penalties.name", "penalties.id")
             .pluck(:list_id, "penalties.id", "penalties.name")
             .each { |list_id, id, name| tags[list_id] << {id: id, name: name} }

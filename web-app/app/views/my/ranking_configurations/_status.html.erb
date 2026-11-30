@@ -11,13 +11,13 @@
     </div>
 
     <% if config.refresh_stale? %>
-      <p>The last refresh seems to have stalled. You can try again.</p>
+      <p>The last refresh seems to have stalled.<% if can_tune %> You can try again.<% end %></p>
     <% elsif config.refresh_in_progress? %>
       <p>Calculating weights and rankings. This usually takes a few minutes — this page will update when it's done.</p>
     <% elsif config.refresh_failed? %>
-      <p class="[overflow-wrap:anywhere]">The last refresh failed<% if config.last_refresh_error.present? %>: <%= config.last_refresh_error %><% end %>. You can try again.</p>
+      <p class="[overflow-wrap:anywhere]">The last refresh failed<% if config.last_refresh_error.present? %>: <%= config.last_refresh_error %><% end %>.<% if can_tune %> You can try again.<% end %></p>
     <% elsif config.needs_refresh? %>
-      <p>Your changes haven't been applied yet. Refresh weights and rankings to see them.</p>
+      <p>Your changes haven't been applied yet.<% if can_tune %> Refresh weights and rankings to see them.<% end %></p>
     <% else %>
       <p>Up to date<% if config.last_refreshed_at %> — last refreshed <%= time_ago_in_words(config.last_refreshed_at) %> ago<% end %>.</p>
     <% end %>

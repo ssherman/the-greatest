@@ -44,7 +44,8 @@ class My::RankingConfigurationsControllerTest < ActionDispatch::IntegrationTest
   def assert_members_only(redirect_to)
     assert_response :see_other
     assert_redirected_to redirect_to
-    assert_equal My::RankingConfigurationsController::MEMBERS_ONLY_ALERT, flash[:alert]
+    expected = (redirect_to == my_ranking_configurations_path) ? My::RankingConfigurationsController::MEMBERS_ONLY_CREATE_ALERT : My::RankingConfigurationsController::MEMBERS_ONLY_ALERT
+    assert_equal expected, flash[:alert]
   end
 
   test "index renders for signed-out visitors, non-members and members" do
