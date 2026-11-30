@@ -5,6 +5,38 @@ require "test_helper"
 module Services
   module Books
     class BookIdentifierWriterTest < ActiveSupport::TestCase
+      test "a rejected pair is dropped and the rest still write, with no collision flag" do
+        book = books_books(:war_and_peace)
+        ::Books::IdentifierRejection.create!(
+          book: book, family: :isbn, value: "9780544273443",
+          note: "Tolkien's ISBN", rejected_by: users(:admin_user), removed_rows: []
+        )
+        other = ::Books::Book.create!(title: "Other")
+        other.identifiers.create!(identifier_type: :books_work_isbn10, value: "0544273443", source: :worldcat)
+        pairs = [["books_work_asin", "0062662635"], ["books_work_isbn10", "0544273443"], ["books_work_isbn10", "0062662635"]]
+
+        result = nil
+        assert_no_difference "::DuplicateCandidate.count" do
+          result = BookIdentifierWriter.call(book: book, pairs: pairs, source: :goodreads)
+        end
+
+        assert_equal [pairs[0], pairs[2]], result.written
+        assert_equal [["books_work_isbn10", "0544273443"]], result.rejected
+        assert_empty result.flagged_book_ids
+        refute book.identifiers.exists?(identifier_type: :books_work_isbn10, value: "0544273443")
+      end
+
+      test "a dry run reports the rejected pairs too" do
+        book = books_books(:war_and_peace)
+        ::Books::IdentifierRejection.create!(
+          book: book, family: :isbn, value: "9780544273443",
+          note: "x", rejected_by: users(:admin_user), removed_rows: []
+        )
+        result = BookIdentifierWriter.call(book: book, pairs: [["books_work_isbn13", "9780544273443"]], source: :goodreads, dry_run: true)
+        assert_equal [["books_work_isbn13", "9780544273443"]], result.rejected
+        assert_empty result.created
+      end
+
       test "a write sets the given source on new rows" do
         book = books_books(:war_and_peace)
         result = BookIdentifierWriter.call(book: book, pairs: [["books_work_goodreads_id", "12345"]], source: :goodreads)

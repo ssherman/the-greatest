@@ -156,6 +156,11 @@ module Services
           return
         end
 
+        if ::Services::Books::IdentifierRejections::Check.new(book).rejected?("books_edition_asin", product["asin"])
+          Rails.logger.info "event=identifier_rejected_skip book_id=#{book.id} identifier_type=books_edition_asin value=#{product["asin"]}"
+          return
+        end
+
         edition = ::Services::Books::AmazonEditionUpserter.call(book: book, product: product).edition
         @persisted << {edition: edition, product: product}
         write_book_identifiers(product)

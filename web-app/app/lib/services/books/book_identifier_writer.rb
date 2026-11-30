@@ -13,7 +13,11 @@ module Services
     class BookIdentifierWriter
       # created: the pairs the book did not hold yet. A dry run writes and
       # flags nothing and answers what a real run would have done.
-      Result = Struct.new(:written, :flagged_book_ids, :created, keyword_init: true)
+      #
+      # rejected: the pairs an admin permanently removed from this book. They
+      # are dropped before anything else, so they can neither write nor raise a
+      # collision flag; the rest of the pairs carry on.
+      Result = Struct.new(:written, :flagged_book_ids, :created, :rejected, keyword_init: true)
 
       # pairs: [[identifier_type_string, value], ...]. evidence is the provider's
       # own context; the conflicts are merged in under "conflicts".
@@ -23,16 +27,17 @@ module Services
 
       def initialize(book:, pairs:, source:, evidence: {}, dry_run: false)
         @book = book
-        @pairs = pairs
+        @pairs, @rejected = ::Services::Books::IdentifierRejections::Check.new(book).partition(pairs)
         @source = source
         @evidence = evidence
         @dry_run = dry_run
       end
 
       def call
+        log_rejected_skips
         conflicts = verified_conflicts
         return flag(conflicts) if conflicts.any?
-        return Result.new(written: [], flagged_book_ids: [], created: missing_pairs) if @dry_run
+        return Result.new(written: [], flagged_book_ids: [], created: missing_pairs, rejected: @rejected) if @dry_run
 
         written = []
         created = []
@@ -45,7 +50,7 @@ module Services
             written << [type, value]
           end
         end
-        Result.new(written: written, flagged_book_ids: [], created: created)
+        Result.new(written: written, flagged_book_ids: [], created: created, rejected: @rejected)
       end
 
       def missing_pairs
@@ -53,6 +58,12 @@ module Services
       end
 
       private
+
+      def log_rejected_skips
+        @rejected.each do |type, value|
+          Rails.logger.info "event=identifier_rejected_skip book_id=#{@book.id} identifier_type=#{type} value=#{value}"
+        end
+      end
 
       # One publication can sit on another book under a different form: the
       # same ISBN as 10 or 13 digits, and a physical book's ASIN is usually its
@@ -80,7 +91,7 @@ module Services
 
       def flag(conflicts)
         by_holder = conflicts.group_by { |conflict| conflict["holder_book_id"] }
-        return Result.new(written: [], flagged_book_ids: by_holder.keys, created: []) if @dry_run
+        return Result.new(written: [], flagged_book_ids: by_holder.keys, created: [], rejected: @rejected) if @dry_run
 
         by_holder.each do |holder_id, holder_conflicts|
           ::Services::DuplicateCandidates::Flag.call(
@@ -91,7 +102,7 @@ module Services
             match_decision: nil
           )
         end
-        Result.new(written: [], flagged_book_ids: by_holder.keys, created: [])
+        Result.new(written: [], flagged_book_ids: by_holder.keys, created: [], rejected: @rejected)
       end
     end
   end
