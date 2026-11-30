@@ -66,8 +66,7 @@ class My::RankingConfigurations::ListsController < ApplicationController
   def destroy
     ranked_list = @ranking_configuration.ranked_lists.find_by!(list_id: params[:list_id])
     name = ranked_list.list.name
-    ranked_list.destroy
-    @ranking_configuration.update!(needs_refresh: true)
+    Services::RankingConfigurations::RemoveLists.call(config: @ranking_configuration, list_ids: [ranked_list.list_id])
     @frame_notice = "Removed #{name}. Refresh weights and rankings to apply."
     respond_with_frame
   end
