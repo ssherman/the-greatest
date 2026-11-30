@@ -334,10 +334,13 @@ shorter without changing anything here.
   already answer "is this list in my ranking, at what weight".
 
 Candidate lists for a user ranking are the domain's **active** lists (the same set the web
-picker searches), not only the lists on the official ranking. `GET /api/v1/lists` today
-serves the lists on the primary ranking; the builder makes sure an agent can discover every
-active list it may add (either by confirming the two sets coincide by construction, or by
-offering the filter over active lists).
+picker searches), not only the lists on the official ranking. `GET /api/v1/lists` serves
+only lists already on a ranking, and the two sets do **not** coincide: on dev (2026-11-29)
+758 books lists are active and 623 are on the official ranking; the 137 others are mostly
+year lists ("The best books of 2024"). So the API adds one read,
+`GET /api/v1/my/ranking_configurations/{id}/available_lists` (active lists of the kind not
+yet on that ranking, optional `q`, paged, rows carrying `penalty_tags`), the API twin of the
+web picker's search and "add missing".
 
 ### 7. MCP tools
 
