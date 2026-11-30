@@ -129,6 +129,9 @@ class Identifier < ApplicationRecord
   validates :identifier_type, presence: true
   validates :value, presence: true, length: {maximum: 255}
   validates :value, uniqueness: {scope: [:identifiable_type, :identifiable_id, :identifier_type]}
+  # Backstop for admin identifier removals (Books::IdentifierRejection): no
+  # writer may put a rejected value back on that book or its editions.
+  validate :not_rejected_for_book, if: :rejection_check_needed?
 
   # Scopes
   scope :for_domain, ->(domain) { where(identifiable_type: domain) }
@@ -175,5 +178,22 @@ class Identifier < ApplicationRecord
 
   def media_type
     identifiable_type.split("::").last.downcase
+  end
+
+  private
+
+  REJECTION_CHECKED_TYPES = %w[Books::Book Books::Edition].freeze
+
+  def rejection_check_needed?
+    REJECTION_CHECKED_TYPES.include?(identifiable_type) &&
+      (new_record? || identifiable_id_changed? || identifiable_type_changed? || value_changed?)
+  end
+
+  def not_rejected_for_book
+    check = Services::Books::IdentifierRejections::Check.for(identifiable)
+    rejection = check&.rejection_for(identifier_type, value)
+    return unless rejection
+
+    errors.add(:value, "#{value} was rejected for book #{rejection.book_id} (rejection #{rejection.id}); restore the rejection to add it back")
   end
 end
