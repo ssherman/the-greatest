@@ -27,6 +27,16 @@ module Services
           assert_empty @tolstoy.identifiers.where(identifier_type: :books_author_openlibrary_id)
         end
 
+        test "Revert skips an old key the book rejected" do
+          ::Identifier.create!(identifiable: @book, identifier_type: ApplyBook::WORK_KEY, value: "OL1W", source: :open_library)
+          ::Books::IdentifierRejection.create!(book: @book, family: :openlibrary_work, value: "OL5W", note: "wrong", rejected_by: users(:admin_user), removed_rows: [])
+          ::Books::Verification.create!(book: @book, work_outcome: :replaced, run_id: "run-1", old_keys: ["OL5W", "OL9W"], new_key: "OL1W")
+
+          assert Revert.call(book: @book).success?
+
+          assert_equal ["OL9W"], keys(ApplyBook::WORK_KEY)
+        end
+
         test "provenance: restored old keys come back legacy" do
           ::Identifier.create!(identifiable: @book, identifier_type: ApplyBook::WORK_KEY, value: "OL1W", source: :open_library)
           ::Books::Verification.create!(book: @book, work_outcome: :replaced, run_id: "run-1", old_keys: ["OL5W"], new_key: "OL1W")

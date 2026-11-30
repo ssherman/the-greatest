@@ -44,6 +44,24 @@ module Services
           assert_equal [[books_authors(:tolstoy).id, "OL26783A"]], row.author_changes["added"]
         end
 
+        test "set_work_key skips a key the book rejected and keeps the keys it holds" do
+          add_key("OL9W")
+          ::Books::IdentifierRejection.create!(book: @book, family: :openlibrary_work, value: "OL1W", note: "wrong", rejected_by: users(:admin_user), removed_rows: [])
+
+          ApplyBook.call(book: @book, client: fast_client, run_id: "run-1")
+
+          assert_equal ["OL9W"], work_keys
+        end
+
+        test "save_duplicates skips a duplicate the book rejected" do
+          ::Books::IdentifierRejection.create!(book: @book, family: :openlibrary_work, value: "OL3W", note: "wrong", rejected_by: users(:admin_user), removed_rows: [])
+          resolution = ol_resolution(verdict: "accept", work: @work, duplicates: ["OL3W", "OL4W"])
+
+          ApplyBook.call(book: @book, client: resolve_client(resolution), run_id: "run-1")
+
+          assert_equal ["OL4W"], duplicate_keys
+        end
+
         test "confirmed: the stored key is the answer; any other stored key is removed and logged" do
           add_key("OL1W")
           add_key("OL9W")

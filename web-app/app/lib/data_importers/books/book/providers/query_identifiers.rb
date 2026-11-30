@@ -19,8 +19,14 @@ module DataImporters
             return success_result(data_populated: []) if query.nil?
 
             stamped = []
+            check = ::Services::Books::IdentifierRejections::Check.for(book)
             Providers::OpenLibrary::IDENTIFIER_TYPE_BY_QUERY_FIELD.each do |field, identifier_type|
               Array(query.public_send(field)).each do |value|
+                if check&.rejected?(identifier_type, value)
+                  Rails.logger.info "event=identifier_rejected_skip book_id=#{book.id} identifier_type=#{identifier_type} value=#{value}"
+                  next
+                end
+
                 identifier = book.identifiers.find_or_initialize_by(identifier_type: identifier_type, value: value)
                 next unless identifier.new_record?
 

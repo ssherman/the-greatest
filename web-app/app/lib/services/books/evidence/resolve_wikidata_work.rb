@@ -285,6 +285,11 @@ module Services
         end
 
         def store(qid)
+          if ::Services::Books::IdentifierRejections::Check.new(@book).rejected?(:books_work_wikidata_qid, qid)
+            ::Rails.logger.info "event=identifier_rejected_skip book_id=#{@book.id} identifier_type=books_work_wikidata_qid value=#{qid}"
+            return
+          end
+
           rows = own_rows.to_a
           return if rows.size == 1 && rows.first.value == qid
 

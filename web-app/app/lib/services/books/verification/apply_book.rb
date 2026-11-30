@@ -92,6 +92,14 @@ module Services
 
         private
 
+        def rejected?(type, value)
+          @rejections ||= ::Services::Books::IdentifierRejections::Check.new(@book)
+          return false unless @rejections.rejected?(type, value)
+
+          ::Rails.logger.info "event=identifier_rejected_skip book_id=#{@book.id} identifier_type=#{type} value=#{value}"
+          true
+        end
+
         def skipped(message) = Result.new(success?: false, data: nil, errors: [message])
 
         def decide(answer)
@@ -179,6 +187,9 @@ module Services
         end
 
         def set_work_key(stored, key)
+          # A rejected key is not written, and the keys the book holds stay.
+          return if rejected?(WORK_KEY, key)
+
           @book.identifiers.where(identifier_type: WORK_KEY).where.not(value: key).destroy_all
           @book.identifiers.where(identifier_type: DUPLICATE_KEY, value: key).destroy_all
           if stored.include?(key)
@@ -200,6 +211,7 @@ module Services
           held = @book.identifiers.where(identifier_type: DUPLICATE_KEY).pluck(:value)
           duplicates.uniq.each_with_object([]) do |duplicate, saved|
             next if duplicate == key || held.include?(duplicate)
+            next if rejected?(DUPLICATE_KEY, duplicate)
 
             if (other = book_holding(duplicate, work))
               flag_books(other, duplicate)

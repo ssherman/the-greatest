@@ -37,6 +37,12 @@ module Services
 
           def self.change(book:, remove:, add:)
             changed = 0
+            check = ::Services::Books::IdentifierRejections::Check.new(book)
+            add = Array(add).reject do |type, value|
+              rejected = check.rejected?(type, value)
+              Rails.logger.info "event=identifier_rejected_skip book_id=#{book.id} identifier_type=#{type} value=#{value}" if rejected
+              rejected
+            end
             ActiveRecord::Base.transaction do
               Array(remove).each do |type, value|
                 changed += book.identifiers.where(identifier_type: type, value: value).destroy_all.size

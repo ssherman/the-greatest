@@ -155,10 +155,22 @@ module DataImporters
           end
 
           # A new row takes `source`; a row the book already holds keeps its own.
+          # A value the book has rejected is not stamped.
           def stamp(book, identifier_type, value, source)
+            check = identifier_rejection_check(book)
+            if check&.rejected?(identifier_type, value)
+              Rails.logger.info "event=identifier_rejected_skip book_id=#{book.id} identifier_type=#{identifier_type} value=#{value}"
+              return
+            end
+
             identifier = book.identifiers.find_or_initialize_by(identifier_type: identifier_type, value: value)
             identifier.source = source if identifier.new_record?
             identifier
+          end
+
+          def identifier_rejection_check(book)
+            @identifier_rejection_checks ||= {}.compare_by_identity
+            @identifier_rejection_checks[book] ||= ::Services::Books::IdentifierRejections::Check.for(book)
           end
 
           # Import-finder redesign §8: on accept, a book with no authors gets

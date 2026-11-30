@@ -63,6 +63,17 @@ module Services
           assert_equal "Q161531", call.data[:qid]
         end
 
+        test "ResolveWikidataWork skips storing a QID the book rejected" do
+          Identifier.create!(identifiable: @book, identifier_type: :books_work_goodreads_id, value: "656")
+          ::Books::IdentifierRejection.create!(book: @book, family: :wikidata, value: "Q161531", note: "wrong", rejected_by: users(:admin_user), removed_rows: [])
+          @client.stubs(:by_statements).returns(["Q161531"])
+          @client.stubs(:entities).with(["Q161531"]).returns("Q161531" => entity("Q161531", "War and Peace", instance_of: NOVEL, authors: ["Q7243"]))
+
+          call
+
+          assert_empty stored_values
+        end
+
         test "an edition of several works is rejected as ambiguous" do
           Identifier.create!(identifiable: @book, identifier_type: :books_work_oclc_id, value: "12345")
           @client.stubs(:by_statements).returns(["Q900"])
