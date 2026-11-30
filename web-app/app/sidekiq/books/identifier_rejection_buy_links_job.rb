@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# After an admin rejects an ISBN, EAN or ASIN for a book: re-picks the buy
-# edition, and sends a Bookshop.org row that still holds a now-rejected ISBN back
+# After an admin rejects (or restores) an ISBN, EAN or ASIN for a book:
+# re-picks the buy edition, and sends a Bookshop.org row that still holds a now-rejected ISBN back
 # to the scheduled check. A pinned or hidden row is an admin decision and stays.
 class Books::IdentifierRejectionBuyLinksJob
   include Sidekiq::Job

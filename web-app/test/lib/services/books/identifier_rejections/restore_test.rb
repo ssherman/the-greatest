@@ -36,6 +36,27 @@ module Services
           assert_equal "open_library", Identifier.find_by!(identifiable: @book, identifier_type: :books_work_isbn13, value: "9780544273443").source
         end
 
+        test "restoring an ISBN enqueues the buy-link job" do
+          rejection = reject(add(@book, :books_work_isbn13, "9780544273443"))
+
+          Sidekiq::Testing.fake! do
+            assert_difference -> { ::Books::IdentifierRejectionBuyLinksJob.jobs.size }, 1 do
+              Restore.call(rejection: rejection)
+            end
+            assert_equal [@book.id], ::Books::IdentifierRejectionBuyLinksJob.jobs.last["args"]
+          end
+        end
+
+        test "restoring a Goodreads id does not enqueue the buy-link job" do
+          rejection = reject(add(@book, :books_work_goodreads_id, "12345", source: :goodreads))
+
+          Sidekiq::Testing.fake! do
+            assert_no_difference -> { ::Books::IdentifierRejectionBuyLinksJob.jobs.size } do
+              Restore.call(rejection: rejection)
+            end
+          end
+        end
+
         test "restore skips and reports an edition that no longer exists" do
           edition = books_editions(:wp_maude)
           row = add(edition, :books_edition_isbn13, "9780544273443")

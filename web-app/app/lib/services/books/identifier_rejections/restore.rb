@@ -12,6 +12,8 @@ module Services
       # longer exists"), when its edition now belongs to another book ("edition
       # now belongs to book N"), or when the holder already has it ("already
       # present"). data: {restored: [Identifier], skipped: [{row:, reason:}]}.
+      # An ISBN, EAN or ASIN restore re-picks the buy links after commit, as
+      # Reject does.
       class Restore
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
 
@@ -36,6 +38,9 @@ module Services
                 restored << put_back(row)
               end
             end
+          end
+          if Reject::BUY_LINK_FAMILIES.include?(@rejection.family)
+            ::Books::IdentifierRejectionBuyLinksJob.perform_async(@rejection.book_id)
           end
           Result.new(success?: true, data: {restored: restored, skipped: skipped}, errors: [])
         end
