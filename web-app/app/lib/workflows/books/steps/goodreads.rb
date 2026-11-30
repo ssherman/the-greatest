@@ -76,6 +76,7 @@ module Workflows
           clear_bad_fetches
 
           survivors = ::Services::Books::GoodreadsEnrichment::CandidateFilter.call(book: @book, rows: search.candidate_rows)
+            .reject { |row| rejected_id?(row.goodreads_book_id) }
           if survivors.empty?
             return miss("no_match") if @progress["searched_retry"] || surname.blank?
 
@@ -108,6 +109,7 @@ module Workflows
 
           return follow_best(page) if follow_best?(page)
           return fall_back_to_stray if !page.outcome_found? && @progress["followed_best"] && @progress["stray_id"]
+          return rejected if rejected_id?(page.goodreads_book_id)
 
           verdict = page.outcome_found? ? ::Services::Books::GoodreadsEnrichment::PageCheck.call(book: @book, page: page) : nil
           return apply(page) if verdict&.ok
@@ -141,7 +143,15 @@ module Workflows
         # page count, ISBN and description. Followed once, whatever it says.
         def follow_best?(page)
           best = page.best_book_id
-          page.outcome_found? && best.present? && best != page.goodreads_book_id && !@progress["followed_best"]
+          page.outcome_found? && best.present? && best != page.goodreads_book_id && !@progress["followed_best"] &&
+            !rejected_id?(best)
+        end
+
+        # An admin removed this Goodreads id from the book for good: that page is
+        # not the book's record, so it is never picked, followed or applied.
+        def rejected_id?(goodreads_book_id)
+          @rejections ||= ::Services::Books::IdentifierRejections::Check.new(@book)
+          @rejections.rejected?(GOODREADS_ID, goodreads_book_id.to_s)
         end
 
         def follow_best(page)

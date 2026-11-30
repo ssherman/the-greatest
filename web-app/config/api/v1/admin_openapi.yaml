@@ -2095,14 +2095,14 @@ paths:
       security: [{bearerAuth: ["books:admin:write"]}]
       summary: Add an identifier to a book
       description: |
-        Adds a `books_work_*` identifier to the book, stored with source `admin`. The value is normalised and checked: a Wikidata QID is `Q` and digits (upcased); an ISBN-13 is 13 digits and an ISBN-10 9 digits and a check digit 0-9 or X, each with a valid checksum, hyphens and spaces ignored; an Open Library work id is `OL`, digits and `W` (upcased); anything else is trimmed, non-blank and at most 255 characters. A type for another record kind or a bad value is 400, naming the expected form. A value the book already holds is 200 with that row, unchanged (`promoted` is always false). `also_held_by` lists other records holding the same type and value (at most 100; `truncated` says more exist). Requires `books:admin:write`, and the token's owner must be allowed to change the book.
+        Adds a `books_work_*` identifier to the book, stored with source `admin`. The value is normalised and checked: a Wikidata QID is `Q` and digits (upcased); an ISBN-13 is 13 digits and an ISBN-10 9 digits and a check digit 0-9 or X, each with a valid checksum, hyphens and spaces ignored; an Open Library work id is `OL`, digits and `W` (upcased); anything else is trimmed, non-blank and at most 255 characters. A type for another record kind or a bad value is 400, naming the expected form. A value an admin removed from this book for good (a rejection) is 422, naming the rejection to restore. A value the book already holds is 200 with that row, unchanged (`promoted` is always false). `also_held_by` lists other records holding the same type and value (at most 100; `truncated` says more exist). Requires `books:admin:write`, and the token's owner must be allowed to change the book.
       x-mcp:
         description: >-
           Adds one identifier to the book `id` (`identifier_type` must be a books_work_* type, e.g. books_work_isbn13,
           books_work_wikidata_qid, books_work_goodreads_id) and stores it with source `admin`. Values are normalised: a
           Wikidata QID is Q and digits, an Open Library id OL, digits and W, ISBNs are checked against their check digit,
           hyphens and spaces dropped. A 400 names
-          the expected form. Adding a value the book already holds returns that row with status 200 and changes nothing.
+          the expected form. A 422 means the value was rejected for this book: restore_book_identifier_rejection lifts it. Adding a value the book already holds returns that row with status 200 and changes nothing.
           `also_held_by` lists any other book, edition, author or series holding the same type and value, which usually
           means a duplicate worth a look (find_by_identifier, merge_book). remove_book_identifier undoes an add. On a book,
           `source: admin` is provenance only: verification, the Goodreads replay and the import matcher may replace or ignore
@@ -2162,6 +2162,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
         "429":
           $ref: "#/components/responses/TooManyRequests"
   /api/v1/admin/books/{id}/identifiers/{identifier_id}:
@@ -2169,22 +2171,33 @@ paths:
     delete:
       operationId: removeBookIdentifier
       security: [{bearerAuth: ["books:admin:merge"]}]
-      summary: Remove an identifier from a book (permanent)
+      summary: Remove an identifier from a book or its editions (permanent)
       description: |
-        Deletes one of the book's own identifier rows, whatever its source. An identifier id that is not this book's is 404 (an edition's identifiers belong to the edition, not the book). Rows from `open_library` and `worldcat` are verified evidence the Goodreads matcher reads. Requires `books:admin:merge`, and the token's owner must be allowed to delete the book.
+        Removes a wrong identifier from the book and records a permanent rejection so no import, enrichment or sync adds it back to this book. The identifier may be the book's own or any of its editions'. Every form of the same value (ISBN-10, ISBN-13, EAN-13, an ASIN equal to the ISBN-10) is removed from the book and all its editions; the same value on other books is untouched. `note` is required. An identifier id that is neither the book's nor one of its editions' is 404. Requires `books:admin:merge`, and the token's owner must be allowed to delete the book.
       x-mcp:
         destructive: true
         description: >-
-          Permanently deletes one identifier the book `id` holds itself (`identifier_id` comes from
-          get_book_identifiers rows whose `edition` is null), whatever its source, and returns the deleted row. Rows with
-          source open_library or worldcat are verified evidence the Goodreads matcher relies on, and adding the value back
-          records it as `admin`, so the original source is lost. A 404 means the identifier is not this book's own.
+          Removes a wrong identifier from the book `id` for good. `identifier_id` is any row get_book_identifiers lists
+          for this book, its own (`edition` null) or an edition's. Every form of the same value (ISBN-10, ISBN-13,
+          EAN-13, and an ASIN equal to the ISBN-10) is removed from the book and all its editions, and a rejection is
+          recorded so no import, enrichment or sync adds it back to this book. The same value on other books is
+          untouched. `note` is required: the evidence that the value belongs to another work. Returns the named row,
+          every removed row and the rejection. Undo with restore_book_identifier_rejection. A 404 means the row is
+          neither this book's nor one of its editions'.
       parameters:
         - $ref: "#/components/parameters/id"
         - $ref: "#/components/parameters/identifier_id"
+        - name: note
+          in: query
+          required: true
+          description: The evidence that the value does not belong to this book, 1 to 1,000 characters. Blank or missing is a 400.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 1000
       responses:
         "200":
-          description: The identifier was deleted; the body is the row as it was.
+          description: The identifier and every other form of it were removed; the body has the named row, every removed row and the rejection.
           headers:
             X-RateLimit-Limit:
               $ref: "#/components/headers/X-RateLimit-Limit"
@@ -2201,7 +2214,100 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AdminIdentifierDeleted"
+                $ref: "#/components/schemas/AdminIdentifierRejected"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/v1/admin/books/{id}/identifier_rejections:
+    x-domain: books
+    get:
+      operationId: listBookIdentifierRejections
+      security: [{bearerAuth: ["books:admin:read"]}]
+      summary: A book's identifier rejections
+      description: |
+        The identifiers admins removed from the book for good, newest first and paged: each with its family and normalised value, the note giving the evidence, who removed it, when, and the rows it removed. A book that does not exist is 404. Requires `books:admin:read`.
+      x-mcp:
+        description: >-
+          Lists the identifiers removed from the book `id` for good, each with its family and value, the note giving the
+          evidence, who removed it, when, and the rows removed. Book ids come from search_admin_books.
+      parameters:
+        - $ref: "#/components/parameters/id"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/per_page"
+      responses:
+        "200":
+          description: A page of the book's identifier rejections.
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+            X-RateLimit-Daily-Limit:
+              $ref: "#/components/headers/X-RateLimit-Daily-Limit"
+            X-RateLimit-Daily-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Daily-Remaining"
+            X-RateLimit-Daily-Reset:
+              $ref: "#/components/headers/X-RateLimit-Daily-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminIdentifierRejectionCollection"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/v1/admin/books/{id}/identifier_rejections/{rejection_id}:
+    x-domain: books
+    delete:
+      operationId: restoreBookIdentifierRejection
+      security: [{bearerAuth: ["books:admin:write"]}]
+      summary: Restore a removed identifier (undo a rejection)
+      description: |
+        Deletes the rejection and puts every row it removed back on the book or edition that held it, with its original type, value and source. A row whose holder no longer exists, whose edition now belongs to another book, or that the holder already has is skipped and listed in `skipped` with the reason. A rejection that is not this book's is 404. Requires `books:admin:write`, less than removing's `books:admin:merge`, because a restore only puts back what was there; the token's owner must be allowed to change the book.
+      x-mcp:
+        destructive: false
+        description: >-
+          Undoes a removal: deletes the rejection and puts every removed row back on the book or edition that held it,
+          with its original source. Rows whose edition is gone or now belongs to another book are skipped and listed.
+          Use it only when the removal was a mistake.
+      parameters:
+        - $ref: "#/components/parameters/id"
+        - $ref: "#/components/parameters/rejection_id"
+      responses:
+        "200":
+          description: The rejection was deleted; the body has it as it was, the rows put back and the rows skipped.
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+            X-RateLimit-Daily-Limit:
+              $ref: "#/components/headers/X-RateLimit-Daily-Limit"
+            X-RateLimit-Daily-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Daily-Remaining"
+            X-RateLimit-Daily-Reset:
+              $ref: "#/components/headers/X-RateLimit-Daily-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminIdentifierRestored"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -5253,6 +5359,14 @@ components:
       schema:
         type: integer
         minimum: 1
+    rejection_id:
+      name: rejection_id
+      in: path
+      required: true
+      description: The identifier rejection's integer id.
+      schema:
+        type: integer
+        minimum: 1
     category_id:
       name: category_id
       in: path
@@ -7475,6 +7589,88 @@ components:
       properties:
         data:
           $ref: "#/components/schemas/AdminIdentifier"
+    AdminIdentifierRejection:
+      type: object
+      required: [id, book_id, family, value, note, rejected_by, removed_rows, created_at]
+      properties:
+        id: {type: integer}
+        book_id: {type: integer}
+        family:
+          type: string
+          enum: [isbn, asin, ean13, goodreads, openlibrary_work, openlibrary_edition, oclc, wikidata, librarything, google, bookshop]
+        value: {type: string, description: The normalised value the rejection is keyed on.}
+        note: {type: string}
+        rejected_by:
+          type: object
+          required: [id, email]
+          properties:
+            id: {type: integer}
+            email: {type: string}
+        removed_rows:
+          type: array
+          description: Every row the rejection removed, kept so it can be restored.
+          items:
+            type: object
+            required: [holder_type, holder_id, identifier_type, value, source]
+            properties:
+              holder_type: {type: string, enum: [Books::Book, Books::Edition]}
+              holder_id: {type: integer}
+              identifier_type: {type: string}
+              value: {type: string}
+              source: {type: [string, "null"]}
+        created_at: {type: string, format: date-time}
+    AdminIdentifierRejectionCollection:
+      type: object
+      required: [data, meta, links]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminIdentifierRejection"
+        meta:
+          $ref: "#/components/schemas/PaginationMeta"
+        links:
+          $ref: "#/components/schemas/PaginationLinks"
+    AdminIdentifierRestored:
+      type: object
+      required: [data, restored, skipped]
+      properties:
+        data:
+          $ref: "#/components/schemas/AdminIdentifierRejection"
+        restored:
+          type: array
+          description: The rows put back, as get_book_identifiers shows them.
+          items:
+            $ref: "#/components/schemas/AdminIdentifier"
+        skipped:
+          type: array
+          description: Removed rows that could not be put back.
+          items:
+            type: object
+            required: [row, reason]
+            properties:
+              row:
+                type: object
+                required: [holder_type, holder_id, identifier_type, value, source]
+                properties:
+                  holder_type: {type: string, enum: [Books::Book, Books::Edition]}
+                  holder_id: {type: integer}
+                  identifier_type: {type: string}
+                  value: {type: string}
+                  source: {type: [string, "null"]}
+              reason: {type: string}
+    AdminIdentifierRejected:
+      type: object
+      required: [data, removed, rejection]
+      properties:
+        data:
+          $ref: "#/components/schemas/AdminIdentifier"
+        removed:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminIdentifier"
+        rejection:
+          $ref: "#/components/schemas/AdminIdentifierRejection"
     DuplicateMergeRequest:
       type: object
       required: [target_id, source_id]

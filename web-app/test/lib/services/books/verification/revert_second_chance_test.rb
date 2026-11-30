@@ -45,6 +45,16 @@ module Services
           assert_equal [], row.duplicate_keys
         end
 
+        test "RevertSecondChance skips a prior key the book rejected" do
+          ::Identifier.create!(identifiable: @book, identifier_type: ApplyBook::WORK_KEY, value: "OL1W", source: :open_library)
+          ::Books::IdentifierRejection.create!(book: @book, family: :openlibrary_work, value: "OL5W", note: "wrong", rejected_by: users(:admin_user), removed_rows: [])
+          settled_row(prior_keys: ["OL5W", "OL9W"], old_keys: ["OL5W", "OL9W"])
+
+          assert RevertSecondChance.call(book: @book).success?
+
+          assert_equal ["OL9W"], keys(ApplyBook::WORK_KEY)
+        end
+
         # Death in Venice in the dev rehearsal: the alternate-titles cleanup undid
         # a first-pass finding, the second chance found the identifier again and
         # Stamp reused the row (one row per verification, kind, type and value),

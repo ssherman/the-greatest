@@ -92,12 +92,23 @@ module Services
 
         private
 
+        def rejected?(type, value)
+          @rejections ||= ::Services::Books::IdentifierRejections::Check.new(@book)
+          return false unless @rejections.rejected?(type, value)
+
+          ::Rails.logger.info "event=identifier_rejected_skip book_id=#{@book.id} identifier_type=#{type} value=#{value}"
+          true
+        end
+
         def skipped(message) = Result.new(success?: false, data: nil, errors: [message])
 
         def decide(answer)
           stored = stored_keys
           work = answer.work
           return unsure_or_removed(stored, answer.ol_pick) if work.nil?
+          # A work key the book rejected is not this book's: nothing about that
+          # work (key, duplicates, author keys, editions) is applied.
+          return unchanged(:unsure, stored, nil) if rejected?(WORK_KEY, work.key)
           # Open Library abstained, but its top answer is a key we hold: nothing to change
           # but the key's source, since it passed the same title-and-author check.
           if answer.confirm_only
@@ -200,6 +211,7 @@ module Services
           held = @book.identifiers.where(identifier_type: DUPLICATE_KEY).pluck(:value)
           duplicates.uniq.each_with_object([]) do |duplicate, saved|
             next if duplicate == key || held.include?(duplicate)
+            next if rejected?(DUPLICATE_KEY, duplicate)
 
             if (other = book_holding(duplicate, work))
               flag_books(other, duplicate)

@@ -41,6 +41,11 @@ module Services
           correction.correction_fields.create!(field_name: field_name, status: :applied, new_value: "", applied_at: Time.current)
         end
 
+        def reject!(book, family, value)
+          ::Books::IdentifierRejection.create!(book: book, family: family, value: value,
+            note: "x", rejected_by: users(:admin_user), removed_rows: [])
+        end
+
         def identifier_values(book) = book.identifiers.reload.pluck(:identifier_type, :value).to_set
 
         test "a full apply on a blank book writes every field and one ledger row" do
@@ -153,6 +158,61 @@ module Services
           values = identifier_values(@book)
           assert_includes values, ["books_work_goodreads_id", "424242"]
           refute_includes values, ["books_work_isbn13", ISBN13]
+        end
+
+        test "a rejected ISBN is recorded as rejected, not filled, while the other pairs write" do
+          reject!(@book, :isbn, ISBN13)
+
+          result = apply
+          reasons = result.data[:enrichment].facts["identifiers"].to_h { |f| [[f["type"], f["value"]], [f["reason"], f["applied"]]] }
+
+          assert_equal ["rejected", false], reasons[["books_work_isbn13", ISBN13]]
+          assert_equal ["rejected", false], reasons[["books_work_isbn10", ISBN10]]
+          assert_equal ["filled", true], reasons[["books_work_goodreads_id", "424242"]]
+          refute_includes identifier_values(@book), ["books_work_isbn13", ISBN13]
+        end
+
+        test "when every ISBN pair is rejected the facts say rejected, not collision" do
+          reject!(@book, :isbn, ISBN13)
+          result = apply(asin: nil)
+          facts = result.data[:enrichment].facts["identifiers"].select { |f| f["type"].include?("isbn") }
+          assert facts.any?
+          assert facts.all? { |f| f["reason"] == "rejected" && !f["applied"] }
+        end
+
+        test "a rejected Goodreads id skips the holder check: no flag, fact says rejected" do
+          reject!(@book, :goodreads, "424242")
+          @other.identifiers.create!(identifier_type: "books_work_goodreads_id", value: "424242", source: :legacy)
+
+          assert_no_difference -> { DuplicateCandidate.count } do
+            result = apply
+            reasons = result.data[:enrichment].facts["identifiers"].to_h { |f| [f["type"], f["reason"]] }
+            assert_equal "rejected", reasons["books_work_goodreads_id"]
+          end
+          refute_includes identifier_values(@book), ["books_work_goodreads_id", "424242"]
+        end
+
+        test "a page whose Goodreads id the book rejected applies nothing and records one rejected ledger row" do
+          reject!(@book, :goodreads, "424242")
+
+          result = assert_difference -> { @book.enrichments.count }, 1 do
+            apply
+          end
+
+          assert result.success?
+          assert_empty result.data[:applied]
+          row = result.data[:enrichment]
+          assert row.nothing_to_apply?
+          assert_equal [{"type" => "books_work_goodreads_id", "value" => "424242", "applied" => false, "reason" => "rejected"}],
+            row.facts["identifiers"]
+          @book.reload
+          assert_nil @book.first_published_year
+          assert_nil @book.page_range
+          refute ::CategoryItem.exists?(item: @book, category: [@history, @russia])
+          assert_empty @book.series_books
+          values = identifier_values(@book)
+          refute_includes values, ["books_work_isbn13", ISBN13]
+          refute_includes values, ["books_work_isbn10", ISBN10]
         end
 
         test "a Goodreads id held by another book writes no identifiers and flags both, other facts still land" do

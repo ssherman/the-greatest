@@ -795,6 +795,8 @@ Rails.application.routes.draw do
             post "authors/:id/identifiers", to: "identifiers#author_create", constraints: {id: /\d+/}
             delete "books/:id/identifiers/:identifier_id", to: "identifiers#book_destroy", constraints: {id: /\d+/, identifier_id: /\d+/}
             delete "authors/:id/identifiers/:identifier_id", to: "identifiers#author_destroy", constraints: {id: /\d+/, identifier_id: /\d+/}
+            get "books/:id/identifier_rejections", to: "identifier_rejections#index", constraints: {id: /\d+/}
+            delete "books/:id/identifier_rejections/:rejection_id", to: "identifier_rejections#destroy", constraints: {id: /\d+/, rejection_id: /\d+/}
             get "categories", to: "categories#index"
             get "categories/:id", to: "categories#show", constraints: {id: /\d+/}
             post "categories", to: "categories#create"

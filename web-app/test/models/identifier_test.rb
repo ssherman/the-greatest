@@ -344,4 +344,61 @@ class IdentifierTest < ActiveSupport::TestCase
   test "BOOKS_TYPES lists every books identifiable" do
     assert_equal %w[Books::Book Books::Edition Books::Author Books::Series], Identifier::BOOKS_TYPES
   end
+
+  # Rejection backstop
+  def reject_tolkien_isbn_on(book)
+    Books::IdentifierRejection.create!(
+      book: book, family: :isbn, value: "9780544273443",
+      note: "Tolkien's ISBN", rejected_by: users(:admin_user), removed_rows: []
+    )
+  end
+
+  test "creating a rejected value on a book's edition is invalid" do
+    reject_tolkien_isbn_on(books_books(:war_and_peace))
+    row = Identifier.new(identifiable: books_editions(:wp_maude), identifier_type: :books_edition_isbn10, value: "0544273443", source: :amazon)
+    refute row.valid?
+    assert_includes row.errors[:value].join, "rejected"
+  end
+
+  test "creating a rejected value on the book itself is invalid" do
+    reject_tolkien_isbn_on(books_books(:war_and_peace))
+    row = Identifier.new(identifiable: books_books(:war_and_peace), identifier_type: :books_work_asin, value: "0544273443", source: :amazon)
+    refute row.valid?
+  end
+
+  test "the same value on another book is valid" do
+    reject_tolkien_isbn_on(books_books(:war_and_peace))
+    row = Identifier.new(identifiable: books_books(:crime_and_punishment), identifier_type: :books_work_isbn13, value: "9780544273443", source: :amazon)
+    assert row.valid?
+  end
+
+  test "moving an existing row onto a book that rejects it is invalid" do
+    reject_tolkien_isbn_on(books_books(:war_and_peace))
+    row = Identifier.create!(identifiable: books_books(:crime_and_punishment), identifier_type: :books_work_isbn13, value: "9780544273443", source: :legacy)
+    row.identifiable_id = books_books(:war_and_peace).id
+    refute row.valid?
+  end
+
+  test "changing a row's identifier_type onto a rejected key is invalid" do
+    reject_tolkien_isbn_on(books_books(:war_and_peace))
+    row = Identifier.create!(identifiable: books_books(:war_and_peace), identifier_type: :books_work_goodreads_id, value: "0544273443", source: :legacy)
+    row.identifier_type = :books_work_asin
+    refute row.valid?
+  end
+
+  test "updating only the source of a row is not checked" do
+    row = Identifier.create!(identifiable: books_books(:war_and_peace), identifier_type: :books_work_isbn13, value: "9780544273443", source: :legacy)
+    reject_tolkien_isbn_on(books_books(:war_and_peace))
+    row.update!(source: :admin)
+    assert_equal "admin", row.reload.source
+  end
+
+  test "music identifiers are never checked" do
+    queries = 0
+    counter = ->(*, payload) { queries += 1 if payload[:sql].include?("books_identifier_rejections") }
+    ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
+      Identifier.create!(identifiable: @dark_side, identifier_type: :music_asin, value: "B000000000")
+    end
+    assert_equal 0, queries
+  end
 end

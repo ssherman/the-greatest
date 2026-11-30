@@ -95,6 +95,18 @@ module Services
         ], result.data[:warnings]
       end
 
+      test "dropped identifier rejections become a warning listing each one" do
+        dropped = [{family: "goodreads", value: "888", from_book_id: 5}]
+        stub_merger(::Books::Book::Merger, identifier_rejections_dropped: dropped)
+
+        result = AdminMerge.call(source: @source, target: @target)
+
+        warning = result.data[:warnings].first
+        assert_equal "identifier_rejections_dropped", warning[:code]
+        assert_equal dropped, warning[:rejections]
+        assert warning[:detail].present?
+      end
+
       test "zero counts produce no warning" do
         stub_merger(::Books::Book::Merger, book_authors_not_transferred: 0, dropped_authors: [],
           credits_not_transferred: 0, dropped_credits: [])

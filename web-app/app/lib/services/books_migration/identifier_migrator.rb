@@ -36,12 +36,25 @@ module Services
       def upsert_identifier(identifiable_type:, identifiable_id:, identifier_type:, value:)
         value = value.to_s.strip
         return if value.blank? || identifiable_id.nil?
+        return if rejected_for_book?(identifiable_type, identifiable_id, identifier_type, value)
         Identifier.create_with(source: :legacy).find_or_create_by!(
           identifiable_type: identifiable_type,
           identifiable_id: identifiable_id,
           identifier_type: identifier_type,
           value: value
         )
+      end
+
+      # A value an admin rejected for the book (or the edition's book) is never
+      # re-written by a sync. Author and other holders are not checked.
+      def rejected_for_book?(identifiable_type, identifiable_id, identifier_type, value)
+        @rejection_index ||= Services::Books::IdentifierRejections::Index.load
+        args = {identifiable_type: identifiable_type, identifiable_id: identifiable_id, identifier_type: identifier_type, value: value}
+        return false unless @rejection_index.rejected?(**args)
+
+        book_id = @rejection_index.book_id_for(identifiable_type: identifiable_type, identifiable_id: identifiable_id)
+        Rails.logger.info "event=identifier_rejected_skip book_id=#{book_id} identifier_type=#{identifier_type} value=#{value}"
+        true
       end
     end
   end

@@ -34,6 +34,20 @@ module Services
         }.deep_merge(overrides)
       end
 
+      test "a rejected ISBN in the product is not written to the edition; the others are" do
+        ::Books::IdentifierRejection.create!(
+          book: @book, family: :isbn, value: "9781400079988",
+          note: "x", rejected_by: users(:admin_user), removed_rows: []
+        )
+        result = nil
+        assert_nothing_raised { result = AmazonEditionUpserter.call(book: @book, product: product("asin" => "B000TEST01")) }
+
+        identifiers = result.edition.identifiers.pluck(:identifier_type, :value)
+        assert_includes identifiers, ["books_edition_asin", "B000TEST01"]
+        refute(identifiers.any? { |_, value| value == "9781400079988" })
+        refute(identifiers.any? { |_, value| value == "1400079985" })
+      end
+
       test "creates a new edition for an unseen ASIN" do
         assert_difference "::Books::Edition.count", 1 do
           result = AmazonEditionUpserter.call(book: @book, product: product)

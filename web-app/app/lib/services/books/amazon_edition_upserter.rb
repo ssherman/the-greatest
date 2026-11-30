@@ -129,9 +129,18 @@ module Services
       def upsert_identifier(edition, identifier_type, value)
         return if value.blank?
 
+        if rejections.rejected?(identifier_type.to_s, value)
+          Rails.logger.info "event=identifier_rejected_skip book_id=#{book.id} identifier_type=#{identifier_type} value=#{value}"
+          return
+        end
+
         identifier = edition.identifiers.find_or_initialize_by(identifier_type: identifier_type, value: value)
         identifier.source = :amazon if identifier.new_record?
         identifier.save!
+      end
+
+      def rejections
+        @rejections ||= ::Services::Books::IdentifierRejections::Check.new(book)
       end
 
       # ---- product reads --------------------------------------------------

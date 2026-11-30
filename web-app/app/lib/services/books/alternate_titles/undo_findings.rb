@@ -55,6 +55,10 @@ module Services
 
         def self.recreate(finding)
           type, value = finding.identifier_type, finding.value
+          if ::Services::Books::IdentifierRejections::Check.new(finding.book_id).rejected?(type, value)
+            return "#{type} #{value} was rejected for this book"
+          end
+
           others = ::Identifier.where(identifiable_type: "Books::Book", identifier_type: type, value: value).where.not(identifiable_id: finding.book_id)
           if others.verified.exists?
             return "another book holds #{type} #{value} as a verified identifier"

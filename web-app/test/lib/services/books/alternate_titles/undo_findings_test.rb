@@ -253,6 +253,20 @@ module Services
           refute_equal identifier.id, restored.id
         end
 
+        test "redo refuses to recreate a value the book rejected" do
+          added("9780000000014", REMOVED)
+          run_undo
+          undone = finding("9780000000014")
+          ::Books::IdentifierRejection.create!(book: @book, family: :isbn, value: "9780000000014", note: "wrong", rejected_by: users(:admin_user), removed_rows: [])
+
+          result = UndoFindings.redo(finding: undone)
+
+          refute result.success?
+          assert_equal ["books_work_isbn13 9780000000014 was rejected for this book"], result.errors
+          refute @book.identifiers.exists?(value: "9780000000014")
+          assert_not_nil undone.reload.undone_at
+        end
+
         test "redo refuses when another book holds the value verified" do
           added("9780000000013", REMOVED)
           run_undo

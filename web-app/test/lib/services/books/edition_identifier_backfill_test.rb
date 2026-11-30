@@ -26,6 +26,18 @@ module Services
         assert_empty @edition.identifiers.where(identifier_type: :books_edition_isbn13)
       end
 
+      test "leaves out a rejected value" do
+        ::Books::IdentifierRejection.create!(
+          book: @edition.book, family: :isbn, value: "9781400042067",
+          note: "wrong", rejected_by: users(:admin_user), removed_rows: []
+        )
+
+        EditionIdentifierBackfill.call
+
+        # The EAN, the ISBN-10 and the ASIN are one publication: one rejection covers all three.
+        assert_empty @edition.identifiers
+      end
+
       test "writes the EAN as ean13" do
         EditionIdentifierBackfill.call
 
