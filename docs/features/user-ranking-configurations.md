@@ -110,6 +110,10 @@ that also carries settings or penalties is refused whole, never partly applied.
   same claim and updates `refresh_status`. Bulk admin actions (`BulkCalculateWeights`) still run
   against every row of the type.
 
+## API and MCP
+
+A member with the `books:rankings:write` scope can create, change, list-edit, recalculate and delete their own rankings over the REST API and the MCP server, under the same membership rule and the same 20-a-day refresh counter as the web. Operations, penalty ids and tags, and which ranking ids the read endpoints accept are in `docs/features/public-api.md`, "My rankings".
+
 ## Search indexing
 
 Nothing indexes a user-owned configuration: `Books::Book#primary_ranked_item`

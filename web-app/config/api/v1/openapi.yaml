@@ -369,6 +369,7 @@ paths:
           Returns an author's whole bibliography ranked by one named ranking configuration (an `id` from
           list_ranking_configurations): books that configuration ranks first, in its order, then the
           rest with a null `rank`. Prefer list_author_books unless you need a non-primary ranking.
+          The id may also be the member's own ranking (list_my_ranking_configurations) or a shared one.
       parameters:
         - $ref: "#/components/parameters/id"
         - $ref: "#/components/parameters/slug"
@@ -415,7 +416,8 @@ paths:
         description: >-
           Lists the book rankings the site publishes, the primary one first, with each one's `id`, year,
           and book and list counts. Use it to find the `id` the ranking_configuration tools take;
-          list_books already reads the primary ranking.
+          list_books already reads the primary ranking. The member's own rankings are not listed here:
+          use list_my_ranking_configurations; either kind of id works in the ranking_configuration tools.
       parameters:
         - $ref: "#/components/parameters/page"
         - $ref: "#/components/parameters/per_page"
@@ -458,7 +460,7 @@ paths:
         description: >-
           Returns one ranking configuration by `id`: its name, whether it is the primary ranking, when it
           was last calculated, and how many books and lists it has. Use it to learn what a configuration
-          is before reading its books or lists.
+          is before reading its books or lists. Accepts a published ranking, the member's own, or a shared one.
       parameters:
         - $ref: "#/components/parameters/id"
       responses:
@@ -500,7 +502,8 @@ paths:
         description: >-
           Returns the books ranked best first by one named ranking configuration (an `id` from
           list_ranking_configurations), taking the same filters as list_books. A book's `rank` here is
-          relative to that configuration; for the primary ranking use list_books.
+          relative to that configuration; for the primary ranking use list_books. The `id` may be the member's
+          own ranking or a shared one; read it once its `refresh_status` is idle.
       parameters:
         - $ref: "#/components/parameters/id"
         - $ref: "#/components/parameters/page"
@@ -553,6 +556,7 @@ paths:
           Returns one book by slug with its full record, its `rank` taken from one named ranking
           configuration (an `id` from list_ranking_configurations); `rank` is null when that
           configuration does not rank the book. Prefer get_book unless you need a non-primary ranking.
+          The `id` may be the member's own ranking or a shared one.
       parameters:
         - $ref: "#/components/parameters/id"
         - $ref: "#/components/parameters/slug"
@@ -596,6 +600,7 @@ paths:
           Returns the active lists one book appears on that one named ranking configuration (an `id`
           from list_ranking_configurations) feeds, heaviest first, with the book's `position` on each
           and that configuration's `weight`. Prefer list_book_lists unless you need a non-primary ranking.
+          The `id` may be the member's own ranking or a shared one.
       parameters:
         - $ref: "#/components/parameters/id"
         - $ref: "#/components/parameters/slug"
@@ -642,7 +647,8 @@ paths:
         description: >-
           Returns the lists that feed one named ranking configuration, heaviest first or newest first
           (`sort`), optionally narrowed by `q` against name, source or web address; `weight` is relative
-          to that configuration. For the primary ranking use list_lists.
+          to that configuration. For the primary ranking use list_lists. The `id` may be the member's own
+          ranking or a shared one.
       parameters:
         - $ref: "#/components/parameters/id"
         - $ref: "#/components/parameters/list_sort"
@@ -691,6 +697,7 @@ paths:
           Returns one list by `list_id`, with its `weight` taken from one named ranking configuration
           (`id`, from list_ranking_configurations); `weight` is null when that configuration does not feed
           the list. Prefer get_list unless you need a non-primary ranking. Use list_list_items for its books.
+          The `id` may be the member's own ranking or a shared one.
       parameters:
         - $ref: "#/components/parameters/id"
         - $ref: "#/components/parameters/list_id"
@@ -734,7 +741,10 @@ paths:
           Returns the active lists that feed the primary ranking, each with its source,
           year, voter count, `weight` and `item_count`. Heaviest first by default; `sort=newest` puts the
           most recently activated first, and `q` narrows to lists whose name, source or web address
-          contains it. Use get_list for one list and list_list_items for the books on it.
+          contains it. Each row has `penalty_tags`, the ids of the penalties attached to that list (ids come from
+          list_penalties); page through it to find the lists to leave out of a custom ranking, then pass their ids as
+          `exclude_list_ids` to create_my_ranking_configuration. Use get_list for one list and list_list_items for
+          the books on it.
       parameters:
         - $ref: "#/components/parameters/list_sort"
         - $ref: "#/components/parameters/list_q"
@@ -1020,7 +1030,8 @@ paths:
         description: >-
           Returns the books in one category ranked by one named ranking configuration (an `id` from
           list_ranking_configurations); `rank` is relative to that configuration. Prefer
-          list_category_books unless you need a non-primary ranking.
+          list_category_books unless you need a non-primary ranking. The `id` may be the member's own ranking
+          or a shared one.
       parameters:
         - $ref: "#/components/parameters/id"
         - $ref: "#/components/parameters/slug"
@@ -1472,7 +1483,9 @@ paths:
       x-mcp:
         description: >-
           Lists the penalties that can lower a book list's weight, with their category and what each
-          one means. Use get_list to see which of them apply to one list.
+          one means. Each has an `id`: use it as the key in the `penalties` of create_my_ranking_configuration or
+          update_my_ranking_configuration, and match it against a list's `penalty_tags` (list_lists) to find the lists
+          it applies to. Use get_list to see which of them apply to one list.
       responses:
         "200":
           description: The penalty catalogue.
@@ -1957,7 +1970,7 @@ paths:
         description: >-
           Returns the token holder's own book rankings, newest first, each with its settings, how many lists feed
           it and whether it is calculated, queued, running or failed. Read the results of one through the
-          ranking-configuration tools using the same `id`.
+          list_ranking_configuration_* tools using the same `id`.
       parameters:
         - $ref: "#/components/parameters/page"
         - $ref: "#/components/parameters/per_page"
@@ -1998,13 +2011,15 @@ paths:
       x-mcp:
         description: >-
           Creates one of the member's own book rankings and starts calculating it (the first calculation is
-          automatic and free). `name` is required. `start` is "official" (copy the official ranking, default) or
+          automatic and free, so a first ranking needs no refresh call). `name` is required. `start` is "official" (copy the official ranking, default) or
           "scratch". `settings` (exponent, bonus_pool_percentage, min_list_weight, apply_list_dates_penalty,
           max_list_dates_penalty_age, max_list_dates_penalty_percentage) and `penalties` are changes on top of the
           starting point: send only what differs. `penalties` maps a penalty id (from list_penalties) to
           {enabled, value 0 to 100}. `exclude_list_ids` drops lists from an official copy; `list_ids` picks the lists
-          of a scratch ranking. Poll get_my_ranking_configuration until `refresh_status` is idle or failed, then read
-          its books and lists through the existing ranking-configuration tools with the same id. A member may have 5 rankings.
+          of a scratch ranking. To leave out a kind of list: find its penalty id with list_penalties, page list_lists
+          (each row has `penalty_tags`) and pass the matching list ids as `exclude_list_ids`. Poll
+          get_my_ranking_configuration until `refresh_status` is idle or failed, then read the books with
+          list_ranking_configuration_books and the lists with list_ranking_configuration_lists, using the new id. A member may have 5 rankings.
       requestBody:
         required: true
         content:
@@ -2098,7 +2113,8 @@ paths:
           Changes one of the member's own book rankings: `name`, `description`, `shared` (true to share it by link),
           `settings` and/or `penalties`. Send only what changes: `penalties` maps a penalty id to {enabled, value 0 to
           100}, and every penalty you leave out keeps its value. Changing settings or penalties marks the ranking
-          stale (`needs_refresh`) but does not recalculate it. Returns the ranking.
+          stale (`needs_refresh`) but does not recalculate it: make all your changes first, then call
+          refresh_my_ranking_configuration once. Returns the ranking.
       parameters:
         - $ref: "#/components/parameters/id"
       requestBody:
@@ -2148,8 +2164,8 @@ paths:
       x-mcp:
         destructive: true
         description: >-
-          Permanently deletes one of the member's own book rankings, its lists and its calculated results. This cannot
-          be undone: confirm with the user before calling it. Returns the ranking as it was.
+          Permanently deletes one of the member's own book rankings, its choice of lists and its calculated results
+          (the lists themselves are not deleted). This cannot be undone: confirm with the user before calling it. Returns the ranking as it was.
       parameters:
         - $ref: "#/components/parameters/id"
       responses:
@@ -2344,14 +2360,15 @@ paths:
       security: [{bearerAuth: ["books:rankings:write"]}]
       summary: Recalculate one of my rankings
       description: |
-        Starts a recalculation of one of the token holder's own rankings and answers 202 at once; it takes a few minutes. Poll the ranking (`refresh_status`: queued, running, then idle or failed). Each start costs one of 20 a day in a rolling 24 hours, shared with the site's own Refresh button (`refreshes_remaining`). A run already in progress is a 409 and costs nothing; an exhausted allowance is a 429 with `Retry-After`. Needs an active membership (403 `membership_required`).
+        Starts a recalculation of one of the token holder's own rankings and answers 202 at once; it takes a few minutes. Poll the ranking (`refresh_status`: queued, running, then idle or failed). Each start costs one of 20 a day in a rolling 24 hours, shared with the site's own Refresh button (`refreshes_remaining`). A run already in progress is a 409 and costs nothing; a refused start that is not a 409 (a 503 when the run could not be queued, or a rare lost race) still counts against the allowance; an exhausted allowance is a 429 with `Retry-After`. Needs an active membership (403 `membership_required`).
       x-mcp:
         description: >-
           Starts a recalculation of one of the member's own book rankings. Make all your changes first (settings,
           penalties, lists), then refresh once: it takes a few minutes and costs one of 20 a day
           (`refreshes_remaining` on get_my_ranking_configuration). A run already in progress is a 409 and costs
-          nothing. Poll get_my_ranking_configuration until `refresh_status` is idle or failed before reading the
-          ranked books. Returns the ranking, now queued.
+          nothing; a refused start that is not a 409 (a 503, could not queue) still counts, so do
+          not retry in a loop. Poll get_my_ranking_configuration until `refresh_status` is idle or failed, then read
+          the ranked books with list_ranking_configuration_books using the same id. Returns the ranking, now queued.
       parameters:
         - $ref: "#/components/parameters/id"
       responses:
