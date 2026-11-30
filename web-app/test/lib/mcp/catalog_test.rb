@@ -393,7 +393,7 @@ module Mcp
         library_reads = %w[list_my_lists list_my_list_books list_my_book_lists]
         library_writes = %w[add_my_list_books update_my_list_book remove_my_list_books create_my_list update_my_list delete_my_list]
         library = library_reads + library_writes
-        ranking_writes = %w[create_my_ranking_configuration update_my_ranking_configuration delete_my_ranking_configuration]
+        ranking_writes = %w[create_my_ranking_configuration update_my_ranking_configuration delete_my_ranking_configuration add_my_ranking_configuration_lists remove_my_ranking_configuration_lists refresh_my_ranking_configuration]
         read_only = catalog.tools_for(::Api::Principal.new(scopes: ["books:read"]))
 
         assert_equal catalog.operations.size - library.size - ranking_writes.size, read_only.size

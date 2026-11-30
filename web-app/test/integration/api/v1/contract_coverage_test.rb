@@ -266,6 +266,48 @@ module Api
         ["PATCH", "/api/v1/my/ranking_configurations/{id}", "404"] => -> { patch "/api/v1/my/ranking_configurations/999999999", params: {name: "Renamed"}, as: :json, headers: bearer(ApiTokenSecrets::RANKINGS) },
         ["PATCH", "/api/v1/my/ranking_configurations/{id}", "422"] => -> { patch "/api/v1/my/ranking_configurations/#{ranking_configurations(:books_user).id}", params: {colour: "red"}, as: :json, headers: bearer(ApiTokenSecrets::RANKINGS) },
         ["PATCH", "/api/v1/my/ranking_configurations/{id}", "429"] => -> { with_exhausted_limit { patch "/api/v1/my/ranking_configurations/#{ranking_configurations(:books_user).id}", params: {name: "Renamed"}, as: :json, headers: bearer(ApiTokenSecrets::RANKINGS) } },
+        ["POST", "/api/v1/my/ranking_configurations/{id}/lists", "200"] => lambda {
+          list = ::Books::List.create!(name: "Coverage list", source: "Test", status: :active)
+          post "/api/v1/my/ranking_configurations/#{ranking_configurations(:books_user).id}/lists", params: {list_ids: [list.id]}, as: :json, headers: bearer(ApiTokenSecrets::RANKINGS)
+        },
+        ["POST", "/api/v1/my/ranking_configurations/{id}/lists", "400"] => -> { post "/api/v1/my/ranking_configurations/#{ranking_configurations(:books_user).id}/lists", params: {list_ids: []}, as: :json, headers: bearer(ApiTokenSecrets::RANKINGS) },
+        ["POST", "/api/v1/my/ranking_configurations/{id}/lists", "401"] => -> { post "/api/v1/my/ranking_configurations/#{ranking_configurations(:books_user).id}/lists", params: {list_ids: [1]}, as: :json },
+        ["POST", "/api/v1/my/ranking_configurations/{id}/lists", "403"] => -> { post "/api/v1/my/ranking_configurations/#{ranking_configurations(:books_user).id}/lists", params: {list_ids: [1]}, as: :json, headers: bearer(ApiTokenSecrets::LIBRARY_READ) },
+        ["POST", "/api/v1/my/ranking_configurations/{id}/lists", "404"] => -> { post "/api/v1/my/ranking_configurations/#{ranking_configurations(:books_user).id}/lists", params: {list_ids: [999_999_999]}, as: :json, headers: bearer(ApiTokenSecrets::RANKINGS) },
+        ["POST", "/api/v1/my/ranking_configurations/{id}/lists", "422"] => -> { post "/api/v1/my/ranking_configurations/#{ranking_configurations(:books_user).id}/lists", params: {list_ids: [1], colour: "red"}, as: :json, headers: bearer(ApiTokenSecrets::RANKINGS) },
+        ["POST", "/api/v1/my/ranking_configurations/{id}/lists", "429"] => -> { with_exhausted_limit { post "/api/v1/my/ranking_configurations/#{ranking_configurations(:books_user).id}/lists", params: {list_ids: [1]}, as: :json, headers: bearer(ApiTokenSecrets::RANKINGS) } },
+        ["DELETE", "/api/v1/my/ranking_configurations/{id}/lists", "200"] => lambda {
+          list = ::Books::List.create!(name: "Coverage list", source: "Test", status: :active)
+          delete "/api/v1/my/ranking_configurations/#{ranking_configurations(:books_user).id}/lists?list_ids=#{list.id}", headers: bearer(ApiTokenSecrets::RANKINGS)
+        },
+        ["DELETE", "/api/v1/my/ranking_configurations/{id}/lists", "400"] => -> { delete "/api/v1/my/ranking_configurations/#{ranking_configurations(:books_user).id}/lists" + "?list_ids=abc", headers: bearer(ApiTokenSecrets::RANKINGS) },
+        ["DELETE", "/api/v1/my/ranking_configurations/{id}/lists", "401"] => -> { delete "/api/v1/my/ranking_configurations/#{ranking_configurations(:books_user).id}/lists" + "?list_ids=1" },
+        ["DELETE", "/api/v1/my/ranking_configurations/{id}/lists", "403"] => -> { delete "/api/v1/my/ranking_configurations/#{ranking_configurations(:books_user).id}/lists" + "?list_ids=1", headers: bearer(ApiTokenSecrets::LIBRARY_READ) },
+        ["DELETE", "/api/v1/my/ranking_configurations/{id}/lists", "404"] => -> { delete "/api/v1/my/ranking_configurations/#{ranking_configurations(:books_user).id}/lists" + "?list_ids=999999999", headers: bearer(ApiTokenSecrets::RANKINGS) },
+        ["DELETE", "/api/v1/my/ranking_configurations/{id}/lists", "429"] => -> { with_exhausted_limit { delete "/api/v1/my/ranking_configurations/#{ranking_configurations(:books_user).id}/lists" + "?list_ids=1", headers: bearer(ApiTokenSecrets::RANKINGS) } },
+        ["GET", "/api/v1/my/ranking_configurations/{id}/available_lists", "200"] => -> { get "/api/v1/my/ranking_configurations/#{ranking_configurations(:books_user).id}/available_lists", headers: bearer(ApiTokenSecrets::RANKINGS) },
+        ["GET", "/api/v1/my/ranking_configurations/{id}/available_lists", "400"] => -> { get "/api/v1/my/ranking_configurations/#{ranking_configurations(:books_user).id}/available_lists" + "?page=0", headers: bearer(ApiTokenSecrets::RANKINGS) },
+        ["GET", "/api/v1/my/ranking_configurations/{id}/available_lists", "401"] => -> { get "/api/v1/my/ranking_configurations/#{ranking_configurations(:books_user).id}/available_lists" },
+        ["GET", "/api/v1/my/ranking_configurations/{id}/available_lists", "403"] => -> { get "/api/v1/my/ranking_configurations/#{ranking_configurations(:books_user).id}/available_lists", headers: bearer(ApiTokenSecrets::MUSIC_ONLY) },
+        ["GET", "/api/v1/my/ranking_configurations/{id}/available_lists", "404"] => -> { get "/api/v1/my/ranking_configurations/999999999/available_lists", headers: bearer(ApiTokenSecrets::RANKINGS) },
+        ["GET", "/api/v1/my/ranking_configurations/{id}/available_lists", "429"] => -> { with_exhausted_limit { get "/api/v1/my/ranking_configurations/#{ranking_configurations(:books_user).id}/available_lists", headers: bearer(ApiTokenSecrets::RANKINGS) } },
+        ["POST", "/api/v1/my/ranking_configurations/{id}/refresh", "202"] => lambda {
+          ::RankingConfigurations::RefreshJob.stubs(:perform_async)
+          post "/api/v1/my/ranking_configurations/#{ranking_configurations(:books_user).id}/refresh", headers: bearer(ApiTokenSecrets::RANKINGS)
+        },
+        ["POST", "/api/v1/my/ranking_configurations/{id}/refresh", "401"] => -> { post "/api/v1/my/ranking_configurations/#{ranking_configurations(:books_user).id}/refresh" },
+        ["POST", "/api/v1/my/ranking_configurations/{id}/refresh", "403"] => -> { post "/api/v1/my/ranking_configurations/#{ranking_configurations(:books_user).id}/refresh", headers: bearer(ApiTokenSecrets::LIBRARY_READ) },
+        ["POST", "/api/v1/my/ranking_configurations/{id}/refresh", "404"] => -> { post "/api/v1/my/ranking_configurations/999999999/refresh", headers: bearer(ApiTokenSecrets::RANKINGS) },
+        ["POST", "/api/v1/my/ranking_configurations/{id}/refresh", "409"] => lambda {
+          ranking_configurations(:books_user).update_columns(refresh_status: ::RankingConfiguration.refresh_statuses[:running], refresh_requested_at: Time.current)
+          post "/api/v1/my/ranking_configurations/#{ranking_configurations(:books_user).id}/refresh", headers: bearer(ApiTokenSecrets::RANKINGS)
+        },
+        ["POST", "/api/v1/my/ranking_configurations/{id}/refresh", "429"] => -> { with_exhausted_limit { post "/api/v1/my/ranking_configurations/#{ranking_configurations(:books_user).id}/refresh", headers: bearer(ApiTokenSecrets::RANKINGS) } },
+        ["POST", "/api/v1/my/ranking_configurations/{id}/refresh", "503"] => lambda {
+          ranking_configurations(:books_user).update_columns(refresh_status: ::RankingConfiguration.refresh_statuses[:idle])
+          ::RankingConfigurations::RefreshJob.stubs(:perform_async).raises(Redis::CannotConnectError)
+          post "/api/v1/my/ranking_configurations/#{ranking_configurations(:books_user).id}/refresh", headers: bearer(ApiTokenSecrets::RANKINGS)
+        },
         ["DELETE", "/api/v1/my/ranking_configurations/{id}", "200"] => -> { delete "/api/v1/my/ranking_configurations/#{ranking_configurations(:books_user).id}", headers: bearer(ApiTokenSecrets::RANKINGS) },
         ["DELETE", "/api/v1/my/ranking_configurations/{id}", "401"] => -> { delete "/api/v1/my/ranking_configurations/#{ranking_configurations(:books_user).id}" },
         ["DELETE", "/api/v1/my/ranking_configurations/{id}", "403"] => -> { delete "/api/v1/my/ranking_configurations/#{ranking_configurations(:books_user).id}", headers: bearer(ApiTokenSecrets::LIBRARY_READ) },

@@ -2180,6 +2180,212 @@ paths:
           $ref: "#/components/responses/NotFound"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /api/v1/my/ranking_configurations/{id}/lists:
+    x-domain: books
+    post:
+      operationId: addMyRankingConfigurationLists
+      security: [{bearerAuth: ["books:rankings:write"]}]
+      summary: Add lists to one of my rankings
+      description: |
+        Puts 1 to 1,000 active lists on one of the token holder's own rankings. Lists already on it are skipped; `meta.added` counts the ones that were new. Any id that is not an active list of this site is a 404 naming every such id, and nothing is added. The ranking is marked as needing a recalculation (`needs_refresh`); it is not recalculated. Needs an active membership (403 `membership_required`).
+      x-mcp:
+        description: >-
+          Adds lists to one of the member's own book rankings. `list_ids` is 1 to 1,000 active list ids (find them with
+          list_my_ranking_configuration_available_lists). Lists already on the ranking are skipped and `meta.added`
+          counts the new ones; an id that is not an active list is a 404 naming it and nothing is added. This only
+          marks the ranking stale (`needs_refresh`): make all your changes first, then call
+          refresh_my_ranking_configuration once. Returns the ranking.
+      parameters:
+        - $ref: "#/components/parameters/id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MyRankingListIds"
+      responses:
+        "200":
+          description: The ranking as it now stands, and how many lists were new.
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+            X-RateLimit-Daily-Limit:
+              $ref: "#/components/headers/X-RateLimit-Daily-Limit"
+            X-RateLimit-Daily-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Daily-Remaining"
+            X-RateLimit-Daily-Reset:
+              $ref: "#/components/headers/X-RateLimit-Daily-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyRankingConfigurationListsChange"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    delete:
+      operationId: removeMyRankingConfigurationLists
+      security: [{bearerAuth: ["books:rankings:write"]}]
+      summary: Remove lists from one of my rankings
+      description: |
+        Takes 1 to 1,000 lists off one of the token holder's own rankings. `list_ids` is a comma-separated query string. An id that is not on the ranking is ignored; `meta.removed` counts the ones that were. An id that is not an active list of this site is a 404 naming every such id, and nothing is removed. The ranking is marked as needing a recalculation when something was removed; it is not recalculated. Needs an active membership (403 `membership_required`).
+      x-mcp:
+        destructive: true
+        description: >-
+          Removes lists from one of the member's own book rankings. `list_ids` is 1 to 1,000 active list ids separated
+          by commas. Ids not on the ranking are ignored and `meta.removed` counts the ones taken off. Confirm with the
+          user before removing lists. This only marks the ranking stale (`needs_refresh`): make all your changes
+          first, then call refresh_my_ranking_configuration once. Returns the ranking.
+      parameters:
+        - $ref: "#/components/parameters/id"
+        - $ref: "#/components/parameters/my_ranking_list_ids"
+      responses:
+        "200":
+          description: The ranking as it now stands, and how many lists were removed.
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+            X-RateLimit-Daily-Limit:
+              $ref: "#/components/headers/X-RateLimit-Daily-Limit"
+            X-RateLimit-Daily-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Daily-Remaining"
+            X-RateLimit-Daily-Reset:
+              $ref: "#/components/headers/X-RateLimit-Daily-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyRankingConfigurationListsChange"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/v1/my/ranking_configurations/{id}/available_lists:
+    x-domain: books
+    get:
+      operationId: listMyRankingConfigurationAvailableLists
+      security: [{bearerAuth: ["books:read"]}]
+      summary: Lists I could add to one of my rankings
+      description: |
+        The active lists that are not on this ranking yet, by name: year lists and anything else the official ranking does not use included. `q` narrows by name. Each row carries `penalty_tags` and `item_count`; `weight` is always null because a list has none on a ranking it is not on. Needs an active membership (403 `membership_required`).
+      x-mcp:
+        description: >-
+          Returns the active lists that are not on one of the member's own book rankings yet, by name, 50 to a page.
+          These include year lists and others the official ranking does not use. `q` narrows by name. Each row has its
+          `item_count` and `penalty_tags` (penalties attached to the list itself, which the ranking applies when the
+          list is on it); `weight` is always null. Add the ones you want with add_my_ranking_configuration_lists.
+      parameters:
+        - $ref: "#/components/parameters/id"
+        - name: q
+          in: query
+          required: false
+          description: Narrows the lists by name, at most 200 characters once surrounding whitespace is stripped.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/per_page"
+      responses:
+        "200":
+          description: A page of lists not on the ranking.
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+            X-RateLimit-Daily-Limit:
+              $ref: "#/components/headers/X-RateLimit-Daily-Limit"
+            X-RateLimit-Daily-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Daily-Remaining"
+            X-RateLimit-Daily-Reset:
+              $ref: "#/components/headers/X-RateLimit-Daily-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListCollection"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/v1/my/ranking_configurations/{id}/refresh:
+    x-domain: books
+    post:
+      operationId: refreshMyRankingConfiguration
+      security: [{bearerAuth: ["books:rankings:write"]}]
+      summary: Recalculate one of my rankings
+      description: |
+        Starts a recalculation of one of the token holder's own rankings and answers 202 at once; it takes a few minutes. Poll the ranking (`refresh_status`: queued, running, then idle or failed). Each start costs one of 20 a day in a rolling 24 hours, shared with the site's own Refresh button (`refreshes_remaining`). A run already in progress is a 409 and costs nothing; an exhausted allowance is a 429 with `Retry-After`. Needs an active membership (403 `membership_required`).
+      x-mcp:
+        description: >-
+          Starts a recalculation of one of the member's own book rankings. Make all your changes first (settings,
+          penalties, lists), then refresh once: it takes a few minutes and costs one of 20 a day
+          (`refreshes_remaining` on get_my_ranking_configuration). A run already in progress is a 409 and costs
+          nothing. Poll get_my_ranking_configuration until `refresh_status` is idle or failed before reading the
+          ranked books. Returns the ranking, now queued.
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "202":
+          description: The recalculation was queued; the ranking is returned as it now stands.
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+            X-RateLimit-Daily-Limit:
+              $ref: "#/components/headers/X-RateLimit-Daily-Limit"
+            X-RateLimit-Daily-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Daily-Remaining"
+            X-RateLimit-Daily-Reset:
+              $ref: "#/components/headers/X-RateLimit-Daily-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyRankingConfigurationItem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 components:
   securitySchemes:
     bearerAuth:
@@ -2289,6 +2495,12 @@ components:
       schema:
         type: string
         minLength: 1
+    my_ranking_list_ids:
+      name: list_ids
+      in: query
+      required: true
+      description: Comma-separated list ids, 1 to 1,000. Duplicates count once.
+      schema: {type: string, minLength: 1}
     my_list_books_slugs:
       name: books
       in: query
@@ -2332,6 +2544,25 @@ components:
   responses:
     BadRequest:
       description: A query parameter is malformed or out of range.
+      headers:
+        X-RateLimit-Limit:
+          $ref: "#/components/headers/X-RateLimit-Limit"
+        X-RateLimit-Remaining:
+          $ref: "#/components/headers/X-RateLimit-Remaining"
+        X-RateLimit-Reset:
+          $ref: "#/components/headers/X-RateLimit-Reset"
+        X-RateLimit-Daily-Limit:
+          $ref: "#/components/headers/X-RateLimit-Daily-Limit"
+        X-RateLimit-Daily-Remaining:
+          $ref: "#/components/headers/X-RateLimit-Daily-Remaining"
+        X-RateLimit-Daily-Reset:
+          $ref: "#/components/headers/X-RateLimit-Daily-Reset"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Conflict:
+      description: The request conflicts with the ranking's state (`conflict`), for example a recalculation is already running.
       headers:
         X-RateLimit-Limit:
           $ref: "#/components/headers/X-RateLimit-Limit"
@@ -2462,7 +2693,7 @@ components:
           type: integer
         code:
           type: string
-          enum: [unauthenticated, invalid_token, membership_required, insufficient_scope, not_found, invalid_parameter, unprocessable, rate_limited, search_unavailable]
+          enum: [unauthenticated, invalid_token, membership_required, insufficient_scope, not_found, invalid_parameter, conflict, unprocessable, rate_limited, search_unavailable, service_unavailable]
         detail:
           type: string
     PaginationMeta:
@@ -3197,6 +3428,28 @@ components:
           $ref: "#/components/schemas/MyRankingSettingsChange"
         penalties:
           $ref: "#/components/schemas/MyRankingPenaltyChanges"
+    MyRankingListIds:
+      type: object
+      required: [list_ids]
+      additionalProperties: false
+      properties:
+        list_ids:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items: {type: integer, minimum: 1}
+    MyRankingConfigurationListsChange:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          $ref: "#/components/schemas/MyRankingConfiguration"
+        meta:
+          type: object
+          minProperties: 1
+          properties:
+            added: {type: integer, minimum: 0, description: Lists that were new to the ranking (add).}
+            removed: {type: integer, minimum: 0, description: Lists that were taken off the ranking (remove).}
     UserListCreated:
       type: object
       required: [data, meta]

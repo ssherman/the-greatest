@@ -738,6 +738,10 @@ Rails.application.routes.draw do
             get "ranking_configurations/:id", to: "ranking_configurations#show", as: :ranking_configuration, constraints: {id: /\d+/}
             patch "ranking_configurations/:id", to: "ranking_configurations#update", constraints: {id: /\d+/}
             delete "ranking_configurations/:id", to: "ranking_configurations#destroy", constraints: {id: /\d+/}
+            post "ranking_configurations/:id/lists", to: "ranking_configuration_lists#create", constraints: {id: /\d+/}
+            delete "ranking_configurations/:id/lists", to: "ranking_configuration_lists#destroy", constraints: {id: /\d+/}
+            get "ranking_configurations/:id/available_lists", to: "ranking_configuration_lists#available", constraints: {id: /\d+/}
+            post "ranking_configurations/:id/refresh", to: "ranking_configuration_lists#refresh", constraints: {id: /\d+/}
           end
         end
 

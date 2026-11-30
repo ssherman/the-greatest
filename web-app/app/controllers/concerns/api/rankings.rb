@@ -184,5 +184,30 @@ module Api
 
       ids
     end
+
+    # {config id => active lists feeding it}, one grouped query.
+    def list_counts_for(ids, entry)
+      return {} if ids.empty?
+
+      ::RankedList.where(ranking_configuration_id: ids).joins(:list)
+        .where(lists: {type: entry.list_class, status: ::List.statuses[:active]})
+        .group(:ranking_configuration_id).count
+    end
+
+    # The full resource: every penalty with its state, and the refreshes left.
+    def ranking_json(config)
+      entry = ranking_entry
+      applied = config.penalty_applications.pluck(:penalty_id, :value).to_h
+      penalties = ::RankingConfigurations::Registry.penalties_for(entry).order(:name, :id).map do |penalty|
+        {id: penalty.id, name: penalty.name, category: penalty.category, enabled: applied.key?(penalty.id), value: applied[penalty.id]}
+      end
+
+      ::Api::V1::Books::MyRankingConfigurationResource.new(config, with_traits: :full, params: {
+        entry: entry,
+        list_count: list_counts_for([config.id], entry).fetch(config.id, 0),
+        penalties: penalties,
+        refreshes_remaining: ::RankingConfigurations::RefreshCap.remaining(ranking_user)
+      }).to_h
+    end
   end
 end
