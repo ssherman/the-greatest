@@ -36,3 +36,34 @@ source `legacy` (batches of 10,000), then relabels `open_library` the keys the v
 wrote or confirmed (rows whose outcome is `confirmed`, `updated`, `replaced` or `keyed`). It prints
 how many it marked per identifiable type, then the totals. Safe to re-run. Until it runs, a
 books-domain `null` means `legacy`.
+
+## Rejected identifiers
+
+An admin who proves a value belongs to a different work removes it with `remove_book_identifier`,
+which records a `Books::IdentifierRejection` (book, family, normalised value, the admin's `note`, and
+the rows it removed). Spec: `docs/superpowers/specs/2026-11-29-permanent-identifier-removal-design.md`.
+
+**What it covers.** The book and all its editions, in every form of the same identity: an ISBN-13, its
+ISBN-10, its EAN-13 and its ASIN are one rejection (`Services::Books::IdentifierRejections::Key`).
+Work and edition keys for Goodreads, Open Library, OCLC, Wikidata, LibraryThing, Google and Bookshop
+each have their own family.
+
+**Who honours it.** `Identifier` itself refuses a rejected value on a book or edition (the backstop:
+no writer can put it back). Writers check first so they skip quietly instead of failing:
+Open Library, verification, Wikidata and replay writers, the legacy sync and the edition backfill
+(through `IdentifierRejections::Index`), the Goodreads ledger and repair (the ledger records the pair
+as "rejected"), and Amazon import (a product whose own ASIN is rejected is skipped entirely).
+`add_book_identifier` answers 422. A rejected Wikidata QID or Open Library work key stops the whole
+path that treats that record as the book's: no facts, fills, authors, duplicate flags or harvested
+editions come from it.
+
+**Buy links.** Removing an ISBN, EAN or ASIN enqueues `Books::IdentifierRejectionBuyLinksJob`.
+
+**Merges.** The survivor takes the source's rejections. A rejection the merge contradicts (the
+survivor holds that value) is dropped, with the warning `identifier_rejections_dropped`.
+
+**Restore.** `restore_book_identifier_rejection` deletes the rejection, then puts the removed rows back
+with their original type, value and source. A row is skipped and reported when its holder is gone, its
+edition now belongs to another book, or the holder already has it.
+
+**Not covered.** Authors, series, music and games: `remove_author_identifier` stays a plain delete.
