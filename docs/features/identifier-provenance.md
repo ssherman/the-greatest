@@ -46,7 +46,8 @@ the rows it removed). Spec: `docs/superpowers/specs/2026-11-29-permanent-identif
 **What it covers.** The book and all its editions, in every form of the same identity: an ISBN-13, its
 ISBN-10, its EAN-13 and its ASIN are one rejection (`Services::Books::IdentifierRejections::Key`).
 Work and edition keys for Goodreads, Open Library, OCLC, Wikidata, LibraryThing, Google and Bookshop
-each have their own family.
+each have their own family. A Goodreads id keys on its digits, so the bare id, a slug
+(`56269269-this-thing-between-us`) and a page URL are one rejection.
 
 **Who honours it.** `Identifier` itself refuses a rejected value on a book or edition (the backstop:
 no writer can put it back). Writers check first so they skip quietly instead of failing:
@@ -55,12 +56,20 @@ Open Library, verification, Wikidata and replay writers, the legacy sync and the
 as "rejected"), and Amazon import (a product whose own ASIN is rejected is skipped entirely).
 `add_book_identifier` answers 422. A rejected Wikidata QID or Open Library work key stops the whole
 path that treats that record as the book's: no facts, fills, authors, duplicate flags or harvested
-editions come from it.
+editions come from it. A rejected Goodreads id works the same way: the enrichment step never picks or
+follows that page, and `GoodreadsEnrichment::Apply` given such a page applies nothing (no year, pages,
+genres, series or ISBNs) and records a `nothing_to_apply` ledger row whose identifier fact says
+"rejected".
 
-**Buy links.** Removing an ISBN, EAN or ASIN enqueues `Books::IdentifierRejectionBuyLinksJob`.
+**Buy links.** Removing or restoring an ISBN, EAN or ASIN enqueues `Books::IdentifierRejectionBuyLinksJob`.
 
-**Merges.** The survivor takes the source's rejections. A rejection the merge contradicts (the
-survivor holds that value) is dropped, with the warning `identifier_rejections_dropped`.
+**Merges.** The survivor takes the source's rejections. The drop is two-sided: either book's
+rejection is dropped when the other book or its editions hold that value. Each drop is reported in the
+`identifier_rejections_dropped` warning and logged as
+`event=identifier_rejection_dropped book_id=… family=… value=… merged_into=…` (the Goodreads replay
+merges without reading the warnings, so the log line is its only trace). When both books rejected the
+same key, the survivor keeps one rejection with both notes and both sets of removed rows. Removed rows
+the source book itself held are rewritten to the survivor, so a later restore puts them back there.
 
 **Restore.** `restore_book_identifier_rejection` deletes the rejection, then puts the removed rows back
 with their original type, value and source. A row is skipped and reported when its holder is gone, its
