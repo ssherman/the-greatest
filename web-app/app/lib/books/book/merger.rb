@@ -302,8 +302,9 @@ module Books
       # Runs before any identifier or edition moves, so the Identifier backstop
       # never meets a rejection the merge contradicts. A rejection whose key the
       # other book (or its editions) holds is dropped and reported; the source's
-      # remaining rejections move to the survivor, the survivor's own row winning
-      # when both rejected the same key. Must happen before destroy_source_book,
+      # remaining rejections move to the survivor. When both rejected the same
+      # key the survivor keeps one row, with both notes and both sets of removed
+      # rows. Must happen before destroy_source_book,
       # whose dependent: :destroy would otherwise delete them unreported.
       def merge_identifier_rejections
         source_keys = identifier_keys_for(source_book)
@@ -312,23 +313,23 @@ module Books
 
         source_book.identifier_rejections.to_a.each do |rejection|
           next unless target_keys.include?([rejection.family, rejection.value])
-          dropped << {family: rejection.family, value: rejection.value, from_book_id: source_book.id}
-          rejection.destroy!
+          dropped << drop_rejection(rejection)
         end
         target_book.identifier_rejections.to_a.each do |rejection|
           next unless source_keys.include?([rejection.family, rejection.value])
-          dropped << {family: rejection.family, value: rejection.value, from_book_id: target_book.id}
-          rejection.destroy!
+          dropped << drop_rejection(rejection)
         end
 
         moved = 0
         ::Books::IdentifierRejection.where(book_id: source_book.id).find_each do |rejection|
+          removed_rows = rows_on_target(rejection.removed_rows)
           existing = ::Books::IdentifierRejection.find_by(book_id: target_book.id, family: rejection.family, value: rejection.value)
           if existing
-            existing.update!(note: "#{existing.note}\n#{rejection.note}") if existing.note != rejection.note
+            note = (existing.note == rejection.note) ? existing.note : "#{existing.note}\n#{rejection.note}"
+            existing.update!(note: note, removed_rows: existing.removed_rows + removed_rows)
             rejection.destroy!
           else
-            rejection.update!(book_id: target_book.id)
+            rejection.update!(book_id: target_book.id, removed_rows: removed_rows)
             moved += 1
           end
         end
@@ -340,6 +341,26 @@ module Books
 
         @stats[:identifier_rejections_dropped] = dropped
         @stats[:identifier_rejections_moved] = moved
+      end
+
+      # The Goodreads replay merges without reading stats, so the log line is
+      # the only trace of a dropped rejection there.
+      def drop_rejection(rejection)
+        Rails.logger.info "event=identifier_rejection_dropped book_id=#{rejection.book_id} family=#{rejection.family} " \
+          "value=#{rejection.value} merged_into=#{target_book.id}"
+        rejection.destroy!
+        {family: rejection.family, value: rejection.value, from_book_id: rejection.book_id}
+      end
+
+      # The source's book-level rows belong on the survivor once the source is
+      # gone, or Restore would skip them as "holder no longer exists". Edition
+      # rows keep their holder: the editions move with the merge.
+      def rows_on_target(rows)
+        rows.map do |row|
+          next row unless row["holder_type"] == "Books::Book" && row["holder_id"] == source_book.id
+
+          row.merge("holder_id" => target_book.id)
+        end
       end
 
       def identifier_keys_for(book)

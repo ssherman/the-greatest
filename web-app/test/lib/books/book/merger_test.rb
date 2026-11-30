@@ -62,6 +62,52 @@ module Books
         assert_empty merger.stats[:identifier_rejections_dropped]
       end
 
+      def removed_row(holder, value, type: "books_work_goodreads_id")
+        {"holder_type" => holder.class.name, "holder_id" => holder.id, "identifier_type" => type, "value" => value, "source" => "legacy"}
+      end
+
+      test "a moved rejection's book-level removed rows point at the survivor, so Restore puts them back there" do
+        edition = ::Books::Edition.create!(book: @source, title: "Ed")
+        rejection = reject_on(@source, "goodreads", "777")
+        rejection.update!(removed_rows: [removed_row(@source, "777"),
+          removed_row(edition, "777", type: "books_edition_goodreads_id")])
+
+        assert ::Books::Book::Merger.call(source: @source, target: @target).success?
+
+        rows = rejection.reload.removed_rows
+        assert_equal [["Books::Book", @target.id], ["Books::Edition", edition.id]], rows.map { [it["holder_type"], it["holder_id"]] }
+
+        result = ::Services::Books::IdentifierRejections::Restore.call(rejection: rejection)
+        assert_empty result.data[:skipped]
+        assert @target.identifiers.exists?(identifier_type: "books_work_goodreads_id", value: "777")
+        assert edition.identifiers.exists?(identifier_type: "books_edition_goodreads_id", value: "777")
+      end
+
+      test "a key rejected on both books keeps both books' removed rows and notes on the survivor's rejection" do
+        kept = reject_on(@target, "goodreads", "555")
+        kept.update!(note: "target note", removed_rows: [removed_row(@target, "555")])
+        gone = reject_on(@source, "goodreads", "555")
+        gone.update!(note: "source note", removed_rows: [removed_row(@source, "555 ")])
+
+        assert ::Books::Book::Merger.call(source: @source, target: @target).success?
+
+        kept.reload
+        assert_equal [["Books::Book", @target.id, "555"], ["Books::Book", @target.id, "555 "]],
+          kept.removed_rows.map { [it["holder_type"], it["holder_id"], it["value"]] }
+        assert_includes kept.note, "target note"
+        assert_includes kept.note, "source note"
+      end
+
+      test "each dropped rejection is logged, whoever reads the stats" do
+        reject_on(@source, "goodreads", "999")
+        @target.identifiers.create!(identifier_type: :books_work_goodreads_id, value: "999")
+        Rails.logger.stubs(:info)
+        Rails.logger.expects(:info)
+          .with("event=identifier_rejection_dropped book_id=#{@source.id} family=goodreads value=999 merged_into=#{@target.id}").once
+
+        assert ::Books::Book::Merger.call(source: @source, target: @target).success?
+      end
+
       test "the merged-away book's verification, findings and candidates go; the target's stay" do
         source_row = ::Books::Verification.create!(book: @source, work_outcome: :keyed, run_id: "r")
         target_row = ::Books::Verification.create!(book: @target, work_outcome: :keyed, run_id: "r")
