@@ -19,6 +19,7 @@ module Services
 
         test "a 979 ISBN-13 keys as isbn and covers its EAN twin" do
           assert_equal ["isbn", "9791032305690"], Key.call("books_edition_ean13", "9791032305690")
+          assert_equal Key.call("books_edition_ean13", "9791032305690"), Key.call("books_work_isbn13", "9791032305690")
         end
 
         test "an EAN-13 that is not an ISBN is family ean13" do
@@ -74,6 +75,40 @@ module Services
 
         test "equivalent_pairs is empty for author types" do
           assert_equal [], Key.equivalent_pairs("books_author_viaf", "1")
+        end
+
+        test "types_for isbn covers the four work and four edition types" do
+          types = Key.types_for("isbn")
+          %w[isbn13 isbn10 ean13 asin].each do |suffix|
+            assert_includes types, "books_work_#{suffix}"
+            assert_includes types, "books_edition_#{suffix}"
+          end
+        end
+
+        test "types_for other families" do
+          assert_includes Key.types_for("ean13"), "books_edition_isbn13"
+          assert_equal %w[books_work_asin books_edition_asin], Key.types_for("asin")
+          assert_equal %w[books_work_goodreads_id books_edition_goodreads_id], Key.types_for("goodreads")
+        end
+
+        test "unnormalised spellings key the same as the clean ISBN" do
+          clean = Key.call("books_work_isbn10", "0544273443")
+          assert_equal clean, Key.call("books_work_isbn10", "054427344-3")
+          assert_equal clean, Key.call("books_edition_asin", " 0544273443 ")
+          # 054427344x fails its checksum, so a lowercase x is shown on a valid X ISBN
+          x_key = Key.call("books_work_isbn10", "080442957X")
+          assert_equal ["isbn", "9780804429573"], x_key
+          assert_equal x_key, Key.call("books_work_isbn10", "080442957x")
+          assert_equal x_key, Key.call("books_work_isbn10", "0-8044-2957-x")
+        end
+
+        test "the same value keys identically from isbn and ean types" do
+          ["4006381333931", "9780544273444", "9791032305691", "054427344X", "12345"].each do |value|
+            assert_equal Key.call("books_work_isbn13", value), Key.call("books_edition_ean13", value), value
+            assert_equal Key.call("books_edition_isbn10", value), Key.call("books_work_ean13", value), value
+          end
+          assert_equal ["ean13", "4006381333931"], Key.call("books_work_isbn13", "4006381333931")
+          assert_equal ["isbn", "9780544273444"], Key.call("books_work_ean13", "9780544273444")
         end
       end
     end

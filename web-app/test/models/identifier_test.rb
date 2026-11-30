@@ -379,6 +379,13 @@ class IdentifierTest < ActiveSupport::TestCase
     refute row.valid?
   end
 
+  test "changing a row's identifier_type onto a rejected key is invalid" do
+    reject_tolkien_isbn_on(books_books(:war_and_peace))
+    row = Identifier.create!(identifiable: books_books(:war_and_peace), identifier_type: :books_work_goodreads_id, value: "0544273443", source: :legacy)
+    row.identifier_type = :books_work_asin
+    refute row.valid?
+  end
+
   test "updating only the source of a row is not checked" do
     row = Identifier.create!(identifiable: books_books(:war_and_peace), identifier_type: :books_work_isbn13, value: "9780544273443", source: :legacy)
     reject_tolkien_isbn_on(books_books(:war_and_peace))

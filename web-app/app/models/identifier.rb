@@ -186,7 +186,7 @@ class Identifier < ApplicationRecord
 
   def rejection_check_needed?
     REJECTION_CHECKED_TYPES.include?(identifiable_type) &&
-      (new_record? || identifiable_id_changed? || identifiable_type_changed? || value_changed?)
+      (new_record? || identifiable_id_changed? || identifiable_type_changed? || value_changed? || identifier_type_changed?)
   end
 
   def not_rejected_for_book

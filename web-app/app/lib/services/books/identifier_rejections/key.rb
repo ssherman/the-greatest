@@ -29,17 +29,25 @@ module Services
           type = identifier_type.to_s
           raw = value.to_s
 
-          if ISBN_TYPES.include?(type)
-            isbn = ::Books::Isbn.normalize(raw)
-            ["isbn", isbn ? isbn.isbn13 : raw.gsub(/[^0-9A-Za-z]/, "").upcase]
-          elsif EAN_TYPES.include?(type)
-            isbn = book_isbn(raw)
-            isbn ? ["isbn", isbn.isbn13] : ["ean13", raw.strip]
+          if ISBN_TYPES.include?(type) || EAN_TYPES.include?(type)
+            isbn_or_ean_key(raw)
           elsif ASIN_TYPES.include?(type)
             isbn = book_isbn(raw)
             isbn&.isbn10 ? ["isbn", isbn.isbn13] : ["asin", raw.strip.upcase]
           elsif (family = TYPE_FAMILY[type])
             [family, (family == "wikidata") ? raw.strip.upcase : raw.strip]
+          end
+        end
+
+        # Every identifier_type whose stored values can key into this family.
+        # Stored values are not normalised, so callers select rows of these
+        # types and keep those whose Key.call equals the rejection key.
+        def self.types_for(family)
+          case family.to_s
+          when "isbn" then ISBN_TYPES + EAN_TYPES + ASIN_TYPES
+          when "ean13" then EAN_TYPES + ISBN_TYPES
+          when "asin" then ASIN_TYPES
+          else FAMILY_TYPES.fetch(family.to_s, [])
           end
         end
 
@@ -68,6 +76,18 @@ module Services
           isbn if isbn&.isbn13&.start_with?("978", "979")
         end
 
+        # Same value, same key, whichever of the ISBN or EAN types holds it. A
+        # value that is not a valid ISBN keys on its cleaned text: isbn when it
+        # has the shape of a 978/979 ISBN-13 or an ISBN-10, ean13 otherwise.
+        def self.isbn_or_ean_key(raw)
+          isbn = book_isbn(raw)
+          return ["isbn", isbn.isbn13] if isbn
+
+          cleaned = raw.gsub(/[^0-9A-Za-z]/, "").upcase
+          isbn_shaped = cleaned.match?(/\A97[89]\d{10}\z/) || cleaned.match?(/\A\d{9}[\dX]\z/)
+          [isbn_shaped ? "isbn" : "ean13", cleaned]
+        end
+
         # A key that fell back to cleaned text (bad-checksum ISBN, plain EAN or ASIN).
         def self.pairs_for_text_key(family, normalised)
           types = case family
@@ -79,7 +99,7 @@ module Services
           types.map { |type| [type, normalised] }
         end
 
-        private_class_method :book_isbn, :pairs_for_text_key
+        private_class_method :isbn_or_ean_key, :book_isbn, :pairs_for_text_key
       end
     end
   end
