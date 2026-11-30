@@ -1,4 +1,5 @@
 <% config = ranking_configuration %>
+<% can_tune = local_assigns.fetch(:can_tune, false) %>
 <section id="ranking-status" class="card bg-base-100 border border-base-300 shadow-sm"
          data-controller="ranking-configuration-status"
          data-ranking-configuration-status-url-value="<%= state_my_ranking_configuration_path(config) %>"
@@ -21,6 +22,7 @@
       <p>Up to date<% if config.last_refreshed_at %> — last refreshed <%= time_ago_in_words(config.last_refreshed_at) %> ago<% end %>.</p>
     <% end %>
 
+    <% if can_tune %>
     <div>
       <%= button_to "Refresh weights and rankings", refresh_my_ranking_configuration_path(config), method: :post,
             class: "btn btn-primary btn-sm", disabled: !config.refresh_claimable?,
@@ -29,5 +31,6 @@
         Up to <%= RankingConfigurations::RefreshCap::LIMIT %> refreshes a day. The first calculation after creating a ranking doesn't count.
       </p>
     </div>
+    <% end %>
   </div>
 </section>

@@ -1,0 +1,19 @@
+<%= form_with model: ranking_configuration, scope: :ranking_configuration,
+      url: details_my_ranking_configuration_path(ranking_configuration), method: :patch,
+      class: "space-y-4" do |form| %>
+  <fieldset class="fieldset">
+    <legend class="fieldset-legend">Name</legend>
+    <%= form.text_field :name, class: "input w-full", maxlength: 120, required: true %>
+  </fieldset>
+  <fieldset class="fieldset">
+    <legend class="fieldset-legend">Description</legend>
+    <%= form.text_area :description, rows: 3, class: "textarea w-full" %>
+  </fieldset>
+  <fieldset class="fieldset">
+    <label class="label cursor-pointer justify-start gap-3">
+      <%= form.check_box :user_shared, class: "checkbox" %>
+      <span>Share via link</span>
+    </label>
+  </fieldset>
+  <%= form.submit "Save details", class: "btn btn-primary btn-sm" %>
+<% end %>
