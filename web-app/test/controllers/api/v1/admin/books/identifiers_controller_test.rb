@@ -343,15 +343,53 @@ module Api
           test "removing a book identifier is 200" do
             row = identifiers(:war_and_peace_asin)
 
-            delete_identifier "/api/v1/admin/books/#{@book.id}/identifiers/#{row.id}"
+            delete_identifier "/api/v1/admin/books/#{@book.id}/identifiers/#{row.id}?note=wrong+book"
             assert_api_response_conform(status: 200, api: :admin)
             assert_not Identifier.exists?(row.id)
+          end
+
+          test "removing an edition's identifier returns the row, every removed row and the rejection" do
+            edition_row = add(@edition, :books_edition_isbn10, "0544273443", source: :amazon)
+            work_row = add(@book, :books_work_isbn13, "9780544273443", source: :open_library)
+
+            Sidekiq::Testing.fake! do
+              delete_identifier "/api/v1/admin/books/#{@book.id}/identifiers/#{edition_row.id}?note=Tolkien+deluxe+ISBN"
+            end
+            assert_api_response_conform(status: 200, api: :admin)
+
+            assert_equal edition_row.id, json[:data][:id]
+            assert_equal @edition.id, json[:data][:edition][:id]
+            assert_equal [edition_row.id, work_row.id].sort, json[:removed].map { |row| row[:id] }.sort
+            assert_equal ["isbn", "9780544273443", "Tolkien deluxe ISBN"], json[:rejection].values_at(:family, :value, :note)
+            assert_equal 2, json[:rejection][:removed_rows].size
+            assert_not Identifier.exists?(edition_row.id)
+            assert_not Identifier.exists?(work_row.id)
+            assert ::Books::IdentifierRejection.exists?(book_id: @book.id, family: :isbn, value: "9780544273443")
+          end
+
+          test "a missing note is a 400 and removes nothing" do
+            row = identifiers(:war_and_peace_asin)
+
+            delete_identifier "/api/v1/admin/books/#{@book.id}/identifiers/#{row.id}"
+            assert_api_response_conform(status: 400, api: :admin)
+            delete_identifier "/api/v1/admin/books/#{@book.id}/identifiers/#{row.id}?note=+++"
+            assert_response :bad_request
+            assert Identifier.exists?(row.id)
+          end
+
+          test "an identifier on neither the book nor its editions is a 404" do
+            row = add(@other_book, :books_work_isbn13, "9780140449136")
+
+            delete_identifier "/api/v1/admin/books/#{@book.id}/identifiers/#{row.id}?note=x"
+            assert_api_response_conform(status: 404, api: :admin)
+            assert Identifier.exists?(row.id)
+            assert_equal 0, ::Books::IdentifierRejection.where(book_id: @book.id).count
           end
 
           test "removing another record's identifier is a 404 and deletes nothing" do
             row = identifiers(:war_and_peace_asin)
 
-            delete_identifier "/api/v1/admin/books/#{@other_book.id}/identifiers/#{row.id}"
+            delete_identifier "/api/v1/admin/books/#{@other_book.id}/identifiers/#{row.id}?note=x"
             assert_api_response_conform(status: 404, api: :admin)
             delete_identifier "/api/v1/admin/authors/#{@author.id}/identifiers/#{row.id}"
             assert_response :not_found
@@ -361,7 +399,7 @@ module Api
           test "removing needs the merge scope" do
             row = identifiers(:war_and_peace_asin)
 
-            delete_identifier "/api/v1/admin/books/#{@book.id}/identifiers/#{row.id}", token: write_token
+            delete_identifier "/api/v1/admin/books/#{@book.id}/identifiers/#{row.id}?note=x", token: write_token
             assert_api_response_conform(status: 403, api: :admin)
             assert Identifier.exists?(row.id)
           end

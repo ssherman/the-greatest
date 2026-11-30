@@ -15,7 +15,8 @@ module Services
       #
       # Candidates, ISBN-13 only and de-duplicated: the buy edition's ISBN-13, the
       # row's legacy_code, then the other physical editions, English or unknown
-      # language first, then by popularity.
+      # language first, then by popularity. A candidate the book has rejected (an
+      # admin removed that ISBN from it) is dropped.
       class BookshopCheck
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
 
@@ -75,7 +76,8 @@ module Services
           list << Candidate.new(row.legacy_code, nil) if row.legacy_code.present?
           physical_editions.each { |edition| list << Candidate.new(edition_isbn13(edition), edition) }
 
-          list.select(&:isbn13).uniq(&:isbn13)
+          rejections = ::Services::Books::IdentifierRejections::Check.new(@book)
+          list.select(&:isbn13).uniq(&:isbn13).reject { |candidate| rejections.rejected?("books_edition_isbn13", candidate.isbn13) }
         end
 
         def physical_editions

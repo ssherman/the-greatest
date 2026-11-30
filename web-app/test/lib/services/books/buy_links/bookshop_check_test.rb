@@ -193,6 +193,21 @@ module Services
           assert_nil row.checked_at
         end
 
+        test "a rejected ISBN is never a candidate, legacy_code included" do
+          rejected = make_edition(isbn13: "9780140449136", rank: 1)
+          make_edition(isbn13: "9780385474542", rank: 2)
+          ::Books::IdentifierRejection.create!(
+            book: @book, family: :isbn, value: "9780140449136", note: "wrong book", rejected_by: users(:admin_user), removed_rows: []
+          )
+          bookshop_row(legacy_code: "9780140449136")
+          # An edition's ISBN stored before the rejection existed would still sit on it.
+          assert_equal "9780140449136", rejected.identifiers.first.value
+          @client.expects(:fetch).with(url("9780140449136"), anything).never
+          stub_fetch("9780385474542", product("9780385474542"))
+
+          assert_equal "9780385474542", check.data[:link].code
+        end
+
         test "non-physical editions are not candidates" do
           make_edition(isbn13: "9780385474542", binding: :ebook)
           @client.expects(:fetch).never

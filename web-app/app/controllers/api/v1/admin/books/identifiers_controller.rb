@@ -26,6 +26,7 @@ module Api
           SCOPES = %w[work].freeze
           # The most holders find_by_identifier and `also_held_by` list.
           HOLDER_LIMIT = 100
+          NOTE_LIMIT = 1_000
 
           def book_index
             scope = enum_param!(:scope, SCOPES)
@@ -71,7 +72,26 @@ module Api
 
           def author_create = add_identifier(::Books::Author, ::Books::AuthorPolicy)
 
-          def book_destroy = remove_identifier(::Books::Book, ::Books::BookPolicy)
+          def book_destroy
+            book = find_record(::Books::Book, "book")
+            return if performed?
+
+            note = text_param!(:note, required: true, max_length: NOTE_LIMIT)
+            identifier = held_identifier(book)
+            if identifier.nil?
+              return render_problem(::Api::Problem.new(:not_found,
+                detail: "No identifier #{params[:identifier_id]} on book #{book.id} or its editions."))
+            end
+            return forbidden(::Books::Book) unless ::Books::BookPolicy.new(current_principal.user, book).destroy?
+
+            result = ::Services::Books::IdentifierRejections::Reject.call(book: book, identifier: identifier, note: note, user: current_principal.user)
+            return render_problem(::Api::Problem.new(:not_found, detail: result.errors.join(", "))) unless result.success?
+
+            log_change("reject", identifier)
+            rows = result.data[:rows].map { |row| IdentifierResource.new(row).to_h }
+            render json: {data: rows.find { |row| row[:id] == identifier.id }, removed: rows,
+                          rejection: IdentifierRejectionResource.new(result.data[:rejection]).to_h}
+          end
 
           def author_destroy = remove_identifier(::Books::Author, ::Books::AuthorPolicy)
 
@@ -112,6 +132,18 @@ module Api
             WRITE.remove(record: record, identifier: identifier)
             log_change("remove", identifier)
             render json: {data: deleted}
+          end
+
+          # The row when it is the book's own or one of its editions'.
+          def held_identifier(book)
+            id = parse_id(params[:identifier_id])
+            return nil unless id
+
+            identifier = ::Identifier.find_by(id: id)
+            return nil unless identifier
+
+            holder = identifier.identifiable
+            identifier if holder == book || (holder.is_a?(::Books::Edition) && holder.book_id == book.id)
           end
 
           # [holder rows, truncated?] for books holders only (the indexes lead

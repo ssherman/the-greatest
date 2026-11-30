@@ -170,11 +170,12 @@ module Api
         ["POST", "/api/v1/admin/authors/{id}/identifiers", "429"] => -> { with_exhausted_limit { post "/api/v1/admin/authors/#{books_authors(:tolstoy).id}/identifiers", params: {identifier_type: "books_author_viaf", value: "1"}, as: :json, headers: bearer(MERGE) } },
         ["DELETE", "/api/v1/admin/books/{id}/identifiers/{identifier_id}", "200"] => -> {
           row = Identifier.create!(identifiable: books_books(:war_and_peace), identifier_type: :books_work_goodreads_id, value: "coverage-delete")
-          delete "/api/v1/admin/books/#{books_books(:war_and_peace).id}/identifiers/#{row.id}", headers: bearer(MERGE)
+          delete "/api/v1/admin/books/#{books_books(:war_and_peace).id}/identifiers/#{row.id}?note=wrong+book", headers: bearer(MERGE)
         },
+        ["DELETE", "/api/v1/admin/books/{id}/identifiers/{identifier_id}", "400"] => -> { delete "/api/v1/admin/books/#{books_books(:war_and_peace).id}/identifiers/#{identifiers(:war_and_peace_asin).id}", headers: bearer(MERGE) },
         ["DELETE", "/api/v1/admin/books/{id}/identifiers/{identifier_id}", "401"] => -> { delete "/api/v1/admin/books/#{books_books(:war_and_peace).id}/identifiers/#{identifiers(:war_and_peace_asin).id}" },
         ["DELETE", "/api/v1/admin/books/{id}/identifiers/{identifier_id}", "403"] => -> { delete "/api/v1/admin/books/#{books_books(:war_and_peace).id}/identifiers/#{identifiers(:war_and_peace_asin).id}", headers: bearer(READ) },
-        ["DELETE", "/api/v1/admin/books/{id}/identifiers/{identifier_id}", "404"] => -> { delete "/api/v1/admin/books/#{books_books(:war_and_peace).id}/identifiers/999999999", headers: bearer(MERGE) },
+        ["DELETE", "/api/v1/admin/books/{id}/identifiers/{identifier_id}", "404"] => -> { delete "/api/v1/admin/books/#{books_books(:war_and_peace).id}/identifiers/999999999?note=x", headers: bearer(MERGE) },
         ["DELETE", "/api/v1/admin/books/{id}/identifiers/{identifier_id}", "429"] => -> { with_exhausted_limit { delete "/api/v1/admin/books/#{books_books(:war_and_peace).id}/identifiers/#{identifiers(:war_and_peace_asin).id}", headers: bearer(MERGE) } },
         ["DELETE", "/api/v1/admin/authors/{id}/identifiers/{identifier_id}", "200"] => -> {
           row = Identifier.create!(identifiable: books_authors(:tolstoy), identifier_type: :books_author_goodreads_id, value: "coverage-delete")
