@@ -3144,7 +3144,7 @@ components:
         exponent: {type: number}
         bonus_pool_percentage: {type: number}
         min_list_weight: {type: integer}
-        apply_list_dates_penalty: {type: [boolean, "null"]}
+        apply_list_dates_penalty: {type: boolean}
         max_list_dates_penalty_age: {type: [integer, "null"]}
         max_list_dates_penalty_percentage: {type: [integer, "null"]}
     MyRankingPenaltyChange:

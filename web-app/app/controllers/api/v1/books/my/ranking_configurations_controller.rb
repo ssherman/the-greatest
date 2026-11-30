@@ -92,11 +92,19 @@ module Api
 
             settings = ranking_settings!(body["settings"]) or return
             changes = penalty_changes!(body["penalties"], entry) or return
-            penalties = merged_penalties!(penalty_base(config, entry), changes) or return
 
-            result = ::Services::RankingConfigurations::Save.call(
-              config: config, entry: entry, attributes: attributes.merge(settings.symbolize_keys), penalties: penalties
-            )
+            # The penalty base is read under the row lock and Save writes the
+            # whole merged map, so two parallel PATCHes cannot undo each other.
+            penalties = result = nil
+            config.with_lock do
+              penalties = merged_penalties!(penalty_base(config, entry), changes)
+              next if penalties.nil?
+
+              result = ::Services::RankingConfigurations::Save.call(
+                config: config, entry: entry, attributes: attributes.merge(settings.symbolize_keys), penalties: penalties
+              )
+            end
+            return if penalties.nil?
             return refuse_ranking(result.errors.join(", ")) unless result.success?
 
             render json: {data: ranking_json(config.reload)}

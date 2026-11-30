@@ -14,6 +14,22 @@ module Api
 
     PENALTY_KEYS = %w[enabled value].freeze
 
+    # What each setting accepts. The boolean column is NOT NULL, so null is not
+    # a value for it; the two date-penalty limits are nullable integers.
+    SETTING_TYPES = {
+      "exponent" => ->(v) { v.is_a?(Numeric) },
+      "bonus_pool_percentage" => ->(v) { v.is_a?(Numeric) },
+      "min_list_weight" => ->(v) { v.is_a?(Integer) },
+      "apply_list_dates_penalty" => ->(v) { v == true || v == false },
+      "max_list_dates_penalty_age" => ->(v) { v.nil? || v.is_a?(Integer) },
+      "max_list_dates_penalty_percentage" => ->(v) { v.nil? || v.is_a?(Integer) }
+    }.freeze
+    SETTING_DESCRIPTIONS = {
+      "exponent" => "a number", "bonus_pool_percentage" => "a number", "min_list_weight" => "an integer",
+      "apply_list_dates_penalty" => "true or false",
+      "max_list_dates_penalty_age" => "an integer or null", "max_list_dates_penalty_percentage" => "an integer or null"
+    }.freeze
+
     private
 
     def ranking_user = current_principal.user
@@ -82,8 +98,9 @@ module Api
         refuse_ranking("Unknown setting#{"s" if unknown.size > 1}: #{unknown.join(", ")}. Settings: #{::RankingConfiguration::RANKING_SETTINGS.join(", ")}.")
         return nil
       end
-      unless raw.values.all? { |value| value.nil? || value == true || value == false || value.is_a?(Numeric) }
-        bad_body("settings values must be numbers or booleans")
+      bad = raw.find { |key, value| !SETTING_TYPES.fetch(key).call(value) }
+      if bad
+        bad_body("settings.#{bad.first} must be #{SETTING_DESCRIPTIONS.fetch(bad.first)}")
         return nil
       end
 
@@ -102,7 +119,7 @@ module Api
       end
 
       raw.each do |id, change|
-        valid = id.match?(/\A\d+\z/) && change.is_a?(Hash) && change.any? && (change.keys - PENALTY_KEYS).empty? &&
+        valid = id.match?(/\A[1-9]\d*\z/) && change.is_a?(Hash) && change.any? && (change.keys - PENALTY_KEYS).empty? &&
           (!change.key?("enabled") || change["enabled"] == true || change["enabled"] == false) &&
           (!change.key?("value") || (change["value"].is_a?(Integer) && change["value"].between?(0, 100)))
         next if valid

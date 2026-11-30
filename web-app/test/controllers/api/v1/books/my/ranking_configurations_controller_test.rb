@@ -263,6 +263,43 @@ module Api
             assert_equal({@review_focus.id => 20}, penalty_state(mine))
           end
 
+          test "a wrongly typed setting is a 400 on create and update" do
+            mine = make_ranking
+            [{apply_list_dates_penalty: nil}, {apply_list_dates_penalty: 0}, {exponent: "2"}, {min_list_weight: 1.5}, {max_list_dates_penalty_age: "5"}].each do |settings|
+              post "/api/v1/my/ranking_configurations", params: {name: "Bad", settings: settings}, as: :json, headers: @headers
+              assert_api_response_conform(status: 400)
+              assert_match(/settings\.#{settings.keys.first}/, json[:detail])
+              patch "/api/v1/my/ranking_configurations/#{mine.id}", params: {settings: settings}, as: :json, headers: @headers
+              assert_api_response_conform(status: 400)
+            end
+            assert_equal 1, @user.ranking_configurations.count
+          end
+
+          test "a nullable integer setting accepts null" do
+            mine = make_ranking
+            patch "/api/v1/my/ranking_configurations/#{mine.id}", params: {settings: {max_list_dates_penalty_age: nil}}, as: :json, headers: @headers
+            assert_api_conform(status: 200)
+          end
+
+          test "a penalty id with a leading zero is a 400, not a silent no-op" do
+            mine = make_ranking
+            patch "/api/v1/my/ranking_configurations/#{mine.id}", params: {penalties: {"0#{@review_focus.id}" => {enabled: true, value: 9}}}, as: :json, headers: @headers
+            assert_api_response_conform(status: 400)
+            assert_empty mine.penalty_applications
+          end
+
+          test "update reads its penalty base under a row lock" do
+            mine = make_ranking
+            queries = capture_sql do
+              patch "/api/v1/my/ranking_configurations/#{mine.id}", params: {penalties: {@review_focus.id.to_s => {value: 3}}}, as: :json, headers: @headers
+            end
+            assert_response :success
+            lock = queries.index { |q| q.match?(/FROM "ranking_configurations".*FOR UPDATE/m) }
+            base = queries.index { |q| q.include?(%(FROM "penalty_applications")) }
+            assert lock, "expected a FOR UPDATE on ranking_configurations"
+            assert lock < base, "the lock must come before the penalty base is read"
+          end
+
           test "delete returns the ranking as it was and removes it" do
             mine = make_ranking
 
