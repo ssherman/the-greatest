@@ -46,6 +46,14 @@ module Api
         implies: ["books:library:read"],
         eligible: READER
       ),
+      "books:rankings:write" => Scope.new(
+        name: "books:rankings:write",
+        writes: true,
+        description: "Create, change, recalculate and delete your own book rankings",
+        admin: false,
+        implies: ["books:read"],
+        eligible: READER
+      ),
       "music:read" => Scope.new(
         name: "music:read",
         description: "Read albums, artists and songs on The Greatest Music",

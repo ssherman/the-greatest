@@ -57,9 +57,9 @@ for item in response.json()["data"]:
     <ul>
       <li>Send it on every request as <code>Authorization: Bearer &lt;token&gt;</code>.</li>
       <li>Keep it out of code and out of version control. An environment variable is the usual place.</li>
-      <li>A token works on all three sites. Its scopes decide which: <code>books:read</code>, <code>music:read</code>, <code>games:read</code>. Two more cover your own book lists: <code>books:library:read</code> and <code>books:library:write</code>.</li>
+      <li>A token works on all three sites. Its scopes decide which: <code>books:read</code>, <code>music:read</code>, <code>games:read</code>. Two more cover your own book lists: <code>books:library:read</code> and <code>books:library:write</code>. A third, <code>books:rankings:write</code>, lets a token create, change, recalculate and delete your own book rankings.</li>
       <li>If a token leaks, revoke it at <%= link_to "/developers/tokens", developers_tokens_path %>. Anything using it gets a 401 from that moment.</li>
-      <li>A token cannot sign in to the site. It changes your book lists only if it holds <code>books:library:write</code>; every other scope only reads.</li>
+      <li>A token cannot sign in to the site. It changes your book lists only if it holds <code>books:library:write</code>, and your own rankings only if it holds <code>books:rankings:write</code>; every other scope only reads.</li>
     </ul>
 
     <h2 id="rate-limits">Rate limits</h2>
@@ -155,7 +155,9 @@ for item in response.json()["data"]:
         <code><%= @mcp_url %></code>. With the <code>books:library:read</code>
         scope it can also read your book lists, and with <code>books:library:write</code>
         it can add, move and remove books and create, edit and delete your custom
-        lists. A connection made before the list tools existed has to be revoked at
+        lists. With <code>books:rankings:write</code> it can create, change,
+        recalculate and delete your own book rankings. A connection made before the
+        list tools or the rankings scope existed has to be revoked at
         <%= link_to "/developers/tokens", developers_tokens_path %> and connected
         again to get them.
         <% if composites.empty? %>
@@ -223,7 +225,8 @@ codex mcp login the-greatest-books</code></pre>
       <p>
         It uses the same token as the REST API, and the token needs the
         <code>books:read</code> scope. Add <code>books:library:read</code> or
-        <code>books:library:write</code> for the list tools.
+        <code>books:library:write</code> for the list tools, or
+        <code>books:rankings:write</code> to change your own rankings.
       </p>
       <p>To connect Claude Code with a token, run this once:</p>
 <pre id="mcp-command"><code>claude mcp add --transport http --scope user the-greatest-books <%= @mcp_url %> --header "Authorization: Bearer $THE_GREATEST_TOKEN"</code></pre>
