@@ -164,7 +164,7 @@ module Mcp
     end
 
     test "the public catalogue is unchanged" do
-      assert_equal 38, Mcp::Catalog.for(document: :public, domain: :books).operations.size
+      assert_equal 43, Mcp::Catalog.for(document: :public, domain: :books).operations.size
     end
   end
 end

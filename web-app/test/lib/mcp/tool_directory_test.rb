@@ -7,7 +7,7 @@ module Mcp
       entries = Mcp::ToolDirectory.entries(document: :public, domain: :books)
 
       assert_equal catalog.operations.map(&:tool_name) + ["find_book"], entries.map(&:name)
-      assert_equal 39, entries.size
+      assert_equal 44, entries.size
     end
 
     test "the admin books directory is the 95 admin tools, twenty-two destructive" do
@@ -35,7 +35,7 @@ module Mcp
       public_entries = Mcp::ToolDirectory.entries(document: :public, domain: :books)
 
       assert_equal ["find_book"], public_entries.select(&:composite).map(&:name)
-      assert_equal 38, public_entries.count { |entry| !entry.composite }
+      assert_equal 43, public_entries.count { |entry| !entry.composite }
       assert_empty Mcp::ToolDirectory.entries(document: :admin, domain: :books).select(&:composite)
     end
 

@@ -731,6 +731,13 @@ Rails.application.routes.draw do
             patch "lists/:list/books/:slug", to: "list_books#update", as: :list_book
             delete "lists/:list/books", to: "list_books#destroy"
             get "books/:slug/lists", to: "book_lists#index", as: :book_lists
+
+            # The token holder's own rankings (books:rankings:write for changes).
+            get "ranking_configurations", to: "ranking_configurations#index", as: :ranking_configurations
+            post "ranking_configurations", to: "ranking_configurations#create"
+            get "ranking_configurations/:id", to: "ranking_configurations#show", as: :ranking_configuration, constraints: {id: /\d+/}
+            patch "ranking_configurations/:id", to: "ranking_configurations#update", constraints: {id: /\d+/}
+            delete "ranking_configurations/:id", to: "ranking_configurations#destroy", constraints: {id: /\d+/}
           end
         end
 

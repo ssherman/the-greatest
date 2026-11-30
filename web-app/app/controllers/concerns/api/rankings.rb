@@ -1,0 +1,171 @@
+# frozen_string_literal: true
+
+module Api
+  # What the member's-own-rankings endpoints share: whose rankings they are,
+  # how the policy answers, and the strict parsers for the request bodies. A
+  # parser that refuses has already rendered the problem and returns nil, so
+  # callers follow it with `or return`.
+  #
+  # Every model reference is root-anchored (::Books::…, ::RankingConfiguration…):
+  # inside Api::V1 a bare Books:: resolves to Api::V1::Books:: and raises NameError.
+  module Rankings
+    extend ActiveSupport::Concern
+    include ::Api::JsonBody
+
+    PENALTY_KEYS = %w[enabled value].freeze
+
+    private
+
+    def ranking_user = current_principal.user
+
+    # The registry entry for this host's domain; this API serves the one kind
+    # the domain has today.
+    def ranking_entry = ::RankingConfigurations::Registry.for_domain(Current.domain).first
+
+    # The caller's own configuration of this domain, or a 404 (an id that is
+    # someone else's, another site's or missing is the same answer).
+    def find_my_ranking!(id)
+      config = ranking_user.ranking_configurations.where(type: ranking_entry.ranking_configuration_class).find_by(id: id)
+      render_problem(::Api::Problem.new(:not_found, detail: "No ranking at that address")) if config.nil?
+      config
+    end
+
+    # True when the policy allows `query` (e.g. :update?); otherwise renders the
+    # members-only 403 and returns false. A refusal here is the membership rule:
+    # a non-owner never gets this far.
+    def authorize_ranking!(record, query)
+      return true if ::RankingConfigurationPolicy.new(ranking_user, record).public_send(query)
+
+      render_problem(::Api::Problem.new(:membership_required, detail: ::My::RankingConfigurationsController::MEMBERS_ONLY_ALERT))
+      false
+    end
+
+    def refuse_ranking(detail)
+      render_problem(::Api::Problem.new(:unprocessable, detail: detail))
+    end
+
+    # A string of up to `max` characters without a NUL (1 or more unless
+    # `required: false`; null too when allow_nil). Else a 400 and nil.
+    def ranking_text!(raw, field, max:, allow_nil: false, required: true)
+      return raw if raw.nil? && allow_nil
+
+      # The NUL check is on the raw value: String#strip would drop a trailing one.
+      text = (raw.is_a?(String) && !raw.include?("\u0000")) ? raw.strip : nil
+      if text.nil? || text.length > max || (required && text.empty?)
+        bad_body("#{field} must be a string of #{required ? "1" : "0"} to #{max} characters#{" (or null)" if allow_nil}")
+        return nil
+      end
+
+      text
+    end
+
+    # Only a JSON boolean: "yes" and "true" are rejected, not cast. A false
+    # answer is a legitimate value, so callers check `performed?`.
+    def ranking_flag!(raw, field)
+      return raw if raw == true || raw == false
+
+      bad_body("#{field} must be true or false")
+      nil
+    end
+
+    # The `settings` object ({} when absent). Unknown keys are a 422.
+    def ranking_settings!(raw)
+      return {} if raw.nil?
+
+      unless raw.is_a?(Hash)
+        bad_body("settings must be an object")
+        return nil
+      end
+
+      unknown = raw.keys - ::RankingConfiguration::RANKING_SETTINGS
+      if unknown.any?
+        refuse_ranking("Unknown setting#{"s" if unknown.size > 1}: #{unknown.join(", ")}. Settings: #{::RankingConfiguration::RANKING_SETTINGS.join(", ")}.")
+        return nil
+      end
+      unless raw.values.all? { |value| value.nil? || value == true || value == false || value.is_a?(Numeric) }
+        bad_body("settings values must be numbers or booleans")
+        return nil
+      end
+
+      raw
+    end
+
+    # The penalty changes as {"<id>" => {"enabled"? => bool, "value"? => 0..100}},
+    # checked whole before anything is merged or written: shape (400), then ids
+    # outside the catalogue (422, all named).
+    def penalty_changes!(raw, entry)
+      return {} if raw.nil?
+
+      unless raw.is_a?(Hash)
+        bad_body("penalties must be an object keyed by penalty id")
+        return nil
+      end
+
+      raw.each do |id, change|
+        valid = id.match?(/\A\d+\z/) && change.is_a?(Hash) && change.any? && (change.keys - PENALTY_KEYS).empty? &&
+          (!change.key?("enabled") || change["enabled"] == true || change["enabled"] == false) &&
+          (!change.key?("value") || (change["value"].is_a?(Integer) && change["value"].between?(0, 100)))
+        next if valid
+
+        bad_body("penalties[#{id}] must be an object with enabled (true or false) and/or value (an integer from 0 to 100)")
+        return nil
+      end
+
+      asked = raw.keys.map(&:to_i)
+      unknown = asked - ::RankingConfigurations::Registry.penalties_for(entry).where(id: asked).pluck(:id)
+      if unknown.any?
+        refuse_ranking("Unknown penalt#{(unknown.size > 1) ? "ies" : "y"}: #{unknown.join(", ")}. List the available ones with list_penalties.")
+        return nil
+      end
+
+      raw
+    end
+
+    # The complete penalty map the services take: `changes` on top of `base`
+    # ({penalty id => value}). nil, with a 422, when a change would turn a
+    # penalty that is off on without saying at what value.
+    def merged_penalties!(base, changes)
+      needy = changes.select { |id, change| change["enabled"] == true && !change.key?("value") && !base.key?(id.to_i) }.keys
+      if needy.any?
+        refuse_ranking("Penalty #{needy.join(", ")} is off, so enabling it needs a value (0 to 100).")
+        return nil
+      end
+
+      ::Services::RankingConfigurations::PenaltyChanges.merge(base: base, changes: changes)
+    end
+
+    # {penalty id => value} the configuration applies, limited to the entry's catalogue.
+    def penalty_base(config, entry)
+      config.penalty_applications.where(penalty_id: ::RankingConfigurations::Registry.penalties_for(entry).select(:id))
+        .pluck(:penalty_id, :value).to_h
+    end
+
+    # A unique array of positive integers, at most ranking_lists_batch_max.
+    def ranking_list_ids!(raw, field)
+      max = Rails.application.config.x.api.ranking_lists_batch_max
+      unless raw.is_a?(Array) && raw.all? { |id| id.is_a?(Integer) && id.positive? }
+        bad_body("#{field} must be an array of list ids")
+        return nil
+      end
+      if raw.uniq.size > max
+        bad_body("#{field} may hold at most #{max} list ids")
+        return nil
+      end
+
+      raw.uniq
+    end
+
+    # `ids` when every one is an active list of the entry's kind; otherwise a
+    # 404 naming each that is not.
+    def active_lists!(ids, entry)
+      known = entry.list_class.constantize.where(status: :active, id: ids).pluck(:id)
+      missing = ids - known
+      if missing.any?
+        render_problem(::Api::Problem.new(:not_found, detail: "No active list#{"s" if missing.size > 1} with id #{missing.join(", ")}"))
+        return nil
+      end
+
+      ids
+    end
+  end
+end

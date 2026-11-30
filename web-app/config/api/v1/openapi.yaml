@@ -1945,6 +1945,241 @@ paths:
           $ref: "#/components/responses/NotFound"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /api/v1/my/ranking_configurations:
+    x-domain: books
+    get:
+      operationId: listMyRankingConfigurations
+      security: [{bearerAuth: ["books:read"]}]
+      summary: My rankings
+      description: |
+        The token holder's own book rankings, newest first. Each carries its calculation state (`refresh_status`, `needs_refresh`, `last_refreshed_at`, `last_refresh_error`) and its `settings`; `get` adds the whole penalty catalogue. A ranking you only follow (someone else's shared one) is not listed here.
+      x-mcp:
+        description: >-
+          Returns the token holder's own book rankings, newest first, each with its settings, how many lists feed
+          it and whether it is calculated, queued, running or failed. Read the results of one through the
+          ranking-configuration tools using the same `id`.
+      parameters:
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/per_page"
+      responses:
+        "200":
+          description: A page of the token holder's rankings.
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+            X-RateLimit-Daily-Limit:
+              $ref: "#/components/headers/X-RateLimit-Daily-Limit"
+            X-RateLimit-Daily-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Daily-Remaining"
+            X-RateLimit-Daily-Reset:
+              $ref: "#/components/headers/X-RateLimit-Daily-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyRankingConfigurationCollection"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    post:
+      operationId: createMyRankingConfiguration
+      security: [{bearerAuth: ["books:rankings:write"]}]
+      summary: Create a ranking
+      description: |
+        Creates a ranking for the token holder, from the official ranking (`start` "official", the default: its settings, penalties and lists) or from scratch (`start` "scratch": model defaults, no penalties, only the lists in `list_ids`). `settings` and `penalties` are changes on top of that starting point, never a complete set: send only what should differ, and every other penalty keeps its starting value. `penalties` is keyed by penalty id (see `list_penalties`); each entry takes `enabled` (a JSON boolean) and/or `value` (an integer 0 to 100), and enabling a penalty that is off needs a `value`. `exclude_list_ids` (official start only) leaves lists out of the copy; `list_ids` (scratch start only) names the lists to rank, 1,000 at most; the one that does not fit the start is a 400. The first calculation starts at once and does not count against the daily recalculation cap. A member may hold 5 rankings (422 past that). A wrong type or a null byte is a 400; an unknown body key, setting or penalty id, or a value the ranking rules refuse, is a 422; an id that is not an active list is a 404 naming them all. Nothing is created when any part is refused. Needs an active membership (403 `membership_required`).
+      x-mcp:
+        description: >-
+          Creates one of the member's own book rankings and starts calculating it (the first calculation is
+          automatic and free). `name` is required. `start` is "official" (copy the official ranking, default) or
+          "scratch". `settings` (exponent, bonus_pool_percentage, min_list_weight, apply_list_dates_penalty,
+          max_list_dates_penalty_age, max_list_dates_penalty_percentage) and `penalties` are changes on top of the
+          starting point: send only what differs. `penalties` maps a penalty id (from list_penalties) to
+          {enabled, value 0 to 100}. `exclude_list_ids` drops lists from an official copy; `list_ids` picks the lists
+          of a scratch ranking. Poll get_my_ranking_configuration until `refresh_status` is idle or failed, then read
+          its books and lists through the existing ranking-configuration tools with the same id. A member may have 5 rankings.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MyRankingConfigurationCreateRequest"
+      responses:
+        "201":
+          description: The new ranking, calculating.
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+            X-RateLimit-Daily-Limit:
+              $ref: "#/components/headers/X-RateLimit-Daily-Limit"
+            X-RateLimit-Daily-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Daily-Remaining"
+            X-RateLimit-Daily-Reset:
+              $ref: "#/components/headers/X-RateLimit-Daily-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyRankingConfigurationItem"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/v1/my/ranking_configurations/{id}:
+    x-domain: books
+    get:
+      operationId: getMyRankingConfiguration
+      security: [{bearerAuth: ["books:read"]}]
+      summary: One of my rankings
+      description: |
+        One of the token holder's own rankings, with `penalties` (every penalty that can be applied, whether it is on, and its value) and `refreshes_remaining` (recalculations left in the rolling 24 hours, 20 a day). Another member's ranking, or an id on another site, is a 404.
+      x-mcp:
+        description: >-
+          Returns one of the member's own book rankings by `id`: its settings, every penalty with whether it is on and
+          its value, its calculation state (`refresh_status`: idle, queued, running or failed; `needs_refresh`;
+          `last_refresh_error`) and `refreshes_remaining`. Poll it until `refresh_status` is idle or failed before
+          reading results through the ranking-configuration tools with the same id.
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: The ranking.
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+            X-RateLimit-Daily-Limit:
+              $ref: "#/components/headers/X-RateLimit-Daily-Limit"
+            X-RateLimit-Daily-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Daily-Remaining"
+            X-RateLimit-Daily-Reset:
+              $ref: "#/components/headers/X-RateLimit-Daily-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyRankingConfigurationItem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    patch:
+      operationId: updateMyRankingConfiguration
+      security: [{bearerAuth: ["books:rankings:write"]}]
+      summary: Change one of my rankings
+      description: |
+        Changes a ranking's `name`, `description`, `shared`, `settings` and/or `penalties`. `settings` and `penalties` are changes on top of the ranking as it stands: a penalty or setting you do not name keeps its value. `penalties` is keyed by penalty id; each entry takes `enabled` (a JSON boolean) and/or `value` (an integer 0 to 100), and enabling a penalty that is off needs a `value`. A change to settings or penalties marks the ranking as needing a recalculation (`needs_refresh`); it does not start one. An empty body, a wrong type or a null byte is a 400; an unknown body key, setting or penalty id, or a value the ranking rules refuse, is a 422. Nothing is changed when any part is refused. Needs an active membership (403 `membership_required`).
+      x-mcp:
+        description: >-
+          Changes one of the member's own book rankings: `name`, `description`, `shared` (true to share it by link),
+          `settings` and/or `penalties`. Send only what changes: `penalties` maps a penalty id to {enabled, value 0 to
+          100}, and every penalty you leave out keeps its value. Changing settings or penalties marks the ranking
+          stale (`needs_refresh`) but does not recalculate it. Returns the ranking.
+      parameters:
+        - $ref: "#/components/parameters/id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MyRankingConfigurationUpdateRequest"
+      responses:
+        "200":
+          description: The ranking as it now stands.
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+            X-RateLimit-Daily-Limit:
+              $ref: "#/components/headers/X-RateLimit-Daily-Limit"
+            X-RateLimit-Daily-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Daily-Remaining"
+            X-RateLimit-Daily-Reset:
+              $ref: "#/components/headers/X-RateLimit-Daily-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyRankingConfigurationItem"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    delete:
+      operationId: deleteMyRankingConfiguration
+      security: [{bearerAuth: ["books:rankings:write"]}]
+      summary: Delete one of my rankings
+      description: |
+        Permanently deletes one of the token holder's rankings and its calculated results. Returns the ranking as it was.
+      x-mcp:
+        destructive: true
+        description: >-
+          Permanently deletes one of the member's own book rankings, its lists and its calculated results. This cannot
+          be undone: confirm with the user before calling it. Returns the ranking as it was.
+      parameters:
+        - $ref: "#/components/parameters/id"
+      responses:
+        "200":
+          description: The ranking as it was before it was deleted.
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+            X-RateLimit-Daily-Limit:
+              $ref: "#/components/headers/X-RateLimit-Daily-Limit"
+            X-RateLimit-Daily-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Daily-Remaining"
+            X-RateLimit-Daily-Reset:
+              $ref: "#/components/headers/X-RateLimit-Daily-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyRankingConfigurationItem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
 components:
   securitySchemes:
     bearerAuth:
@@ -2829,6 +3064,139 @@ components:
       properties:
         data:
           $ref: "#/components/schemas/UserList"
+    MyRankingSettings:
+      type: object
+      required: [exponent, bonus_pool_percentage, min_list_weight, apply_list_dates_penalty, max_list_dates_penalty_age, max_list_dates_penalty_percentage]
+      properties:
+        exponent: {type: number, description: "How steeply a list's weight falls with its position; above 0, at most 10."}
+        bonus_pool_percentage: {type: number, description: "0 to 100."}
+        min_list_weight: {type: integer, description: "0 to 100."}
+        apply_list_dates_penalty: {type: [boolean, "null"]}
+        max_list_dates_penalty_age: {type: [integer, "null"], description: "1 to 200."}
+        max_list_dates_penalty_percentage: {type: [integer, "null"], description: "1 to 100."}
+    MyRankingPenalty:
+      type: object
+      required: [id, name, category, enabled, value]
+      properties:
+        id: {type: integer, description: The value a penalty change names a penalty by.}
+        name: {type: string}
+        category: {type: [string, "null"]}
+        enabled: {type: boolean}
+        value: {type: [integer, "null"], description: "0 to 100; null when the penalty is off."}
+    MyRankingConfiguration:
+      type: object
+      required: [id, name, description, shared, kind, refresh_status, needs_refresh, last_refreshed_at, last_refresh_error, list_count, settings, url, api_url, books_api_url, lists_api_url]
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        description: {type: [string, "null"]}
+        shared: {type: boolean, description: Whether anyone with the link can read the results.}
+        kind:
+          type: string
+          enum: [books]
+          description: What this ranking ranks. Only `books` today; more kinds will be added, never removed.
+        refresh_status:
+          type: string
+          enum: [idle, queued, running, failed]
+          description: Where the calculation is. Read results once it is `idle` (or `failed`, which keeps the last good results).
+        needs_refresh: {type: boolean, description: True when settings, penalties or lists changed since the last calculation.}
+        last_refreshed_at: {type: [string, "null"], format: date-time}
+        last_refresh_error: {type: [string, "null"]}
+        list_count: {type: integer, minimum: 0, description: Active lists that feed this ranking.}
+        settings:
+          $ref: "#/components/schemas/MyRankingSettings"
+        url: {type: string, format: uri, description: The ranking's page on the site.}
+        api_url: {type: string, format: uri, description: This ranking's management endpoint.}
+        books_api_url: {type: string, format: uri, description: The ranked books, best first (the ranking-configuration endpoints answer for your own ranking).}
+        lists_api_url: {type: string, format: uri, description: The lists that feed it.}
+        penalties:
+          type: array
+          description: Every penalty that can be applied, whether it is on and its value. Present on one ranking, not in a page.
+          items:
+            $ref: "#/components/schemas/MyRankingPenalty"
+        refreshes_remaining:
+          type: integer
+          minimum: 0
+          description: Recalculations left in the rolling 24 hours (20 a day, shared with the site). Present on one ranking, not in a page.
+    MyRankingConfigurationCollection:
+      type: object
+      required: [data, meta, links]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/MyRankingConfiguration"
+        meta:
+          $ref: "#/components/schemas/PaginationMeta"
+        links:
+          $ref: "#/components/schemas/PaginationLinks"
+    MyRankingConfigurationItem:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/MyRankingConfiguration"
+    MyRankingSettingsChange:
+      type: object
+      additionalProperties: false
+      description: Changes on top of the starting point; send only the settings that differ.
+      properties:
+        exponent: {type: number}
+        bonus_pool_percentage: {type: number}
+        min_list_weight: {type: integer}
+        apply_list_dates_penalty: {type: [boolean, "null"]}
+        max_list_dates_penalty_age: {type: [integer, "null"]}
+        max_list_dates_penalty_percentage: {type: [integer, "null"]}
+    MyRankingPenaltyChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        enabled: {type: boolean}
+        value: {type: integer, minimum: 0, maximum: 100}
+    MyRankingPenaltyChanges:
+      type: object
+      description: Changes on top of the starting point, keyed by penalty id (from `list_penalties`). A penalty you leave out keeps its value.
+      additionalProperties:
+        $ref: "#/components/schemas/MyRankingPenaltyChange"
+    MyRankingConfigurationCreateRequest:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name: {type: string, minLength: 1, maxLength: 255}
+        description: {type: [string, "null"], maxLength: 1000}
+        shared: {type: boolean, description: Defaults to false.}
+        start:
+          type: string
+          enum: [official, scratch]
+          description: Start from the official ranking (default) or from scratch.
+        settings:
+          $ref: "#/components/schemas/MyRankingSettingsChange"
+        penalties:
+          $ref: "#/components/schemas/MyRankingPenaltyChanges"
+        exclude_list_ids:
+          type: array
+          maxItems: 1000
+          items: {type: integer, minimum: 1}
+          description: Official start only. Active lists to leave out of the copy.
+        list_ids:
+          type: array
+          maxItems: 1000
+          items: {type: integer, minimum: 1}
+          description: Scratch start only. Active lists the ranking is built from.
+    MyRankingConfigurationUpdateRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: {type: string, minLength: 1, maxLength: 255}
+        description: {type: [string, "null"], maxLength: 1000}
+        shared: {type: boolean}
+        settings:
+          $ref: "#/components/schemas/MyRankingSettingsChange"
+        penalties:
+          $ref: "#/components/schemas/MyRankingPenaltyChanges"
     UserListCreated:
       type: object
       required: [data, meta]

@@ -393,14 +393,18 @@ module Mcp
         library_reads = %w[list_my_lists list_my_list_books list_my_book_lists]
         library_writes = %w[add_my_list_books update_my_list_book remove_my_list_books create_my_list update_my_list delete_my_list]
         library = library_reads + library_writes
+        ranking_writes = %w[create_my_ranking_configuration update_my_ranking_configuration delete_my_ranking_configuration]
         read_only = catalog.tools_for(::Api::Principal.new(scopes: ["books:read"]))
 
-        assert_equal catalog.operations.size - library.size, read_only.size
+        assert_equal catalog.operations.size - library.size - ranking_writes.size, read_only.size
         assert_empty read_only.map(&:name_value) & library
         with_library_read = catalog.tools_for(::Api::Principal.new(scopes: ["books:read", "books:library:read"]))
-        assert_equal catalog.operations.size - library_writes.size, with_library_read.size
+        assert_equal catalog.operations.size - library_writes.size - ranking_writes.size, with_library_read.size
         assert_empty with_library_read.map(&:name_value) & library_writes
-        assert_equal catalog.operations.size, catalog.tools_for(::Api::Principal.new(scopes: ["books:read", "books:library:write"])).size
+        assert_equal catalog.operations.size - ranking_writes.size, catalog.tools_for(::Api::Principal.new(scopes: ["books:read", "books:library:write"])).size
+        with_rankings = catalog.tools_for(::Api::Principal.new(scopes: ["books:read", "books:rankings:write"]))
+        assert_equal ranking_writes.sort, (with_rankings.map(&:name_value) & ranking_writes).sort
+        assert_empty with_rankings.map(&:name_value) & library_writes
         assert_empty catalog.tools_for(::Api::Principal.new(scopes: ["music:read"]))
       end
 
