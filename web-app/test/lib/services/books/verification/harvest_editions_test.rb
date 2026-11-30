@@ -189,6 +189,58 @@ module Services
           assert_equal "OL9W", ::Books::EditionCandidate.find_by!(book: @book, edition_key: "OL92M").work_key
         end
 
+        def reject_work_key(key)
+          ::Books::IdentifierRejection.create!(book: @book, family: :openlibrary_work, value: key,
+            note: "not this book's work", rejected_by: users(:admin_user), removed_rows: [])
+        end
+
+        test "a settled work key the book rejected is never harvested and the row moves on" do
+          reject_work_key("OL1W")
+          duplicate("OL9W")
+          client = harvest_with(
+            works: {"OL9W" => ol_work("OL9W", title: "War and Peace", authors: [["OL1A", "Leo Tolstoy"]])},
+            editions: {"OL1W" => [ol_edition("OL1M", title: "War and Peace", isbn13: ["9780307266934"])],
+                       "OL9W" => [ol_edition("OL91M", title: "War and Peace", isbn13: ["9780199232765"])]}
+          )
+
+          assert(client.calls.none? { |name, _| name == :editions })
+          refute @book.identifiers.exists?(value: %w[9780307266934 9780199232765])
+          assert_equal 0, ::Books::EditionCandidate.where(book: @book).count
+          assert @row.stage_worldcat?
+        end
+
+        test "a settled work key that redirects to a work the book rejected is never harvested" do
+          reject_work_key("OL5W")
+          client = harvest_with(
+            works: {"OL1W" => ol_work("OL5W", title: "War and Peace")},
+            editions: {"OL1W" => [ol_edition("OL1M", title: "War and Peace", isbn13: ["9780307266934"])],
+                       "OL5W" => [ol_edition("OL1M", title: "War and Peace", isbn13: ["9780307266934"])]}
+          )
+
+          assert(client.calls.none? { |name, _| name == :editions })
+          refute @book.identifiers.exists?(value: "9780307266934")
+          assert @row.stage_worldcat?
+        end
+
+        test "a duplicate work the book rejected, by its key or the work it redirects to, is never harvested" do
+          duplicate("OL8W")
+          duplicate("OL7W")
+          reject_work_key("OL8W")
+          reject_work_key("OL6W")
+          tolstoy = [["OL1A", "Leo Tolstoy"]]
+          client = harvest_with(
+            works: {"OL8W" => ol_work("OL8W", title: "War and Peace", authors: tolstoy),
+                    "OL7W" => ol_work("OL6W", title: "War and Peace", authors: tolstoy)},
+            editions: {"OL1W" => [ol_edition("OL1M", title: "War and Peace", oclc: ["9"])],
+                       "OL8W" => [ol_edition("OL81M", title: "War and Peace", isbn13: ["9780199232765"])],
+                       "OL6W" => [ol_edition("OL61M", title: "War and Peace", isbn13: ["9785170900541"])]}
+          )
+
+          assert_equal ["OL1W"], client.calls.filter_map { |name, key| key if name == :editions }
+          assert_equal [["9", "open_library"]], held("books_work_oclc_id")
+          refute @book.identifiers.exists?(value: %w[9780199232765 9785170900541])
+        end
+
         test "a duplicate work Open Library no longer has is skipped and the book moves on" do
           duplicate("OL9W")
           client = FakeOlClient.new(
