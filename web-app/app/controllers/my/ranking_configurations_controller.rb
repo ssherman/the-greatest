@@ -44,7 +44,7 @@ class My::RankingConfigurationsController < ApplicationController
   def index
     types = domain_entries.map(&:ranking_configuration_class)
     @ranking_configurations = current_user ? current_user.ranking_configurations.where(type: types).order(created_at: :desc).to_a : []
-    @can_tune = !!current_user&.member?
+    @can_tune = RankingConfigurationPolicy.new(current_user, ::RankingConfiguration).create?
     @pitch = !@can_tune && @ranking_configurations.empty?
     counts = @ranking_configurations.group_by(&:type).transform_values(&:size)
     @at_limit = types.all? { |type| counts.fetch(type, 0) >= ::RankingConfiguration::MAX_PER_USER }
@@ -94,6 +94,7 @@ class My::RankingConfigurationsController < ApplicationController
 
   def show
     @entry = current_entry
+    @can_tune = RankingConfigurationPolicy.new(current_user, @ranking_configuration).update?
     @lists_count = @ranking_configuration.ranked_lists.count
     catalogue = ::RankingConfigurations::Registry.penalties_for(@entry)
     @penalties_total = catalogue.count

@@ -60,6 +60,38 @@ class My::RankingConfigurationsControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
   end
 
+  test "index sets pitch and can_tune from membership and owned rankings" do
+    assigns = ->(key) { @controller.view_assigns[key] }
+
+    get my_ranking_configurations_path
+    assert_equal [true, false], [assigns.call("pitch"), assigns.call("can_tune")]
+
+    sign_in_as users(:books_viewer_user), stub_auth: true
+    get my_ranking_configurations_path
+    assert_equal [true, false], [assigns.call("pitch"), assigns.call("can_tune")]
+
+    lapse(@owner)
+    sign_in_as @owner, stub_auth: true
+    get my_ranking_configurations_path
+    assert_equal [false, false], [assigns.call("pitch"), assigns.call("can_tune")]
+  end
+
+  test "index sets can_tune for a member" do
+    sign_in_as @owner, stub_auth: true
+    get my_ranking_configurations_path
+    assert_equal [false, true], [@controller.view_assigns["pitch"], @controller.view_assigns["can_tune"]]
+  end
+
+  test "show sets can_tune for a member and not for a lapsed owner" do
+    sign_in_as @owner, stub_auth: true
+    get my_ranking_configuration_path(@config)
+    assert_equal true, @controller.view_assigns["can_tune"]
+
+    lapse(@owner)
+    get my_ranking_configuration_path(@config)
+    assert_equal false, @controller.view_assigns["can_tune"]
+  end
+
   test "a lapsed owner is turned away from new, create, edit, update and refresh and nothing changes" do
     lapse(@owner)
     sign_in_as @owner, stub_auth: true
