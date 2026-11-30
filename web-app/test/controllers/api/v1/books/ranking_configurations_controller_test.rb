@@ -234,10 +234,14 @@ module Api
           assert_response :success
 
           paths = ["", "/books", "/lists", "/books/war-and-peace", "/books/war-and-peace/lists",
-            "/lists/#{lists(:books_list).id}", "/authors/any-author/books", "/categories/any/books"]
+            "/lists/#{lists(:books_list).id}", "/authors/#{books_authors(:king).slug}/books", "/categories/novels/books"]
           paths.each do |suffix|
+            get "/api/v1/ranking_configurations/#{shared.id}#{suffix}", headers: bearer(token)
+            assert_response :success, suffix
+
             get "/api/v1/ranking_configurations/#{private_config.id}#{suffix}", headers: bearer(token)
             assert_response :not_found, suffix
+            assert_equal "No ranking configuration at that address", json[:detail], suffix
           end
         end
 
