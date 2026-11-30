@@ -192,6 +192,29 @@ module Services
           refute_includes identifier_values(@book), ["books_work_goodreads_id", "424242"]
         end
 
+        test "a page whose Goodreads id the book rejected applies nothing and records one rejected ledger row" do
+          reject!(@book, :goodreads, "424242")
+
+          result = assert_difference -> { @book.enrichments.count }, 1 do
+            apply
+          end
+
+          assert result.success?
+          assert_empty result.data[:applied]
+          row = result.data[:enrichment]
+          assert row.nothing_to_apply?
+          assert_equal [{"type" => "books_work_goodreads_id", "value" => "424242", "applied" => false, "reason" => "rejected"}],
+            row.facts["identifiers"]
+          @book.reload
+          assert_nil @book.first_published_year
+          assert_nil @book.page_range
+          refute ::CategoryItem.exists?(item: @book, category: [@history, @russia])
+          assert_empty @book.series_books
+          values = identifier_values(@book)
+          refute_includes values, ["books_work_isbn13", ISBN13]
+          refute_includes values, ["books_work_isbn10", ISBN10]
+        end
+
         test "a Goodreads id held by another book writes no identifiers and flags both, other facts still land" do
           @other.identifiers.create!(identifier_type: "books_work_goodreads_id", value: "424242", source: :legacy)
 
