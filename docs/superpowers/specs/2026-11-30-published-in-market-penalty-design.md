@@ -80,6 +80,22 @@ and flag each list whose source or note states a publication/edition requirement
 cases. Shane re-runs Codex's single-list audit on the flagged ids after the deploy and guidance load, so
 the agent applies the new rule and leaves a note. Then refresh the books ranking configuration.
 
+Scan of 2026-11-30 (93 lists: 87 verified, 6 unverifiable). Lists whose source states the requirement:
+
+- **No geographic flag, uncharged today:** 794 (Aladin, published in Korean), 431 (NYT, US English
+  edition), 951 and 957 (LA Times, published in the US), 356 (The Atlantic, first published in the US),
+  1150 (Guardian, published in English, translations eligible; audit 54 detached 6), 187 (BBC, published
+  in English), 111 (The Millions, English edition available), 533 (HarperSanFrancisco, first published
+  in English).
+- **Already `location_specific` for subject or origin, plus an English-availability rule:** 577 (Time
+  Out Beijing), 578 (The China Project; audit 78 detached 6), 253 (Calvert Journal). These are two
+  separate limits, so 50 can stack with the flag. The agent decides.
+
+Left out: 862 (Atlantic Canada; "published in the region" is one of three alternative criteria, and the
+list is already charged 15 + 46), 588 (Booker translated fiction; English translation is the limit
+penalty 43 already charges), and the lists limited to books originally written in one language (26,
+377, 173, 355, 178, 450), which stay with 6.
+
 ## Left to the builder
 
 The exact wording of the guidance and prompt lines, in the house style of the neighbouring entries.
