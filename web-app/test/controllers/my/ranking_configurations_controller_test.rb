@@ -101,7 +101,7 @@ class My::RankingConfigurationsControllerTest < ActionDispatch::IntegrationTest
   test "index pitches a non-member with no rankings with a membership link and no new-ranking link" do
     sign_in_as users(:books_viewer_user), stub_auth: true
     get my_ranking_configurations_path
-    assert_select "a[href=?]", membership_path
+    assert_select "[data-testid=rankings-pitch] a[href=?]", membership_path
     assert_select "[data-testid=rankings-pitch-sign-in]", count: 0
     assert_select "a[href=?]", new_my_ranking_configuration_path, count: 0
   end
@@ -117,7 +117,7 @@ class My::RankingConfigurationsControllerTest < ActionDispatch::IntegrationTest
     sign_in_as @owner, stub_auth: true
     get my_ranking_configurations_path
     assert_select "a[href=?]", my_ranking_configuration_path(@config)
-    assert_select "a[href=?]", membership_path
+    assert_select "[data-testid=rankings-pitch] a[href=?]", membership_path
     assert_select "a[href=?]", new_my_ranking_configuration_path, count: 0
   end
 
@@ -130,7 +130,7 @@ class My::RankingConfigurationsControllerTest < ActionDispatch::IntegrationTest
     assert_select "form[action=?]", refresh_my_ranking_configuration_path(@config), count: 0
     assert_select "form[action=?]", details_my_ranking_configuration_path(@config)
     assert_select "form[action=?]", my_ranking_configuration_path(@config)
-    assert_select "a[href=?]", membership_path
+    assert_select "[data-testid=members-prompt] a[href=?]", membership_path
   end
 
   test "show gives a member edit, lists and refresh" do

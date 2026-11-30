@@ -25,7 +25,7 @@
   <%= render "my/ranking_configurations/status", ranking_configuration: @ranking_configuration, can_tune: @can_tune %>
 
   <% unless @can_tune %>
-    <section class="card bg-base-100 border border-base-300 shadow-sm">
+    <section class="card bg-base-100 border border-base-300 shadow-sm" data-testid="members-prompt">
       <div class="card-body gap-4">
         <p><%= My::RankingConfigurationsController::MEMBERS_ONLY_ALERT %></p>
         <div><%= link_to "Become a member", membership_path, class: "btn btn-primary btn-sm" %></div>
