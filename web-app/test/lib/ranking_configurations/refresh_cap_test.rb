@@ -23,6 +23,14 @@ class RankingConfigurations::RefreshCapTest < ActiveSupport::TestCase
     assert_equal 17, RankingConfigurations::RefreshCap.remaining(@user, store: @store)
   end
 
+  test "remaining reads the counter with read_counter, which RedisCacheStore needs" do
+    store = mock("store")
+    store.expects(:read_counter).with(@key).returns(4)
+    store.expects(:read).never
+
+    assert_equal 16, RankingConfigurations::RefreshCap.remaining(@user, store: store)
+  end
+
   test "remaining never goes below zero" do
     25.times { @store.increment(@key, 1, expires_in: RankingConfigurations::RefreshCap::WINDOW) }
 

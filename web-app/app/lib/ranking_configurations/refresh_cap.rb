@@ -15,7 +15,10 @@ module RankingConfigurations
     def self.cache_key(user) = ["rate-limit", SCOPE, NAME, user.id].join(":")
 
     def self.remaining(user, store: Rails.application.config.x.rate_limit_store)
-      used = store.read(cache_key(user)).to_i
+      # read_counter, not read: RedisCacheStore#increment is a raw INCRBY, and
+      # a plain read runs that payload through the coder and returns nil, so
+      # the cap would always look unused. MemoryStore#read hides this.
+      used = store.read_counter(cache_key(user)).to_i
       [LIMIT - used, 0].max
     end
   end
