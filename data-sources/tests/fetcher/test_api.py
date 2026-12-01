@@ -1,4 +1,6 @@
 import base64
+import json
+import logging
 
 import pytest
 from fastapi.testclient import TestClient
@@ -273,3 +275,44 @@ def test_fetch_file_errors_use_the_stable_error_body(script, extra, status, code
     assert set(body) == {"error", "detail"}
     assert body["error"] == code
     assert isinstance(body["detail"], str) and body["detail"]
+
+
+def _logged_priorities(caplog):
+    return [json.loads(r.getMessage())["priority"] for r in caplog.records if r.name == "fetcher"]
+
+
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [
+        ("interactive", "interactive"),
+        (" Interactive ", "interactive"),
+        ("bulk", "bulk"),
+        ("urgent", "bulk"),
+        (None, "bulk"),
+    ],
+)
+def test_priority_header_parsing(caplog, header, expected):
+    client, _ = make_client()
+    headers = {} if header is None else {"X-Fetch-Priority": header}
+    with client, caplog.at_level(logging.INFO, logger="fetcher"):
+        response = client.post("/fetch", json={"url": PAGE_URL}, headers=headers)
+    assert response.status_code == 200
+    assert _logged_priorities(caplog) == [expected]
+
+
+def test_fetch_file_takes_the_priority_header(caplog):
+    client, _ = make_client()
+    with client, caplog.at_level(logging.INFO, logger="fetcher"):
+        response = client.post(
+            "/fetch_file", json={"url": FILE_URL}, headers={"X-Fetch-Priority": "interactive"}
+        )
+    assert response.status_code == 200
+    assert _logged_priorities(caplog) == ["interactive"]
+
+
+def test_the_priority_is_never_a_body_field():
+    client, _ = make_client()
+    with client:
+        response = client.post("/fetch", json={"url": PAGE_URL, "priority": "interactive"})
+    assert response.status_code == 422
+    assert "priority" in response.text

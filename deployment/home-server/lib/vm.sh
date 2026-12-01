@@ -20,7 +20,7 @@ vm_spec() {
       VMID=110 NAME=ol CORES=12 MEM=24576 OSDISK=32 DATADISK=300
       NET="virtio,bridge=vmbr0,firewall=1" IPCONFIG="ip=dhcp,ip6=auto" NAMESERVER="" STARTUP="order=1" ;;
     fetcher)
-      VMID=120 NAME=fetcher CORES=4 MEM=4096 OSDISK=40 DATADISK=0
+      VMID=120 NAME=fetcher CORES=4 MEM=6144 OSDISK=40 DATADISK=0
       NET="virtio,bridge=vmbr1,firewall=1" IPCONFIG="ip=10.20.0.10/24,gw=10.20.0.1"
       NAMESERVER="1.1.1.1 1.0.0.1" STARTUP="order=2" ;;
     worldcat)

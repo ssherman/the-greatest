@@ -45,6 +45,15 @@ module Api
             assert_equal [false, data[:content].length], [data[:truncated], data[:length]]
           end
 
+          test "the admin endpoint uses an interactive client" do
+            client = stub(fetch: page)
+            PageFetcher::Client.expects(:new).with(priority: :interactive).returns(client)
+
+            fetch_page({url: URL})
+
+            assert_response :success
+          end
+
           test "returns text" do
             PageFetcher::Client.any_instance.stubs(:fetch).returns(page)
 

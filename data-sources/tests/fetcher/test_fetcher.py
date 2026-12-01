@@ -366,7 +366,7 @@ async def test_the_budget_running_out_names_the_stage(script, stage):
 
 
 async def test_a_slot_wait_that_outlasts_the_budget_is_a_navigation_timeout():
-    settings = Settings(max_concurrency=1, host_interval_ms=0)
+    settings = Settings(max_concurrency=1, interactive_reserved=0, host_interval_ms=0)
     fetcher, _, _ = build(default=Script(goto_delay_s=0.5), settings=settings)
     first = asyncio.create_task(fetcher.fetch(FetchRequest(url="https://a.example/")))
     await asyncio.sleep(0.05)
@@ -832,4 +832,50 @@ async def test_a_page_fetch_log_line_keeps_its_keys(caplog):
         await fetcher.fetch(FetchRequest(url=PAGE_URL))
 
     [line] = [json.loads(r.getMessage()) for r in caplog.records if r.name == "fetcher"]
-    assert set(line) == {"event", "host", "outcome", "status", "elapsed_ms", "launch_ms", "waited"}
+    assert set(line) == {
+        "event",
+        "host",
+        "outcome",
+        "status",
+        "elapsed_ms",
+        "launch_ms",
+        "waited",
+        "priority",
+    }
+
+
+async def test_the_log_line_names_the_priority(caplog):
+    fetcher, _, _ = build()
+    with caplog.at_level(logging.INFO, logger="fetcher"):
+        await fetcher.fetch(FetchRequest(url=PAGE_URL, priority="interactive"))
+        await fetcher.fetch(FetchRequest(url=PAGE_URL))
+        await fetcher.fetch_file(FileFetchRequest(url=FILE_URL, priority="interactive"))
+
+    lines = [json.loads(r.getMessage()) for r in caplog.records if r.name == "fetcher"]
+    assert [line["priority"] for line in lines] == ["interactive", "bulk", "interactive"]
+
+
+async def test_the_fetcher_builds_its_limiter_with_the_reservation(caplog):
+    # One slot is reserved, so the second bulk fetch must queue while the
+    # interactive one takes the reserved slot at once. Without the reservation
+    # reaching the Limiter, both bulk fetches would hold both slots and the
+    # interactive fetch would wait.
+    settings = Settings(max_concurrency=2, interactive_reserved=1, host_interval_ms=0)
+    fetcher, browser, _ = build(default=Script(goto_delay_s=1), settings=settings)
+    with caplog.at_level(logging.INFO, logger="fetcher"):
+        first = asyncio.create_task(fetcher.fetch(FetchRequest(url=PAGE_URL)))
+        await asyncio.sleep(0.1)
+        second = asyncio.create_task(fetcher.fetch(FetchRequest(url=PAGE_URL)))
+        await asyncio.sleep(0.1)
+        assert len(browser.sessions) == 1  # the second bulk fetch is still queued
+        await fetcher.fetch(FetchRequest(url=PAGE_URL, priority="interactive"))
+        for task in (first, second):
+            task.cancel()
+        await asyncio.gather(first, second, return_exceptions=True)
+
+    [interactive] = [
+        json.loads(r.getMessage())
+        for r in caplog.records
+        if r.name == "fetcher" and '"interactive"' in r.getMessage()
+    ]
+    assert interactive["waited"] is False

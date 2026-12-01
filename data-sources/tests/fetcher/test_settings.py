@@ -6,6 +6,7 @@ from fetcher.settings import MIN_TIMEOUT_MS, ConfigurationError, Settings
 
 INT_VARIABLES = [
     "FETCHER_MAX_CONCURRENCY",
+    "FETCHER_INTERACTIVE_RESERVED",
     "FETCHER_HOST_INTERVAL_MS",
     "FETCHER_MAX_LAUNCH_FAILURES",
     "FETCHER_MAX_HTML_BYTES",
@@ -17,7 +18,8 @@ INT_VARIABLES = [
 
 def test_defaults_match_the_spec_when_nothing_is_set():
     assert Settings.from_env({}) == Settings(
-        max_concurrency=2,
+        max_concurrency=3,
+        interactive_reserved=1,
         host_interval_ms=2000,
         max_launch_failures=3,
         max_html_bytes=5_242_880,
@@ -31,6 +33,7 @@ def test_defaults_match_the_spec_when_nothing_is_set():
 def test_every_variable_is_read():
     env = {
         "FETCHER_MAX_CONCURRENCY": "4",
+        "FETCHER_INTERACTIVE_RESERVED": "2",
         "FETCHER_HOST_INTERVAL_MS": "0",
         "FETCHER_MAX_LAUNCH_FAILURES": "5",
         "FETCHER_MAX_HTML_BYTES": "1024",
@@ -41,6 +44,7 @@ def test_every_variable_is_read():
     }
     assert Settings.from_env(env) == Settings(
         max_concurrency=4,
+        interactive_reserved=2,
         host_interval_ms=0,
         max_launch_failures=5,
         max_html_bytes=1024,
@@ -52,7 +56,7 @@ def test_every_variable_is_read():
 
 
 def test_a_blank_variable_falls_back_to_its_default():
-    assert Settings.from_env({"FETCHER_MAX_CONCURRENCY": "  "}).max_concurrency == 2
+    assert Settings.from_env({"FETCHER_MAX_CONCURRENCY": "  "}).max_concurrency == 3
 
 
 @pytest.mark.parametrize("name", INT_VARIABLES)
@@ -98,3 +102,20 @@ def test_settings_are_frozen():
 def test_reads_the_process_environment_by_default(monkeypatch):
     monkeypatch.setenv("FETCHER_MAX_CONCURRENCY", "3")
     assert Settings.from_env().max_concurrency == 3
+
+
+def test_interactive_reserved_may_be_zero():
+    assert Settings.from_env({"FETCHER_INTERACTIVE_RESERVED": "0"}).interactive_reserved == 0
+
+
+def test_a_negative_reservation_fails_startup():
+    with pytest.raises(ConfigurationError, match="FETCHER_INTERACTIVE_RESERVED"):
+        Settings.from_env({"FETCHER_INTERACTIVE_RESERVED": "-1"})
+
+
+def test_a_reservation_of_every_slot_fails_startup():
+    env = {"FETCHER_MAX_CONCURRENCY": "2", "FETCHER_INTERACTIVE_RESERVED": "2"}
+    with pytest.raises(ConfigurationError) as raised:
+        Settings.from_env(env)
+    assert "FETCHER_INTERACTIVE_RESERVED" in str(raised.value)
+    assert "FETCHER_MAX_CONCURRENCY" in str(raised.value)
