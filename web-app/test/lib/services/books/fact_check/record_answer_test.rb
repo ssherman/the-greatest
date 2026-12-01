@@ -103,6 +103,7 @@ module Services
           assert_equal "Confucian China and Its Modern Fate", book.title
           assert_equal [slug, ["Other"]], [book.slug, book.alternate_titles]
           assert_equal "Confucian china and its modern fate", row.facts["title"]["old"]
+          assert_equal book.title, row.facts["title"]["value"]
           assert_equal "corrected", row.facts["title"]["reason"]
         end
 
@@ -216,6 +217,7 @@ module Services
 
           row = record(book, subtitle: corrected("  The Reader in Paradise Lost "))
           assert_equal "The Reader in Paradise Lost", book.reload.subtitle
+          assert_equal "The Reader in Paradise Lost", row.facts["subtitle"]["value"]
           assert_equal "applied", row.outcome
         end
 

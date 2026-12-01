@@ -46,8 +46,14 @@ module Services
             if writes.any?
               book.assign_attributes(writes)
               book.save!
-              # The model normalizes a title on save; record what is stored.
-              ledger["title"]["value"] = book.title if ledger["title"]["applied"]
+              # Record what is stored (the model normalizes on save), so a
+              # revert can compare the column with this value.
+              FIELDS.each do |key, column|
+                next unless ledger[key]["applied"]
+                next if key == "original_language"
+
+                ledger[key]["value"] = book.public_send(column)
+              end
             end
 
             book.enrichments.create!(
