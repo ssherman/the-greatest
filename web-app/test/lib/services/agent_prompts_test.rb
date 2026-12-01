@@ -204,6 +204,15 @@ module Services
       assert_includes prompt, "claim_enrichment_items"
     end
 
+    test "the fact check prompt carries the queue, the fact rules and the title rule" do
+      prompt = AgentPrompts.for_enrichment(Services::Books::QueueTypes::FactCheck)
+
+      assert_includes prompt, "claim_enrichment_items"
+      assert_includes prompt, "fact_check"
+      assert_includes prompt, Services::Ai::Tasks::Books::BookFactsTask::FACT_RULES
+      assert_includes prompt, "Never cut a title at a colon"
+    end
+
     test "each enrichment prompt tells the agent when the queue is done and what a 409 means" do
       [Services::Books::QueueTypes::Origin, Services::Books::QueueTypes::Categories].each do |type|
         prompt = AgentPrompts.for_enrichment(type)

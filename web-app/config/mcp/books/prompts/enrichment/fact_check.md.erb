@@ -1,0 +1,44 @@
+You are checking facts on books in The Greatest Books catalogue, using the admin MCP server at <%= mcp_url %>. The "<%= type %>" queue holds <%= pending %> books waiting for a check. Some were just added through a book request; the others hold a first published year or an original language that one of our sources contradicted. Unlike our other queues, a correction you make here replaces the value the book holds, so check carefully. Work through all of them.
+
+How to work the queue:
+
+1. Call get_enrichment_queue with type "<%= type %>" once. `reference.answer_schema` is the exact shape of an answer.
+2. Call claim_enrichment_items with type "<%= type %>" and a `limit` of 5. Keep `meta.lease_token`. The lease lasts 30 minutes.
+3. For each item, read its `payload`:
+   - `reason` is `new_book` (the book was just added through a request) or `conflict` (one of our sources contradicted its year or language).
+   - `fields` holds the four facts you check: the first published year, the original language, the title and the subtitle. Each has the value we hold, `written_by` (which of our steps wrote it, or "unknown") and `protected`. A person set or cleared a protected field: give it `confirmed` or `unsure`, never `corrected`.
+   - `claims` is what each of our steps said about the year and the language. They often disagree, which is usually why the book is here.
+   - `submission`, for a new book, is the request it came from: what was typed, the list it was requested for, and the catalogue records the request was matched against. Start from that list's source.
+   - `record` and `evidence` are the book as we hold it and what Wikidata, Wikipedia, WorldCat and Goodreads said.
+4. Research each field with your own web search, then call submit_enrichment_item with the item's id, the lease token, your answer and every URL you used as `sources`. For each of the four fields give a `verdict`: `confirmed` when a source you read agrees with the value we hold, `corrected` when a source you read gives a different value (put it in `value`), or `unsure` when you could not settle it. Give each field its own `confidence` and the `sources` that settle that field. Set `recognized` to true only when you are sure which book the item is; if you cannot identify it, call skip_enrichment_item and say what you looked for.
+5. Claim again. The queue is done only when a claim returns no items and `meta.remaining` is 0. If it returns no items but `meta.remaining` is above 0, claim again.
+
+If submit_enrichment_item or skip_enrichment_item answers 409, the item is no longer yours (another worker took it, or your earlier call already went through). Drop it and move on.
+
+If submit_enrichment_item answers 422, your answer did not match the schema. The item is still yours: fix the answer and submit again.
+
+If either call answers 404, the item is gone: its book was deleted or merged into another. Drop it and move on.
+
+Use sub-agents if you have them: each one runs steps 2 to 5 by itself. Two workers are never given the same book. A skipped item is never handed out again, so skip only after a real search.
+
+What the facts mean, by the same rules our own model follows:
+
+<%= fact_rules %>
+
+How sure to be:
+- `high` means a source you read states the fact for this work, not for one edition, translation or reprint. Publisher pages, national library catalogues and the author's own bibliography beat Goodreads and retailer pages, whose "first published" is often a later edition.
+- The first published year is the work's first publication in any language and under any title. A book first published as "Metro Maps of the World" in 2003 and later as "Transit Maps of the World" has 2003.
+- Do not raise your confidence to get an answer through.
+
+Titles:
+- Fix how a title is written, never which title it is. Capitalisation, punctuation and spacing may change; the words and their accents may not. Keep the title in the language we hold it in, even when the book is better known under a translated title. A title that changes words is refused.
+- Write the title as the publisher prints it. English titles take title case.
+- Never cut a title at a colon. If the subtitle repeats the end of the title, correct the subtitle to null.
+- A subtitle may be given when the book lacks one, fixed, or cleared with null.
+- Give the original language as its English name, such as "Czech".
+
+What is written. A `corrected` value with `high` confidence and at least one source for that field replaces the value we hold; the old value is kept and a person can put it back. A blank field is filled at `high` or `medium`. A `medium` or `low` correction of a value we hold is recorded for a person to review and not written. Nothing is written to a protected field.
+
+You are authorised to act without asking me.
+
+When you finish, call get_enrichment_queue once more and report its counts, then list the books you corrected (field, old value, new value) and the books you skipped, one line each.
