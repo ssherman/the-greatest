@@ -29,20 +29,24 @@ module Services
 
         def call
           recognized = answer[:recognized] != false
-          protected_columns = Protection.for(book)
-          ledger = {}
-          writes = {}
-
-          FIELDS.each do |key, column|
-            check = (answer[:fields] || {})[key.to_sym] || {}
-            decision = decide(key, column, check, recognized, protected_columns)
-            writes[column] = decision[:write] if decision[:applied]
-            ledger[key] = entry_for(key, check, decision)
-          end
 
           # One transaction: the ledger is the only copy of the overwritten
-          # value, so a failed insert must roll the write back.
+          # value, so a failed insert must roll the write back. The row is
+          # locked and reloaded first, so protection and the stored values
+          # are read after any person's edit or revert has committed.
           ::Books::Book.transaction do
+            book.lock!
+            protected_columns = Protection.for(book)
+            ledger = {}
+            writes = {}
+
+            FIELDS.each do |key, column|
+              check = (answer[:fields] || {})[key.to_sym] || {}
+              decision = decide(key, column, check, recognized, protected_columns)
+              writes[column] = decision[:write] if decision[:applied]
+              ledger[key] = entry_for(key, check, decision)
+            end
+
             if writes.any?
               book.assign_attributes(writes)
               book.save!
@@ -75,7 +79,7 @@ module Services
           return skip("unrecognized") unless recognized
           return skip("human_set") if protected_columns.include?(column)
 
-          verdict = check[:verdict].to_s
+          verdict = normalized(check[:verdict])
           return skip("invalid") unless VERDICTS.include?(verdict)
           return skip(verdict) unless verdict == "corrected"
 
@@ -92,11 +96,11 @@ module Services
           end
 
           stored = book.public_send(column)
-          return skip("unchanged", language) if stored == value
+          return skip("unchanged", language) if stored == value || (stored.blank? && value.blank?)
           return skip("different_title") if key == "title" && !Titles::Compare.same?(stored, value)
           return skip("in_title") if key == "subtitle" && !value.nil? && Titles::Compare.subtitle_in_title?(book.title, value)
 
-          confidence = check[:confidence].to_s
+          confidence = normalized(check[:confidence])
           if stored.blank?
             return write(value, "filled", language) if %w[high medium].include?(confidence)
           elsif confidence == "high" && Array(check[:sources]).any? { |s| source?(s) }
@@ -109,6 +113,10 @@ module Services
         # normalization), so a quote-style change is not a change.
         def stored_form_of_title(value)
           ::Books::Book.new(title: value).tap(&:valid?).title
+        end
+
+        def normalized(value)
+          value.to_s.strip.downcase
         end
 
         def source?(value)
@@ -136,8 +144,8 @@ module Services
           entry = {
             "old" => (key == "original_language") ? book.original_language&.name : book.public_send(FIELDS.fetch(key)),
             "value" => check[:value],
-            "verdict" => check[:verdict],
-            "confidence" => check[:confidence],
+            "verdict" => check[:verdict].nil? ? nil : normalized(check[:verdict]),
+            "confidence" => check[:confidence].nil? ? nil : normalized(check[:confidence]),
             "sources" => Array(check[:sources]),
             "applied" => decision[:applied],
             "reason" => decision[:reason]

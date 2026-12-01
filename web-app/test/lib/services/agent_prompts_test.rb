@@ -212,6 +212,7 @@ module Services
       assert_includes prompt, Services::Ai::Tasks::Books::BookFactsTask::FACT_RULES
       assert_includes prompt, "Never cut a title at a colon"
       assert_includes prompt, "http or https URLs"
+      assert_includes prompt, "Make every change through submit_enrichment_item"
     end
 
     test "each enrichment prompt tells the agent when the queue is done and what a 409 means" do

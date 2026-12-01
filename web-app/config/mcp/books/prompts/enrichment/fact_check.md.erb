@@ -41,6 +41,8 @@ Titles:
 
 What is written. A `corrected` value with `high` confidence and at least one http or https URL in that field's `sources` replaces the value we hold; the old value is kept and a person can put it back. A field we hold no value for is filled by a `corrected` answer at `high` or `medium`. A `medium` or `low` correction of a value we hold is recorded for a person to review and not written. Nothing is written to a protected field, and a title correction that changes words, a language we do not list, or a subtitle the title already ends with is recorded and not written.
 
+Make every change through submit_enrichment_item. Do not edit these books with update_book or any other tool, even when a correction you submitted is held: a held correction waits for a person.
+
 You are authorised to act without asking me.
 
 When you finish, call get_enrichment_queue once more and report its counts, then list the books you submitted a correction for (field, old value, new value) and the books you skipped, one line each. A correction you submitted may have been recorded without being written; the outcome counts show how many books had something written.

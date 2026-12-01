@@ -230,6 +230,46 @@ module Services
           end
         end
 
+        test "the decision uses the locked, reloaded row, not a stale in-memory one" do
+          book = ::Books::Book.create!(title: "Surprised by Sin", first_published_year: 1971)
+          stale = ::Books::Book.find(book.id)
+          other = ::Books::Book.find(book.id)
+          other.update!(first_published_year: 1967)
+          other.human_set_fields.create!(field_name: "first_published_year", set_via: :admin_ui)
+
+          row = record(stale, first_published_year: corrected(1950))
+
+          assert_equal [false, "human_set", 1967], row.facts["first_published_year"].values_at("applied", "reason", "old")
+          assert_equal 1967, ::Books::Book.find(book.id).first_published_year
+        end
+
+        test "verdict and confidence are compared case-insensitively and recorded normalised" do
+          book = ::Books::Book.create!(title: "Krakatit", first_published_year: 1922)
+          row = record(book, first_published_year: check(" Corrected ", 1924, confidence: "High"))
+
+          assert_equal 1924, book.reload.first_published_year
+          assert_equal ["corrected", "high", "corrected"], row.facts["first_published_year"].values_at("verdict", "confidence", "reason")
+        end
+
+        test "a blank stored subtitle answered corrected with null writes nothing" do
+          ["", nil].each do |stored|
+            book = ::Books::Book.create!(title: "Krakatit")
+            book.update_columns(subtitle: stored)
+            row = record(book, subtitle: corrected(nil))
+
+            assert_equal [false, "unchanged"], row.facts["subtitle"].values_at("applied", "reason")
+            assert_equal "nothing_to_apply", row.outcome
+          end
+        end
+
+        test "a write is not recorded as a person's edit" do
+          book = ::Books::Book.create!(title: "Krakatit", first_published_year: 1922)
+          record(book, first_published_year: corrected(1924))
+
+          assert_equal 1924, book.reload.first_published_year
+          assert_empty book.human_set_fields
+        end
+
         test "a failed ledger insert rolls the book write back" do
           book = ::Books::Book.create!(title: "Krakatit", first_published_year: 1922)
           failing = mock("enrichments")
