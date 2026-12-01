@@ -856,19 +856,23 @@ async def test_the_log_line_names_the_priority(caplog):
 
 
 async def test_the_fetcher_builds_its_limiter_with_the_reservation(caplog):
-    settings = Settings(max_concurrency=3, interactive_reserved=1, host_interval_ms=0)
-    fetcher, _, _ = build(Script(goto_delay_s=1), Script(goto_delay_s=1), settings=settings)
+    # One slot is reserved, so the second bulk fetch must queue while the
+    # interactive one takes the reserved slot at once. Without the reservation
+    # reaching the Limiter, both bulk fetches would hold both slots and the
+    # interactive fetch would wait.
+    settings = Settings(max_concurrency=2, interactive_reserved=1, host_interval_ms=0)
+    fetcher, browser, _ = build(default=Script(goto_delay_s=1), settings=settings)
     with caplog.at_level(logging.INFO, logger="fetcher"):
-        bulk = [asyncio.create_task(fetcher.fetch(FetchRequest(url=PAGE_URL))) for _ in range(2)]
+        first = asyncio.create_task(fetcher.fetch(FetchRequest(url=PAGE_URL)))
         await asyncio.sleep(0.1)
-        started = asyncio.get_running_loop().time()
+        second = asyncio.create_task(fetcher.fetch(FetchRequest(url=PAGE_URL)))
+        await asyncio.sleep(0.1)
+        assert len(browser.sessions) == 1  # the second bulk fetch is still queued
         await fetcher.fetch(FetchRequest(url=PAGE_URL, priority="interactive"))
-        took = asyncio.get_running_loop().time() - started
-        for task in bulk:
+        for task in (first, second):
             task.cancel()
-        await asyncio.gather(*bulk, return_exceptions=True)
+        await asyncio.gather(first, second, return_exceptions=True)
 
-    assert took < 0.5
     [interactive] = [
         json.loads(r.getMessage())
         for r in caplog.records
