@@ -452,12 +452,14 @@ module Services
       [AgentPrompts.for_list_audit, AgentPrompts.for_list_audit(list: lists(:books_list))].each do |prompt|
         [
           "**Lists tallied from ballots.**",
-          "the source publishes the individual ballots",
+          "the source publishes every voter's ballot and our list holds books that its headline list leaves out but a ballot names",
+          "A list that only falls short of the headline list (books missing, a different order) is not tallied from ballots",
           "Check each row against the ballots, not the headline list",
           "do not delete it because the headline list leaves it out",
-          "Delete a row only when its book is on no ballot",
+          "Delete a row only when no ballot names its book, or names an entry that the series or poetry rules place on it",
           "Never add a book from the ballots, and never change positions or order",
-          "`number_of_voters` is the number of ballots",
+          "`number_of_voters` is the number of ballots our tally counted: keep a recorded count unless the published ballots contradict it",
+          "a count of the published ballots is confirmed, so `voter_count_estimated` is false",
           "The Greatest Books tallied this ranking from the individual ballots the source publishes, so its order is our count, not the source's.",
           "Differences from the headline list are not a reason to set `items_need_revision`"
         ].each { |phrase| assert_includes prompt, phrase }
@@ -471,9 +473,15 @@ module Services
         catch_all = "Otherwise the poet's poems as a whole, a single poem, or a collected, complete or selected edition goes on the poet's catch-all record"
         [
           "**Poets.**",
-          "find it with `search_admin_books` by the poet's name, not by the title",
+          "First search the poem's or collection's own title",
+          "find the catch-all with `search_admin_books` by the poet's name",
+          "unless the series rules place it on a whole work",
+          "The catch-all is the poet's best-ranked poetry record",
+          "name the others in the note as likely duplicates",
+          "When several entries go on the same record, they are one row",
           own_book, catch_all,
-          "Never `request_book` a single poem",
+          "Never `request_book` a single poem.",
+          "Request a collected or selected edition only for a poet who has no catch-all record",
           "the poet needs a catch-all record",
           "The catch-all record is not a box set, omnibus or collection under the series rules",
           "or a poet's catch-all record (see Poets)"
