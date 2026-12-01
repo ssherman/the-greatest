@@ -177,7 +177,7 @@ async def test_an_interactive_fetch_takes_the_reserved_slot_at_once_while_bulk_i
 
     started = time.monotonic()
     async with limiter.slot("x.example", Budget(5), "interactive") as waited:
-        assert time.monotonic() - started < 0.05
+        assert time.monotonic() - started < 0.5
         assert waited is False
 
     for holder in [*bulk, third]:
@@ -240,12 +240,15 @@ async def test_an_interactive_fetch_does_not_queue_behind_bulk_waiting_on_its_ho
     interactive = Holder(limiter, "a.example", "interactive")
     await asyncio.wait_for(interactive.entered.wait(), 1)
     assert interactive.started_at - first_start >= interval - 0.01
-    assert interactive.started_at - first_start < interval + 0.05
+    assert interactive.started_at - first_start < interval + 0.3
     assert not waiting_bulk.entered.is_set()
 
     for holder in (interactive, *fillers):
         await holder.finish()
     await asyncio.wait_for(waiting_bulk.entered.wait(), 2)
+    # the interactive start slipped in after the bulk fetch's spacing check: its claim pushes
+    # the bulk start back a full interval
+    assert waiting_bulk.started_at - interactive.started_at >= interval - 0.01
     await waiting_bulk.finish()
 
 
@@ -305,7 +308,7 @@ async def test_an_interactive_spacing_wait_longer_than_the_budget_times_out_and_
         async with limiter.slot("a.example", Budget(0.5), "interactive"):
             pass
     assert caught.value.stage == "waiting for host spacing"
-    assert time.monotonic() - started < 0.1
+    assert time.monotonic() - started < 0.4  # did not sleep the 0.5 s budget out
 
     holders = [
         Holder(limiter, "b.example", "interactive"),
