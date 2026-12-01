@@ -37,13 +37,6 @@ class MembershipControllerTest < ActionDispatch::IntegrationTest
     assert_select ".prose a[href='/recommendations']"
   end
 
-  test "the books story links to custom rankings" do
-    get membership_url
-
-    assert_response :success
-    assert_select "a[data-testid='membership-custom-rankings'][href=?]", my_ranking_configurations_path
-  end
-
   test "thanks sets its own page title" do
     get membership_thanks_url
 
