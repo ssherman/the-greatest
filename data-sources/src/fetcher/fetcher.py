@@ -33,7 +33,7 @@ from fetcher.browser import (
 )
 from fetcher.budget import Budget, StageTimeout
 from fetcher.guards import RequestFilter, first_non_public_hop
-from fetcher.limiter import Limiter
+from fetcher.limiter import Limiter, Priority
 from fetcher.settings import Settings
 from fetcher.urlcheck import (
     HostChecker,
@@ -65,6 +65,7 @@ class FetchRequest:
     wait_until: WaitUntil = "load"
     wait_for_selector: str | None = None
     timeout_ms: int = 30_000
+    priority: Priority = "bulk"
 
 
 @dataclass(frozen=True)
@@ -84,6 +85,7 @@ class FileFetchRequest:
     url: str
     page_url: str | None = None
     timeout_ms: int = 30_000
+    priority: Priority = "bulk"
 
 
 @dataclass(frozen=True)
@@ -119,6 +121,7 @@ class _LogLine:
     elapsed_ms: int | None = None
     launch_ms: int | None = None
     waited: bool = False
+    priority: str = "bulk"
 
 
 @dataclass
@@ -181,7 +184,11 @@ class Fetcher:
         self._on_fatal = on_fatal
         self._close_limit_s = close_limit_s
         self._launch_hang_s = launch_hang_s
-        self._limiter = Limiter(settings.max_concurrency, settings.host_interval_ms / 1000)
+        self._limiter = Limiter(
+            settings.max_concurrency,
+            settings.host_interval_ms / 1000,
+            interactive_reserved=settings.interactive_reserved,
+        )
         self._launch_failures = 0
         self._started_at = time.monotonic()
         self._counts = {"ok": 0, "failed": 0, "in_flight": 0}
@@ -208,7 +215,7 @@ class Fetcher:
             return await self._read(session, request, budget, request_filter, started)
 
         async def run() -> FetchResult:
-            return await self._run(request.url, request.timeout_ms, line, work)
+            return await self._run(request.url, request.timeout_ms, request.priority, line, work)
 
         return await self._counted(line, started, run)
 
@@ -232,7 +239,12 @@ class Fetcher:
 
         async def run() -> FileFetchResult:
             return await self._run(
-                request.url, request.timeout_ms, line, work, before_launch=choose_page_url
+                request.url,
+                request.timeout_ms,
+                request.priority,
+                line,
+                work,
+                before_launch=choose_page_url,
             )
 
         def on_ok(result: FileFetchResult) -> None:
@@ -273,11 +285,13 @@ class Fetcher:
         self,
         url: str,
         timeout_ms: int,
+        priority: Priority,
         line: _LogLine,
         work: Callable[..., Awaitable],
         before_launch: Callable[[], None] | None = None,
     ):
         """Check the host, take a slot, launch a browser, run `work` on it, close it."""
+        line.priority = priority
         budget = Budget(timeout_ms / 1000)
         hosts = HostChecker(self._resolver)
         try:
@@ -290,7 +304,7 @@ class Fetcher:
             except Unresolvable as exc:
                 raise FetchError("upstream_unreachable", 502, str(exc)) from None
             line.host = target.host
-            async with self._limiter.slot(target.host, budget) as waited:
+            async with self._limiter.slot(target.host, budget, priority) as waited:
                 line.waited = waited
                 return await self._in_browser(budget, hosts, line, work)
         except StageTimeout as exc:

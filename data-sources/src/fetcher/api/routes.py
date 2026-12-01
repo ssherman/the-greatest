@@ -7,7 +7,7 @@ runtime from Settings, and FastAPI must see that real class in the signature.
 import base64
 from dataclasses import asdict
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Header
 
 from fetcher.api.schemas import (
     ErrorBody,
@@ -17,8 +17,16 @@ from fetcher.api.schemas import (
     fetch_request_model,
 )
 from fetcher.fetcher import Fetcher, FetchRequest, FileFetchRequest
+from fetcher.limiter import Priority
 
 ERROR_RESPONSES = {status: {"model": ErrorBody} for status in (400, 502, 503, 504)}
+
+
+def priority_from_header(value: str | None) -> Priority:
+    """The caller's lane. Only an explicit `interactive` gets the reserved slot;
+    anything else is bulk, so a typo or a missing header never errors a fetch.
+    It is a header, not a body field, so it never changes the request schema."""
+    return "interactive" if value is not None and value.strip().lower() == "interactive" else "bulk"
 
 
 def build_router(fetcher: Fetcher) -> APIRouter:
@@ -27,13 +35,19 @@ def build_router(fetcher: Fetcher) -> APIRouter:
     FileFetchRequestBody = fetch_file_request_model(fetcher.settings)
 
     @router.post("/fetch", response_model=FetchResponseBody, responses=ERROR_RESPONSES)
-    async def fetch(body: FetchRequestBody) -> FetchResponseBody:
-        result = await fetcher.fetch(FetchRequest(**body.model_dump()))
+    async def fetch(
+        body: FetchRequestBody, x_fetch_priority: str | None = Header(default=None)
+    ) -> FetchResponseBody:
+        priority = priority_from_header(x_fetch_priority)
+        result = await fetcher.fetch(FetchRequest(**body.model_dump(), priority=priority))
         return FetchResponseBody(**asdict(result))
 
     @router.post("/fetch_file", response_model=FileFetchResponseBody, responses=ERROR_RESPONSES)
-    async def fetch_file(body: FileFetchRequestBody) -> FileFetchResponseBody:
-        result = await fetcher.fetch_file(FileFetchRequest(**body.model_dump()))
+    async def fetch_file(
+        body: FileFetchRequestBody, x_fetch_priority: str | None = Header(default=None)
+    ) -> FileFetchResponseBody:
+        priority = priority_from_header(x_fetch_priority)
+        result = await fetcher.fetch_file(FileFetchRequest(**body.model_dump(), priority=priority))
         fields = asdict(result)
         raw = fields.pop("body")
         return FileFetchResponseBody(**fields, body_base64=base64.b64encode(raw).decode("ascii"))
