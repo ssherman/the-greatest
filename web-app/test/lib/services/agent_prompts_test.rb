@@ -211,16 +211,17 @@ module Services
       assert_includes prompt, "fact_check"
       assert_includes prompt, Services::Ai::Tasks::Books::BookFactsTask::FACT_RULES
       assert_includes prompt, "Never cut a title at a colon"
+      assert_includes prompt, "http or https URLs"
     end
 
     test "each enrichment prompt tells the agent when the queue is done and what a 409 means" do
-      [Services::Books::QueueTypes::Origin, Services::Books::QueueTypes::Categories].each do |type|
+      [Services::Books::QueueTypes::Origin, Services::Books::QueueTypes::Categories, Services::Books::QueueTypes::FactCheck].each do |type|
         prompt = AgentPrompts.for_enrichment(type)
 
         assert_includes prompt, "`meta.remaining` is 0", type.kind
         assert_includes prompt, "no longer yours", type.kind
         assert_includes prompt, "Set `recognized` to true only when you are sure which book the item is", type.kind
-        assert_includes prompt, "do not raise your confidence to get an answer through", type.kind
+        assert_includes prompt.downcase, "do not raise your confidence to get an answer through", type.kind
         assert_match(/medium/i, prompt, type.kind)
         refute_includes prompt, "anything lower is recorded and held", type.kind
         assert_includes prompt, "The lease lasts 30 minutes", type.kind
@@ -281,7 +282,7 @@ module Services
         assert_includes prompt, "fix the answer and submit again", type.kind
         assert_includes prompt, "If either call answers 404, the item is gone", type.kind
         assert_includes prompt, "give null rather than a guess", type.kind
-        assert_includes prompt, "do not raise your confidence to get an answer through", type.kind
+        assert_includes prompt.downcase, "do not raise your confidence to get an answer through", type.kind
       end
     end
 
