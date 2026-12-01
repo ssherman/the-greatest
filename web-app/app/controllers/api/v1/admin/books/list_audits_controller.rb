@@ -47,14 +47,18 @@ module Api
             audit = find_audit or return
             return forbidden_update(audit.list) unless allowed?(audit.list)
 
-            body = body_for(%w[verdict note sources], required: true) or return
+            body = body_for(%w[verdict note sources rows_match_source], required: true) or return
 
             unless body["verdict"].is_a?(String) && body["note"].is_a?(String) && body["sources"].is_a?(Array)
               return bad_body("verdict and note must be strings and sources an array of URLs")
             end
+            if body.key?("rows_match_source") && ![true, false].include?(body["rows_match_source"])
+              return bad_body("rows_match_source must be true or false")
+            end
 
             result = ::Services::Lists::Audits::Finish.call(audit: audit, user: current_principal.user,
-              verdict: body["verdict"], note: body["note"], sources: body["sources"])
+              verdict: body["verdict"], note: body["note"], sources: body["sources"],
+              rows_match_source: body["rows_match_source"] == true)
             respond(result, "finish")
           end
 

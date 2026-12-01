@@ -162,6 +162,28 @@ module Api
             assert_includes json[:data][:changes].to_json, "number_of_voters"
           end
 
+          test "finish with rows_match_source clears the flag and conforms" do
+            @first.update!(items_need_revision: true)
+            start({list_id: @first.id})
+            audit_id = json[:data][:audit][:id]
+
+            finish(audit_id, {verdict: "verified", note: "Rows match.", sources: ["https://example.com/list"], rows_match_source: true})
+            assert_api_response_conform(status: 200, api: :admin)
+            assert_not @first.reload.items_need_revision
+            assert_equal({from: true, to: false}, json[:data][:changes][:fields][:items_need_revision])
+          end
+
+          test "finish with rows_match_source and an unverifiable verdict is 422" do
+            @first.update!(items_need_revision: true)
+            start({list_id: @first.id})
+            audit_id = json[:data][:audit][:id]
+
+            finish(audit_id, {verdict: "unverifiable", note: "n", sources: [], rows_match_source: true})
+            assert_api_response_conform(status: 422, api: :admin)
+            assert @first.reload.items_need_revision
+            assert ListAudit.find(audit_id).in_progress?
+          end
+
           test "finish with verified and no sources is 422 and leaves the audit open" do
             start({list_id: @first.id})
             audit_id = json[:data][:audit][:id]
@@ -187,7 +209,9 @@ module Api
             audit_id = json[:data][:audit][:id]
 
             [{note: "x", sources: []}, {verdict: 1, note: "x", sources: []}, {verdict: "unverifiable", sources: []},
-              {verdict: "unverifiable", note: "x"}, {verdict: "unverifiable", note: "x", sources: "https://example.com"}].each do |bad|
+              {verdict: "unverifiable", note: "x"}, {verdict: "unverifiable", note: "x", sources: "https://example.com"},
+              {verdict: "unverifiable", note: "x", sources: [], rows_match_source: "yes"},
+              {verdict: "unverifiable", note: "x", sources: [], rows_match_source: nil}].each do |bad|
               finish(audit_id, bad)
               assert_response :bad_request, bad.inspect
             end
