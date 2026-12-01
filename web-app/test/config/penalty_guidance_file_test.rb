@@ -26,4 +26,14 @@ class PenaltyGuidanceFileTest < ActiveSupport::TestCase
     assert_empty [13, 14, 15, 18, 44, 46] - ids
     assert_empty CONSOLIDATED_AWAY & ids
   end
+
+  test "penalty 50 covers a publication-market requirement, and 6 and 15 point to it" do
+    by_id = @entries.index_by { |entry| entry["id"] }
+
+    assert_equal "List: only covers books published in 1 specific country/language market", by_id[50]["name"]
+    assert_includes by_id[15]["guidance"], "penalty 50"
+    assert_includes by_id[6]["guidance"], "penalty 50"
+    refute_includes by_id[15]["guidance"], "is not a limit by place: books from anywhere qualified"
+    refute_includes by_id[6]["guidance"], "is not a language limit and does not take this"
+  end
 end
