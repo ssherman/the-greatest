@@ -448,6 +448,23 @@ module Services
       end
     end
 
+    test "list audit prompt states the ballot rule" do
+      [AgentPrompts.for_list_audit, AgentPrompts.for_list_audit(list: lists(:books_list))].each do |prompt|
+        [
+          "**Lists tallied from ballots.**",
+          "the source publishes the individual ballots",
+          "Check each row against the ballots, not the headline list",
+          "do not delete it because the headline list leaves it out",
+          "Delete a row only when its book is on no ballot",
+          "Never add a book from the ballots, and never change positions or order",
+          "`number_of_voters` is the number of ballots",
+          "The Greatest Books tallied this ranking from the individual ballots the source publishes, so its order is our count, not the source's.",
+          "Differences from the headline list are not a reason to set `items_need_revision`"
+        ].each { |phrase| assert_includes prompt, phrase }
+        assert_operator prompt.scan("except for a list tallied from ballots (see Rows)").size, :>=, 2
+      end
+    end
+
     test "list audit single-list prompt says what to do on a 409" do
       assert_includes AgentPrompts.for_list_audit(list: lists(:books_list)), "409"
     end
