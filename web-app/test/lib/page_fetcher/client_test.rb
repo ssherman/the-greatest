@@ -418,5 +418,68 @@ module PageFetcher
       assert_includes log.string, "CF_Authorization=[FILTERED]; Expires"
       assert_not_includes log.string, "SESSION_JWT"
     end
+
+    def interactive_client
+      PageFetcher::Client.new(config: @config, breaker: @breaker, priority: :interactive)
+    end
+
+    test "an interactive client sends X-Fetch-Priority: interactive" do
+      stub_request(:post, FETCH_URL).to_return(status: 200, body: page_body)
+      stub_request(:post, FILE_FETCH_URL).to_return(status: 200, body: file_body)
+
+      interactive_client.fetch(PAGE_URL)
+      interactive_client.fetch_file(FILE_URL)
+
+      assert_requested :post, FETCH_URL, headers: {"X-Fetch-Priority" => "interactive"}
+      assert_requested :post, FILE_FETCH_URL, headers: {"X-Fetch-Priority" => "interactive"}
+    end
+
+    test "a bulk client sends no priority header" do
+      stub_request(:post, FETCH_URL).to_return(status: 200, body: page_body)
+
+      @client.fetch(PAGE_URL)
+
+      assert_requested(:post, FETCH_URL) { |req| !req.headers.key?("X-Fetch-Priority") }
+    end
+
+    test "an interactive client fetches even when the shared breaker is open" do
+      stub_request(:post, FETCH_URL).to_return(status: 502, body: error_body("browser_error")).times(5)
+        .then.to_return(status: 200, body: page_body)
+      5.times { assert_raises(PageFetcher::Exceptions::ServerError) { @client.fetch(PAGE_URL) } }
+      assert @breaker.open?
+
+      page = interactive_client.fetch(PAGE_URL)
+
+      assert_equal PAGE_URL, page.url
+      assert @breaker.open?
+    end
+
+    test "interactive failures never count against the breaker" do
+      stub_request(:post, FETCH_URL).to_return(status: 502, body: error_body("browser_error"))
+      client = interactive_client
+
+      6.times { assert_raises(PageFetcher::Exceptions::ServerError) { client.fetch(PAGE_URL) } }
+
+      assert_not @breaker.open?
+    end
+
+    test "interactive calls keep the error mapping" do
+      client = interactive_client
+      stub_request(:post, FETCH_URL).to_return(status: 422, body: error_body("bad"))
+      assert_raises(PageFetcher::Exceptions::ClientError) { client.fetch(PAGE_URL) }
+
+      stub_request(:post, FETCH_URL).to_return(status: 502, body: error_body("upstream_unreachable"))
+      assert_raises(PageFetcher::Exceptions::UpstreamError) { client.fetch(PAGE_URL) }
+
+      stub_request(:post, FETCH_URL).to_raise(Faraday::TimeoutError)
+      assert_raises(PageFetcher::Exceptions::TimeoutError) { client.fetch(PAGE_URL) }
+
+      stub_request(:post, FETCH_URL).to_raise(Faraday::ConnectionFailed)
+      assert_raises(PageFetcher::Exceptions::NetworkError) { client.fetch(PAGE_URL) }
+    end
+
+    test "an unknown priority is an ArgumentError" do
+      assert_raises(ArgumentError) { PageFetcher::Client.new(config: @config, priority: :urgent) }
+    end
   end
 end

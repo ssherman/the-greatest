@@ -216,7 +216,7 @@ t_reboot_reason() {
 }
 t_vm_spec_sizes() {
   vm_spec ol && [ "$CORES $MEM $DATADISK" = "12 24576 300" ] || return 1
-  vm_spec fetcher && [ "$CORES $MEM" = "4 4096" ] || return 1
+  vm_spec fetcher && [ "$CORES $MEM" = "4 6144" ] || return 1
   vm_spec worldcat && [ "$VMID $CORES $MEM $OSDISK $DATADISK $STARTUP" = "130 2 4096 32 40 order=3" ] || return 1
   vm_spec wikidata && [ "$VMID $NAME $CORES $MEM $OSDISK $DATADISK $STARTUP" = "150 wikidata 8 12288 32 400 order=5" ]
 }
@@ -344,7 +344,7 @@ check "cluster.fw renders IPv4-only sets with no blank or unrendered line" t_clu
 check "120.fw renders the house's public IPv4 into house_public and drops it" t_fetcher_fw
 check "120.fw refuses an empty or non-IPv4 house address" t_fetcher_fw_refuses_bad_ip
 check "120.fw is committed only as a template" t_fetcher_fw_not_committed_rendered
-check "vm_spec sizes: ol 12 vCPU / 24 GB, fetcher unchanged, worldcat 2 vCPU / 4 GB / 40 GB data" t_vm_spec_sizes
+check "vm_spec sizes: ol 12 vCPU / 24 GB, fetcher 6 GB, worldcat 2 vCPU / 4 GB / 40 GB data" t_vm_spec_sizes
 check "worldcat gets its role, token and check URLs, and no refresh check" t_worldcat_env
 check "worldcat holds nothing of ol's or the fetcher's" t_worldcat_isolation
 check "wikidata gets its role, token, check URLs and refresh check" t_wikidata_env

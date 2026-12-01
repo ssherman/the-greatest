@@ -17,8 +17,15 @@ Design: `docs/superpowers/specs/2026-11-16-page-fetcher-file-fetch-design.md`.
   and closes it. A crash, hang or leak costs that one fetch. The Playwright
   driver, one Xvfb display and the launch options (and so one browser
   fingerprint) are shared for the life of the process.
-- **Two at once, spaced per host.** `FETCHER_MAX_CONCURRENCY` browsers at most;
-  starts to the same host at least `FETCHER_HOST_INTERVAL_MS` apart.
+- **Three at once, one reserved, spaced per host.** `FETCHER_MAX_CONCURRENCY`
+  (3) browsers at most; `FETCHER_INTERACTIVE_RESERVED` (1) of them are held back
+  for interactive fetches, so bulk work runs on at most two and a person
+  waiting on an admin call never queues behind a full set of bulk fetches. An
+  interactive fetch goes ahead of bulk fetches queued for a slot or for the same
+  host (except at most one bulk fetch already starting on that host), but every
+  start to a host, interactive or bulk, is still at least
+  `FETCHER_HOST_INTERVAL_MS` after the previous actual start. Three browsers need about 2.7 GB (see
+  "Memory").
 - **One budget.** `timeout_ms` covers the slot wait, the launch, the page load,
   the selector wait and reading the HTML. The selector wait stops 2 s early so
   the HTML can still be read.
@@ -100,6 +107,11 @@ the container. Development still runs it from `data-sources/`.
 returns `url`, `final_url`, `status` (the site's status), `title`, `html`,
 `selector_found` (null when no selector was asked for), `elapsed_ms` and
 `fetched_at`. A 403 bot wall is a 200 from the service with `status: 403`.
+
+**Priority.** Both endpoints read an optional `X-Fetch-Priority` request header.
+`interactive` uses the reserved slot; any other value, or none, is `bulk`, so a
+typo never errors a fetch. It is a header rather than a body field so the request
+schema is unchanged. The per-fetch JSON log line (`{"event": "fetch", ...}`) carries `"priority"`; file fetches log `"event": "fetch_file"` with the same `priority` key.
 
 **Which wait to use.** Use the default `load`, and add `wait_for_selector` for
 the element you are going to parse. Selectors need no ids: Playwright's
@@ -185,7 +197,8 @@ data, so it never surfaces as a failed `page.evaluate` (which would be a
 
 ## Configuration
 
-`FETCHER_MAX_CONCURRENCY` (2), `FETCHER_HOST_INTERVAL_MS` (2000),
+`FETCHER_MAX_CONCURRENCY` (3), `FETCHER_INTERACTIVE_RESERVED` (1, must be below
+the concurrency cap), `FETCHER_HOST_INTERVAL_MS` (2000),
 `FETCHER_MAX_LAUNCH_FAILURES` (3), `FETCHER_MAX_HTML_BYTES` (5242880),
 `FETCHER_MAX_FILE_BYTES` (10485760, minimum 1, counted on the body bytes before
 base64), `FETCHER_DEFAULT_TIMEOUT_MS` (30000), `FETCHER_MAX_TIMEOUT_MS` (60000),
@@ -200,9 +213,9 @@ service or sent to Rails. It protects the browser only partly. A declared
 `Content-Length` over the cap stops the request before the body is read. A body
 with no `Content-Length`, or one sent with `Content-Encoding: gzip` that expands
 past the cap, is read into the browser in full before `blob.size` is checked.
-The container has a 2 GB memory limit and runs up to two fetches at once, and
+The container has a 4608m memory limit and runs up to three fetches at once, and
 encoding needs about 2.7 times the file's size inside the page, so a very large
-or hostile file could get the container killed, taking the other fetch in flight
+or hostile file could get the container killed, taking the other fetches in flight
 with it (compose restarts it). This is accepted: URLs come from our own jobs
 and name known publisher files, and `timeout_ms` bounds how long a body can
 keep arriving. A streaming read that aborts at the cap would close the gap, but
@@ -210,6 +223,16 @@ it handles `Uint8Array` chunks, the type that fails in Camoufox's isolated
 world, so it is unproven. For scale: a Macmillan sitemap file is 15 KB, a
 HarperCollins product sitemap about 500 KB, an uncompressed 25,000-URL sitemap
 about 5 MB.
+
+## Memory
+
+The container has a 4608m limit (`data-sources/docker-compose.yml`) and VM 120 has 6 GB.
+Measured locally on 2026-11-30 with cgroup v2 `memory.peak`: one browser peaked at
+1042 MB (bookshop.org) and 1005 MB (penguinrandomhouse.com), each including about 197 MB
+idle for the service; three at once peaked at 2667, 2634 and 2211 MB. The largest single
+process was camoufox-bin at about 590 MB. Max plus 25% rounds to 3584m, but production
+browsers use more than local ones (see `docs/features/home-server.md`), so the limit is
+4608m. The earlier 2 GB limit was killed repeatedly when two bulk jobs overlapped.
 
 ## Upgrading the browser
 
@@ -254,9 +277,15 @@ method (below) is the fallback.
 
 `PageFetcher::Client` (`web-app/app/lib/page_fetcher/`) posts to `/fetch` and
 returns a `PageFetcher::Page`; `fetch_file` posts to `/fetch_file` and returns a
-`PageFetcher::FileResponse`. Both share one connection, one breaker and one
+`PageFetcher::FileResponse`. Both share one connection, one breaker (bulk calls only; interactive calls never use it) and one
 error mapping. Configure it with `PAGE_FETCHER_SERVICE_URL` (default
 `http://127.0.0.1:8081`).
+
+`PageFetcher::Client.new(priority: :bulk)` is the default, for Sidekiq jobs: it goes
+through the shared circuit breaker. `priority: :interactive` is for a person waiting on
+one call: it sends `X-Fetch-Priority: interactive`, so the service uses its reserved
+slot, and it bypasses the breaker completely (never checked, never fed a failure, never
+reset). Any other value raises `ArgumentError`.
 
 ```ruby
 page = PageFetcher::Client.new.fetch(
@@ -304,11 +333,11 @@ Every failure is a `PageFetcher::Exceptions::Error`:
 | `HttpError` | any other status (e.g. a 3xx -- Faraday does not follow redirects) | yes |
 | `TimeoutError`, `NetworkError` | the service did not answer | yes |
 | `ParseError` | a 200 that is not a fetch (or fetch_file) response | yes |
-| `CircuitOpenError` | five counted failures in a row; 60 s cooldown | — |
+| `CircuitOpenError` | bulk calls only (interactive calls never use the breaker): five counted failures in a row; 60 s cooldown | — |
 
 ### Agent access
 
-The admin MCP tool `fetch_page` (`POST /api/v1/admin/fetch_page`, scope `books:admin:read`; `Api::V1::Admin::Books::FetchPagesController`) lets an admin agent read a page that will not load for it. It is general purpose: one URL per call, no search. It calls `PageFetcher::Client#fetch` with a 45 s budget (plus the client's 10 s read padding), so a call can hold a web request for up to about a minute. It shares the fetcher's concurrency, per-host spacing and circuit breaker with the Goodreads enrichment: slow or failing agent fetches count toward the shared breaker, which can pause the Goodreads enrichment for its 60 s cooldown. `Services::PageContent` formats the result in one linear pass of its own (not `Services::Html::SimplifierService`, which drops forms, figures, cite and pre with their contents): `simplified` (default; scripts, styles, media and form controls removed, containers unwrapped, every attribute dropped except `href` and cell spans, empty elements pruned), `text` (block elements on their own lines, table cells separated by ` | `), or `html`. Every format reads at most the first 2,000,000 characters of the page and reports `truncated: true` when it cut it, so `length` is the length of what was processed. `simplified` keeps an image's `alt` text in place, lists a `select` menu's options as a list, keeps whitespace inside `pre`, and keeps an `href` only when it is relative or http, https or mailto. Caps are 100,000 characters for simplified and text and 200,000 for html; the response carries `truncated` and the uncapped `length`. The Wayback Machine's injected toolbar is removed from every format. A URL that is not absolute http(s) (parsed leniently, so accented paths and spaces pass) or an unknown format is a 422 before any fetch, as is a fetcher `ClientError`. A `UpstreamError`, or a `ServerError` coded `browser_error` or `navigation_timeout`, is a 502 `bad_gateway` with the fetcher's code in `detail`. Any other fetcher error (open breaker, our timeout, network, parse, `browser_unavailable`) is a 503 `service_unavailable`. Every call logs one line with the host, format and outcome (`rejected` for a request refused before the fetch), never the full URL. The tool is annotated read-only and open-world through the `read_only` and `open_world` keys of its `x-mcp` block.
+The admin MCP tool `fetch_page` (`POST /api/v1/admin/fetch_page`, scope `books:admin:read`; `Api::V1::Admin::Books::FetchPagesController`) lets an admin agent read a page that will not load for it. It is general purpose: one URL per call, no search. It calls `PageFetcher::Client#fetch` with a 45 s budget (plus the client's 10 s read padding), so a call can hold a web request for up to about a minute. It uses `PageFetcher::Client.new(priority: :interactive)`: the fetcher's reserved browser slot, ahead of queued bulk fetches, and never refused by the circuit breaker, so slow or failing agent fetches cannot pause the Goodreads enrichment and a busy bulk run cannot lock the agent out. `Services::PageContent` formats the result in one linear pass of its own (not `Services::Html::SimplifierService`, which drops forms, figures, cite and pre with their contents): `simplified` (default; scripts, styles, media and form controls removed, containers unwrapped, every attribute dropped except `href` and cell spans, empty elements pruned), `text` (block elements on their own lines, table cells separated by ` | `), or `html`. Every format reads at most the first 2,000,000 characters of the page and reports `truncated: true` when it cut it, so `length` is the length of what was processed. `simplified` keeps an image's `alt` text in place, lists a `select` menu's options as a list, keeps whitespace inside `pre`, and keeps an `href` only when it is relative or http, https or mailto. Caps are 100,000 characters for simplified and text and 200,000 for html; the response carries `truncated` and the uncapped `length`. The Wayback Machine's injected toolbar is removed from every format. A URL that is not absolute http(s) (parsed leniently, so accented paths and spaces pass) or an unknown format is a 422 before any fetch, as is a fetcher `ClientError`. A `UpstreamError`, or a `ServerError` coded `browser_error` or `navigation_timeout`, is a 502 `bad_gateway` with the fetcher's code in `detail`. Any other fetcher error (our timeout, network, parse, `browser_unavailable`) is a 503 `service_unavailable`. Every call logs one line with the host, format and outcome (`rejected` for a request refused before the fetch), never the full URL. The tool is annotated read-only and open-world through the `read_only` and `open_world` keys of its `x-mcp` block.
 
 The read timeout is `timeout_ms / 1000 + 10`, so the service always answers
 first. The breaker is `Books::OpenLibrary::CircuitBreaker` under the key

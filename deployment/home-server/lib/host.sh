@@ -5,12 +5,15 @@
 
 # converge_host_zfs: cap ZFS's cache (the ARC) on a host that runs ZFS, so it
 # cannot crowd out the VMs (spec §12). A host without ZFS is left alone.
+# The default is 6 GiB, lowered from 8 GiB on 2026-11-30 to make room for VM 120
+# going from 4 to 6 GB: the host has 62 GB, running VMs take 54 GB (balloon off),
+# and 54 GB + 6 GiB ARC = 60 of 62 GB in the worst case.
 converge_host_zfs() {
   local rc=0
   on_host "[ -d /sys/module/zfs ]" || rc=$?
   [ "$rc" != 255 ] || die "lost the host while checking for ZFS"
   [ "$rc" = 0 ] || return 0
-  local arc="${ARC_MAX_BYTES:-8589934592}" tmp file_changed=0
+  local arc="${ARC_MAX_BYTES:-6442450944}" tmp file_changed=0
   [[ "$arc" =~ ^[0-9]+$ ]] || die "ARC_MAX_BYTES must be a number of bytes, got '$arc'"
   new_tmpdir tmp
   printf 'options zfs zfs_arc_max=%s\n' "$arc" >"$tmp/zfs.conf"
