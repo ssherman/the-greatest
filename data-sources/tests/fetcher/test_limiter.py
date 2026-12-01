@@ -281,7 +281,9 @@ async def test_an_event_loop_stall_does_not_bunch_starts_to_one_host():
         await asyncio.sleep(0.05)  # every fetch is now waiting out its spacing
         time.sleep(0.5)  # blocks the event loop past all of those waits
 
-    await asyncio.gather(fetch("interactive"), fetch("interactive"), fetch("bulk"), stall())
+    await asyncio.gather(
+        fetch("interactive"), fetch("interactive"), fetch("interactive"), fetch("bulk"), stall()
+    )
     starts.sort()
     gaps = [later - earlier for earlier, later in zip(starts, starts[1:], strict=False)]
     assert all(gap >= 0.19 for gap in gaps), gaps
@@ -318,6 +320,31 @@ async def test_a_timed_out_interactive_waiter_stops_blocking_bulk():
     await asyncio.wait_for(bulk_b.entered.wait(), 1)  # no phantom interactive waiter
     await bulk_b.finish()
     await interactive_1.finish()
+
+
+async def test_a_timed_out_or_cancelled_spacing_wait_leaves_the_host_startable():
+    limiter = Limiter(max_concurrency=3, host_interval_s=0.3, interactive_reserved=1)
+    async with limiter.slot("a.example", Budget(5), "interactive"):
+        pass
+    # holds a.example's start lock while it waits out the interval, then is cancelled
+    sleeper = Holder(limiter, "a.example", "interactive")
+    await settle()
+    # queued behind the sleeper on the start lock, its budget runs out
+    with pytest.raises(StageTimeout) as caught:
+        async with limiter.slot("a.example", Budget(0.1), "interactive"):
+            pass
+    assert caught.value.stage == "waiting for host spacing"
+    sleeper.task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await sleeper.task
+    assert not sleeper.entered.is_set()
+
+    # neither left the start lock or a slot behind: three fetches to a.example all get in
+    holders = [Holder(limiter, "a.example", p) for p in ("interactive", "bulk", "bulk")]
+    for holder in holders:
+        await asyncio.wait_for(holder.entered.wait(), 2)
+    for holder in holders:
+        await holder.finish()
 
 
 async def test_an_interactive_spacing_wait_longer_than_the_budget_times_out_and_frees_its_slot():

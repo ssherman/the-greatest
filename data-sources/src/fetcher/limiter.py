@@ -12,8 +12,10 @@ skips the host lock, so it never queues behind bulk fetches that are waiting
 for a slot. It still keeps the per-host interval: once its slot is held, every
 fetch (interactive or bulk) takes the host's start lock, waits until an interval
 has passed since the last actual start, and records its own start. That wait
-happens while holding the slot (bounded by the interval, and a wait longer than
-the budget times out at once instead of sleeping).
+happens while holding the slot. It is bounded by a few intervals: at most one
+per fetch ahead of it on the host's start lock, and only fetches that already
+hold a slot queue there. A spacing gap longer than the budget times out at once;
+a wait queued on the start lock times out when the budget runs out.
 """
 
 from __future__ import annotations

@@ -22,8 +22,9 @@ Design: `docs/superpowers/specs/2026-11-16-page-fetcher-file-fetch-design.md`.
   for interactive fetches, so bulk work runs on at most two and a person
   waiting on an admin call never queues behind a full set of bulk fetches. An
   interactive fetch goes ahead of bulk fetches queued for a slot or for the same
-  host, but every start to a host, interactive or bulk, is still at least
-  `FETCHER_HOST_INTERVAL_MS` after the previous one. Three browsers need about 2.7 GB (see
+  host (except at most one bulk fetch already starting on that host), but every
+  start to a host, interactive or bulk, is still at least
+  `FETCHER_HOST_INTERVAL_MS` after the previous actual start. Three browsers need about 2.7 GB (see
   "Memory").
 - **One budget.** `timeout_ms` covers the slot wait, the launch, the page load,
   the selector wait and reading the HTML. The selector wait stops 2 s early so
