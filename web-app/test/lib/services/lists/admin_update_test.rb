@@ -40,7 +40,7 @@ module Services
         result = call({"items_need_revision" => false, "number_of_voters" => 5})
 
         assert_not result.success?
-        assert_includes result.errors.join, "only an admin clears this flag in the admin UI"
+        assert_includes result.errors.join, "finish the audit with rows_match_source: true"
         assert @list.reload.items_need_revision
         assert_not_equal 5, @list.number_of_voters
       end
