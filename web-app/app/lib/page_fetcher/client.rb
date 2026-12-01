@@ -9,16 +9,28 @@ module PageFetcher
   # Two endpoints (/fetch for rendered pages, /fetch_file for raw bytes), so
   # one class holds the HTTP, the breaker and the error mapping they share.
   # Nothing here knows a browser exists.
+  #
+  # priority: :bulk (the default) is for Sidekiq jobs and goes through the
+  # shared circuit breaker. :interactive is for a person waiting on one call
+  # (the admin fetch_page endpoint): it sends X-Fetch-Priority so the service
+  # gives it a reserved browser slot, and it bypasses the breaker entirely --
+  # never checked, never fed a failure, never reset. The breaker exists to stop
+  # a fleet of jobs hammering a dead service; one admin call at a time does not
+  # need it, and a dead service answers an admin call quickly anyway.
   class Client
     # Service error codes that describe the site, not the service (spec §2).
     UPSTREAM_ERROR_CODES = %w[upstream_unreachable html_too_large file_too_large].freeze
     # The service answers within the fetch budget plus its 5 s browser-close
     # limit; the rest is margin, so Rails never abandons a fetch in progress.
     READ_TIMEOUT_PADDING = 10
+    PRIORITIES = %i[bulk interactive].freeze
 
-    attr_reader :config, :breaker, :connection
+    attr_reader :config, :breaker, :connection, :priority
 
-    def initialize(config: nil, breaker: nil)
+    def initialize(config: nil, breaker: nil, priority: :bulk)
+      raise ArgumentError, "priority must be one of #{PRIORITIES.inspect}, got #{priority.inspect}" unless PRIORITIES.include?(priority)
+
+      @priority = priority
       @config = config || Configuration.new
       # Books::OpenLibrary::CircuitBreaker is generic (Redis-backed, keyed);
       # moving it to a shared namespace is a spec §12 carry-forward.
@@ -55,6 +67,7 @@ module PageFetcher
         conn.options.open_timeout = config.open_timeout
         conn.headers["User-Agent"] = config.user_agent
         conn.headers["Accept"] = "application/json"
+        conn.headers["X-Fetch-Priority"] = "interactive" if priority == :interactive
         config.access.headers.each { |name, value| conn.headers[name] = value }
         # bodies: false -- a response body is a whole page of HTML (spec §6).
         if config.logger
@@ -70,12 +83,12 @@ module PageFetcher
       end
     end
 
-    # Posts to the path inside the breaker; the block parses a 200 body.
+    # Posts to the path, inside the breaker for bulk calls; the block parses a 200 body.
     def perform(path, body, timeout_ms, &parse)
       read_timeout = timeout_ms / 1000.0 + READ_TIMEOUT_PADDING
 
       outcome = nil
-      breaker.call { outcome = classify(post(path, body, read_timeout), &parse) }
+      guarded { outcome = classify(post(path, body, read_timeout), &parse) }
       raise outcome[:error] if outcome[:error]
 
       outcome[:result]
@@ -87,6 +100,11 @@ module PageFetcher
       raise Exceptions::NetworkError.new("Connection failed: #{e.message}", e)
     rescue Faraday::Error => e
       raise Exceptions::NetworkError.new("Network error: #{e.message}", e)
+    end
+
+    # Bulk calls run inside the breaker; interactive calls run bare.
+    def guarded(&block)
+      (priority == :interactive) ? yield : breaker.call(&block)
     end
 
     def post(path, body, read_timeout)
