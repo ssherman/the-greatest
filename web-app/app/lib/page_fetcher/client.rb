@@ -115,7 +115,8 @@ module PageFetcher
       end
     end
 
-    # Runs inside breaker.call. Raises what means "the service is unhealthy"
+    # Bulk calls run this inside breaker.call; interactive calls run it directly, with no breaker
+    # to feed. Raises what means "the service is unhealthy"
     # (a 5xx other than an upstream code, an unparseable body); returns
     # everything else, so a caller bug (4xx) or a dead site (UpstreamError)
     # finishes the block normally and never trips the breaker.

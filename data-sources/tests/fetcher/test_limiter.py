@@ -218,7 +218,8 @@ async def test_a_freed_slot_goes_to_a_waiting_interactive_before_a_waiting_bulk(
     await bulk_a.finish()
     await asyncio.wait_for(interactive_2.entered.wait(), 1)
     await settle()
-    assert not bulk_b.entered.is_set()  # under the bulk cap, held back only by the ordering rule
+    # held back by the global cap (the ordering is proven at A's release)
+    assert not bulk_b.entered.is_set()
 
     await bulk_c.finish()
     await asyncio.wait_for(bulk_b.entered.wait(), 1)
@@ -248,7 +249,9 @@ async def test_an_interactive_fetch_does_not_queue_behind_bulk_waiting_on_its_ho
     await asyncio.wait_for(waiting_bulk.entered.wait(), 2)
     # the interactive start slipped in after the bulk fetch's spacing check: its claim pushes
     # the bulk start back a full interval
-    assert waiting_bulk.started_at - interactive.started_at >= interval - 0.01
+    # measured from the first start (which never sleeps), not from the interactive start, whose
+    # sleep may have ended late
+    assert waiting_bulk.started_at - first_start >= 2 * interval - 0.01
     await waiting_bulk.finish()
 
 
@@ -261,9 +264,10 @@ async def test_interactive_starts_to_one_host_are_spaced():
             starts.append(time.monotonic())
 
     await asyncio.gather(fetch(), fetch(), fetch())
-    gaps = [later - earlier for earlier, later in zip(starts, starts[1:], strict=False)]
-    assert len(gaps) == 2
-    assert all(gap >= 0.19 for gap in gaps), gaps
+    assert len(starts) == 3
+    # measured from the first start, which never sleeps; consecutive gaps shrink when an earlier
+    # sleeper wakes late
+    assert all(s - starts[0] >= i * 0.2 - 0.01 for i, s in enumerate(starts)), starts
 
 
 async def test_a_bulk_start_after_an_interactive_one_is_spaced():

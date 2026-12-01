@@ -43,6 +43,8 @@ class Limiter:
         self._clock = clock
         self._host_locks: dict[str, asyncio.Lock] = {}
         self._last_start: dict[str, float] = {}
+        # unlike asyncio.Semaphore, a newcomer can take a freed slot ahead of a woken waiter; the
+        # window is tiny and bounded by the budget
         self._cond = asyncio.Condition()
         self._held = 0
         self._held_bulk = 0
@@ -135,6 +137,7 @@ class Limiter:
         start_at = max(now, self._last_start.get(host, -math.inf) + self._interval)
         if start_at - now >= budget.remaining() and start_at > now:
             raise StageTimeout("waiting for host spacing")
+        # a cancelled sleep leaves this future start in place: errs toward politeness (intended)
         self._last_start[host] = start_at
         if start_at > now:
             await asyncio.sleep(start_at - now)

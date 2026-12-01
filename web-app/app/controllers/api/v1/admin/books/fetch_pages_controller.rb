@@ -14,8 +14,9 @@ module Api
         # Fetcher failures: the fetcher refusing the address is a 422; the fetcher answering but not
         # getting the page is a 502; the fetcher being unreachable or unhealthy is a 503. None of them is
         # a 500. The call is interactive: it gets the fetcher's reserved browser slot and bypasses the
-        # circuit breaker the bulk jobs share, so an open breaker never produces a 503 here. One log line per call, requests rejected before the fetch included, names the host and
-        # never the full URL. A call can take up to about a minute (the client's budget plus its read padding).
+        # circuit breaker the bulk jobs share, so an open breaker never produces a 503 here. One log
+        # line per call, requests rejected before the fetch included, names the host and never the
+        # full URL. A call can take up to about a minute (the client's budget plus its read padding).
         class FetchPagesController < BaseController
           include ::Api::JsonBody
 
