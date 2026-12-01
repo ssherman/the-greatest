@@ -9,15 +9,16 @@ module Services
     # imported content (raw_content, simplified_content, items_json, wizard_state).
     #
     # attrs is partial: keys not in it are left alone. A nil value clears the
-    # field; items_need_revision may be set true but never cleared here (an
-    # admin clears it in the admin UI, which does not go through this service);
+    # field; items_need_revision may be set true but never cleared here (a
+    # verified finish_list_audit with rows_match_source clears it, and so does an
+    # admin in the admin UI, which does not go through this service);
     # estimated_quality is NOT NULL, so clearing it stores its column
     # default of 0. Model validation messages are the errors, and nothing is
     # written when the save fails.
     class AdminUpdate
       Result = Struct.new(:success?, :data, :errors, keyword_init: true)
 
-      CLEAR_REFUSAL = "items_need_revision cannot be set back to false here: only an admin clears this flag in the admin UI."
+      CLEAR_REFUSAL = "items_need_revision cannot be set back to false here: finish the audit with rows_match_source: true once every row matches the source, or an admin clears it in the admin UI."
 
       FIELDS = %w[
         name description voter_details items_need_revision source source_country_origin url year_published number_of_voters

@@ -394,7 +394,7 @@ module Services
         "`percentage_western` is computed from the list's books", "`data: null`",
         "change a field only when a source directly contradicts its current value", "Uncertainty is never a reason to change a field",
         "Field values follow what the list's own source states", "Do not reason about which snapshot or edition our copy of the list came from",
-        "set `items_need_revision` to true", "never set `items_need_revision` back to false", "Change a row only where the source contradicts it", "Never add a row the source does not name", "Positions are never renumbered",
+        "set `items_need_revision` to true", "finish with `rows_match_source: true`", "Never pass `rows_match_source` while anything is left unfixed", "Change a row only where the source contradicts it", "Never add a row the source does not name", "Positions are never renumbered",
         "Add a penalty only when its `guidance` clearly applies", "quote in the note the source sentence that shows it and the guidance sentence it meets",
         "If you cannot give what this rule asks for, leave the penalty or field as it is",
         "record every voter in `voter_details`", "not a sample",
@@ -417,6 +417,12 @@ module Services
         "says the kept count was worked out, guessed or only a minimum", "how a recorded count was worked out",
         "or for a kept count our own record says was an estimate", "Write names in Latin script"
       ].each { |text| assert_includes prompt, text }
+    end
+
+    test "list audit prompt no longer says the revision flag is never cleared" do
+      prompt = AgentPrompts.for_list_audit
+      refute_includes prompt, "It is never set back to false"
+      refute_includes prompt, "never set `items_need_revision` back to false"
     end
 
     test "list audit prompt states the series rule" do

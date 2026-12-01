@@ -10,16 +10,20 @@ module Services
         OWN_SITE_ROOTS = %w[thegreatestbooks.org thegreatestmusic.org thegreatest.games].freeze
         ARCHIVE_HOSTS = %w[web.archive.org archive.org archive.ph archive.today].freeze
 
-        def self.call(audit:, user:, verdict:, note:, sources:)
-          new(audit: audit, user: user, verdict: verdict, note: note, sources: sources).call
+        # rows_match_source: true clears the list's items_need_revision flag. It is the
+        # only way an agent clears it (AdminUpdate refuses false), so it is tied to a
+        # verified finish with no book request still in flight for the list.
+        def self.call(audit:, user:, verdict:, note:, sources:, rows_match_source: false)
+          new(audit: audit, user: user, verdict: verdict, note: note, sources: sources, rows_match_source: rows_match_source).call
         end
 
-        def initialize(audit:, user:, verdict:, note:, sources:)
+        def initialize(audit:, user:, verdict:, note:, sources:, rows_match_source: false)
           @audit = audit
           @user = user
           @verdict = verdict.to_s
           @note = note
           @sources = sources
+          @rows_match_source = rows_match_source == true
         end
 
         def call
@@ -31,10 +35,19 @@ module Services
             problems = validation_errors
             next failure(problems) if problems.any?
 
+            pending = pending_submissions
+            if @rows_match_source
+              next failure(["rows_match_source needs a verified verdict"]) unless @verdict == "verified"
+              if pending.any?
+                next failure(["rows_match_source cannot be used while book requests for this list are pending: #{pending.join(", ")}"])
+              end
+              @audit.list.update!(items_need_revision: false) if @audit.list.items_need_revision
+            end
+
             after = Snapshot.call(@audit.list)
             @audit.update!(
               verdict: @verdict, note: @note, sources: @sources, after: after,
-              field_changes: Diff.call(before: @audit.before, after: after).merge("pending_submissions" => pending_submissions),
+              field_changes: Diff.call(before: @audit.before, after: after).merge("pending_submissions" => pending),
               status: :finished, finished_at: Time.current, lease_expires_at: nil
             )
             Result.new(success?: true, data: {audit: @audit}, errors: [])
