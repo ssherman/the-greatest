@@ -65,6 +65,34 @@ module Services
           assert_nil book.reload.subtitle
           assert_equal "Rom und Karthago. Der Kampf ums Mittelmeer.", book.title
         end
+
+        test "a subtitle edited after the batch load is not cleared from the stale decision" do
+          book = make("Whatever It Takes: Geoffrey Canada's Quest", "Geoffrey Canada's Quest")
+          stale = ::Books::Book.find(book.id)
+          book.update!(subtitle: "A Different Subtitle")
+
+          relation = mock("relation")
+          relation.stubs(:find_each).yields(stale)
+          ::Books::Book.stubs(:where).with(ClearDuplicateSubtitles::CANDIDATES).returns(relation)
+          result = ClearDuplicateSubtitles.call(dry_run: false)
+
+          assert_equal 0, result.data[:changed]
+          assert_equal "A Different Subtitle", book.reload.subtitle
+        end
+
+        test "a subtitle protected after the batch load is not cleared from the stale decision" do
+          book = make("Whatever It Takes: Geoffrey Canada's Quest", "Geoffrey Canada's Quest")
+          stale = ::Books::Book.find(book.id)
+          book.human_set_fields.create!(field_name: "subtitle", set_via: :admin_ui)
+          relation = mock("relation")
+          relation.stubs(:find_each).yields(stale)
+          ::Books::Book.stubs(:where).with(ClearDuplicateSubtitles::CANDIDATES).returns(relation)
+
+          result = ClearDuplicateSubtitles.call(dry_run: false)
+
+          assert_equal [0, 1], [result.data[:changed], result.data[:skipped_protected]]
+          assert_equal "Geoffrey Canada's Quest", book.reload.subtitle
+        end
       end
     end
   end

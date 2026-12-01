@@ -24,18 +24,42 @@ module Services
           changes = []
           skipped = 0
           ::Books::Book.where(CANDIDATES).find_each do |book|
-            next unless Compare.subtitle_in_title?(book.title, book.subtitle)
+            next unless duplicated?(book)
 
-            if FactCheck::Protection.for(book).include?("subtitle")
+            if protected?(book)
               skipped += 1
               next
             end
 
-            changes << {id: book.id, title: book.title, subtitle: book.subtitle}
-            book.update!(subtitle: nil) unless @dry_run
+            if @dry_run
+              changes << entry(book)
+              next
+            end
+
+            # The batch may be seconds old in the job: decide again on the locked, reloaded row.
+            ::Books::Book.transaction do
+              book.lock!
+              next unless duplicated?(book)
+
+              if protected?(book)
+                skipped += 1
+                next
+              end
+
+              changes << entry(book)
+              book.update!(subtitle: nil)
+            end
           end
           Result.new(success?: true, data: {changes: changes, changed: changes.size, skipped_protected: skipped}, errors: [])
         end
+
+        private
+
+        def duplicated?(book) = book.subtitle.present? && Compare.subtitle_in_title?(book.title, book.subtitle)
+
+        def protected?(book) = FactCheck::Protection.for(book).include?("subtitle")
+
+        def entry(book) = {id: book.id, title: book.title, subtitle: book.subtitle}
       end
     end
   end
