@@ -1,0 +1,23 @@
+<section class="card bg-base-200" data-testid="rankings-pitch">
+  <div class="card-body items-center text-center gap-4">
+    <%= content_tag local_assigns.fetch(:heading, "h2"), "Build your own book ranking", class: "text-2xl font-bold" %>
+    <p class="text-base-content/80">Don't agree with our list? Make your own.</p>
+    <div class="text-left">
+      <h3 class="font-semibold mb-2">What you can change</h3>
+      <ul class="list-disc pl-5 space-y-2">
+        <li>Which lists count: critics only, no bestseller lists, just one country.</li>
+        <li>Penalties: switch each on or off and set its strength.</li>
+        <li>The math: how much a list's age and size matter.</li>
+        <li>Share it by link, or keep it private.</li>
+        <li>Tune it with an AI assistant, through the API and MCP.</li>
+      </ul>
+    </div>
+    <% if signed_in? %>
+      <p>Membership includes this, plus every other member perk.</p>
+      <%= link_to "Become a member", membership_path, class: "btn btn-primary btn-lg" %>
+    <% else %>
+      <p>Sign in to get started.</p>
+      <button type="button" class="btn btn-primary btn-lg" onclick="login_modal.showModal()" data-testid="rankings-pitch-sign-in">Sign in or create an account</button>
+    <% end %>
+  </div>
+</section>

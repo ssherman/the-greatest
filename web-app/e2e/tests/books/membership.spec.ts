@@ -17,6 +17,7 @@ test.describe('Books membership page', () => {
     await page.goto('/membership');
 
     await expect(page.getByText(/In 2009/)).toBeVisible();
+    await expect(page.getByTestId('membership-custom-rankings')).toHaveAttribute('href', /\/my\/rankings$/);
   });
 
   test('a signed-out visitor gets the sign-in modal instead of checkout', async ({ page }) => {

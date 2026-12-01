@@ -9,18 +9,21 @@
 # admin one, so every authorize call must pass
 # policy_class: RankingConfigurationPolicy explicitly.
 #
-# create? is where a membership gate goes later.
+# Membership rule: creating and tuning (edit, update, refresh, manage_lists)
+# need a granting membership; viewing, un-sharing (update_details), state and
+# deleting stay with the owner even after a membership lapses.
 class RankingConfigurationPolicy < ApplicationPolicy
   def index? = user.present?
-  def create? = user.present?
+  def create? = user.present? && member?
   def new? = create?
   def show? = owner?
-  def update? = owner?
+  def update? = owner? && member?
   def edit? = update?
+  def update_details? = owner?
   def destroy? = owner?
-  def refresh? = owner?
+  def refresh? = update?
   def state? = owner?
-  def manage_lists? = owner?
+  def manage_lists? = update?
 
   class Scope < ApplicationPolicy::Scope
     def resolve
@@ -31,6 +34,12 @@ class RankingConfigurationPolicy < ApplicationPolicy
   end
 
   private
+
+  def member?
+    return @member if defined?(@member)
+
+    @member = user.present? && user.member?
+  end
 
   def owner? = user.present? && record.respond_to?(:user_id) && record.user_id == user.id
 end

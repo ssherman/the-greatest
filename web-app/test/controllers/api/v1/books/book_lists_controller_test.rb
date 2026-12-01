@@ -55,7 +55,7 @@ module Api
 
           row = json[:data].first
           assert_equal %i[position list], row.keys
-          assert_equal %i[id name source year_published yearly_award number_of_voters item_count weight activated_at url api_url items_api_url], row[:list].keys
+          assert_equal %i[id name source year_published yearly_award number_of_voters item_count weight activated_at url api_url items_api_url penalty_tags], row[:list].keys
           assert_equal [1, 1, 1, 1], json[:data].map { |r| r[:list][:item_count] }
           assert_equal "https://dev-new.thegreatestbooks.org/api/v1/lists/#{@weighted_high.id}/items", row[:list][:items_api_url]
         end
@@ -227,7 +227,7 @@ module Api
 
           archived = ranking_configurations(:books_inherited)
           archived.update!(archived: true)
-          [archived.id, ranking_configurations(:books_user).id, ranking_configurations(:books_authors_global).id, 999_999_999].each do |id|
+          [archived.id, ranking_configurations(:music_albums_user_shared).id, ranking_configurations(:books_authors_global).id, 999_999_999].each do |id|
             get "/api/v1/ranking_configurations/#{id}/books/no-such-book/lists?page=0", headers: bearer(ApiTokenSecrets::MEMBER)
             assert_api_response_conform(status: 404)
             assert_equal "No ranking configuration at that address", json[:detail], id

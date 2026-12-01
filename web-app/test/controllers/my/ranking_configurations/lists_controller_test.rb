@@ -207,4 +207,26 @@ class My::RankingConfigurations::ListsControllerTest < ActionDispatch::Integrati
 
     assert_equal [@mine.id], @config.ranked_lists.pluck(:list_id)
   end
+
+  test "a lapsed owner is turned away from every lists action and nothing changes" do
+    @owner.memberships.update_all(status: Membership.statuses[:canceled], current_period_end: 1.day.ago)
+    sign_in_as @owner.reload, stub_auth: true
+    expected = [my_ranking_configuration_path(@config)]
+
+    assert_no_difference "RankedList.count" do
+      [
+        -> { get my_ranking_configuration_lists_path(@config) },
+        -> { get search_my_ranking_configuration_lists_path(@config), params: {q: "Unattached"} },
+        -> { post my_ranking_configuration_lists_path(@config), params: {list_ids: [@other.id]} },
+        -> { post add_missing_my_ranking_configuration_lists_path(@config) },
+        -> { delete my_ranking_configuration_list_path(@config, @mine) }
+      ].each do |request|
+        request.call
+        assert_response :see_other
+        assert_redirected_to expected.first
+        assert_equal My::RankingConfigurationsController::MEMBERS_ONLY_ALERT, flash[:alert]
+      end
+    end
+    assert_equal [@mine.id], @config.ranked_lists.pluck(:list_id)
+  end
 end

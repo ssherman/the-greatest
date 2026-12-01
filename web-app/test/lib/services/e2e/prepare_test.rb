@@ -164,6 +164,23 @@ module Services
         assert manifest["generated_at"].present?
       end
 
+      test "seeds one shared read-only ranking for the user, resets it on a rerun, and queues no job" do
+        first = nil
+        Sidekiq::Testing.fake! do
+          first = prepare
+          assert first.success?, first.errors.inspect
+          ::Books::RankingConfiguration.find(first.data[:read_only_ranking_id]).update!(user_shared: false, description: "edited")
+
+          assert prepare.success?
+          assert_empty Sidekiq::Worker.jobs.map { |job| job["class"] }.grep(/Ranking/)
+        end
+
+        rankings = @user.ranking_configurations.where(name: Prepare::READ_ONLY_RANKING_NAME)
+        assert_equal [first.data[:read_only_ranking_id]], rankings.pluck(:id)
+        assert_equal [true, nil, false], [rankings.first.user_shared, rankings.first.description, rankings.first.global]
+        assert_equal first.data[:read_only_ranking_id], JSON.parse(File.read(@manifest_path))["read_only_ranking_id"]
+      end
+
       test "clears the rate limiter" do
         @store.write("contact:127.0.0.1", 5)
         prepare

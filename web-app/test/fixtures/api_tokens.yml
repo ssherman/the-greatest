@@ -92,3 +92,10 @@ regular_user_library_read_token:
   token_digest: <%= Digest::SHA256.hexdigest(ApiTokenSecrets::LIBRARY_READ) %>
   token_prefix: <%= ApiTokenSecrets::LIBRARY_READ[0, 12] %>
   scopes: ["books:read", "books:library:read"]
+
+regular_user_rankings_token:
+  user: regular_user
+  name: rankings
+  token_digest: <%= Digest::SHA256.hexdigest(ApiTokenSecrets::RANKINGS) %>
+  token_prefix: <%= ApiTokenSecrets::RANKINGS[0, 12] %>
+  scopes: ["books:read", "books:rankings:write"]

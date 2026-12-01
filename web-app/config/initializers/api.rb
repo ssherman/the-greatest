@@ -69,4 +69,7 @@ Rails.application.configure do
 
   # Most custom lists a member may own before the API refuses to create another.
   config.x.api.max_custom_lists = 500
+
+  # Most list ids one ranking request may carry (exclude_list_ids, list_ids).
+  config.x.api.ranking_lists_batch_max = 1000
 end
