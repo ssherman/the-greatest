@@ -3,7 +3,7 @@
 module Services
   module Books
     module Titles
-      # A one-off repair: about 2,390 books carry a subtitle their title already
+      # A one-off repair: about 2,570 books (in development on 2026-12-01) carry a subtitle their title already
       # ends with ("Whatever It Takes: Geoffrey Canada's Quest" / "Geoffrey
       # Canada's Quest"). The title keeps the words, so the subtitle is cleared.
       # A subtitle a person set or cleared, or a reader correction applied, is
