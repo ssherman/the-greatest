@@ -385,6 +385,7 @@ module Services
         "the number of names is a confirmed count for `number_of_voters`",
         "Geographic scope is the `location_specific` flag", "Add penalty 46 only when the place is smaller than a country", "Never use the flag for a limit that is not a place",
         "A requirement that a book was published, or had an edition, in one country or language market is penalty 50, not the flag",
+        "It never clears a flag that a limit by place already sets",
         "Do not change `status`",
         "`verdict` is `verified`", "`unverifiable`", "`note` is required and must not be blank",
         "`sources` is an array of http(s) URLs", "`verified` needs at least one",

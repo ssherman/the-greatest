@@ -36,4 +36,12 @@ class PenaltyGuidanceFileTest < ActiveSupport::TestCase
     refute_includes by_id[15]["guidance"], "is not a limit by place: books from anywhere qualified"
     refute_includes by_id[6]["guidance"], "is not a language limit and does not take this"
   end
+
+  test "penalty 50 stays off a translated-books list, a same-origin market and a first-publication rule" do
+    guidance = @entries.find { |entry| entry["id"] == 50 }["guidance"]
+
+    assert_includes guidance, "takes 43 only"
+    assert_includes guidance, "only when the market differs from the origin"
+    assert_includes guidance, "\"First published in\""
+  end
 end
