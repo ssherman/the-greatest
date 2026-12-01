@@ -83,13 +83,13 @@ Spec: `docs/superpowers/specs/2026-11-15-discover-books-design.md`. `GET /api/v1
 
 Failures follow RFC 6750: 401 `WWW-Authenticate: Bearer` / `Bearer error="invalid_token"`; 403 `membership_required` (no challenge); 403 `Bearer error="insufficient_scope", scope="…"`.
 
-Members mint tokens at `/developers/tokens`: a name (≤60 chars), any scope they are eligible for (the three reads and the two library scopes; admin scopes only for admins), and an expiry of never, 30, 90 or 365 days. Ten per account.
+Members mint tokens at `/developers/tokens`: a name (≤60 chars), any scope they are eligible for (the three reads, the two library scopes and `books:rankings:write`; admin scopes only for admins), and an expiry of never, 30, 90 or 365 days. Ten per account.
 
 A second kind of bearer token comes from the MCP server's OAuth sign-in (`docs/features/mcp-server.md`, "Signing in with OAuth"). It works only on `/api/mcp`: `Services::Api::Authenticator` ties it to that path, so on `/api/v1/*` it is a 401 `invalid_token`, with the same body and headers as any other bad token. The REST API keeps personal tokens as its only credential.
 
 ## Scopes
 
-`Api::Scopes` — `books:read`, `music:read`, `games:read`, `books:library:read`, `books:library:write` (see "Library (my lists)"), plus the admin scopes under "Admin permissions". Members may mint the three reads and the two library scopes; service accounts get the read and library scopes only (never an admin scope, even if the account holds an admin role). `Api::V1::<Domain>::BaseController` declares `require_scope`. Hierarchy is live: `books:library:write` implies `books:library:read`. A scope marked `writes` is never pre-ticked on the token form (nor are admin scopes).
+`Api::Scopes` — `books:read`, `music:read`, `games:read`, `books:library:read`, `books:library:write` (see "Library (my lists)"), `books:rankings:write` (see "My rankings"), plus the admin scopes under "Admin permissions". Members may mint the three reads, the two library scopes and `books:rankings:write`; service accounts get the read and library scopes only (never an admin scope, even if the account holds an admin role). `Api::V1::<Domain>::BaseController` declares `require_scope`. Hierarchy is live: `books:library:write` implies `books:library:read`. A scope marked `writes` is never pre-ticked on the token form (nor are admin scopes).
 
 ## Library (my lists)
 
@@ -113,6 +113,29 @@ Spec: `docs/superpowers/specs/2026-11-16-library-api-design.md`. A member reads 
 - **Caps.** Batch size `config.x.api.library_batch_max` (50). Custom lists per member `config.x.api.max_custom_lists` (500), API creation only. `name` is 1 to 100 characters, `description` up to 1,000.
 - **Errors.** 400 for a malformed body, a wrong type, a bad date or a batch outside 1 to 50. 404 for an unknown list or book. 422 (`unprocessable`, a code added with this feature) for a rule the request breaks. `invalid_parameter` now covers request bodies as well as query parameters.
 - **Known gaps.** The browser's cached list state (`/user_list_state`) can lag API writes by up to an hour; `/my/lists` is immediate. Provisional (not yet catalogued) books are left out of reads and `book_count`. Until the books cutover, the weekly legacy sync puts legacy-origin lists back to match legacy, which reverts API writes on them. The cutover is expected within days.
+
+## My rankings
+
+Spec: `docs/superpowers/specs/2026-11-29-members-only-rankings-and-api-design.md`. A member creates and manages their own book rankings (`docs/features/user-ranking-configurations.md`). Scope `books:rankings:write` implies `books:read`, is never pre-ticked, and the policy still requires an active membership (403 `membership_required`). Controllers are under `Api::V1::Books::My::`; paths are in `openapi.yaml`.
+
+| Operation | Method and path | Scope |
+| --- | --- | --- |
+| `listMyRankingConfigurations` | `GET /api/v1/my/ranking_configurations` | `books:read` |
+| `getMyRankingConfiguration` | `GET /api/v1/my/ranking_configurations/{id}` | `books:read` |
+| `createMyRankingConfiguration` | `POST /api/v1/my/ranking_configurations` | `books:rankings:write` |
+| `updateMyRankingConfiguration` | `PATCH /api/v1/my/ranking_configurations/{id}` | `books:rankings:write` |
+| `deleteMyRankingConfiguration` | `DELETE /api/v1/my/ranking_configurations/{id}` | `books:rankings:write` |
+| `addMyRankingConfigurationLists` | `POST /api/v1/my/ranking_configurations/{id}/lists` | `books:rankings:write` |
+| `removeMyRankingConfigurationLists` | `DELETE /api/v1/my/ranking_configurations/{id}/lists?list_ids=1,2` | `books:rankings:write` |
+| `listMyRankingConfigurationAvailableLists` | `GET /api/v1/my/ranking_configurations/{id}/available_lists` | `books:read` |
+| `refreshMyRankingConfiguration` | `POST /api/v1/my/ranking_configurations/{id}/refresh` | `books:rankings:write` |
+
+- **Changes on top of a starting point.** `settings` and `penalties` on create and update are changes, never a complete set. Create starts from the official ranking (default) or `scratch`; a penalty not named keeps its starting value.
+- **Penalty ids and tags.** `GET /api/v1/penalties` returns each penalty's `id`; `penalties` is keyed by it. Every list row carries `penalty_tags`, the ids of penalties attached to that list. To leave out a kind of list, find its penalty id, page `/api/v1/lists`, and pass the matching list ids as `exclude_list_ids` on create (official start), or `list_ids` to pick lists on a scratch start.
+- **Which ranking ids are addressable.** The nested reads (`/api/v1/ranking_configurations/{id}/books`, `/lists`, and the rest) accept a published ranking, the caller's own, or one shared by its owner. Anyone else's private ranking is a 404, never a 403. `/my/ranking_configurations` lists only the caller's own.
+- **Recalculation.** Create starts a run that does not count. Update, add-lists and remove-lists only set `needs_refresh`; `refresh` starts a run and answers 202. Poll `get` until `refresh_status` is `idle` or `failed`. A run is a few minutes.
+- **Cap.** 20 refreshes per user per rolling 24 hours, one counter shared with the web Refresh button (`RankingConfigurations::RefreshCap`); `refreshes_remaining` on `get` says what is left. A run already in flight is a 409 and costs nothing; spent allowance is a 429 with `Retry-After`; a refused start that is not a 409 in-flight (a 503 when the run could not be queued) still counts.
+- **Limits.** 5 rankings per member (422 past that); 1,000 list ids per call. Every response is `no-store`.
 
 ## Admin permissions
 

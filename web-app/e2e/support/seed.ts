@@ -5,6 +5,7 @@ export type SeedManifest = {
   generated_at: string;
   users: Record<'admin' | 'user' | 'member', { id: number; email: string }>;
   lists: { public_books: number; private_books: number; edit_books: number };
+  read_only_ranking_id: number;
 };
 
 const MANIFEST = path.join(__dirname, '..', '.auth', 'seed.json');

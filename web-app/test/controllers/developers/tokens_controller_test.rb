@@ -246,6 +246,8 @@ module Developers
       assert_select "input[type=checkbox][value='books:library:write']", 1
       assert_select "input[type=checkbox][value='books:library:write'][checked]", 0
       assert_select "input[type=checkbox][value='books:library:read'][checked]", 1
+      assert_select "input[type=checkbox][value='books:rankings:write']", 1
+      assert_select "input[type=checkbox][value='books:rankings:write'][checked]", 0
     end
 
     test "an admin cannot create an admin-scoped token without an expiry" do

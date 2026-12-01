@@ -3,12 +3,13 @@ import { test, expect, type Page } from '@playwright/test';
 // Owner flow for user-owned ranking configurations (spec
 // docs/superpowers/specs/2026-09-12-user-ranking-configurations-design.md).
 //
-// Budget: the shared E2E account may own 5 rankings and trigger 5 manual
-// refreshes a day. This spec creates one from scratch (so the automatic
-// first calculation is instant), spends ONE manual refresh, and deletes the
-// ranking at the end; the first test also sweeps any leftovers from a
-// failed run so the cap can never wedge the account. Do not run it more
-// than five times a day.
+// Runs as the comped member (books-member): creating and tuning rankings is
+// members-only. Budget: a member may own 5 rankings and trigger 20 manual
+// refreshes per rolling 24 hours (the web and API share one counter). This
+// spec creates one from scratch (so the automatic first calculation is
+// instant), spends ONE manual refresh, and deletes the ranking at the end;
+// the first test also sweeps any leftovers from a failed run so the cap can
+// never wedge the account. Do not run it more than twenty times a day.
 
 const BASE_URL = 'https://dev-new.thegreatestbooks.org';
 const PREFIX = 'E2E ranking';
@@ -75,7 +76,7 @@ test.describe.serial('user-owned ranking configurations', () => {
     await expect(page.getByRole('heading', { name: /^Your lists \(1\)/ })).toBeVisible();
     await expect(page.getByText('Needs refresh', { exact: true })).toBeVisible();
 
-    // Refresh (one of five for the day) and wait for the poller to reload.
+    // Refresh (one of twenty for the day) and wait for the poller to reload.
     await page.getByRole('button', { name: 'Refresh weights and rankings' }).click();
     await expect(page).toHaveURL(`/my/rankings/${configId}`);
     await expect(page.getByText('Up to date', { exact: true })).toBeVisible({ timeout: 120_000 });

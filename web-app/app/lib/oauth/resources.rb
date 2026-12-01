@@ -17,7 +17,7 @@ module Oauth
     Resource = Struct.new(:key, :path, :admin, keyword_init: true) do
       # An admin resource offers every admin scope of the domain, in registry
       # order; a member resource offers every non-admin scope of the domain
-      # (read, and for books the library scopes), in registry order.
+      # (read, and for books the library and rankings scopes), in registry order.
       def scopes(domain)
         ::Api::Scopes.all.select { |scope| ::Api::Scopes.admin?(scope) == admin && scope.start_with?("#{domain}:") }
       end
@@ -67,10 +67,11 @@ module Oauth
       asked = offered if asked.empty?
       mintable = ::Api::Scopes.mintable_by(user)
       granted = offered & asked & mintable
-      # A library scope on a token that cannot connect is useless: the member
-      # endpoint needs the domain's read scope, so add it when they may hold it.
+      # Any other member scope (library, rankings) on a token that cannot connect
+      # is useless: the member endpoint needs the domain's read scope, so add it
+      # when they may hold it.
       read = "#{domain}:read"
-      if !resource.admin && granted.any? { |scope| scope.start_with?("#{domain}:library:") } &&
+      if !resource.admin && granted.any? { |scope| scope.start_with?("#{domain}:") && scope != read } &&
           !granted.include?(read) && mintable.include?(read)
         granted = offered & (granted + [read])
       end

@@ -74,6 +74,44 @@ module Services
         assert_nil applications[foreign.id]
       end
 
+      test "official start leaves exclude_list_ids out of the seed" do
+        extra = ::Books::List.create!(name: "Extra", source: "Test", status: :active)
+        ::RankedList.create!(list: extra, ranking_configuration: @primary, weight: 10)
+
+        result = Create.call(user: @user, entry: @entry, attributes: @attributes, start: :official, seed_lists: true, exclude_list_ids: [@official_list.id])
+
+        assert result.success?, result.errors.inspect
+        ids = result.data[:ranking_configuration].ranked_lists.pluck(:list_id)
+        refute_includes ids, @official_list.id
+        assert_includes ids, extra.id
+        assert_equal @primary.ranked_lists.count - 1, ids.size
+      end
+
+      test "scratch start holds only the active lists of the entry's kind from list_ids" do
+        chosen = ::Books::List.create!(name: "Chosen", source: "T", status: :active)
+        inactive = ::Books::List.create!(name: "Inactive", source: "T", status: :approved)
+
+        result = Create.call(user: @user, entry: @entry, attributes: @attributes, start: :scratch, seed_lists: true, list_ids: [chosen.id, inactive.id, lists(:games_list).id])
+
+        assert result.success?, result.errors.inspect
+        assert_equal [chosen.id], result.data[:ranking_configuration].ranked_lists.pluck(:list_id)
+      end
+
+      test "one penalty change merged over the official values leaves every other penalty at its official value" do
+        changed = penalties(:books_penalty)
+        in_catalogue = ::RankingConfigurations::Registry.penalties_for(@entry).pluck(:id)
+        base = @primary.penalty_applications.where(penalty_id: in_catalogue).pluck(:penalty_id, :value).to_h
+        assert_operator base.size, :>, 1
+        merged = PenaltyChanges.merge(base: base, changes: {changed.id.to_s => {"value" => 45}})
+
+        result = Create.call(user: @user, entry: @entry, attributes: @attributes, penalties: merged, start: :official, seed_lists: false)
+
+        assert result.success?, result.errors.inspect
+        created = result.data[:ranking_configuration].penalty_applications.pluck(:penalty_id, :value).to_h
+        assert_equal base.except(changed.id), created.except(changed.id)
+        assert_equal 45, created[changed.id]
+      end
+
       test "the submitted attributes override the copied ones" do
         result = Create.call(user: @user, entry: @entry, attributes: @attributes.merge(exponent: 1.5, apply_list_dates_penalty: false), penalties: {}, start: :official, seed_lists: false)
 

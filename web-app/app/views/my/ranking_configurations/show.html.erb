@@ -22,13 +22,26 @@
     <% end %>
   </header>
 
-  <%= render "my/ranking_configurations/status", ranking_configuration: @ranking_configuration %>
+  <%= render "my/ranking_configurations/status", ranking_configuration: @ranking_configuration, can_tune: @can_tune %>
+
+  <% unless @can_tune %>
+    <section class="card bg-base-100 border border-base-300 shadow-sm" data-testid="members-prompt">
+      <div class="card-body gap-4">
+        <p><%= My::RankingConfigurationsController::MEMBERS_ONLY_ALERT %></p>
+        <div><%= link_to "Become a member", membership_path, class: "btn btn-primary btn-sm" %></div>
+        <h2 class="card-title">Details</h2>
+        <%= render "my/ranking_configurations/details_form", ranking_configuration: @ranking_configuration %>
+      </div>
+    </section>
+  <% end %>
 
   <section class="card bg-base-100 border border-base-300 shadow-sm">
     <div class="card-body gap-4">
       <div class="flex items-center justify-between">
         <h2 class="card-title">Settings and penalties</h2>
-        <%= link_to "Edit", edit_my_ranking_configuration_path(@ranking_configuration), class: "btn btn-sm btn-ghost" %>
+        <% if @can_tune %>
+          <%= link_to "Edit", edit_my_ranking_configuration_path(@ranking_configuration), class: "btn btn-sm btn-ghost" %>
+        <% end %>
       </div>
       <dl class="grid gap-3 sm:grid-cols-2 text-sm">
         <div><dt class="text-base-content/70">Position bonus curve</dt><dd><%= @ranking_configuration.exponent.to_f %></dd></div>
@@ -53,7 +66,9 @@
     <div class="card-body gap-4">
       <div class="flex items-center justify-between">
         <h2 class="card-title">Lists</h2>
-        <%= link_to "Manage lists", my_ranking_configuration_lists_path(@ranking_configuration), class: "btn btn-sm btn-ghost" %>
+        <% if @can_tune %>
+          <%= link_to "Manage lists", my_ranking_configuration_lists_path(@ranking_configuration), class: "btn btn-sm btn-ghost" %>
+        <% end %>
       </div>
       <p class="text-sm">This ranking is built from <%= pluralize(number_with_delimiter(@lists_count), "list") %>.</p>
     </div>

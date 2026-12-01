@@ -19,20 +19,31 @@ module Api
 
         # The configuration an index reads: the one named in the path when the
         # request came in under /ranking_configurations/:ranking_configuration_id,
-        # else the site's primary (nil when there is none yet). Only global,
-        # unarchived book configurations are addressable -- a member's own,
-        # shared or not, an archived one, or the authors configuration is a 404
-        # (spec D3). Runs before Api::Page parses the page params, so a missing
-        # parent is a 404 even when the page is also bad.
+        # else the site's primary (nil when there is none yet). Addressable ids
+        # are those in addressable_configurations: an active global ranking, a
+        # member's ranking they shared, or the caller's own. Anyone else's
+        # private ranking, an archived one, or the authors configuration is a
+        # 404, never a 403 (spec D3). Runs before Api::Page parses the page
+        # params, so a missing parent is a 404 even when the page is also bad.
         #
         # This is the *books* configuration -- the authors ranking has its own
         # primary and must not use this helper.
         def ranking_configuration
           if (id = nested_configuration_id)
-            ::Books::RankingConfiguration.global.active.find(id)
+            addressable_configurations.find(id)
           else
             ::Books::RankingConfiguration.default_primary
           end
+        end
+
+        # Rankings a ranking-id read may address: active global ones, plus
+        # user-owned ones that are shared or belong to the token's user. STI
+        # keeps music and the authors ranking out without a type predicate.
+        def addressable_configurations
+          scope = ::Books::RankingConfiguration.active
+          scope.global.or(
+            scope.user_specific.where(user_shared: true).or(scope.user_specific.where(user_id: current_principal.user.id))
+          )
         end
 
         # The base path for a collection's `links`: the nested form when the
@@ -64,6 +75,20 @@ module Api
         # always equals its /items total_count.
         def book_items(scope)
           scope.by_listable_type("Books::Book").where(listable_id: ::Books::Book.catalog.select(:id))
+        end
+
+        # {list_id => [{id:, name:}, ...]} of each list's own static penalty
+        # tags, name order, in one query. Every requested id is a key; an
+        # untagged list maps to [].
+        def penalty_tags_for(list_ids)
+          tags = list_ids.index_with { [] }
+          return tags if list_ids.empty?
+
+          ::ListPenalty.where(list_id: list_ids).joins(:penalty).merge(::Penalty.books_catalogue)
+            .order("penalties.name", "penalties.id")
+            .pluck(:list_id, "penalties.id", "penalties.name")
+            .each { |list_id, id, name| tags[list_id] << {id: id, name: name} }
+          tags
         end
 
         # {list_id => item_count} in one grouped query for a page of lists, and
