@@ -313,6 +313,12 @@ In order. Each step says whether it is safe now or what it waits for.
     give it to an agent on the admin MCP endpoint with a `books:admin:write` token. **Release** frees a
     list whose lease got stuck. After each batch, Refresh Rankings (section 3, step 12): audits change
     list fields and penalties, never the weight directly. Details: `docs/features/list-audits.md`.
+    1. **Penalty 50 (published in one market).** After the branch that adds it deploys: in the admin,
+       give penalty 50 a value of 5 on the books primary ranking configuration and fill its public
+       description, then run `bin/rails penalties:load_guidance OVERWRITE=1` (it must print empty
+       `mismatched` and `missing`). Re-audit these lists one at a time, with the Copy prompt button on
+       each list's admin page: 794, 431, 951, 957, 356, 1150, 187, 111, 533, 577, 578, 253. Then
+       Refresh Rankings.
 13. **Duplicates.** Safe now; ongoing. Work the pending pairs in the admin Duplicates queue. A merge is
     recorded as a redirect, so the sync never brings the merged book back.
 14. **User-added books checks.** Safe now. Details: `docs/features/user-added-books.md`.
