@@ -212,9 +212,9 @@ service or sent to Rails. It protects the browser only partly. A declared
 `Content-Length` over the cap stops the request before the body is read. A body
 with no `Content-Length`, or one sent with `Content-Encoding: gzip` that expands
 past the cap, is read into the browser in full before `blob.size` is checked.
-The container has a 2 GB memory limit and runs up to two fetches at once, and
+The container has a 4608m memory limit and runs up to three fetches at once, and
 encoding needs about 2.7 times the file's size inside the page, so a very large
-or hostile file could get the container killed, taking the other fetch in flight
+or hostile file could get the container killed, taking the other fetches in flight
 with it (compose restarts it). This is accepted: URLs come from our own jobs
 and name known publisher files, and `timeout_ms` bounds how long a body can
 keep arriving. A streaming read that aborts at the cap would close the gap, but
