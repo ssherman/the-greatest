@@ -8,6 +8,7 @@
 # the page is reloaded to see the counts move.
 class Admin::EnrichmentQueuesBaseController < Admin::BaseController
   include Admin::DomainScopedAuth
+  include Admin::QueuePageHelpers
 
   before_action :set_type, only: [:show, :fill]
   before_action :set_request, only: [:requeue, :retry_apply]
@@ -17,7 +18,7 @@ class Admin::EnrichmentQueuesBaseController < Admin::BaseController
   VIAS = ::EnrichmentRequest.resolved_via.keys.freeze
   PER_PAGE = 50
 
-  helper_method :queues_path, :queue_path, :fill_path, :requeue_path, :retry_apply_path, :changes_path, :stale_submitted?, :record_name, :user_name
+  helper_method :queues_path, :queue_path, :fill_path, :requeue_path, :retry_apply_path, :changes_path, :stale_submitted?, :record_name
 
   def index
     @types = types
@@ -32,14 +33,16 @@ class Admin::EnrichmentQueuesBaseController < Admin::BaseController
 
   def show
     @statuses = STATUSES
-    @status = STATUSES.include?(params[:status]) ? params[:status] : "pending"
-    grouped = ::EnrichmentRequest.for_kind(@type.kind).group(:status).count
-    @counts = STATUSES.index_with { |status| grouped.fetch(status, 0) }
+    # request=<id> (the Changes page's link) shows that one row, on its own status tab.
+    @only = ::EnrichmentRequest.for_kind(@type.kind).find_by(id: params[:request]) if params[:request].present?
+    @status = @only&.status || (STATUSES.include?(params[:status]) ? params[:status] : "pending")
+    @counts = status_counts(@type)
     @vias = VIAS
     @via = params[:via] if VIAS.include?(params[:via]) && resolved_tab?
     in_tab = ::EnrichmentRequest.for_kind(@type.kind).where(status: @status)
     @outcome_counts = in_tab.where.not(outcome: nil).group(:outcome).count
     @outcome = params[:outcome] if @outcome_counts.key?(params[:outcome])
+    in_tab = in_tab.where(id: @only.id) if @only
     rows = in_tab.includes(:enrichable, :resolved_by, :claimed_by)
     rows = rows.where(resolved_via: @via) if @via
     rows = rows.where(outcome: @outcome) if @outcome
@@ -149,11 +152,5 @@ class Admin::EnrichmentQueuesBaseController < Admin::BaseController
     return "(deleted)" unless record
 
     %i[title name].filter_map { |attribute| record.try(attribute).presence }.first || "##{record.id}"
-  end
-
-  def user_name(user)
-    return unless user
-
-    user.display_name.presence || user.name.presence || user.email
   end
 end

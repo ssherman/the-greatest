@@ -6,15 +6,7 @@
     <%= link_to "All queues", admin_books_enrichment_queues_path, class: "btn btn-sm btn-ghost" %>
   </div>
 
-  <div role="tablist" class="tabs tabs-border">
-    <% @statuses.each do |status| %>
-      <%= link_to queue_path(status: status), role: "tab", class: "tab" do %>
-        <%= status.humanize %>
-        <span class="badge badge-sm ml-2"><%= @counts[status] %></span>
-      <% end %>
-    <% end %>
-    <%= link_to "Changes", admin_books_fact_check_changes_path, role: "tab", class: "tab tab-active", data: {testid: "changes-link"} %>
-  </div>
+  <%= render "admin/enrichment_queues_base/status_tabs", type: @type, counts: @counts, active: "changes" %>
 
   <div class="join" data-testid="changes-filter">
     <% {"written" => "Written", "held" => "Held"}.each do |value, label| %>

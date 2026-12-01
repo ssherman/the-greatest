@@ -3,6 +3,8 @@ require "test_helper"
 module Admin
   module Books
     class FactCheckChangesControllerTest < ActionDispatch::IntegrationTest
+      include SqlCapture
+
       setup do
         host! Rails.application.config.domains[:books]
         @admin = users(:admin_user)
@@ -61,6 +63,23 @@ module Admin
         post revert_admin_books_fact_check_change_path(@written, field: "first_published_year")
         assert_redirected_to books_root_path
         assert_equal 1967, @book.reload.first_published_year
+      end
+
+      test "the page's query count does not grow with the number of lines" do
+        sign_in_as(@admin, stub_auth: true)
+        add = lambda do
+          book = ::Books::Book.create!(title: "Another #{SecureRandom.hex(3)}", first_published_year: 1967)
+          request = ::EnrichmentRequest.create!(enrichable: book, kind: "books.fact_check", reason: "missing", status: :done)
+          book.enrichments.create!(kind: "books.fact_check", mode: :agent, provider: "agent", outcome: :applied, recognized: true,
+            facts: {"first_published_year" => {"old" => 1, "value" => 2, "applied" => true, "reason" => "corrected", "sources" => []},
+                    "queue_request_id" => {"value" => request.id, "applied" => false, "reason" => "input"}})
+        end
+        add.call
+        get admin_books_fact_check_changes_path
+        few = capture_sql { get admin_books_fact_check_changes_path }.size
+        4.times { add.call }
+        many = capture_sql { get admin_books_fact_check_changes_path }.size
+        assert_equal few, many
       end
     end
   end

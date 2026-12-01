@@ -191,6 +191,23 @@ module Admin
         assert row.reload.done?
       end
 
+      test "show with request lists only that row, on its own status tab" do
+        wanted = make_request(@book, status: :done, resolved_at: Time.current, outcome: "applied")
+        make_request(books_books(:clash), status: :done, resolved_at: Time.current, outcome: "applied")
+        sign_in_as(@admin, stub_auth: true)
+        get admin_books_enrichment_queue_path("origin", request: wanted.id)
+        assert_response :success
+        assert_equal [wanted.id.to_s], listed_ids
+      end
+
+      test "show ignores a request id that belongs to another type" do
+        other = make_request(@book, status: :done, kind: "books.categories", resolved_at: Time.current)
+        sign_in_as(@admin, stub_auth: true)
+        get admin_books_enrichment_queue_path("origin", request: other.id)
+        assert_response :success
+        assert_not_includes listed_ids, other.id.to_s
+      end
+
       def listed_ids
         css_select("[data-testid=request-row]").map { |row| row["data-request-id"] }
       end
