@@ -63,7 +63,7 @@ module Api
               patch_list({items_need_revision: false, number_of_voters: 99})
               assert_response :unprocessable_entity
             end
-            assert_includes json[:detail].to_s, "only an admin clears this flag in the admin UI"
+            assert_includes json[:detail].to_s, "finish the audit with rows_match_source: true"
           end
 
           test "update refuses a null items_need_revision with 400" do
