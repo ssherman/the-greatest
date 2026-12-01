@@ -247,10 +247,8 @@ async def test_an_interactive_fetch_does_not_queue_behind_bulk_waiting_on_its_ho
     for holder in (interactive, *fillers):
         await holder.finish()
     await asyncio.wait_for(waiting_bulk.entered.wait(), 2)
-    # the interactive start slipped in after the bulk fetch's spacing check: its claim pushes
-    # the bulk start back a full interval
-    # measured from the first start (which never sleeps), not from the interactive start, whose
-    # sleep may have ended late
+    # the interactive start slipped in after the bulk fetch's spacing check: the bulk fetch's
+    # post-slot spacing wait pushes its start back a full interval
     assert waiting_bulk.started_at - first_start >= 2 * interval - 0.01
     await waiting_bulk.finish()
 
@@ -265,9 +263,28 @@ async def test_interactive_starts_to_one_host_are_spaced():
 
     await asyncio.gather(fetch(), fetch(), fetch())
     assert len(starts) == 3
-    # measured from the first start, which never sleeps; consecutive gaps shrink when an earlier
-    # sleeper wakes late
-    assert all(s - starts[0] >= i * 0.2 - 0.01 for i, s in enumerate(starts)), starts
+    gaps = [later - earlier for earlier, later in zip(starts, starts[1:], strict=False)]
+    assert all(gap >= 0.19 for gap in gaps), gaps
+
+
+async def test_an_event_loop_stall_does_not_bunch_starts_to_one_host():
+    # Spacing is between actual starts: fetches whose waits all ran out during a stall must not
+    # start back to back when the loop resumes.
+    limiter = Limiter(max_concurrency=3, host_interval_s=0.2, interactive_reserved=1)
+    starts = []
+
+    async def fetch(priority):
+        async with limiter.slot("a.example", Budget(5), priority):
+            starts.append(time.monotonic())
+
+    async def stall():
+        await asyncio.sleep(0.05)  # every fetch is now waiting out its spacing
+        time.sleep(0.5)  # blocks the event loop past all of those waits
+
+    await asyncio.gather(fetch("interactive"), fetch("interactive"), fetch("bulk"), stall())
+    starts.sort()
+    gaps = [later - earlier for earlier, later in zip(starts, starts[1:], strict=False)]
+    assert all(gap >= 0.19 for gap in gaps), gaps
 
 
 async def test_a_bulk_start_after_an_interactive_one_is_spaced():

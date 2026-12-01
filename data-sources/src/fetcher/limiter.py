@@ -9,10 +9,11 @@ never holds more than `max_concurrency - interactive_reserved` slots, so the
 reserved ones are always free for interactive work; and a freed slot goes to a
 waiting interactive fetch before any waiting bulk one. An interactive fetch
 skips the host lock, so it never queues behind bulk fetches that are waiting
-for a slot. It still keeps the per-host interval: the start time is claimed
-atomically once its slot is held, and any wait for that claimed time happens
-while holding the slot (bounded by the interval, and a wait longer than the
-budget times out at once instead of sleeping).
+for a slot. It still keeps the per-host interval: once its slot is held, every
+fetch (interactive or bulk) takes the host's start lock, waits until an interval
+has passed since the last actual start, and records its own start. That wait
+happens while holding the slot (bounded by the interval, and a wait longer than
+the budget times out at once instead of sleeping).
 """
 
 from __future__ import annotations
@@ -43,6 +44,7 @@ class Limiter:
         self._clock = clock
         self._host_locks: dict[str, asyncio.Lock] = {}
         self._last_start: dict[str, float] = {}
+        self._start_locks: dict[str, asyncio.Lock] = {}
         # unlike asyncio.Semaphore, a newcomer can take a freed slot ahead of a woken waiter; the
         # window is tiny and bounded by the budget
         self._cond = asyncio.Condition()
@@ -130,16 +132,25 @@ class Limiter:
             self._cond.notify_all()
 
     async def _claim_start(self, host: str, budget: Budget) -> bool:
-        """Reserve this fetch's start time for `host`, then wait for it. The read
-        and the write of `_last_start` have no await between them, so two fetches
-        can never claim the same moment. Returns whether it had to wait."""
-        now = self._clock()
-        start_at = max(now, self._last_start.get(host, -math.inf) + self._interval)
-        if start_at - now >= budget.remaining() and start_at > now:
-            raise StageTimeout("waiting for host spacing")
-        # a cancelled sleep leaves this future start in place: errs toward politeness (intended)
-        self._last_start[host] = start_at
-        if start_at > now:
-            await asyncio.sleep(start_at - now)
-            return True
-        return False
+        """Wait out `host`'s spacing, then record this fetch's actual start.
+        One fetch per host at a time holds the start lock across the wait, and the
+        gap is rechecked after every wake-up, so starts stay an interval apart even
+        when the event loop resumes late from a stall (reserving future start times
+        instead would let every overdue fetch start at once). A fetch waiting here
+        already holds a slot, so this lock only ever queues fetches about to start.
+        Returns whether it had to wait."""
+        start_lock = self._start_locks.setdefault(host, asyncio.Lock())
+        waited = start_lock.locked()
+        await budget.run(start_lock.acquire(), "waiting for host spacing")
+        try:
+            while (
+                gap := self._last_start.get(host, -math.inf) + self._interval - self._clock()
+            ) > 0:
+                waited = True
+                if gap >= budget.remaining():
+                    raise StageTimeout("waiting for host spacing")
+                await asyncio.sleep(gap)
+            self._last_start[host] = self._clock()
+        finally:
+            start_lock.release()
+        return waited
