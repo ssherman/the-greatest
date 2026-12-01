@@ -1,0 +1,52 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+module Services
+  module Books
+    module Titles
+      class ClearDuplicateSubtitlesTest < ActiveSupport::TestCase
+        def make(title, subtitle) = ::Books::Book.create!(title: title, subtitle: subtitle)
+
+        test "clears a subtitle the title ends with and keeps the title" do
+          book = make("Whatever It Takes: Geoffrey Canada's Quest", "Geoffrey Canada's Quest")
+
+          result = ClearDuplicateSubtitles.call(dry_run: false)
+
+          assert_equal [1, "Whatever It Takes: Geoffrey Canada's Quest"], [result.data[:changed], book.reload.title]
+          assert_nil book.subtitle
+          assert_empty book.cleared_fields
+        end
+
+        test "a dry run changes nothing" do
+          book = make("Whatever It Takes: Geoffrey Canada's Quest", "Geoffrey Canada's Quest")
+
+          result = ClearDuplicateSubtitles.call(dry_run: true)
+
+          assert_equal 1, result.data[:changed]
+          assert_equal [book.id], result.data[:changes].map { |c| c[:id] }
+          assert_equal "Geoffrey Canada's Quest", book.reload.subtitle
+        end
+
+        test "a protected subtitle is skipped and counted" do
+          book = make("Whatever It Takes: Geoffrey Canada's Quest", "Geoffrey Canada's Quest")
+          book.human_set_fields.create!(field_name: "subtitle", set_via: :admin_ui)
+
+          result = ClearDuplicateSubtitles.call(dry_run: false)
+
+          assert_equal [0, 1], [result.data[:changed], result.data[:skipped_protected]]
+          assert_equal "Geoffrey Canada's Quest", book.reload.subtitle
+        end
+
+        test "a subtitle that is not at the end of the title is left alone" do
+          book = make("Quest for Glory: A Tale", "Quest")
+
+          result = ClearDuplicateSubtitles.call(dry_run: false)
+
+          assert_equal 0, result.data[:changed]
+          assert_equal "Quest", book.reload.subtitle
+        end
+      end
+    end
+  end
+end

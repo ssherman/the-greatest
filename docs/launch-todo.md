@@ -341,6 +341,12 @@ In order. Each step says whether it is safe now or what it waits for.
        admin MCP endpoint (a `books:admin:merge` token exists). The defaults of `GOODREADS_PRIORITY_RESERVED` (100),
        `BOOK_SUBMISSION_LOOKUP_RUNS` (100) and `BOOK_SUBMISSION_LOOKUPS_ENABLED` (on; `0` stops the early
        lookups without a deploy) need no setting.
+    4. **Clear duplicated subtitles. Shane runs with `!`.** About 2,390 books (2026-12-01) have a title that
+       already ends with their subtitle. `bin/rails books:titles:clear_duplicate_subtitles` is a dry run: it
+       prints up to 50 `id`, title and subtitle lines and `would clear N books (M protected, skipped)`. Read
+       the sample, then run it with `APPLY=1`, which queues `Books::ClearDuplicateSubtitlesJob`; watch the
+       worker log for its "cleared N books" line. Titles are never changed, and a subtitle a person set or
+       cleared is skipped. A second run clears nothing.
 15. **MCP sign-in acceptance from the docs alone.** Safe now. Following only `/developers`, connect
     claude.ai, Claude Code and Codex to `https://<books host>/api/mcp` by signing in and ask each one
     question. Then Revoke each on `/developers/tokens` and confirm each asks to sign in again. Record
