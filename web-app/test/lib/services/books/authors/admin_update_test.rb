@@ -22,6 +22,13 @@ module Services
           assert_equal [@user, "api"], [row.cleared_by, row.cleared_via]
         end
 
+        test "authors record no set rows" do
+          assert_no_difference "HumanSetField.count" do
+            result = call({"birth_year" => 1829})
+            assert result.success?
+          end
+        end
+
         test "blank to value deletes the row" do
           @author.update!(birth_year: nil)
           @author.cleared_fields.create!(field_name: "birth_year", cleared_via: :api)

@@ -684,6 +684,7 @@ module Books
         absorb_alternate_titles
         reconcile_provisional
         merge_cleared_fields
+        merge_human_set_fields
       end
 
       # A human's clear is a promise that the field stays blank. The source's row
@@ -693,6 +694,12 @@ module Books
       # the source is destroyed, so no row outlives its record.
       def merge_cleared_fields
         @stats[:cleared_fields] = ::ClearedField.carry_over(source: source_book, target: target_book)
+      end
+
+      # A person's set row follows only when the survivor ends with the same value,
+      # so this runs last in reconcile_scalars, against final values.
+      def merge_human_set_fields
+        @stats[:human_set_fields] = ::HumanSetField.carry_over(source: source_book, target: target_book)
       end
 
       # The merged book is provisional only if both halves were. Folding a real book

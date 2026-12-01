@@ -1450,6 +1450,18 @@ module Books
         assert_equal ["admin"], CategoryItem.where(category: us, item: @target).map(&:source)
       end
 
+      test "a source's set row moves when the survivor ends with the same subtitle" do
+        @target.update_columns(subtitle: nil)
+        @source.update_columns(subtitle: "A Novel", title: @target.title)
+        HumanSetField.create!(settable: @source, field_name: "subtitle", set_via: :api)
+
+        result = ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert result.success?, result.errors.inspect
+        assert_equal "A Novel", @target.reload.subtitle
+        assert_equal ["subtitle"], @target.human_set_fields.pluck(:field_name)
+      end
+
       test "a source's cleared row moves to a target whose field is blank" do
         @target.update_columns(subtitle: nil)
         @source.update_columns(subtitle: nil)
