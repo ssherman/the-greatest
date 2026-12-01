@@ -439,7 +439,7 @@ module Services
           "A source entry that names a series is one row",
           "does not contradict a row these rules already point to",
           "say which of these rules you applied",
-          "except as the series rules below direct",
+          "except as the series and poetry rules below direct",
           "A row on any other record is wrong even when its title matches the source's wording: relink it",
           "other than the established whole-work record above",
           "named without its later books",
@@ -462,6 +462,23 @@ module Services
           "Differences from the headline list are not a reason to set `items_need_revision`"
         ].each { |phrase| assert_includes prompt, phrase }
         assert_operator prompt.scan("except for a list tallied from ballots (see Rows)").size, :>=, 2
+      end
+    end
+
+    test "list audit prompt states the poetry rule" do
+      [AgentPrompts.for_list_audit, AgentPrompts.for_list_audit(list: lists(:books_list))].each do |prompt|
+        own_book = "A single poem or a named collection that the catalogue holds as its own book"
+        catch_all = "Otherwise the poet's poems as a whole, a single poem, or a collected, complete or selected edition goes on the poet's catch-all record"
+        [
+          "**Poets.**",
+          "find it with `search_admin_books` by the poet's name, not by the title",
+          own_book, catch_all,
+          "Never `request_book` a single poem",
+          "the poet needs a catch-all record",
+          "The catch-all record is not a box set, omnibus or collection under the series rules",
+          "or a poet's catch-all record (see Poets)"
+        ].each { |phrase| assert_includes prompt, phrase }
+        assert_operator prompt.index(own_book), :<, prompt.index(catch_all)
       end
     end
 
