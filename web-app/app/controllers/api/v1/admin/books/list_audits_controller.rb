@@ -5,7 +5,7 @@ module Api
     module Admin
       module Books
         # POST /api/v1/admin/list_audits               -- start (or resume) an audit; body {list_id?}
-        # POST /api/v1/admin/list_audits/:id/finish    -- record the verdict; body {verdict, note, sources}
+        # POST /api/v1/admin/list_audits/:id/finish    -- record the verdict; body {verdict, note, sources, rows_match_source?}
         # POST /api/v1/admin/list_audits/:id/release   -- give the list back; body {note?}
         #
         # The rules live in Services::Lists::Audits::{Start,Finish,Release}. A service failure
