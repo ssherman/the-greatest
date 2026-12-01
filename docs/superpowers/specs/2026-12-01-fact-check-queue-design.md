@@ -125,24 +125,42 @@ run are never candidates).
 **Fields checked:** `first_published_year`, `original_language`, `title`, `subtitle`.
 
 **Candidates** (`candidates(scope:)`): books in `BookScope` that have **not been fact-checked** (no
-`books.fact_check` ledger row that is not failed) and meet either of:
+`books.fact_check` ledger row that is not failed), have **no open `books.book_facts` row** (`pending`,
+`claimed` or `submitted`), and meet either of:
 
-- **Submission book.** A `books_book_submissions` row names the book and is either `origin: admin`, or
-  `review_status: approved`. A row that was merged is excluded: its book is the survivor, a catalogue book
-  nobody submitted. Reason `new_book`.
+- **Submission book.** A `books_book_submissions` row names the book with `created_book: true`, and is
+  either `origin: admin` or `review_status: approved`. A request that matched a book already in the
+  catalogue (`created_book: false`, like the Sillabario request that landed on 15688) is left out: its
+  submission describes a different book from the one it names, and the agent would be told to trust it.
+  When a created book is later merged, its admin row follows it to the survivor (`Merger#merge_submissions`;
+  admin rows stay `not_needed`), so the survivor stays a candidate. That is accepted: a merge says the two
+  are the same work, so the request's source still describes it. A reader row that moved in a merge is
+  `merged`, not `approved`, so it drops out. Reason `new_book`.
 - **Contradicted.** The book's latest `books.book_facts` ledger row recorded `first_published_year` or
   `original_language` with reason `already_set`, confidence `high`, and a value different from the book's
   current value. Any mode counts: the contradiction is only a trigger, and the agent does the verifying.
   Reason `conflict`. Medium-confidence contradictions are left out for now (about 440); widening is a
   one-line change if the first runs go well.
 
-`EnrichmentRequest::REASONS` gains `new_book` and `conflict`. A book that meets both is queued once; the
-reason recorded is `new_book`.
+The queue row's `reason` stays `missing`: `Fill` writes that for every inserted row and reads candidates
+only as `(id, priority)` pairs, and the engine is not changed for this. `new_book` or `conflict` is
+worked out per book in `payload` at claim time (`new_book` wins when both hold). `EnrichmentRequest::REASONS`
+is unchanged. (Call.)
+
+**Waiting for book facts.** A book with an open `books.book_facts` row is not offered until that row
+closes. In queue mode (`AI_RESEARCH_VIA=queue`, on in production) an obscure new book often finishes its
+enrichment run with its research handed to `books.book_facts` ("From the Antipodes" did), so "the run
+finished" does not mean the facts are settled. Without the wait two agents would research the same year,
+and the later book-facts answer would fill blanks after the check. This follows Shane's rule for the queues
+(2026-11-17): an agent never redoes work already done. The cost is that such a book is checked only after
+someone works `books.book_facts`. A row already queued is not held back if a book-facts row opens later; that
+case is rare and harmless.
 
 **How books get in: a scheduled fill (Call).** An hourly `EnrichmentQueue::FillJob` for `books.fact_check`
 with scope `all`, in `config/schedule.yml`. There are no hooks in the workflow coordinator or the appliers.
-Because `BookScope` leaves out books with a running enrichment run, a new book is offered only after its
-enrichment has finished, which is the "check the finished record" requirement without a completion hook.
+Because `BookScope` leaves out books with a running enrichment run, and the candidate rule leaves out books
+with open book-facts research, a new book is offered only once its facts are settled. That meets the
+"check the finished record" requirement without a completion hook.
 A contradiction is picked up at the next hour. The fill is already idempotent, inserts only missing rows and
 refreshes priorities. The first scheduled fill also brings in the 114 ranked books and every book already made by an admin
 request (29 so far, including the 20 from the 2026-12-01 audits). Admin Fill and `enrichment_queue:fill[books.fact_check,all]` work as for any type.
@@ -154,8 +172,9 @@ expensive to run hourly (it reads the ledger's JSON), every few hours is fine.
 **Priority:** the standard `BookScope` one, the rank first and 1,000,000 for unranked books. So the ranked
 contradicted books go first.
 
-**`still_needed?`:** the book is public and has not been fact-checked. A submission book stays needed after
-it is queued, since the reason does not go away; this is only for the claim's "closed meanwhile" check.
+**`still_needed?`:** the book is public, and nothing else. `Claim` closes a row as `no_longer_needed` when
+this is false, so if it also asked "not fact-checked yet", a Re-queue of a checked book would be closed at
+claim time and never reach an agent. There is one row per book, so the fill cannot queue a checked book twice.
 
 **Payload** (per item):
 
@@ -202,13 +221,12 @@ so they are not recorded as a person's edit. Search reindexing follows the norma
 The old title is not added to `alternate_titles` (the ledger keeps it).
 
 **Title rules the server enforces** (the prompt states them too). A title correction is written only when
-the new title, compared case-insensitively with punctuation and whitespace normalised, equals the old title
-or the old title with a trailing `": " + subtitle` removed. So the server accepts capitalisation fixes,
-punctuation fixes and removal of a duplicated subtitle, and refuses everything else as `different_title`.
-For a title that already contains its subtitle, the fix is **clearing the subtitle** and keeping the title
-whole, consistent with never splitting titles. (Call; the builder may widen the comparison to also allow
-removing a bracketed catalogue note such as `[戦前篇]` only if the prompt's "never drop a bracket that may
-name a volume" rule can be expressed safely. Otherwise those stay for the separate bracket-title pass.)
+the new title equals the old one once both are compared case-insensitively with punctuation and whitespace
+normalised. So the server accepts capitalisation, punctuation and spacing fixes and refuses everything else
+as `different_title`, including a title cut at a colon. A title that already contains its subtitle is fixed
+by **clearing the subtitle** (a `corrected` subtitle with value null) and keeping the title whole, as the
+matching work requires. (Call. Bracketed catalogue notes such as `[戦前篇]` stay for the separate
+bracket-title pass.)
 
 **Ledger:** one `enrichments` row, kind `books.fact_check`, mode `agent`, provider `"agent"`, citations the
 sources. `facts` holds one entry per field, `{"old", "value", "verdict", "confidence", "sources", "applied",
@@ -234,7 +252,12 @@ means for the candidate rule.
 **Re-check and version:** a done row is never re-opened by a fill: the candidate rule leaves out checked
 books, so a version bump only re-opens skipped rows. Re-queue on the admin page re-checks one book.
 
-**Merges:** `CarryOver` already moves rows. Nothing else is needed.
+**Merges (known and accepted).** `CarryOver` moves the queue row, and `Merger#merge_enrichments` moves every
+ledger row to the survivor. So a survivor can inherit a source's fact-check row and count as checked; its
+Changes lines then name the survivor; and a moved `books.book_facts` row can become its latest in the
+contradiction test. All three are accepted. A merge says the two are the same work. Revert only acts when
+the field still holds the value the check wrote. A contradiction is only a trigger for a check. Re-queue
+re-checks a survivor.
 
 ### 2. Protecting what a person set
 
@@ -245,8 +268,11 @@ overwriting check needs that.
 - From now on, `Services::Books::AdminUpdate` records a field as **set by a person** when it changes
   `title`, `subtitle`, `first_published_year` or `original_language_id` to a non-blank value. That covers the
   edit page and the admin API, including `update_book` from an agent working for Shane, which is a
-  deliberate admin edit. A later clear replaces it, and a later set refreshes it. The storage is the
-  builder's choice: a new table, or a `kind` column on `cleared_fields` (renaming it if that reads better).
+  deliberate admin edit. A later clear replaces it, and a later set refreshes it. It is stored in a **new
+  table**, not as a `kind` on `cleared_fields`. Every current reader of `cleared_fields` treats a row as a
+  clear (`HumanClearedFields.for` and `not_cleared_sql`, the merger's `fill_blank_fields` and
+  `reconcile_first_published_year`, `AdminUpdate`'s `delete_all`), and renaming the table is not additive.
+  (Call.)
 - **Protected** for the fact check means: cleared by a person, set by a person, or set or cleared by an
   applied reader correction (any `correction_fields` row with status `applied` for that field, blank or not).
 - Values set before this ships are not known and are not protected. Most stored years came from the legacy
@@ -335,11 +361,17 @@ The tools section of the prompt names the four author tools.
 - No paid worker for this type.
 - A book is fact-checked once; a prompt change does not re-check checked books.
 - Revert makes the restored value protected.
+- Only books the request created (`created_book: true`) are checked as submission books; merge survivors
+  stay candidates.
+- A book waits while its `books.book_facts` research is open (following Shane's "never redo work" rule).
+- The queue row keeps reason `missing`; `new_book` / `conflict` is in the payload, so the engine is unchanged.
+- Title corrections are limited to capitalisation, punctuation and spacing; no title is ever cut.
+- `still_needed?` is "the book is public", so Re-queue works.
+- Set-by-a-person records go in a new table.
 - Credits fixed through the audit prompt with existing tools instead of a `request_book` change.
 
 ## Left to the builder
 
-- Storage for set-by-a-person records (new table or extending `cleared_fields`).
 - The exact SQL of the contradiction candidate rule and its cost; the fill interval if hourly is too
   expensive.
 - Where the `claims` values are read from (ledger rows, the submission's match decision, the dossier).
