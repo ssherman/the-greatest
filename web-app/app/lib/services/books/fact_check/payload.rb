@@ -82,12 +82,21 @@ module Services
         # The finder's snapshot of what it considered, as the admin submission
         # resource reads it (match_decision.candidates), trimmed. The snapshot's
         # own evidence is enough here; the resource's live per-record summaries
-        # cost a finder call.
+        # cost a finder call. An Open Library work no local book holds has no
+        # record, so its source and key are the external ones; one a local book
+        # also holds keeps its Open Library words under external_*. "chosen"
+        # marks the candidate the book came from: the one the finder accepted,
+        # or the one at selected_index (counted from one).
         def candidates(row)
-          Array(row.match_decision&.candidates).map do |candidate|
+          decision = row.match_decision
+          Array(decision&.candidates).each_with_index.map do |candidate, index|
             evidence = candidate["evidence"] || {}
-            {"source" => candidate["sources"], "key" => "#{candidate["record_type"]}:#{candidate["record_id"]}",
-             "title" => evidence["title"], "year" => evidence["year"], "creators" => evidence["creators"]}
+            {"source" => candidate["external_source"] || "local",
+             "key" => candidate["external_key"] || "#{candidate["record_type"]}:#{candidate["record_id"]}",
+             "title" => evidence["title"] || evidence["external_title"],
+             "year" => evidence["year"] || evidence["external_year"],
+             "creators" => evidence["creators"] || evidence["external_creators"],
+             "chosen" => evidence["external_verdict"] == "accept" || decision.selected_index == index + 1}
           end
         end
       end

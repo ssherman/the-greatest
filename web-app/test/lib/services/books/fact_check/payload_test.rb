@@ -41,12 +41,32 @@ module Services
         end
 
         test "a book from an admin request is new_book and carries the request" do
-          submit(match_decision: MatchDecision.first)
+          submit
           payload = Payload.call(@book)
           assert_equal "new_book", payload["reason"]
           assert_equal %w[method typed_title typed_author_names raw_input list_id list_position candidates].sort, payload["submission"].keys.sort
           assert_equal "title_authors", payload["submission"]["method"]
           assert_equal @book.id, payload["book_id"]
+        end
+
+        test "candidates are trimmed, name their source and key, and mark the chosen one" do
+          decision = MatchDecision.create!(finder: "DataImporters::Books::Book::Finder", outcome: 1, confidence: 3, decided_by: 2,
+            query: {"title" => "Surprised by Sin"}, selected_index: 1, candidates: [
+              {"record_type" => "Books::Book", "record_id" => 42, "external_source" => nil, "external_key" => nil,
+               "sources" => ["opensearch"], "scores" => {}, "evidence" => {"title" => "Local", "year" => 1900, "creators" => ["A"]}},
+              {"record_type" => nil, "record_id" => nil, "external_source" => "open_library", "external_key" => "OL1W",
+               "sources" => ["open_library"], "scores" => {}, "evidence" => {"external_title" => "Remote", "external_year" => 1967,
+                                                                             "external_creators" => ["B"], "external_verdict" => "accept"}},
+              {"record_type" => "Books::Book", "record_id" => 7, "external_source" => "open_library", "external_key" => "OL2W",
+               "sources" => ["open_library"], "scores" => {}, "evidence" => {"external_title" => "Both", "external_year" => 1970,
+                                                                             "external_creators" => ["C"], "external_verdict" => "reject"}}
+            ])
+          submit(match_decision: decision)
+          assert_equal [
+            {"source" => "local", "key" => "Books::Book:42", "title" => "Local", "year" => 1900, "creators" => ["A"], "chosen" => true},
+            {"source" => "open_library", "key" => "OL1W", "title" => "Remote", "year" => 1967, "creators" => ["B"], "chosen" => true},
+            {"source" => "open_library", "key" => "OL2W", "title" => "Both", "year" => 1970, "creators" => ["C"], "chosen" => false}
+          ], Payload.call(@book)["submission"]["candidates"]
         end
 
         test "a request that matched an existing book does not make it new_book" do
