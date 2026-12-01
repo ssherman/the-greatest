@@ -336,6 +336,14 @@ module Services
       assert_includes prompt, "authorised to act without asking"
     end
 
+    test "list audit queue prompt tells the agent to fix credits after a request is added" do
+      prompt = AgentPrompts.for_list_audit
+
+      %w[get_admin_book search_admin_authors create_admin_author add_book_author update_book_author remove_book_author].each do |tool|
+        assert_includes prompt, tool
+      end
+    end
+
     test "list audit single-list prompt embeds the list and its penalties" do
       list = lists(:books_list)
       assert list.penalties.any?

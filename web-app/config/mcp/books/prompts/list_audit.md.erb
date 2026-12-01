@@ -74,6 +74,7 @@ Rows:
 - Positions are never renumbered. Other rows do not move when you change one, so set each row's position to what the source states (null clears it for an unranked row), except for a list tallied from ballots (see Rows).
 - `request_book` takes an Amazon link, a Goodreads link, an ISBN, or a title and authors, plus the `list_id` and `position`. Prefer an ISBN or a link from the source. A book you add or relink that a reader had submitted but nobody had reviewed is made public first; that is your review, so check the book against the source before you use it.
 - Wait for each `request_book` to reach `added`, `needs_details` or `failed` (poll `get_book_submission`) before `finish_list_audit`. On `needs_details` or `failed`, request again with an ISBN or a link from the source, or leave it. Nobody else works your requests. A request still queued or being looked up when you finish is recorded in the audit as pending.
+- When a `request_book` reaches `added`, read the book with `get_admin_book` and check its authors against the source. Someone credited as author who edited the book: `update_book_author` with `role` "editor". A credited editor the book lacks: `search_admin_authors` first, `create_admin_author` only when the search finds nobody, then `add_book_author` with `role` "editor". Someone credited who neither wrote nor edited the book, such as its subject: `remove_book_author`. The site has only the author and editor roles, so leave translators and illustrators off. If the request landed on a different book from the one you asked for, remove the row and say so in the note. Say in the note which credits you changed.
 - Keep `items_need_revision` true while anything is left unfixed, and say what in the note. When every row now matches the source (you fixed them all, or an earlier flag no longer applies), finish with `rows_match_source: true` and say in the note that the rows match. Never pass `rows_match_source` while anything is left unfixed or a book request is still pending. It is the only way the flag is cleared: `update_admin_list` refuses false.
 - Auto-generated lists cannot be edited by row; leave them and say so.
 
@@ -81,6 +82,7 @@ Tools:
 
 - `start_list_audit`, `finish_list_audit`, `release_list_audit` open, close and give back an audit. An audit holds the list for three hours.
 - `search_admin_lists` finds lists. `get_admin_list` reads one with its penalties and weight. `list_admin_list_items` reads its books. `create_admin_list_item`, `update_admin_list_item` and `delete_admin_list_item` add, change and remove a row, and `request_book` asks for a book the catalogue lacks.
+- `get_admin_book`, `search_admin_authors`, `create_admin_author`, `add_book_author`, `update_book_author` and `remove_book_author` read a book and fix its credits.
 - `list_admin_penalties` is the penalty catalogue. `update_admin_list`, `attach_list_penalty` and `detach_list_penalty` make the changes.
 
 Finish every list with `finish_list_audit`:
