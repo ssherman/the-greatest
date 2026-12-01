@@ -200,6 +200,44 @@ module Services
           assert_equal ["agent", 7], row.facts.values_at("context", "queue_request_id")
         end
 
+        test "a quote-style or whitespace-only title change is unchanged" do
+          book = ::Books::Book.create!(title: "Don't Panic")
+          row = record(book, title: corrected("Don\u2019t Panic"))
+          assert_equal ["unchanged", "nothing_to_apply"], [row.facts["title"]["reason"], row.outcome]
+
+          row = record(book, title: corrected("Don't Panic "))
+          assert_equal ["unchanged", "nothing_to_apply"], [row.facts["title"]["reason"], row.outcome]
+        end
+
+        test "a padded subtitle equal to the stored one is unchanged; a padded correction is written stripped" do
+          book = ::Books::Book.create!(title: "Epic", subtitle: "A Novel")
+          row = record(book, subtitle: corrected(" A Novel "))
+          assert_equal "unchanged", row.facts["subtitle"]["reason"]
+
+          row = record(book, subtitle: corrected("  The Reader in Paradise Lost "))
+          assert_equal "The Reader in Paradise Lost", book.reload.subtitle
+          assert_equal "applied", row.outcome
+        end
+
+        test "a source that is blank or not a web URL does not count" do
+          book = ::Books::Book.create!(title: "Krakatit", first_published_year: 1922)
+          [[""], ["ftp://x.org/a"], []].each do |sources|
+            row = record(book, first_published_year: corrected(1924, sources: sources))
+            assert_equal 1922, book.reload.first_published_year
+            assert_equal "held", row.facts["first_published_year"]["reason"]
+          end
+        end
+
+        test "a failed ledger insert rolls the book write back" do
+          book = ::Books::Book.create!(title: "Krakatit", first_published_year: 1922)
+          failing = mock("enrichments")
+          failing.stubs(:create!).raises(ActiveRecord::RecordInvalid)
+          book.stubs(:enrichments).returns(failing)
+
+          assert_raises(ActiveRecord::RecordInvalid) { record(book, first_published_year: corrected(1924)) }
+          assert_equal 1922, ::Books::Book.find(book.id).first_published_year
+        end
+
         test "the answer schema output accepts a complete answer" do
           field = {"verdict" => "confirmed", "value" => "x", "confidence" => "high", "sources" => ["https://example.org"]}
           answer = {"recognized" => true, "note" => nil, "fields" => {

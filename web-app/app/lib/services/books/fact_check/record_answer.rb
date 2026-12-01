@@ -40,23 +40,25 @@ module Services
             ledger[key] = entry_for(key, check, decision)
           end
 
-          if writes.any?
-            ::Books::Book.transaction do
+          # One transaction: the ledger is the only copy of the overwritten
+          # value, so a failed insert must roll the write back.
+          ::Books::Book.transaction do
+            if writes.any?
               book.assign_attributes(writes)
               book.save!
+              # The model normalizes a title on save; record what is stored.
+              ledger["title"]["value"] = book.title if ledger["title"]["applied"]
             end
-            # The model normalizes a title on save; record what is stored.
-            ledger["title"]["value"] = book.title if ledger["title"]["applied"]
-          end
 
-          book.enrichments.create!(
-            kind: KIND, mode: :agent, provider: "agent", model: nil,
-            outcome: outcome(recognized, writes),
-            recognized: recognized,
-            confidence: nil,
-            facts: ledger.merge(extra_facts.to_h.stringify_keys),
-            citations: citations
-          )
+            book.enrichments.create!(
+              kind: KIND, mode: :agent, provider: "agent", model: nil,
+              outcome: outcome(recognized, writes),
+              recognized: recognized,
+              confidence: nil,
+              facts: ledger.merge(extra_facts.to_h.stringify_keys),
+              citations: citations
+            )
+          end
         end
 
         private
@@ -74,6 +76,8 @@ module Services
           value = check[:value]
           return skip("invalid") unless valid_value?(key, value)
 
+          value = value.strip if value.is_a?(String)
+          value = stored_form_of_title(value) if key == "title"
           language = nil
           if key == "original_language"
             language = Language.where("lower(name) = ?", value.strip.downcase).first
@@ -89,10 +93,20 @@ module Services
           confidence = check[:confidence].to_s
           if stored.blank?
             return write(value, "filled", language) if %w[high medium].include?(confidence)
-          elsif confidence == "high" && Array(check[:sources]).any?
+          elsif confidence == "high" && Array(check[:sources]).any? { |s| source?(s) }
             return write(value, "corrected", language)
           end
           skip("held", language)
+        end
+
+        # The title as the model would store it (its before_validation
+        # normalization), so a quote-style change is not a change.
+        def stored_form_of_title(value)
+          ::Books::Book.new(title: value).tap(&:valid?).title
+        end
+
+        def source?(value)
+          value.is_a?(String) && value.strip.match?(%r{\Ahttps?://\S+\z}i)
         end
 
         def valid_value?(key, value)
