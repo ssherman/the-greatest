@@ -46,6 +46,25 @@ module Services
           assert_equal 0, result.data[:changed]
           assert_equal "Quest", book.reload.subtitle
         end
+
+        test "a word fragment is not a duplicate" do
+          book = make("The Conquest", "quest")
+
+          result = ClearDuplicateSubtitles.call(dry_run: false)
+
+          assert_equal 0, result.data[:changed]
+          assert_equal "quest", book.reload.subtitle
+        end
+
+        test "a match across other punctuation is cleared and the title kept" do
+          book = make("Rom und Karthago. Der Kampf ums Mittelmeer.", "Der Kampf ums Mittelmeer")
+
+          result = ClearDuplicateSubtitles.call(dry_run: false)
+
+          assert_equal 1, result.data[:changed]
+          assert_nil book.reload.subtitle
+          assert_equal "Rom und Karthago. Der Kampf ums Mittelmeer.", book.title
+        end
       end
     end
   end

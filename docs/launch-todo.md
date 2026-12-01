@@ -107,6 +107,12 @@ Do not merge to `main` (a merge deploys) while the sync runs.
 7. **`bin/rails books:titles:repair_notes`.** `DRY_RUN=1` first to see the list. The sync never
    rewrites the title of a book we already have, but the books it adds arrive with legacy's titles,
    series notes included. Idempotent: a second run reports 0.
+   Then clear duplicated subtitles, which the sync also brings (it copies legacy `sub_title` into
+   `subtitle`): `bin/rails books:titles:clear_duplicate_subtitles` is a dry run that prints up to 50
+   id, title and subtitle lines and the count (about 2,570 in development on 2026-12-01). Read the
+   sample, then run it with `APPLY=1`, which queues `Books::ClearDuplicateSubtitlesJob`; watch the
+   worker log for its "cleared N books" line. A second run clears nothing. Titles never change, and a
+   subtitle a person set or cleared is skipped. The first run waits for this branch's deploy.
 8. **Alternate titles.** `bin/rails "books:alternate_titles:review[all]"` (one AI call per book with
    undecided titles, on the `low` queue; wait for it), then `bin/rails books:alternate_titles:undo_findings`
    (a dry run: read the counts and samples), then `bin/rails "books:alternate_titles:undo_findings[apply]"`.
@@ -341,12 +347,6 @@ In order. Each step says whether it is safe now or what it waits for.
        admin MCP endpoint (a `books:admin:merge` token exists). The defaults of `GOODREADS_PRIORITY_RESERVED` (100),
        `BOOK_SUBMISSION_LOOKUP_RUNS` (100) and `BOOK_SUBMISSION_LOOKUPS_ENABLED` (on; `0` stops the early
        lookups without a deploy) need no setting.
-    4. **Clear duplicated subtitles. Shane runs with `!`.** About 2,390 books (2026-12-01) have a title that
-       already ends with their subtitle. `bin/rails books:titles:clear_duplicate_subtitles` is a dry run: it
-       prints up to 50 `id`, title and subtitle lines and `would clear N books (M protected, skipped)`. Read
-       the sample, then run it with `APPLY=1`, which queues `Books::ClearDuplicateSubtitlesJob`; watch the
-       worker log for its "cleared N books" line. Titles are never changed, and a subtitle a person set or
-       cleared is skipped. A second run clears nothing.
 15. **MCP sign-in acceptance from the docs alone.** Safe now. Following only `/developers`, connect
     claude.ai, Claude Code and Codex to `https://<books host>/api/mcp` by signing in and ask each one
     question. Then Revoke each on `/developers/tokens` and confirm each asks to sign in again. Record

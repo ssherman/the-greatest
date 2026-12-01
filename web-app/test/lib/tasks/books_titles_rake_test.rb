@@ -11,6 +11,7 @@ class BooksTitlesRakeTest < ActiveSupport::TestCase
     end
     @task = Rake::Task["books:titles:clear_duplicate_subtitles"]
     @task.reenable
+    Sidekiq::Job.clear_all
     @book = Books::Book.create!(title: "Whatever It Takes: Geoffrey Canada's Quest", subtitle: "Geoffrey Canada's Quest")
   end
 

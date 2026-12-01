@@ -12,10 +12,7 @@ module Services
       class ClearDuplicateSubtitles
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
 
-        CANDIDATES = <<~SQL.squish
-          subtitle IS NOT NULL AND btrim(subtitle) <> ''
-          AND lower(title) LIKE '%' || lower(btrim(subtitle))
-        SQL
+        CANDIDATES = "subtitle IS NOT NULL AND btrim(subtitle) <> ''"
 
         def self.call(dry_run: false) = new(dry_run).call
 
