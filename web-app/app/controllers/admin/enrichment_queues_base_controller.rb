@@ -17,7 +17,7 @@ class Admin::EnrichmentQueuesBaseController < Admin::BaseController
   VIAS = ::EnrichmentRequest.resolved_via.keys.freeze
   PER_PAGE = 50
 
-  helper_method :queues_path, :queue_path, :fill_path, :requeue_path, :retry_apply_path, :stale_submitted?, :record_name, :user_name
+  helper_method :queues_path, :queue_path, :fill_path, :requeue_path, :retry_apply_path, :changes_path, :stale_submitted?, :record_name, :user_name
 
   def index
     @types = types
@@ -130,6 +130,13 @@ class Admin::EnrichmentQueuesBaseController < Admin::BaseController
 
   def retry_apply_path(request)
     public_send(:"#{route_prefix}retry_apply_enrichment_request_path", request)
+  end
+
+  # The Changes page of a type that overwrites stored values (nil for the rest).
+  def changes_path(type)
+    return unless type.admin_changes?
+
+    public_send(:"#{route_prefix}#{type.slug}_changes_path")
   end
 
   # Offered on a submitted row whose apply job has been silent long enough that it is probably lost.

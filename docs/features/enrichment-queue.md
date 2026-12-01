@@ -107,7 +107,7 @@ The two pipelines see each other through the data, not through shared state:
 
 ## The types
 
-All live in `Services::Books::QueueTypes`. Origin, categories and book facts share `BookScope`: candidates are titled books with no running import or categorize run, left-joined to the default primary ranking; `ranked` keeps only ranked books; priority is the rank, 1,000,000 when unranked. Author facts uses `AuthorScope`, the same idea over authors. Every type has `priority_for(record)`, the priority one record would get, used when a row is inserted outside a fill.
+All live in `Services::Books::QueueTypes`. Origin, categories, book facts and fact check share `BookScope`: candidates are titled books with no running import or categorize run, left-joined to the default primary ranking; `ranked` keeps only ranked books; priority is the rank, 1,000,000 when unranked. Author facts uses `AuthorScope`, the same idea over authors. Every type has `priority_for(record)`, the priority one record would get, used when a row is inserted outside a fill.
 
 ### `books.origin` and `books.categories`
 
@@ -148,7 +148,7 @@ An agent checks four stored fields of a book against sources: first published ye
 - **What an answer writes.** A `corrected` verdict overwrites a stored value only at high confidence with at least one URL source; a blank is filled at high or medium. Titles may change only in capitalisation, punctuation and spacing, and the old title never goes to `alternate_titles`. Slugs are kept. Nothing goes through `AdminUpdate`, so a fact-check write is never recorded as a person's edit. The ledger row records the old value and the stored new value of each field, which is what Revert compares.
 - **Protection.** A column a person set (`human_set_fields`), cleared (`cleared_fields`) or corrected through an applied reader correction is never overwritten (reason `human_set`).
 - **The hourly fill.** `config/schedule.yml` runs `EnrichmentQueue::FillJob` for `books.fact_check` (scope `all`) at minute 15 of every hour. The candidate query took about 2 seconds on the development database (2026-12-01, 415 candidates).
-- **The Changes page and Revert** (`admin_changes?` is true for this type only): the admin page lists the fields an agent overwrote, and Revert restores the old value through `AdminUpdate`, since a revert is a person's decision.
+- **The Changes page and Revert** (`admin_changes?` is true for this type only, which adds a last "Changes" tab beside the status tabs): `Services::Books::FactCheck::Changes` lists one line per field a fact-check row wrote or held (the four field keys only; `context` and `queue_request_id` are inputs), newest first, 50 to a page, with Written and Held filters. A line shows the book, field, old and new value, confidence, sources, when, and a link to the queue row. **Revert** (`Services::Books::FactCheck::Revert`, books write permission, like Re-queue) is on written lines only. It is refused when the field no longer holds the value the check wrote (`changed_since`), when the line was already reverted, or when the book is gone. Otherwise it puts the old value back through `AdminUpdate` (old `old_id` for the language), so the revert is a person's decision and protects the field from the next check, and it marks the line reverted with who and when. Held lines have no button: an admin who agrees edits the book on its own page, and that edit is a person's set.
 
 ### `books.author_facts`
 

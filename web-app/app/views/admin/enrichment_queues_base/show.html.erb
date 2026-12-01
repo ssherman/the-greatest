@@ -15,6 +15,9 @@
         <span class="badge badge-sm ml-2" data-testid="status-count-<%= status %>"><%= @counts[status] %></span>
       <% end %>
     <% end %>
+    <% if (changes = changes_path(@type)) %>
+      <%= link_to "Changes", changes, role: "tab", class: "tab", data: {testid: "changes-link"} %>
+    <% end %>
   </div>
 
   <% if %w[done skipped failed].include?(@status) %>
@@ -49,7 +52,7 @@
         <tbody>
           <% @requests.each do |request| %>
             <% path = Admin::DomainRouting.path_for(request.enrichable) %>
-            <tr data-testid="request-row" data-request-id="<%= request.id %>">
+            <tr id="request-<%= request.id %>" data-testid="request-row" data-request-id="<%= request.id %>">
               <td style="overflow-wrap: anywhere">
                 <% if path %>
                   <%= link_to record_name(request.enrichable), path, class: "link" %>
