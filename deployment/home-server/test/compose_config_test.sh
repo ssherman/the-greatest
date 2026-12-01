@@ -28,7 +28,11 @@ t_pinned() {
 }
 t_off_by_default() { ! cfg ol | jq -e '.services | has("cloudflared")' >/dev/null; }
 t_fetcher_untouched() {
-  cfg fetcher | jq -e '.services.fetcher.mem_limit != null and (.services | has("cloudflared") | not)' >/dev/null
+  # 4608m: three browsers' measured peak plus production headroom (see docker-compose.yml).
+  cfg fetcher | jq -e '.services.fetcher as $f |
+    ($f.mem_limit == 4831838208 or $f.mem_limit == "4831838208" or $f.mem_limit == "4608m") and
+    $f.environment.FETCHER_MAX_CONCURRENCY == "3" and $f.environment.FETCHER_INTERACTIVE_RESERVED == "1" and
+    (.services | has("cloudflared") | not)' >/dev/null
 }
 t_recommender() {
   # `config` normalises 14g to bytes (as a number or a string); accept any of the three.
@@ -139,7 +143,7 @@ check "build is capped at 10 CPUs and 8GB" t_build
 check "api gets 6GB, 8 threads, one resolve at a time and a read-only /srv/ol-data" t_api
 check "cloudflared is a pinned version" t_pinned
 check "cloudflared is off until the tunnel profile is on" t_off_by_default
-check "the fetcher service is unchanged" t_fetcher_untouched
+check "the fetcher gets 4608m, three browsers and one reserved interactive slot" t_fetcher_untouched
 check "the trainer gets 14g and 10 CPUs on ol, with the R2 variables and its work volume" t_recommender
 check "the trainer is off until named or its profile is on" t_recommender_off_by_default
 check "the fetcher's compose does not cap the trainer" t_recommender_not_on_fetcher

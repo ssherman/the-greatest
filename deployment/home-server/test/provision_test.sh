@@ -165,7 +165,7 @@ t_foreign_vmids_ignore_ours() {
   out="$(
     on_host() {
       printf '%s\n' '      VMID NAME   STATUS     MEM(MB)' '       110 ol     running    24576' \
-        '       120 fetcher running    4096' '       130 worldcat running   4096' '       150 wikidata running  12288' \
+        '       120 fetcher running    6144' '       130 worldcat running   4096' '       150 wikidata running  12288' \
         '       101 other  running    2048' '       102 off    stopped    1024'
     }
     running_foreign_vmids
@@ -375,6 +375,27 @@ t_watchdog_env_mode() {
     [ "$(command -p cat "$SANDBOX/env.copy")" = $'NIC=eno1\nHC_NIC_WATCHDOG=https://hc.test/ping/abc' ]
 }
 
+# No ARC_MAX_BYTES: the cap written to modprobe.d is 6 GiB (VMs 54 GB + 6 GiB ARC <= 62 GB).
+t_arc_default_is_6_gib() {
+  local out
+  out="$(
+    new_sandbox
+    unset ARC_MAX_BYTES
+    # shellcheck disable=SC2317,SC2329 # called by converge_host_zfs
+    on_host() {
+      case "$*" in
+        "[ -d /sys/module/zfs ]") return 0 ;;
+        "cat /sys/module/zfs/parameters/zfs_arc_max") echo 6442450944 ;;
+        "findmnt -no FSTYPE /") echo ext4 ;;
+      esac
+    }
+    # shellcheck disable=SC2317,SC2329
+    put_host() { command -p cat "$1"; }
+    converge_host_zfs
+  )"
+  [ "$out" = "options zfs zfs_arc_max=6442450944" ]
+}
+
 check "bridge_nic reads vmbr0's port, not vmbr1's none" t_bridge_nic_reads_port
 check "bridge_nic fails on several ports, none, or two vmbr0 stanzas" t_bridge_nic_refuses_several
 check "offload_line is the exact interfaces line" t_offload_line_exact
@@ -387,4 +408,5 @@ check "verify rejects an offload line that sits under vmbr0" t_verify_offload_re
 check "verify fails when the interfaces file cannot be read" t_verify_offload_failed_read_fails
 check "the watchdog units carry the specified schedule and command" t_watchdog_units_valid
 check "the watchdog env file is sent mode 0600 with NIC and the ping URL" t_watchdog_env_mode
+check "the ZFS ARC cap defaults to 6 GiB" t_arc_default_is_6_gib
 finish

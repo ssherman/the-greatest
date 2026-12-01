@@ -62,11 +62,19 @@ services:
       # only where Rails is not on this host, and never on a public request path.
       - "${FETCHER_BIND:-127.0.0.1}:8081:8081"
     shm_size: 1g
-    mem_limit: 2g
+    # Three browsers at once. Measured 2026-11-30 (cgroup v2 memory.peak, three
+    # concurrent fetches of bookshop.org / penguinrandomhouse.com): peak 2667 MB,
+    # which with 25% headroom rounds to 3584m. This is 4608m anyway: production's
+    # OOM records show Firefox's WebExtensions process at 0.8-1.0 GB, which never
+    # passed 590 MB locally, so a production browser uses more than a measured
+    # one and the extra is that margin. The 2g that preceded this was OOM-killed
+    # when two bulk jobs overlapped. VM 120 has 6 GB to hold it.
+    mem_limit: 4608m
     environment:
       # Every variable the service reads, forwarded with its default. Compose
       # does not pass through a host variable that is not listed here.
-      FETCHER_MAX_CONCURRENCY: "${FETCHER_MAX_CONCURRENCY:-2}"
+      FETCHER_MAX_CONCURRENCY: "${FETCHER_MAX_CONCURRENCY:-3}"
+      FETCHER_INTERACTIVE_RESERVED: "${FETCHER_INTERACTIVE_RESERVED:-1}"
       FETCHER_HOST_INTERVAL_MS: "${FETCHER_HOST_INTERVAL_MS:-2000}"
       FETCHER_MAX_LAUNCH_FAILURES: "${FETCHER_MAX_LAUNCH_FAILURES:-3}"
       FETCHER_MAX_HTML_BYTES: "${FETCHER_MAX_HTML_BYTES:-5242880}"

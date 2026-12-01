@@ -14,7 +14,7 @@ where they disagree.
 
 The host is an HP Elite Mini 800 G9: i7-12700T (12 cores, 20 threads), 62 GB usable RAM, Proxmox
 9.2. Two ZFS pools: `rpool` (1 TB, system and `local-zfs`) and `rpool2` (4 TB). ZFS's cache (the
-ARC) is capped at 8 GiB. The operator reaches it as the SSH alias `pve-mini`, defined in
+ARC) is capped at 6 GiB. The operator reaches it as the SSH alias `pve-mini`, defined in
 `~/.ssh/config` on the operator's machine, and `PVE_HOST` in the secrets names only that alias, so
 the SSH target is never committed in clear. It has a static LAN IPv4, reserved on the router; the
 value lives in `PVE_LAN_IPV4`. It has no global IPv6.
@@ -49,7 +49,7 @@ The first target was a different machine (an i7-7700K), retired on 2026-10-03 be
 | VM | Role | vCPU | RAM | Disks | Network |
 |---|---|---|---|---|---|
 | 110 `ol` | Open Library API, dump builds, recommendations trainer | 12 | 24 GB, no ballooning | 32 GB OS disk on `local-zfs`; 300 GB data disk on `rpool2`, ext4, mounted at `/srv/ol-data` | `vmbr0`, LAN |
-| 120 `fetcher` | Camoufox page fetcher | 4 | 4 GB, no ballooning | 40 GB OS disk on `local-zfs` | `vmbr1`, static `10.20.0.10`, gateway `10.20.0.1` |
+| 120 `fetcher` | Camoufox page fetcher | 4 | 6 GB, no ballooning | 40 GB OS disk on `local-zfs` | `vmbr1`, static `10.20.0.10`, gateway `10.20.0.1` |
 | 130 `worldcat` | WorldCat exact-lookup API | 2 | 4 GB, no ballooning | 32 GB OS disk on `local-zfs`; 40 GB data disk on `rpool2`, ext4, mounted at `/srv/wc-data` | `vmbr0`, LAN |
 | 150 `wikidata` | Wikidata exact-lookup API and its weekly dump build | 8 | 12 GB, no ballooning | 32 GB OS disk on `local-zfs`; 400 GB data disk on `rpool2`, ext4, label `wd-data`, mounted at `/srv/wd-data` | `vmbr0`, LAN |
 | 140 `pgverify` | Nightly Postgres restore check and dev dump (below) | 4 | 8 GB, no ballooning | 32 GB OS disk on `local-zfs`; 400 GB data disk on `rpool2`, ext4, label `pgverify`, mounted at `/mnt/pgverify` | `vmbr1`, static `10.20.0.20`, gateway `10.20.0.1` |
@@ -204,7 +204,7 @@ The keys in `secrets/home-server.env` (SOPS-encrypted). Each VM receives only it
 | `DATA_STORAGE` | optional | The `ol`, `worldcat`, `wikidata` and `pgverify` data disks. Default `VM_STORAGE`; `rpool2` here |
 | `IMAGE_STORAGE` | optional | Imported cloud images. Default `local` |
 | `PVE_LAN_DNS` | optional | The host's resolver. Default `PVE_LAN_GATEWAY4` |
-| `ARC_MAX_BYTES` | optional | ZFS ARC cap. Default 8 GiB |
+| `ARC_MAX_BYTES` | optional | ZFS ARC cap. Default 6 GiB, lowered from 8 GiB on 2026-11-30 so VM 120 can have 6 GB: the host has 62 GB, running VMs take 54 GB, and 54 GB plus a 6 GiB ARC is 60 of 62 GB at worst |
 
 `SSH_PUBKEY_FILE` is an environment variable on the dev machine, not a secret. It defaults to
 `~/.ssh/id_ed25519.pub`, and provision dies if the file is missing. The dev machine also needs
@@ -729,6 +729,18 @@ Measured afterwards, on the VM with the same 12 vCPUs, 24 GB and `OL_API_MEMORY_
   3.20 s, and the connection answered the next query.
 - **No resize:** one resolve needs well under 6 GB, so the VM stays at 12 vCPUs and 24 GB. Eight
   threads instead of twelve cost about 3 s a resolve (9.8-10 s on 2026-10-04).
+
+## Fetcher memory, 2026-11-30
+
+On 2026-11-30 and 12-01 the 2 GB fetcher container, running two browsers, was OOM-killed up to
+about 1,000 times an hour when the Bookshop.org stock checks and the Penguin Random House
+publisher intake overlapped (about 00:00 to 06:00 UTC). Firefox's WebExtensions process
+(uBlock Origin) was killed at 0.8 to 1.0 GB of anonymous RSS, and the container restarted 20
+times. The fix: the container limit is 4608m with three browsers, one reserved for
+interactive fetches; VM 120 is 6 GB. Locally three browsers peaked at 2667 MB, which with 25%
+headroom is 3584m, but no local process passed 590 MB where production showed 0.8 to 1.0 GB,
+so production browsers use more than the measurement and the extra is that margin. Details:
+`docs/features/page-fetcher-service.md`, "Memory".
 
 ## Lessons
 
