@@ -14,6 +14,14 @@ module Services
           refute Compare.same?("Na vlnach TSF", "Na vlnách TSF")
         end
 
+        test "symbols and ampersands are part of the title, apostrophes are not" do
+          refute Compare.same?("C++ Primer", "C Primer")
+          refute Compare.same?("The $100 Startup", "The 100 Startup")
+          refute Compare.same?("Pride & Prejudice", "Pride Prejudice")
+          assert Compare.same?("Dont Look Back", "Don't Look Back")
+          assert Compare.same?("Dont Look Back", "Don’t Look Back")
+        end
+
         test "non-Latin titles keep their letters" do
           assert_equal "曙光の章", Compare.normalize("曙光の章 ")
           refute Compare.same?("曙光の章", "昭和史")

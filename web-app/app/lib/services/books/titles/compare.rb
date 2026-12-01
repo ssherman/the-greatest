@@ -9,7 +9,13 @@ module Services
         module_function
 
         def normalize(text)
-          text.to_s.unicode_normalize(:nfc).downcase.gsub(/[\p{P}\p{S}]/, " ").squish
+          # Apostrophes vanish ("Don't" == "Dont"); other punctuation becomes a
+          # space, except & # % @. Symbols (+ $ © ...) are kept: they change the
+          # title ("C++ Primer" is not "C Primer").
+          text.to_s.unicode_normalize(:nfc).downcase
+            .delete("'’ʼ")
+            .gsub(/(?![&#%@])\p{P}/, " ")
+            .squish
         end
 
         def same?(a, b)
