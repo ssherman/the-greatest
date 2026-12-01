@@ -21,9 +21,9 @@ Design: `docs/superpowers/specs/2026-11-16-page-fetcher-file-fetch-design.md`.
   (3) browsers at most; `FETCHER_INTERACTIVE_RESERVED` (1) of them are held back
   for interactive fetches, so bulk work runs on at most two and a person
   waiting on an admin call never queues behind a full set of bulk fetches. An
-  interactive fetch also goes ahead of queued bulk starts and is not held to the
-  per-host spacing; bulk starts to the same host stay at least
-  `FETCHER_HOST_INTERVAL_MS` apart. Three browsers need about 2.7 GB (see
+  interactive fetch goes ahead of bulk fetches queued for a slot or for the same
+  host, but every start to a host, interactive or bulk, is still at least
+  `FETCHER_HOST_INTERVAL_MS` after the previous one. Three browsers need about 2.7 GB (see
   "Memory").
 - **One budget.** `timeout_ms` covers the slot wait, the launch, the page load,
   the selector wait and reading the HTML. The selector wait stops 2 s early so
@@ -110,7 +110,7 @@ returns `url`, `final_url`, `status` (the site's status), `title`, `html`,
 **Priority.** Both endpoints read an optional `X-Fetch-Priority` request header.
 `interactive` uses the reserved slot; any other value, or none, is `bulk`, so a
 typo never errors a fetch. It is a header rather than a body field so the request
-schema is unchanged. The access log line carries `"priority"`.
+schema is unchanged. The per-fetch JSON log line (`{"event": "fetch", ...}`) carries `"priority"`.
 
 **Which wait to use.** Use the default `load`, and add `wait_for_selector` for
 the element you are going to parse. Selectors need no ids: Playwright's
