@@ -26,7 +26,7 @@ test.describe("Books admin — fact check changes", () => {
     await expect(page.getByTestId(`change-${seed.enrichment_id}-first_published_year`)).toBeVisible();
     await expect(page.getByTestId(`change-${seed.enrichment_id}-subtitle`)).toHaveCount(0);
 
-    await page.getByRole("link", { name: "Held" }).click();
+    await page.getByTestId("filter-held").click();
     const held = page.getByTestId(`change-${seed.enrichment_id}-subtitle`);
     await expect(held).toBeVisible();
     await expect(held).toContainText("A Held Subtitle");

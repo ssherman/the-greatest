@@ -93,6 +93,19 @@ module Services
           assert_equal [0, 1], [result.data[:changed], result.data[:skipped_protected]]
           assert_equal "Geoffrey Canada's Quest", book.reload.subtitle
         end
+
+        test "a book deleted after the batch load is skipped without aborting" do
+          book = make("Whatever It Takes: Geoffrey Canada's Quest", "Geoffrey Canada's Quest")
+          stale = ::Books::Book.find(book.id)
+          book.destroy!
+          relation = mock("relation")
+          relation.stubs(:find_each).yields(stale)
+          ::Books::Book.stubs(:where).with(ClearDuplicateSubtitles::CANDIDATES).returns(relation)
+
+          result = ClearDuplicateSubtitles.call(dry_run: false)
+
+          assert_equal [true, 0, 0], [result.success?, result.data[:changed], result.data[:skipped_protected]]
+        end
       end
     end
   end

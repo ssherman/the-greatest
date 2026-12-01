@@ -191,6 +191,12 @@ module Admin
         assert row.reload.done?
       end
 
+      test "the fact check queue page renders" do
+        sign_in_as(@admin, stub_auth: true)
+        get admin_books_enrichment_queue_path("fact_check")
+        assert_response :success
+      end
+
       test "show with a request id renders" do
         wanted = make_request(@book, status: :done, resolved_at: Time.current, outcome: "applied")
         sign_in_as(@admin, stub_auth: true)

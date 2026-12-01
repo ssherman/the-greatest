@@ -49,6 +49,9 @@ module Services
               changes << entry(book)
               book.update!(subtitle: nil)
             end
+          rescue ActiveRecord::RecordNotFound
+            # Merged away between the batch load and the lock: nothing left to clear.
+            next
           end
           Result.new(success?: true, data: {changes: changes, changed: changes.size, skipped_protected: skipped}, errors: [])
         end
