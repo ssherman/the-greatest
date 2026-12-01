@@ -301,6 +301,10 @@ In order. Each step says whether it is safe now or what it waits for.
        `APPLY=1`. If a run removed links it should not have, `bin/rails "books:categories:restore_removals[<label>]"`
        prints the count and `APPLY=1` restores them. Then rankings (section 3, step 12): origins change
        the western-canon penalty.
+    7. **Work the fact check queue** once the hourly fill has run (minute 15 of each hour; or Fill
+       `books.fact_check` on `/admin/enrichment_queues`). Copy prompt on its row and give it to an agent on
+       the admin MCP server, until a claim returns no items. It overwrites stored years, languages, titles
+       and subtitles, so read the Changes page afterwards and Revert anything wrong.
 11. **Publisher intake. Shane runs with `!`.** Safe now. Penguin Random House is enabled; its first run
     starts at the 06:20 UTC daily job (or `bin/rails "books:publisher_intake:run[penguin_random_house_us]"`
     on the worker). It is about 10,000 reads, roughly five days at the default cap. Watch it on
