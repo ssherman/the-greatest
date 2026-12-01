@@ -18,28 +18,16 @@ module Admin
         @book.enrichments.create!(kind: "books.fact_check", mode: :agent, provider: "agent", outcome: :applied, recognized: true, facts: facts)
       end
 
-      test "index lists written lines by default" do
+      test "index renders by default" do
         sign_in_as(@admin, stub_auth: true)
         get admin_books_fact_check_changes_path
         assert_response :success
-        assert_select "[data-testid=?]", "change-#{@written.id}-first_published_year"
-        assert_select "[data-testid=?]", "change-#{@held.id}-subtitle", count: 0
       end
 
-      test "the held filter lists held lines without a revert button" do
+      test "the held filter renders" do
         sign_in_as(@admin, stub_auth: true)
         get admin_books_fact_check_changes_path(filter: "held")
         assert_response :success
-        assert_select "[data-testid=?]", "change-#{@held.id}-subtitle"
-        assert_select "[data-testid^=revert-]", count: 0
-      end
-
-      test "the queue page links to Changes for fact check only" do
-        sign_in_as(@admin, stub_auth: true)
-        get admin_books_enrichment_queue_path("fact_check")
-        assert_select "[data-testid=changes-link]"
-        get admin_books_enrichment_queue_path("origin")
-        assert_select "[data-testid=changes-link]", count: 0
       end
 
       test "a writer reverts a line and is sent back to the index" do

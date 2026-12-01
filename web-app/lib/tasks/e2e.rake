@@ -263,12 +263,17 @@ namespace :e2e do
     book.update!(first_published_year: 1967)
     book.human_set_fields.delete_all
     book.enrichments.where(kind: "books.fact_check").destroy_all
+    book.enrichment_requests.where(kind: "books.fact_check").delete_all
+    request = book.enrichment_requests.create!(kind: "books.fact_check", reason: "missing", status: :done)
     row = book.enrichments.create!(
       kind: "books.fact_check", mode: :agent, provider: "agent", outcome: :applied, recognized: true,
       facts: {"first_published_year" => {"old" => 1971, "value" => 1967, "verdict" => "corrected", "confidence" => "high",
-                                         "sources" => ["https://example.org/first-edition"], "applied" => true, "reason" => "corrected"}}
+                                         "sources" => ["https://example.org/first-edition"], "applied" => true, "reason" => "corrected"},
+              "subtitle" => {"old" => nil, "value" => "A Held Subtitle", "verdict" => "corrected", "confidence" => "medium",
+                             "sources" => ["https://example.org/held"], "applied" => false, "reason" => "held"},
+              "queue_request_id" => {"value" => request.id, "applied" => false, "reason" => "input"}}
     )
-    puts({book_id: book.id, enrichment_id: row.id}.to_json)
+    puts({book_id: book.id, enrichment_id: row.id, request_id: request.id}.to_json)
   end
 
   desc "Print the year of the book e2e:fact_check_seed made"
