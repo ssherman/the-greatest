@@ -30,6 +30,8 @@ module Services
         end
 
         def call
+          return rejected_page if goodreads_id_rejected?
+
           enrichment = ::Books::Book.transaction do
             @cleared = HumanClearedFields.for(@book)
             apply_year
@@ -146,7 +148,8 @@ module Services
           result = BookIdentifierWriter.call(book: @book, pairs: pairs, source: :goodreads,
             evidence: {"goodreads_book_id" => @page.goodreads_book_id})
           pairs.map do |pair|
-            if result.written.empty? then identifier_fact(*pair, false, "collision")
+            if result.rejected.include?(pair) then identifier_fact(*pair, false, "rejected")
+            elsif result.written.empty? then identifier_fact(*pair, false, "collision")
             elsif existing.include?(pair) then identifier_fact(*pair, false, "already_set")
             else
               identifier_fact(*pair, true, "filled")
@@ -187,6 +190,19 @@ module Services
         def holder_ids
           @holder_ids ||= ::Identifier.where(identifiable_type: "Books::Book", identifier_type: GOODREADS_ID,
             value: @page.goodreads_book_id.to_s).where.not(identifiable_id: @book.id).pluck(:identifiable_id).uniq
+        end
+
+        # An admin removed this Goodreads id from the book for good, which says the
+        # page is not this book's record (as a rejected QID or work key does): its
+        # year, pages, genres, series and ISBNs belong to another book. Nothing is
+        # applied, no holder is flagged, and the ledger row says why.
+        def rejected_page
+          @facts["identifiers"] = [identifier_fact(GOODREADS_ID, @page.goodreads_book_id.to_s, false, "rejected")]
+          Result.new(success?: true, data: {enrichment: record_ledger, applied: @applied}, errors: [])
+        end
+
+        def goodreads_id_rejected?
+          ::Services::Books::IdentifierRejections::Check.new(@book).rejected?(GOODREADS_ID, @page.goodreads_book_id.to_s)
         end
 
         def flag_goodreads_holders

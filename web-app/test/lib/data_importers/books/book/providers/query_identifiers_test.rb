@@ -33,6 +33,19 @@ module DataImporters
             assert_nil identifiers(:war_and_peace_isbn13).reload.source
           end
 
+          test "QueryIdentifiers skips a value the book rejected" do
+            book = books_books(:war_and_peace)
+            ::Books::IdentifierRejection.create!(book: book, family: :isbn, value: "9780000000017", note: "wrong", rejected_by: users(:admin_user), removed_rows: [])
+            query = ImportQuery.new(title: "War and Peace", isbn13: ["9780000000017"], goodreads_id: ["656"])
+
+            result = QueryIdentifiers.new.populate(book, query: query)
+            book.save!
+
+            assert_equal ["books_work_goodreads_id"], result.data_populated
+            refute book.identifiers.exists?(identifier_type: :books_work_isbn13, value: "9780000000017")
+            assert book.identifiers.exists?(identifier_type: :books_work_goodreads_id, value: "656")
+          end
+
           test "the default source is goodreads_import" do
             book = ::Books::Book.new(title: "Stamped")
 

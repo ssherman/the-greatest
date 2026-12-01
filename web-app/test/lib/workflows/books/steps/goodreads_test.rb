@@ -411,6 +411,51 @@ module Workflows
           assert_equal [["unrecognized", "no_match"]], ledger_rows.pluck(:outcome, :reason)
         end
 
+        def reject_goodreads!(id)
+          ::Books::IdentifierRejection.create!(book: @book, family: :goodreads, value: id.to_s,
+            note: "Not this book.", rejected_by: users(:admin_user), removed_rows: [])
+        end
+
+        test "a search row whose Goodreads id the book rejected is dropped, so the step falls through to a miss" do
+          reject_goodreads!(MAIN)
+          search_row(row(MAIN, title: "Catch-22"))
+          search_row(row(MAIN, title: "Catch-22"), query: "catch-22 heller")
+          ::Services::Books::GoodreadsEnrichment::PickCandidate.expects(:call).never
+          ::Services::Books::GoodreadsEnrichment::Apply.expects(:call).never
+
+          outcome = execute
+
+          assert_equal [:succeeded, "no_match", false], [outcome.kind, outcome.outcome, outcome.result["matched"]]
+          assert_equal [["unrecognized", "no_match"]], ledger_rows.pluck(:outcome, :reason)
+        end
+
+        test "a best edition the book rejected is not followed; the page already held applies" do
+          reject_goodreads!(MAIN)
+          stray = page(STRAY, best: MAIN)
+          search_row(row(STRAY))
+          pick(STRAY)
+          ::Services::Books::GoodreadsPages::FetchPage.expects(:call).never
+          applied = nil
+          ::Services::Books::GoodreadsEnrichment::Apply.expects(:call).with { |book:, page:| applied = page }.returns(stub)
+
+          outcome = execute
+
+          assert_equal [STRAY, stray.id], [applied.goodreads_book_id, outcome.result["page_id"]]
+        end
+
+        test "a held page whose Goodreads id the book rejected is a rejected miss, not applied" do
+          reject_goodreads!(MAIN)
+          page(MAIN, best: MAIN)
+          @stored = {"progress" => {"phase" => "page", "goodreads_book_id" => MAIN, "origin" => "search", "due" => false,
+                                    "followed_best" => false, "searched_retry" => false}}
+          ::Services::Books::GoodreadsEnrichment::Apply.expects(:call).never
+
+          outcome = execute
+
+          assert_equal [:succeeded, "rejected", false], [outcome.kind, outcome.outcome, outcome.result["matched"]]
+          assert_equal [["unrecognized", "rejected"]], ledger_rows.pluck(:outcome, :reason)
+        end
+
         test "no pick is no_match" do
           search_row(row)
           ::Services::Books::GoodreadsEnrichment::PickCandidate.stubs(:call).returns(nil)

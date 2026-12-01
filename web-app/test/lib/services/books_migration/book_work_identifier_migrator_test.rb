@@ -63,4 +63,15 @@ class Services::BooksMigration::BookWorkIdentifierMigratorTest < ActiveSupport::
     assert Identifier.exists?(identifiable_type: "Books::Book", identifiable_id: in_run.id)
     refute Identifier.exists?(identifiable_type: "Books::Book", identifiable_id: outside.id)
   end
+
+  test "a rejected value is skipped instead of raising" do
+    book = ::Books::Book.create!(title: "Rejecting Book")
+    ::Books::IdentifierRejection.create!(
+      book: book, family: :goodreads, value: "555",
+      note: "wrong", rejected_by: users(:admin_user), removed_rows: []
+    )
+    result = run_migrator([{"id" => book.id, "ol_work_id" => "/works/OL20600W", "goodreads_id" => "555"}])
+    assert result[:success], result[:error]
+    assert_equal ["books_work_openlibrary_id"], Identifier.where(identifiable: book).map(&:identifier_type)
+  end
 end

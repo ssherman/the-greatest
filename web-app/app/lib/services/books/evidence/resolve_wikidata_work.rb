@@ -62,6 +62,14 @@ module Services
           qid, work, via = resolve
           return finish(nil, nil, nil) if qid.nil?
 
+          # A QID the book rejected is not this book's work: no evidence is taken
+          # from it, no holder is flagged and no other book's row is touched.
+          if ::Services::Books::IdentifierRejections::Check.new(@book).rejected?(:books_work_wikidata_qid, qid)
+            ::Rails.logger.info "event=identifier_rejected_skip book_id=#{@book.id} identifier_type=books_work_wikidata_qid value=#{qid}"
+            @rejected << {"id" => qid, "reason" => "rejected_for_book"}
+            return finish(nil, nil, nil)
+          end
+
           commit(qid, work, via)
         end
 

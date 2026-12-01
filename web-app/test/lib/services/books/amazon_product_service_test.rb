@@ -358,6 +358,42 @@ module Services
         assert_equal 0, connection.uncached { connection.select_value(held) }
       end
 
+      test "a product whose own ASIN the book rejects is skipped: no edition, link or image" do
+        ::Books::IdentifierRejection.create!(
+          book: @book, family: :isbn, value: "9781400079988",
+          note: "x", rejected_by: users(:admin_user), removed_rows: []
+        )
+        ::Services::Amazon::Client.stubs(:search_items).returns([amazon_product])
+        stub_ai_match
+        stub_image
+        ::Services::Books::AmazonEditionUpserter.expects(:call).never
+
+        assert_no_difference ["::Books::Edition.count", "ExternalLink.count", "Image.count"] do
+          AmazonProductService.call(book: @book)
+        end
+      end
+
+      test "a rejected ISBN does not stop the edition or the other book identifiers" do
+        ::Books::IdentifierRejection.create!(
+          book: @book, family: :isbn, value: "9781400079988",
+          note: "x", rejected_by: users(:admin_user), removed_rows: []
+        )
+        product = with_identifiers.merge("asin" => "B000TEST01", "detailPageURL" => "https://amazon.com/dp/B000TEST01")
+        ::Services::Amazon::Client.stubs(:search_items).returns([product])
+        stub_ai_match_for(["B000TEST01"])
+        stub_image
+
+        result = AmazonProductService.call(book: @book)
+
+        assert result[:success]
+        edition = ::Books::Edition.joins(:identifiers)
+          .where(identifiers: {identifier_type: Identifier.identifier_types[:books_edition_asin], value: "B000TEST01"}).first
+        assert edition
+        assert @book.identifiers.exists?(identifier_type: :books_work_asin, value: "B000TEST01")
+        refute @book.identifiers.exists?(identifier_type: :books_work_isbn13, value: "9781400079988")
+        refute edition.identifiers.exists?(value: "9781400079988")
+      end
+
       test "an AI-accepted box set writes no edition, link or cover" do
         boxed = amazon_product.deep_merge("itemInfo" => {"title" => {"displayValue" => "War and Peace (Boxed Set)"}})
         ::Services::Amazon::Client.stubs(:search_items).returns([boxed])

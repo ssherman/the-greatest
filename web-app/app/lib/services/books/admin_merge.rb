@@ -61,6 +61,15 @@ module Services
         end
 
         if book?
+          rejections = Array(stats[:identifier_rejections_dropped])
+          if rejections.any?
+            listed = rejections.map { |r| "#{r[:family]} #{r[:value]} (rejected on book #{r[:from_book_id]})" }.join("; ")
+            warnings << {code: "identifier_rejections_dropped",
+                         detail: "#{rejections.size} identifier rejection(s) were dropped because the merged book holds the rejected value: #{listed}. " \
+                           "Review whether the value belongs on the surviving book.",
+                         rejections: rejections}
+          end
+
           authors = stats[:book_authors_not_transferred].to_i
           if authors.positive?
             names = Array(stats[:dropped_authors]).map { |a| "#{a[:name]} (author #{a[:id]})" }.join("; ")

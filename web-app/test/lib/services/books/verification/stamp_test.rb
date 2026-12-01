@@ -24,6 +24,16 @@ module Services
           assert_equal [identifier.id, "OL1M"], [finding(:added, "9780000000017").identifier_id, finding(:added, "9780000000017").evidence["edition_key"]]
         end
 
+        test "Stamp skips a value the book rejected" do
+          ::Books::IdentifierRejection.create!(book: @book, family: :isbn, value: "9780000000017", note: "wrong", rejected_by: users(:admin_user), removed_rows: [])
+
+          assert_no_difference -> { ::Books::VerificationFinding.count } do
+            assert_equal :rejected, stamp("9780000000017")
+          end
+          refute @book.identifiers.exists?(identifier_type: :books_work_isbn13, value: "9780000000017")
+          assert_equal :added, stamp("9780000000025")
+        end
+
         test "a legacy value the book holds is confirmed in place, its old source logged" do
           held = Identifier.create!(identifiable: @book, identifier_type: :books_work_isbn13, value: "9780000000017", source: :legacy)
 

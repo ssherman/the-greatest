@@ -18,7 +18,7 @@ module Services
     class AmazonBookIdentifiersRepair
       Result = Struct.new(:success?, :data, :errors, keyword_init: true)
       CHUNK = 500
-      COUNTS = %i[checked same_book editions_written identifiers_written editions_flagged].freeze
+      COUNTS = %i[checked same_book editions_written identifiers_written editions_flagged identifiers_rejected].freeze
 
       def self.call(after_id: 0, limit: CHUNK, dry_run: true)
         new(after_id: after_id, limit: limit, dry_run: dry_run).call
@@ -58,6 +58,7 @@ module Services
 
         stats[:same_book] += 1
         result = AmazonBookIdentifiers.call(book: book, product: product, dry_run: @dry_run)
+        stats[:identifiers_rejected] += result.rejected.size
         if result.flagged_book_ids.any?
           stats[:editions_flagged] += 1
         elsif result.created.any?

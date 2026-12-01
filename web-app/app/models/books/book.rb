@@ -120,6 +120,7 @@ class Books::Book < ApplicationRecord
 
   has_many :credits, as: :creditable, class_name: "Books::Credit", dependent: :destroy
   has_many :identifiers, as: :identifiable, dependent: :destroy
+  has_many :identifier_rejections, class_name: "Books::IdentifierRejection", dependent: :destroy
   has_many :ai_chats, as: :parent, dependent: :destroy
   has_many :enrichments, as: :enrichable, dependent: :destroy
   has_many :match_decisions, as: :record, dependent: :nullify

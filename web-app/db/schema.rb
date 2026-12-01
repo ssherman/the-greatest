@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_28_194306) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_30_044535) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -480,6 +480,20 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_194306) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["query"], name: "index_books_goodreads_searches_on_query", unique: true
+  end
+
+  create_table "books_identifier_rejections", force: :cascade do |t|
+    t.bigint "book_id", null: false
+    t.integer "family", null: false
+    t.string "value", null: false
+    t.text "note", null: false
+    t.bigint "rejected_by_id", null: false
+    t.jsonb "removed_rows", default: [], null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["book_id", "family", "value"], name: "idx_on_book_id_family_value_90ab4730d1", unique: true
+    t.index ["book_id"], name: "index_books_identifier_rejections_on_book_id"
+    t.index ["rejected_by_id"], name: "index_books_identifier_rejections_on_rejected_by_id"
   end
 
   create_table "books_profiles", force: :cascade do |t|
@@ -2050,6 +2064,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_194306) do
   add_foreign_key "books_goodreads_import_rows", "books_goodreads_imports", column: "import_id", on_delete: :cascade
   add_foreign_key "books_goodreads_imports", "users"
   add_foreign_key "books_goodreads_imports", "users", column: "reviewed_by_id"
+  add_foreign_key "books_identifier_rejections", "books_books", column: "book_id"
+  add_foreign_key "books_identifier_rejections", "users", column: "rejected_by_id"
   add_foreign_key "books_profiles", "users"
   add_foreign_key "books_publisher_listings", "books_publisher_titles", column: "publisher_title_id", on_delete: :nullify
   add_foreign_key "books_reading_goals", "users"

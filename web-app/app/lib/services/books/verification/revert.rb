@@ -82,7 +82,13 @@ module Services
           held = @book.identifiers.where(identifier_type: ApplyBook::WORK_KEY)
           held.where(value: row.new_key).destroy_all if row.new_key.present? && !row.old_keys.include?(row.new_key)
           held.where(value: row.old_keys).update_all(source: ::Identifier.sources[:legacy], updated_at: Time.current)
+          check = ::Services::Books::IdentifierRejections::Check.new(@book)
           (row.old_keys - held.reload.pluck(:value)).each do |key|
+            if check.rejected?(ApplyBook::WORK_KEY, key)
+              ::Rails.logger.info "event=identifier_rejected_skip book_id=#{@book.id} identifier_type=#{ApplyBook::WORK_KEY} value=#{key}"
+              next
+            end
+
             @book.identifiers.create!(identifier_type: ApplyBook::WORK_KEY, value: key, source: :legacy)
           end
         end

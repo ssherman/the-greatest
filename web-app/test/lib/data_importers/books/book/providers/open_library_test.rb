@@ -519,6 +519,33 @@ module DataImporters
             assert_equal ["OL7W"], book.identifiers.select { |i| i.identifier_type == "books_work_openlibrary_id" }.map(&:value)
           end
 
+          test "an accepted work the book rejected fills nothing and fails" do
+            book = books_books(:war_and_peace)
+            book.update_columns(first_published_year: nil)
+            ::Books::IdentifierRejection.create!(book: book, family: :openlibrary_work, value: "OL468431W", note: "wrong", rejected_by: users(:admin_user), removed_rows: [])
+            stub_resolve(resolve_response(verdict: "accept", key: "OL468431W", diff: [
+              diff_entry(field: "first_published_year", ours: nil, theirs: 1869, kind: "fill")
+            ]))
+
+            result = @provider.populate(book, query: nil)
+
+            refute result.success?
+            assert_nil book.first_published_year
+            refute book.identifiers.exists?(value: "OL468431W")
+          end
+
+          test "a trusted work key the book rejected fails without stamping" do
+            provider = Providers::OpenLibrary.new(client: @client, trust_work_key: true)
+            stub_resolve(resolve_response(verdict: "abstain"))
+            book = books_books(:war_and_peace)
+            ::Books::IdentifierRejection.create!(book: book, family: :openlibrary_work, value: "OL7W", note: "wrong", rejected_by: users(:admin_user), removed_rows: [])
+
+            result = provider.populate(book, query: DataImporters::Books::Book::ImportQuery.new(title: book.title, open_library_work_key: "OL7W"))
+
+            refute result.success?
+            refute book.identifiers.exists?(value: "OL7W")
+          end
+
           test "a trusted work key is stamped even when /resolve fails" do
             provider = Providers::OpenLibrary.new(client: @client, trust_work_key: true)
             stub_request(:post, "#{BASE_URL}/resolve").to_return(status: 500, body: "{}")

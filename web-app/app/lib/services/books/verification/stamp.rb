@@ -10,8 +10,17 @@ module Services
       module Stamp
         module_function
 
-        def call(verification:, type:, value:, source:, evidence: {})
+        # Returns :added, :confirmed, :unchanged, :conflict, or :rejected (the
+        # book rejected this identifier for good: nothing is written or recorded).
+        # A loop over many values passes one `check:` for the book.
+        def call(verification:, type:, value:, source:, evidence: {}, check: nil)
           book = verification.book
+          check ||= ::Services::Books::IdentifierRejections::Check.new(book)
+          if check.rejected?(type, value)
+            Rails.logger.info "event=identifier_rejected_skip book_id=#{book.id} identifier_type=#{type} value=#{value}"
+            return :rejected
+          end
+
           held = book.identifiers.find_by(identifier_type: type, value: value)
           if held
             return :unchanged if held.source.in?(::Identifier::VERIFIED_SOURCES)

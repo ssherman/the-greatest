@@ -41,9 +41,17 @@ module Services
           key = @row.new_key
           duplicates = duplicate_keys - [key]
           works = @client.works_batch([key] + duplicates)
-          harvested = [[key, works[key], @client.editions(key)]]
-          same_book_works(duplicates, works, key).each do |work|
-            harvested << [work.key, work, duplicate_editions(work.key)]
+          harvested = []
+          # A work the book rejected (by the key we hold or the live key it
+          # redirects to) is not this book's: none of its editions are. A row
+          # settled before the rejection still names it in new_key, and recheck
+          # or reharvest brings that row back here.
+          unless rejected_work?(key, works[key])
+            harvested << [key, works[key], @client.editions(key)]
+            allowed = duplicates.reject { |duplicate| rejected_work?(duplicate, works[duplicate]) }
+            same_book_works(allowed, works, key).each do |work|
+              harvested << [work.key, work, duplicate_editions(work.key)]
+            end
           end
 
           ::ActiveRecord::Base.transaction do
@@ -108,9 +116,19 @@ module Services
           evidence = {"edition_key" => edition.key, "title" => [edition.title, edition.subtitle].compact.join(": ")}
           FIELDS.each do |field, type|
             values(edition, field).each do |value|
-              Stamp.call(verification: @row, type: type, value: value, source: :open_library, evidence: evidence)
+              Stamp.call(verification: @row, type: type, value: value, source: :open_library, evidence: evidence, check: rejection_check)
             end
           end
+        end
+
+        def rejection_check = @rejection_check ||= ::Services::Books::IdentifierRejections::Check.new(@book)
+
+        def rejected_work?(key, work)
+          rejected = [key, work&.key].compact.uniq.find { |value| rejection_check.rejected?("books_work_openlibrary_id", value) }
+          return false unless rejected
+
+          Rails.logger.info "event=identifier_rejected_skip book_id=#{@book.id} identifier_type=books_work_openlibrary_id value=#{rejected}"
+          true
         end
 
         def values(edition, field)
