@@ -107,7 +107,7 @@ module Api
           archived = ranking_configurations(:books_inherited)
           archived.update!(archived: true)
 
-          [archived.id, ranking_configurations(:books_user).id, ranking_configurations(:books_authors_global).id, 999_999_999].each do |id|
+          [archived.id, ranking_configurations(:music_albums_user_shared).id, ranking_configurations(:books_authors_global).id, 999_999_999].each do |id|
             get "/api/v1/ranking_configurations/#{id}/authors/#{@king.slug}/books", headers: bearer(ApiTokenSecrets::MEMBER)
             assert_api_conform(status: 404)
 

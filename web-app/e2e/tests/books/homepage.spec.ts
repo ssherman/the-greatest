@@ -13,6 +13,14 @@ test.describe('Books ranked grid', () => {
     await expect(page.getByRole('heading', { name: /Greatest Books/i, level: 1 })).toBeVisible();
   });
 
+  test('the hero links to building your own ranking, and page 2 has no hero', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByTestId('build-your-own-ranking')).toHaveAttribute('href', /\/my\/rankings$/);
+
+    await page.goto('/page/2');
+    await expect(page.getByTestId('build-your-own-ranking')).toHaveCount(0);
+  });
+
   test('root uses the books theme and declares a language', async ({ page }) => {
     await page.goto('/');
 

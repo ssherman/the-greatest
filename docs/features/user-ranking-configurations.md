@@ -10,7 +10,9 @@ rankings are recalculated in the background on creation and on demand.
 
 Books only for now. The core is domain-generic; see "Switching on a domain".
 
-Design: `docs/superpowers/specs/2026-09-12-user-ranking-configurations-design.md`.
+Design: `docs/superpowers/specs/2026-09-12-user-ranking-configurations-design.md`;
+members-only creation and the rankings API:
+`docs/superpowers/specs/2026-11-29-members-only-rankings-and-api-design.md`.
 
 ## Data model
 
@@ -59,7 +61,7 @@ a penalty deleted from the catalogue drops out automatically.
 - `app/controllers/my/ranking_configurations_controller.rb` and
   `my/ranking_configurations/lists_controller.rb` — global `/my/rankings`
   routes, domain from `Current.domain`, owner-only, never cached.
-- `app/policies/ranking_configuration_policy.rb` — ownership. Every
+- `app/policies/ranking_configuration_policy.rb` — ownership and membership. Every
   `authorize` passes `policy_class:` explicitly because Pundit's default for a
   `Books::RankingConfiguration` is the admin policy.
 - `app/controllers/concerns/ranking_configuration_gating.rb` — `/rc/:id`
@@ -69,11 +71,37 @@ a penalty deleted from the catalogue drops out automatically.
 - `app/views/shared/_custom_ranking_banner.html.erb` — rendered by the domain
   layout when the gating concern set `@custom_ranking_configuration`.
 
+## Membership
+
+Creating and tuning your own rankings is a members-only feature
+(`MembershipGate` key `custom_rankings`); viewing shared rankings stays free.
+`RankingConfigurationPolicy`:
+
+| Action | Who |
+|---|---|
+| `index?` | any signed-in user (signed-out visitors get the pitch) |
+| `create?` / `new?` | member |
+| `show?`, `destroy?`, `state?` | owner, member or not |
+| `update?` / `edit?` / `refresh?` / `manage_lists?` | owner and member |
+| `update_details?` | owner (member not required) |
+
+Non-members get a read-only experience. `/my/rankings` is public and shows a
+pitch (a membership link when signed in, a sign-in button when signed out).
+Tuning actions redirect a non-member with "Become a member to keep tuning this
+ranking." A lapsed member keeps their rankings: the show page is read-only with
+a members prompt, but they can still un-share and delete.
+
+`PATCH /my/rankings/:id/details` (`update_details`) changes only name,
+description and the shared flag, so a non-member can still un-share. A request
+that also carries settings or penalties is refused whole, never partly applied.
+
 ## Refresh throttling
 
 - A refresh request during a run is rejected before the rate limit sees it.
-- `rate_limit to: 5, within: 24.hours` keyed by `current_user.id` on the shared
-  Redis store (`config/initializers/rate_limit_store.rb`).
+- At most `RankingConfigurations::RefreshCap::LIMIT` (20) manual refreshes per
+  user per rolling 24 hours, counted on the shared Redis store
+  (`config/initializers/rate_limit_store.rb`). The web and API share one
+  counter.
 - The automatic run on create never passes through the controller action, so
   it does not count.
 - `low` is strict-priority behind `critical` and `default` (`config/sidekiq.yml`).
@@ -83,6 +111,10 @@ a penalty deleted from the catalogue drops out automatically.
   `Services::RankingConfigurations::RequestRefresh` like the member's button, so it respects the
   same claim and updates `refresh_status`. Bulk admin actions (`BulkCalculateWeights`) still run
   against every row of the type.
+
+## API and MCP
+
+A member with the `books:rankings:write` scope can create, change, list-edit, recalculate and delete their own rankings over the REST API and the MCP server, under the same membership rule and the same 20-a-day refresh counter as the web. Operations, penalty ids and tags, and which ranking ids the read endpoints accept are in `docs/features/public-api.md`, "My rankings".
 
 ## Search indexing
 
@@ -105,5 +137,8 @@ spec under `e2e/tests/<domain>/`. No controller, model, job or policy changes.
   lists, search, Turbo Stream replies, frame-trapped links, and an N+1 guard.
 - `test/controllers/books/*` pins `/rc/` gating and cache headers for every
   books controller that resolves a configuration.
-- `e2e/tests/books/account/ranking-configurations.spec.ts` — owner flow; uses
-  one of the E2E account's five daily refreshes per run.
+- `e2e/tests/books/member/ranking-configurations.spec.ts` — owner flow as the
+  comped member; uses one of the 20 daily refreshes per run.
+- `e2e/tests/books/account/ranking-configurations-pitch.spec.ts` — non-member
+  and signed-out views (pitch, no "New ranking", redirect with the members
+  message).

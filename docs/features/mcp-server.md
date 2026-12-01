@@ -102,6 +102,12 @@ Nine tools on the books member endpoint, generated from the `/api/v1/my/` operat
 
 **Existing OAuth connections keep the scopes they were granted.** A member who connected before the library tools shipped must disconnect and reconnect to get them.
 
+### Rankings tools
+
+Nine tools on the books member endpoint, generated from the `/api/v1/my/ranking_configurations` operations: `list_my_ranking_configurations`, `get_my_ranking_configuration`, `list_my_ranking_configuration_available_lists` (scope `books:read`) and `create_my_ranking_configuration`, `update_my_ranking_configuration`, `delete_my_ranking_configuration`, `add_my_ranking_configuration_lists`, `remove_my_ranking_configuration_lists`, `refresh_my_ranking_configuration` (`books:rankings:write`). The delete and remove-lists tools are destructive. The agent flow is in the tool texts: `list_penalties` (ids), page `list_lists` (`penalty_tags`), `create_my_ranking_configuration` with `exclude_list_ids`, poll `get_my_ranking_configuration` until idle, then `list_ranking_configuration_books` with the new id. The existing ranking-id read tools accept the member's own and shared rankings. The books instructions tell the model to confirm before deleting a ranking or removing lists, and to recalculate once. Behaviour, cap and addressing are in `docs/features/public-api.md`, "My rankings".
+
+**Existing OAuth connections must reconnect** (disconnect, then connect again) to be offered `books:rankings:write`.
+
 ## Dispatch
 
 `app/lib/mcp/dispatcher.rb`, `app/lib/api/dispatched_request.rb`, `app/lib/services/api/authenticator.rb`, `app/controllers/concerns/api/rate_limited.rb`.

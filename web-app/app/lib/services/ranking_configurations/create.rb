@@ -6,6 +6,10 @@
 # refresh. That automatic run never passes through the rate-limited
 # controller action, which is how it stays exempt from the daily cap.
 #
+# exclude_list_ids applies to an official start only (they are left out of the
+# seed); list_ids applies to a scratch start only. The irrelevant one is
+# ignored here -- refusing it is the caller's job.
+#
 # Model constants are root-anchored: Services::RankingConfiguration is an
 # existing module, so a bare RankingConfiguration here would resolve to it.
 module Services
@@ -15,17 +19,20 @@ module Services
 
       NO_PRIMARY = "There is no official ranking to copy from"
 
-      def self.call(user:, entry:, attributes:, penalties: {}, start: :official, seed_lists: true)
-        new(user: user, entry: entry, attributes: attributes, penalties: penalties, start: start, seed_lists: seed_lists).call
+      def self.call(user:, entry:, attributes:, penalties: {}, start: :official, seed_lists: true, exclude_list_ids: [], list_ids: [])
+        new(user: user, entry: entry, attributes: attributes, penalties: penalties, start: start, seed_lists: seed_lists,
+          exclude_list_ids: exclude_list_ids, list_ids: list_ids).call
       end
 
-      def initialize(user:, entry:, attributes:, penalties:, start:, seed_lists:)
+      def initialize(user:, entry:, attributes:, penalties:, start:, seed_lists:, exclude_list_ids: [], list_ids: [])
         @user = user
         @entry = entry
         @attributes = attributes
         @penalties = penalties
         @start = start.to_sym
         @seed_lists = seed_lists
+        @exclude_list_ids = Array(exclude_list_ids).map(&:to_i)
+        @list_ids = list_ids
       end
 
       def call
@@ -43,6 +50,7 @@ module Services
           config.save!
           apply_penalties(config)
           seed_lists_from(primary, config) if official? && seed_lists
+          add_chosen_lists(config) unless official?
         end
 
         RequestRefresh.call(config: config)
@@ -55,7 +63,7 @@ module Services
 
       private
 
-      attr_reader :user, :entry, :attributes, :penalties, :start, :seed_lists
+      attr_reader :user, :entry, :attributes, :penalties, :start, :seed_lists, :exclude_list_ids, :list_ids
 
       def official? = start == :official
 
@@ -103,13 +111,21 @@ module Services
       end
 
       def seed_lists_from(primary, config)
-        list_ids = primary.ranked_lists.pluck(:list_id)
-        return if list_ids.empty?
+        ids = primary.ranked_lists.where.not(list_id: exclude_list_ids).pluck(:list_id)
+        return if ids.empty?
 
         now = Time.current
-        ::RankedList.insert_all(list_ids.map { |list_id|
+        ::RankedList.insert_all(ids.map { |list_id|
           {list_id: list_id, ranking_configuration_id: config.id, created_at: now, updated_at: now}
         })
+      end
+
+      # Same filter as AddLists (active lists of the entry's kind, nonsense
+      # dropped), so the two cannot drift apart.
+      def add_chosen_lists(config)
+        return if Array(list_ids).empty?
+
+        AddLists.call(config: config, entry: entry, list_ids: list_ids)
       end
 
       def failure(config, errors)

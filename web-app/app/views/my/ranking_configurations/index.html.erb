@@ -3,12 +3,20 @@
 <div class="space-y-8">
   <%= render "my/ranking_configurations/notice" %>
 
+  <%# Non-members get the pitch; with no rankings of their own it is the whole page. %>
+  <% unless @can_tune %>
+    <%= render "my/ranking_configurations/pitch", heading: (@pitch ? "h1" : "h2") %>
+  <% end %>
+
+  <% unless @pitch %>
   <header class="flex flex-wrap items-center justify-between gap-4">
     <div>
       <h1 class="text-3xl sm:text-4xl font-bold">My Rankings</h1>
       <p class="mt-2 text-base-content/70">Your own versions of the rankings: pick the lists, tune the settings, share the result.</p>
     </div>
-    <% if @at_limit %>
+    <% if !@can_tune %>
+      <%# The pitch above carries the call to action. %>
+    <% elsif @at_limit %>
       <div class="text-right">
         <button type="button" class="btn btn-primary" disabled>New ranking</button>
         <p class="mt-1 text-sm text-base-content/70">You've reached the limit of <%= RankingConfiguration::MAX_PER_USER %> rankings.</p>
@@ -56,5 +64,6 @@
       <h2 class="text-2xl font-bold mb-2">No rankings yet</h2>
       <p class="text-base-content/70">Create one to build the rankings your way.</p>
     </div>
+  <% end %>
   <% end %>
 </div>

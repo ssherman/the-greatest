@@ -638,6 +638,8 @@ Rails.application.routes.draw do
     constraints: {id: /\d+/}
   patch "my/rankings/:id", to: "my/ranking_configurations#update", constraints: {id: /\d+/}
   put "my/rankings/:id", to: "my/ranking_configurations#update", constraints: {id: /\d+/}
+  patch "my/rankings/:id/details", to: "my/ranking_configurations#update_details",
+    as: :details_my_ranking_configuration, constraints: {id: /\d+/}
   delete "my/rankings/:id", to: "my/ranking_configurations#destroy", constraints: {id: /\d+/}
   post "my/rankings/:id/refresh", to: "my/ranking_configurations#refresh",
     as: :refresh_my_ranking_configuration, constraints: {id: /\d+/}
@@ -729,6 +731,17 @@ Rails.application.routes.draw do
             patch "lists/:list/books/:slug", to: "list_books#update", as: :list_book
             delete "lists/:list/books", to: "list_books#destroy"
             get "books/:slug/lists", to: "book_lists#index", as: :book_lists
+
+            # The token holder's own rankings (books:rankings:write for changes).
+            get "ranking_configurations", to: "ranking_configurations#index", as: :ranking_configurations
+            post "ranking_configurations", to: "ranking_configurations#create"
+            get "ranking_configurations/:id", to: "ranking_configurations#show", as: :ranking_configuration, constraints: {id: /\d+/}
+            patch "ranking_configurations/:id", to: "ranking_configurations#update", constraints: {id: /\d+/}
+            delete "ranking_configurations/:id", to: "ranking_configurations#destroy", constraints: {id: /\d+/}
+            post "ranking_configurations/:id/lists", to: "ranking_configuration_lists#create", constraints: {id: /\d+/}
+            delete "ranking_configurations/:id/lists", to: "ranking_configuration_lists#destroy", constraints: {id: /\d+/}
+            get "ranking_configurations/:id/available_lists", to: "ranking_configuration_lists#available", constraints: {id: /\d+/}
+            post "ranking_configurations/:id/refresh", to: "ranking_configuration_lists#refresh", constraints: {id: /\d+/}
           end
         end
 

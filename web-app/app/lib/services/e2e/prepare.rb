@@ -30,6 +30,7 @@ module Services
       # More than ten rows so drag can move an item past index 9 (the pager limit is 100, so this is one page).
       EDIT_LIST_ITEMS = 12
       CREATED_LIST_PREFIX = "E2E Created List "
+      READ_ONLY_RANKING_NAME = "E2E read-only ranking"
       COMP_NOTE = "Playwright member account (bin/rails e2e:prepare)"
       # The catalog rows specs assume survive a refresh (famous books keep
       # their slugs). Checked last, so a renamed slug fails in one line here
@@ -81,6 +82,7 @@ module Services
         assign_roles(accounts)
         reset_reviews(accounts[:user])
         lists = reset_lists(accounts[:user])
+        ranking_id = reset_read_only_ranking(accounts[:user])
         reset_profile(accounts[:user])
         clear_scratch_books(accounts)
         seed_category_scratch
@@ -91,7 +93,7 @@ module Services
         preflight(errors)
         return failure(errors) if errors.any?
 
-        Result.new(success?: true, data: write_manifest(accounts, lists), errors: [])
+        Result.new(success?: true, data: write_manifest(accounts, lists, ranking_id), errors: [])
       rescue SeedError, ActiveRecord::RecordInvalid => e
         failure([e.message])
       end
@@ -244,6 +246,19 @@ module Services
         {public_books: public_list.id, private_books: private_list.id, edit_books: edit_list.id}
       end
 
+      # The non-member account owns one ranking so the read-only manage page
+      # and its details form have something to open (a non-member cannot
+      # create one). Written as a bare row, never through
+      # Services::RankingConfigurations::Create, so no refresh job is queued.
+      # The details spec un-shares it; every prepare puts it back.
+      def reset_read_only_ranking(user)
+        ranking = ::Books::RankingConfiguration.find_or_initialize_by(user: user, name: READ_ONLY_RANKING_NAME)
+        ranking.assign_attributes(global: false, user_shared: true, description: nil)
+        ranking.save!
+        log.call("#{user.email}: read-only ranking #{ranking.id}")
+        ranking.id
+      end
+
       # The dump brings production's live Stripe price ids; dev talks to a
       # sandbox. Re-resolving by lookup key is the documented post-refresh
       # step nobody remembered.
@@ -326,11 +341,12 @@ module Services
         slugs.reject { |slug| model.exists?(slug: slug) }.map { |slug| "#{model.name} #{slug}" }
       end
 
-      def write_manifest(accounts, lists)
+      def write_manifest(accounts, lists, ranking_id)
         manifest = {
           generated_at: Time.current.iso8601,
           users: accounts.transform_values { |user| {id: user.id, email: user.email} },
           lists: lists,
+          read_only_ranking_id: ranking_id,
           verified_slugs: required_slugs
         }
         FileUtils.mkdir_p(manifest_path.dirname)
