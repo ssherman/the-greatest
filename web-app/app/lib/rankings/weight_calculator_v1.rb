@@ -7,6 +7,14 @@ module Rankings
     # the log curve below lands within a few points of the legacy static ladder
     # (50/40/30/20/10/7/5 at 1/5/10/25/50/75/100 years) when the application is 50.
     BOOKS_FULL_COVERAGE_YEARS = 200
+    # Books lists with more voters than this pay neither "Unknown Names" nor
+    # "Estimated Count". The estimate penalty covers the chance that a count is
+    # too high and the voter-count curve charges too little; no error in a
+    # count this large reaches the median. Names matter for trusting a panel,
+    # and a roster of a crowd this size would not change how far we trust it.
+    # Both are recorded under "waived_penalties" so the list page can say so.
+    # Spec: docs/superpowers/specs/2026-12-01-crowd-voter-penalty-waiver-design.md
+    BOOKS_CROWD_VOTER_THRESHOLD = 1_000
 
     private
 
@@ -16,6 +24,7 @@ module Rankings
         "timestamp" => Time.current.iso8601,
         "base_values" => build_base_values,
         "penalties" => [],
+        "waived_penalties" => [],
         "penalty_summary" => {}
       }
 
@@ -166,7 +175,9 @@ module Rankings
 
       if list.voter_names_unknown?
         penalty_value, penalty_info = find_penalty_details_by_dynamic_type(:voter_names_unknown)
-        if penalty_value > 0
+        if penalty_value > 0 && crowd_waiver?
+          record_crowd_waiver(details, penalty_info, "voter_names_unknown", penalty_value)
+        elsif penalty_value > 0
           penalty += penalty_value
           details["penalties"] << penalty_info.merge(
             "source" => "dynamic_attribute",
@@ -192,7 +203,9 @@ module Rankings
 
       if list.voter_count_estimated?
         penalty_value, penalty_info = find_penalty_details_by_dynamic_type(:voter_count_estimated)
-        if penalty_value > 0
+        if penalty_value > 0 && crowd_waiver?
+          record_crowd_waiver(details, penalty_info, "voter_count_estimated", penalty_value)
+        elsif penalty_value > 0
           penalty += penalty_value
           details["penalties"] << penalty_info.merge(
             "source" => "dynamic_attribute",
@@ -204,6 +217,24 @@ module Rankings
       end
 
       penalty
+    end
+
+    # Gated on the list's class like the books temporal curve: music and games
+    # keep charging both penalties.
+    def crowd_waiver?
+      list.class.name.start_with?("Books::") &&
+        list.number_of_voters.present? &&
+        list.number_of_voters > BOOKS_CROWD_VOTER_THRESHOLD
+    end
+
+    def record_crowd_waiver(details, penalty_info, dynamic_type, would_have_cost)
+      details["waived_penalties"] << penalty_info.merge(
+        "dynamic_type" => dynamic_type,
+        "would_have_cost" => would_have_cost,
+        "reason" => "crowd_voter_count",
+        "voter_count" => list.number_of_voters,
+        "threshold" => BOOKS_CROWD_VOTER_THRESHOLD
+      )
     end
 
     def calculate_bias_penalties_with_details(details)

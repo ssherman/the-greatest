@@ -44,4 +44,13 @@ class PenaltyGuidanceFileTest < ActiveSupport::TestCase
     assert_includes guidance, "only when the market differs from the origin"
     assert_includes guidance, "\"First published in\""
   end
+
+  test "12 and 18 say they cost nothing on books above 1,000 voters, and the flag is still set" do
+    by_id = @entries.index_by { |entry| entry["id"] }
+
+    [12, 18].each do |id|
+      assert_includes by_id[id]["guidance"], "is above 1,000", "penalty #{id}"
+      assert_includes by_id[id]["guidance"], "Still set it when it is true.", "penalty #{id}"
+    end
+  end
 end
