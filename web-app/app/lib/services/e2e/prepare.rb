@@ -15,6 +15,10 @@ module Services
     # It never touches a table, and it refuses (before any write) production
     # and any account that looks like a real person's: a Stripe or legacy
     # membership, a legacy migration, a duplicated email, or staff in a user slot.
+    # One write reaches a real catalog row: when no books list on the primary
+    # ranking yet records a crowd waiver, it recalculates one list's weight
+    # (crowd_waiver_list_id). Its books' ranks are not recomputed until the next
+    # Refresh Rankings.
     class Prepare
       Result = Struct.new(:success?, :data, :errors, keyword_init: true)
       class SeedError < StandardError; end
@@ -93,7 +97,7 @@ module Services
         preflight(errors)
         return failure(errors) if errors.any?
 
-        Result.new(success?: true, data: write_manifest(accounts, lists, ranking_id), errors: [])
+        Result.new(success?: true, data: write_manifest(accounts, lists, ranking_id, crowd_waiver_list_id), errors: [])
       rescue SeedError, ActiveRecord::RecordInvalid => e
         failure([e.message])
       end
@@ -341,12 +345,45 @@ module Services
         slugs.reject { |slug| model.exists?(slug: slug) }.map { |slug| "#{model.name} #{slug}" }
       end
 
-      def write_manifest(accounts, lists, ranking_id)
+      # A books list whose weight card shows "Not charged" (the crowd waiver in
+      # Rankings::WeightCalculatorV1). Its stored weight details only record a
+      # waiver once they were calculated with the waiver, so when no candidate
+      # has one yet, this recalculates the first candidate's weight: what Refresh
+      # Rankings would do, for that one list. Nil when no list qualifies; only
+      # one Playwright test needs it, and it fails with its own message.
+      def crowd_waiver_list_id
+        configuration = ::Books::RankingConfiguration.default_primary
+        return nil if configuration.nil?
+
+        list_ids = ::Books::List.active
+          .where("number_of_voters > ?", ::Rankings::WeightCalculatorV1::BOOKS_CROWD_VOTER_THRESHOLD)
+          .where("voter_names_unknown OR voter_count_estimated")
+          .select(:id)
+        candidates = configuration.ranked_lists.where(list_id: list_ids).order(:list_id).to_a
+        waived = ->(ranked) { ranked.calculated_weight_details&.dig("waived_penalties").present? }
+
+        if (ranked = candidates.find(&waived))
+          log.call("crowd waiver list #{ranked.list_id} (weight already records the waiver)")
+          return ranked.list_id
+        end
+
+        ranked = candidates.first
+        return nil if ranked.nil?
+
+        ::Rankings::WeightCalculator.for_ranked_list(ranked).call
+        return nil unless waived.call(ranked)
+
+        log.call("crowd waiver list #{ranked.list_id} (weight recalculated)")
+        ranked.list_id
+      end
+
+      def write_manifest(accounts, lists, ranking_id, crowd_list_id)
         manifest = {
           generated_at: Time.current.iso8601,
           users: accounts.transform_values { |user| {id: user.id, email: user.email} },
           lists: lists,
           read_only_ranking_id: ranking_id,
+          crowd_waiver_list_id: crowd_list_id,
           verified_slugs: required_slugs
         }
         FileUtils.mkdir_p(manifest_path.dirname)

@@ -167,6 +167,9 @@ module Services
       test "seeds one shared read-only ranking for the user, resets it on a rerun, and queues no job" do
         first = nil
         Sidekiq::Testing.fake! do
+          # The fake queue is global and other tests leave RefreshJobs in it
+          # (request_refresh_test, for one), so start from empty.
+          Sidekiq::Worker.clear_all
           first = prepare
           assert first.success?, first.errors.inspect
           ::Books::RankingConfiguration.find(first.data[:read_only_ranking_id]).update!(user_shared: false, description: "edited")
@@ -330,6 +333,44 @@ module Services
         assert_no_difference -> { ::Books::Category.count } do
           assert prepare.success?
         end
+      end
+
+      # --- a list whose weight card shows "Not charged" ------------------------
+
+      def crowd_list(details: nil)
+        list = ::Books::List.create!(name: "Crowd #{SecureRandom.hex(4)}", status: :active, number_of_voters: 5_000, voter_names_unknown: true)
+        ranked = RankedList.create!(list: list, ranking_configuration: ranking_configurations(:books_global), calculated_weight_details: details)
+        [list, ranked]
+      end
+
+      test "names a crowd list whose weight already records a waiver, without recalculating" do
+        list, _ranked = crowd_list(details: {"waived_penalties" => [{"dynamic_type" => "voter_names_unknown"}]})
+        ::Rankings::WeightCalculator.expects(:for_ranked_list).never
+
+        result = prepare
+
+        assert result.success?, result.errors.inspect
+        assert_equal list.id, JSON.parse(File.read(@manifest_path))["crowd_waiver_list_id"]
+      end
+
+      test "recalculates a crowd list that records no waiver yet" do
+        penalty = Global::Penalty.create!(name: "Names #{SecureRandom.hex(4)}", dynamic_type: :voter_names_unknown)
+        PenaltyApplication.create!(penalty: penalty, ranking_configuration: ranking_configurations(:books_global), value: 5)
+        list, ranked = crowd_list
+
+        result = prepare
+
+        assert_equal list.id, result.data[:crowd_waiver_list_id]
+        assert ranked.reload.calculated_weight_details["waived_penalties"].present?
+      end
+
+      test "reports no crowd list when none qualifies, and still succeeds" do
+        result = prepare
+
+        assert result.success?, result.errors.inspect
+        manifest = JSON.parse(File.read(@manifest_path))
+        assert manifest.key?("crowd_waiver_list_id")
+        assert_nil manifest["crowd_waiver_list_id"]
       end
     end
   end

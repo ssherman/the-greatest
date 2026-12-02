@@ -19,6 +19,17 @@ module Services
         assert_equal [], PenaltiesInEffect.call(RankedList.new(calculated_weight_details: {}))
         assert_equal [], PenaltiesInEffect.call(RankedList.new(calculated_weight_details: {"penalties" => []}))
       end
+
+      test "ignores penalties the calculator waived" do
+        a = penalties(:global_penalty)
+        b = penalties(:cross_media_penalty)
+        ranked_list = RankedList.new(calculated_weight_details: {
+          "penalties" => [{"penalty_id" => a.id}],
+          "waived_penalties" => [{"penalty_id" => b.id}]
+        })
+
+        assert_equal [a], PenaltiesInEffect.call(ranked_list)
+      end
     end
   end
 end

@@ -17,6 +17,24 @@ class Lists::WeightBreakdownComponent < ViewComponent::Base
     (details["penalties"] || []).sort_by { |p| -p["value"].to_f }
   end
 
+  # Penalties the calculator skipped because so many people voted (see
+  # Rankings::WeightCalculatorV1::BOOKS_CROWD_VOTER_THRESHOLD). Details
+  # calculated before the waiver existed have no such key.
+  def waived_penalties
+    details["waived_penalties"] || []
+  end
+
+  def waived_reason
+    types = waived_penalties.map { |p| p["dynamic_type"] }
+    unknowns = []
+    unknowns << "their names" if types.include?("voter_names_unknown")
+    unknowns << "their exact number" if types.include?("voter_count_estimated")
+    threshold = number_with_delimiter(waived_penalties.first["threshold"])
+
+    "More than #{threshold} people voted, so we don't charge for not knowing #{unknowns.join(" or ")}. " \
+      "Those checks are there for small panels, where a few voters either way matters."
+  end
+
   def penalty_count_line
     case penalties.size
     when 0 then "Nothing lowers it"

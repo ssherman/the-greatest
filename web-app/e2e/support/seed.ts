@@ -6,6 +6,8 @@ export type SeedManifest = {
   users: Record<'admin' | 'user' | 'member', { id: number; email: string }>;
   lists: { public_books: number; private_books: number; edit_books: number };
   read_only_ranking_id: number;
+  // A books list whose weight card shows "Not charged"; null when none qualifies.
+  crowd_waiver_list_id: number | null;
 };
 
 const MANIFEST = path.join(__dirname, '..', '.auth', 'seed.json');
