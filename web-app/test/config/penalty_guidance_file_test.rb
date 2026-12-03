@@ -60,4 +60,17 @@ class PenaltyGuidanceFileTest < ActiveSupport::TestCase
     assert_includes guidance, "when `number_of_voters` is 1"
     assert_includes guidance, "Still attach it when it is true"
   end
+
+  test "13 and 18 count one edition's panel on a list gathered across years, and call it confirmed" do
+    by_id = @entries.index_by { |entry| entry["id"] }
+
+    assert_includes by_id[13]["guidance"], "the count is one edition's panel"
+    assert_includes by_id[13]["guidance"], "never the different people who served across all of them"
+    assert_includes by_id[13]["guidance"], "count that body's voting members"
+    assert_includes by_id[18]["guidance"], "the average size of one edition's panel is confirmed, not estimated"
+    assert_includes by_id[18]["guidance"], "set this only when the source never says how many people chose"
+    [13, 18].each do |id|
+      assert_includes by_id[id]["guidance"], "even though panels vary from year to year", "penalty #{id}"
+    end
+  end
 end
