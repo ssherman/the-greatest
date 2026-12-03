@@ -74,7 +74,7 @@ A requirement about where a book was **published**, or that an edition exists in
 
 ## Admin pages
 
-- `/admin/list_audits` (books host): counts (not audited, verified, unverifiable, in progress), the recent audits, **Copy prompt** (the prompt with no list: the agent starts the queue) and **Release** on an open audit, for a stuck lease.
+- `/admin/list_audits` (books host): counts (not audited, verified, unverifiable, in progress), every audit, newest first, 50 per page, **Copy prompt** (the prompt with no list: the agent starts the queue) and **Release** on an open audit, for a stuck lease.
 - The books admin list page has **Copy audit prompt** (the prompt pinned to that list, with its current weight lines) and the list's audit history.
 - The lists index has a "Last audit" column and an `audit` filter with the same four values as the tool.
 

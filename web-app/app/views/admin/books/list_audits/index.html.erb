@@ -31,7 +31,10 @@
 
   <div class="card bg-base-100 shadow-xl">
     <div class="card-body">
-      <h2 class="card-title">Most recent audits</h2>
+      <h2 class="card-title">
+        Audits
+        <span class="badge badge-ghost"><%= number_with_delimiter(@pagy.count) %></span>
+      </h2>
       <% if @audits.any? %>
         <div class="overflow-x-auto">
           <table class="table table-zebra">
@@ -73,8 +76,14 @@
             </tbody>
           </table>
         </div>
-      <% else %>
+      <% elsif @pagy.count.zero? %>
         <p class="text-base-content/70">No audits yet.</p>
+      <% else %>
+        <p class="text-base-content/70">No audits on this page.</p>
+      <% end %>
+
+      <% if @pagy.pages > 1 %>
+        <div class="mt-4 flex justify-center"><%== @pagy.series_nav %></div>
       <% end %>
     </div>
   </div>
