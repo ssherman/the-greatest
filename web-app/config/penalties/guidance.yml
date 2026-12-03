@@ -22,7 +22,7 @@
   guidance: 'The selection is built around a concept unrelated to quality (books with dogs in them, best first lines, books set on trains, cover colours). Ordinary alternative criteria such as influence take 3 instead.'
 - id: 8
   name: 'Voters: are mostly from a single country/location'
-  guidance: 'Most of the people who chose the books live in one country: a national newspaper''s critics, one country''s readers'' poll. Not for a genuinely international panel. Most single-outlet lists take this.'
+  guidance: 'Most of the people who chose the books live in one country: a national newspaper''s critics, one country''s readers'' poll. Not for a genuinely international panel. Most single-outlet lists take this. On books it costs nothing when `number_of_voters` is 1: the voter-count penalty (13) already charges one voter the most it can, and one person always lives in one country. Still attach it when it is true, so it starts to count if a later audit corrects the count to a panel.'
 - id: 9
   name: 'Voters: diversity of voters is very low'
   guidance: 'The voters are conspicuously alike in who they are (for example almost entirely older white men, as on the Modern Library''s 1998 board), so the list reflects one demographic''s taste. The source, or well-documented criticism of the list, must show it; do not infer it from voters'' names or photos. Being the staff of one publication, the faculty of one university or the members of one prize jury is not enough: that is how most lists are made. Being from one country is penalty 8. Rare: about ten books lists carry it, mostly older ones.'

@@ -53,4 +53,11 @@ class PenaltyGuidanceFileTest < ActiveSupport::TestCase
       assert_includes by_id[id]["guidance"], "Still set it when it is true.", "penalty #{id}"
     end
   end
+
+  test "8 says it costs nothing on books at one voter, and is still attached" do
+    guidance = @entries.find { |entry| entry["id"] == 8 }["guidance"]
+
+    assert_includes guidance, "when `number_of_voters` is 1"
+    assert_includes guidance, "Still attach it when it is true"
+  end
 end

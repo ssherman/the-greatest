@@ -329,6 +329,13 @@ In order. Each step says whether it is safe now or what it waits for.
        Count", and their weight card lists both under "Not charged". The Big Read (list 276) should go
        from 15 to 25. Nothing to re-audit: the flags stay as audits set them. Design:
        `docs/superpowers/specs/2026-12-01-crowd-voter-penalty-waiver-design.md`.
+    3. **Single-voter location waiver.** After the branch that adds it deploys: run
+       `bin/rails penalties:load_guidance OVERWRITE=1` (empty `mismatched` and `missing`), so the
+       guidance for 8 says it costs nothing on books at one voter. Then Refresh Rankings: books lists
+       with one voter stop paying "Voters: are mostly from a single country/location", and their
+       weight card lists it under "Not charged". List 29 (*The Novel 100*) stays at 5 instead of
+       dropping to 0, and list 479 (*100 Greatest Books of All Time*) stays at 15. Nothing to
+       re-audit. Design: `docs/superpowers/specs/2026-12-03-single-voter-location-penalty-waiver-design.md`.
 13. **Duplicates.** Safe now; ongoing. Work the pending pairs in the admin Duplicates queue. A merge is
     recorded as a redirect, so the sync never brings the merged book back.
 14. **User-added books checks.** Safe now. Details: `docs/features/user-added-books.md`.
