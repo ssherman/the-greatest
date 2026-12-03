@@ -261,6 +261,23 @@ class Lists::WeightBreakdownComponentTest < ViewComponent::TestCase
     assert_selector "*", text: "Not charged", visible: :all
   end
 
+  # --- penalty 8 waived for a one-voter list --------------------------------
+
+  def single_voter_waived
+    [{"penalty_name" => "Voters: are mostly from a single country/location", "source" => "static",
+      "reason" => "single_voter", "voter_count" => 1}]
+  end
+
+  test "a single-voter waiver explains that one person chose the list" do
+    details = full_details.merge("waived_penalties" => single_voter_waived)
+
+    render_inline(Lists::WeightBreakdownComponent.new(ranked_list: ranked_list_with(details)))
+
+    assert_selector "dt", text: "Voters: are mostly from a single country/location", visible: :all
+    assert_selector "p", text: "One person chose this list", visible: :all
+    assert_no_selector "p", text: "people voted", visible: :all
+  end
+
   test "details without waivers show no Not charged block" do
     [full_details, full_details.merge("waived_penalties" => [])].each do |details|
       render_inline(Lists::WeightBreakdownComponent.new(ranked_list: ranked_list_with(details)))

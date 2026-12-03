@@ -15,6 +15,14 @@ module Rankings
     # Both are recorded under "waived_penalties" so the list page can say so.
     # Spec: docs/superpowers/specs/2026-12-01-crowd-voter-penalty-waiver-design.md
     BOOKS_CROWD_VOTER_THRESHOLD = 1_000
+    # "Voters: are mostly from a single country/location". A books list chosen
+    # by one person pays nothing for it: one person always comes from one
+    # country, and the voter-count curve already charges its maximum at one
+    # voter. Recorded under "waived_penalties" like the crowd waiver. A static
+    # penalty has no stable key but its id; penalties:load_guidance reports
+    # any id whose name stops matching.
+    # Spec: docs/superpowers/specs/2026-12-03-single-voter-location-penalty-waiver-design.md
+    BOOKS_SINGLE_VOTER_LOCATION_PENALTY_ID = 8
 
     private
 
@@ -72,6 +80,12 @@ module Rankings
         next unless penalty_application
 
         penalty_value = penalty_application.value || 0
+
+        if penalty_value > 0 && single_voter_waiver?(penalty)
+          record_single_voter_waiver(details, penalty, list_penalty, penalty_application, penalty_value)
+          next
+        end
+
         total_penalty += penalty_value
 
         details["penalties"] << {
@@ -235,6 +249,32 @@ module Rankings
         "voter_count" => list.number_of_voters,
         "threshold" => BOOKS_CROWD_VOTER_THRESHOLD
       )
+    end
+
+    # Books only, like crowd_waiver?: music and games keep charging it. One
+    # voter is the voter-count curve's own test for its maximum (<= 1). The
+    # waiver rests on that curve charging something, so a configuration that
+    # does not charge it (a member can switch it off) keeps charging 8.
+    def single_voter_waiver?(penalty)
+      penalty.id == BOOKS_SINGLE_VOTER_LOCATION_PENALTY_ID &&
+        list.class.name.start_with?("Books::") &&
+        list.number_of_voters.present? &&
+        list.number_of_voters <= 1 &&
+        find_penalty_details_by_dynamic_type(:number_of_voters).first > 0
+    end
+
+    def record_single_voter_waiver(details, penalty, list_penalty, penalty_application, would_have_cost)
+      details["waived_penalties"] << {
+        "source" => "static",
+        "penalty_id" => penalty.id,
+        "penalty_name" => penalty.name,
+        "penalty_class" => penalty.class.name,
+        "list_penalty_id" => list_penalty.id,
+        "penalty_application_id" => penalty_application.id,
+        "would_have_cost" => would_have_cost,
+        "reason" => "single_voter",
+        "voter_count" => list.number_of_voters
+      }
     end
 
     def calculate_bias_penalties_with_details(details)
