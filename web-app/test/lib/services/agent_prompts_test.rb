@@ -490,6 +490,28 @@ module Services
       end
     end
 
+    test "list audit prompt counts one edition's panel for a list gathered across years" do
+      [AgentPrompts.for_list_audit, AgentPrompts.for_list_audit(list: lists(:books_list))].each do |prompt|
+        rule = "**Awards and yearly lists gathered across years.**"
+        [
+          rule,
+          "When our list gathers several editions of a recurring award or yearly list",
+          "`number_of_voters` is the size of one edition's panel, never the number of different people who served across all the editions",
+          "take the average across the editions the source covers (only those whose panel it gives",
+          "rounded to the nearest whole number",
+          "when a jury only shortlists and a separate body picks the winner (the Pulitzer Prize Board), count that body's voting members, not the jury",
+          "Every rule in this prompt about the voters a source names applies to one edition",
+          "The average is confirmed, so `voter_count_estimated` is false, when the source states the panel size or names each edition's panel",
+          "panels that vary from year to year do not make it an estimate",
+          "Set it true only when the source never says how many people chose",
+          "None of this applies to a single poll or a list tallied from ballots",
+          "not an estimate (for a list gathered across years, one edition's panel)"
+        ].each { |phrase| assert_includes prompt, phrase }
+        assert_operator prompt.index("How many people picked the books on the list?"), :<, prompt.index(rule)
+        assert_operator prompt.index(rule), :<, prompt.index("**Burden of proof.**")
+      end
+    end
+
     test "list audit single-list prompt says what to do on a 409" do
       assert_includes AgentPrompts.for_list_audit(list: lists(:books_list)), "409"
     end
