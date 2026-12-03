@@ -36,6 +36,12 @@ recalculates one candidate's weight in the shared development database, the same
 Rankings runs, for that list only. That list's books keep their old ranks until the next refresh. The
 id is null when no list qualifies, and only `e2e/tests/books/lists.spec.ts` needs it.
 
+The manifest's `single_voter_waiver_list_id` does the same for the single-voter waiver: an active
+books list with one voter that carries penalty 8 ("Voters: are mostly from a single
+country/location"), whose card lists 8 under "Not charged". When none on the books primary ranking
+records the waiver yet, prepare recalculates one candidate's weight in the same way. Null when no
+list qualifies; only `e2e/tests/books/lists.spec.ts` needs it.
+
 ### Key Design Decisions
 - **Single worker, sequential execution** — tests run against a shared live database; parallelism would cause data conflicts
 - **StorageState reuse** — five sign-in setup projects (plus the `seed` project) run once; every test project reuses its saved session

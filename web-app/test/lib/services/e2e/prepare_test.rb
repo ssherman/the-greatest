@@ -371,6 +371,40 @@ module Services
         manifest = JSON.parse(File.read(@manifest_path))
         assert manifest.key?("crowd_waiver_list_id")
         assert_nil manifest["crowd_waiver_list_id"]
+        assert manifest.key?("single_voter_waiver_list_id")
+        assert_nil manifest["single_voter_waiver_list_id"]
+      end
+
+      # --- a one-voter list whose weight card shows "Not charged" --------------
+
+      def single_voter_list(details: nil)
+        penalty = Global::Penalty.find_or_create_by!(id: ::Rankings::WeightCalculatorV1::BOOKS_SINGLE_VOTER_LOCATION_PENALTY_ID) do |p|
+          p.name = "Voters: are mostly from a single country/location"
+        end
+        list = ::Books::List.create!(name: "Single #{SecureRandom.hex(4)}", status: :active, number_of_voters: 1)
+        ListPenalty.create!(list: list, penalty: penalty)
+        ranked = RankedList.create!(list: list, ranking_configuration: ranking_configurations(:books_global), calculated_weight_details: details)
+        [list, ranked, penalty]
+      end
+
+      test "names a one-voter list whose weight already records a waiver, without recalculating" do
+        list, _ranked, _penalty = single_voter_list(details: {"waived_penalties" => [{"reason" => "single_voter"}]})
+        ::Rankings::WeightCalculator.expects(:for_ranked_list).never
+
+        result = prepare
+
+        assert result.success?, result.errors.inspect
+        assert_equal list.id, JSON.parse(File.read(@manifest_path))["single_voter_waiver_list_id"]
+      end
+
+      test "recalculates a one-voter list that records no waiver yet" do
+        list, ranked, penalty = single_voter_list
+        PenaltyApplication.create!(penalty: penalty, ranking_configuration: ranking_configurations(:books_global), value: 5)
+
+        result = prepare
+
+        assert_equal list.id, result.data[:single_voter_waiver_list_id]
+        assert ranked.reload.calculated_weight_details["waived_penalties"].present?
       end
     end
   end

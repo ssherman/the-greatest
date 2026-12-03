@@ -77,6 +77,19 @@ test.describe('Books list detail', () => {
     await expect(page.getByText(/^More than 1,000 people voted/)).toBeVisible();
   });
 
+  test('a one-voter list explains the location penalty it was not charged', async ({ page }) => {
+    const id = seed().single_voter_waiver_list_id;
+    if (id == null) {
+      throw new Error('e2e:prepare found no active books list with one voter and penalty 8');
+    }
+
+    await page.goto(`/lists/${id}`);
+    await page.getByText('See how this was worked out').click();
+
+    await expect(page.getByText('Not charged', { exact: true })).toBeVisible();
+    await expect(page.getByText(/^One person chose this list/)).toBeVisible();
+  });
+
   test('legacy sorted-by url redirects to the canonical index', async ({ page }) => {
     await page.goto('/lists/sorted-by/weight');
 
