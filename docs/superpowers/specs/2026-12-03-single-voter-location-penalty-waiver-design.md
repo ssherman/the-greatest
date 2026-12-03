@@ -1,6 +1,6 @@
 # Single-voter location-penalty waiver (books)
 
-Status: approach picked by Shane 2026-12-03; design awaiting approval. Size: small change.
+Status: approved by Shane 2026-12-03. Size: small change.
 
 ## Why
 
