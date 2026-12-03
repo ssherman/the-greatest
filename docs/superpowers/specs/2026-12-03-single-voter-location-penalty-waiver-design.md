@@ -73,7 +73,11 @@ list already at 95 removes it entirely.
 - `penalty_summary["total_static_penalties"]` leaves out the waived value.
 - `number_of_voters` nil, or above 1: unchanged.
 - Applies on every books configuration (primary, year rankings, members' own), since it follows
-  the list.
+  the list, as long as that configuration charges the voter-count penalty (amended in the final
+  review, 2026-12-03). The waiver rests on 13 already charging its maximum, and a member can switch
+  13 off. On such a configuration the card would have said 13 charged something it did not, so 8
+  is charged there. Every books configuration in production charges 13 (85, or 15 on one member's
+  test configuration), so this changes no weight today.
 - The crowd waiver and this one cannot both apply to one list (1 voter versus more than 1,000).
 
 ### List page card (`Lists::WeightBreakdownComponent`)

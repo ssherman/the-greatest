@@ -252,12 +252,15 @@ module Rankings
     end
 
     # Books only, like crowd_waiver?: music and games keep charging it. One
-    # voter is the voter-count curve's own test for its maximum (<= 1).
+    # voter is the voter-count curve's own test for its maximum (<= 1). The
+    # waiver rests on that curve charging something, so a configuration that
+    # does not charge it (a member can switch it off) keeps charging 8.
     def single_voter_waiver?(penalty)
       penalty.id == BOOKS_SINGLE_VOTER_LOCATION_PENALTY_ID &&
         list.class.name.start_with?("Books::") &&
         list.number_of_voters.present? &&
-        list.number_of_voters <= 1
+        list.number_of_voters <= 1 &&
+        find_penalty_details_by_dynamic_type(:number_of_voters).first > 0
     end
 
     def record_single_voter_waiver(details, penalty, list_penalty, penalty_application, would_have_cost)
