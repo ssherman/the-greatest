@@ -30,6 +30,9 @@ module Admin
       test "index pages every audit exactly once" do
         # One shared started_at, so the order across the page boundary rests on the id tiebreak.
         finished_audits(55, started_at: 1.hour.ago)
+        # The newest audit of all, on a music list: it would lead page 1 if the scope leaked.
+        ListAudit.create!(list: lists(:music_albums_list), status: :finished, verdict: :verified,
+          started_at: 1.minute.ago, finished_at: Time.current)
         sign_in_as(@admin_user, stub_auth: true)
 
         get admin_books_list_audits_path
