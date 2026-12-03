@@ -73,4 +73,10 @@ class PenaltyGuidanceFileTest < ActiveSupport::TestCase
       assert_includes by_id[id]["guidance"], "even though panels vary from year to year", "penalty #{id}"
     end
   end
+
+  test "13 replaces a recorded count that adds people across editions with one edition's panel" do
+    guidance = @entries.find { |entry| entry["id"] == 13 }["guidance"]
+
+    assert_includes guidance, "A recorded count that adds people across editions, or counts a jury that only shortlists, is contradicted by the source: replace it with one edition's panel."
+  end
 end

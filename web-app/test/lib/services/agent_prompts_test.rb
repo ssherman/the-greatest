@@ -512,6 +512,16 @@ module Services
       end
     end
 
+    test "list audit prompt brings a recorded count that adds people across editions down to one edition's panel" do
+      [AgentPrompts.for_list_audit, AgentPrompts.for_list_audit(list: lists(:books_list))].each do |prompt|
+        [
+          "A recorded count that adds people across editions, or counts a jury that only shortlists, is contradicted by the source: replace it with one edition's panel",
+          "If it names every voter instead, the number of names is a confirmed count (for a list gathered across years, one edition's panel).",
+          "a recorded count at or above it stays, except a count that adds people across the editions of a list gathered across years"
+        ].each { |phrase| assert_includes prompt, phrase }
+      end
+    end
+
     test "list audit single-list prompt says what to do on a 409" do
       assert_includes AgentPrompts.for_list_audit(list: lists(:books_list)), "409"
     end

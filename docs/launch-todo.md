@@ -342,7 +342,8 @@ In order. Each step says whether it is safe now or what it waits for.
        it confirmed. Then Refresh Rankings. The seven lists corrected by hand on 2026-12-03 (8, 16, 19,
        24, 31, 545, 1063) need that refresh whether or not this branch has deployed. Nothing to
        re-audit. List 32 (Pulitzer Biography, 20 = five jurors plus the latest Board) was left alone;
-       counting the Board only, it would be about 14 or 15. Design:
+       counting the Board only, it would be about 14 or 15, and a re-audit with the new prompt
+       (Copy audit prompt on its admin page) should bring it there. Design:
        `docs/superpowers/specs/2026-12-03-list-audit-award-panel-voter-count-design.md`.
 13. **Duplicates.** Safe now; ongoing. Work the pending pairs in the admin Duplicates queue. A merge is
     recorded as a redirect, so the sync never brings the merged book back.
