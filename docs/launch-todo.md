@@ -336,6 +336,15 @@ In order. Each step says whether it is safe now or what it waits for.
        weight card lists it under "Not charged". List 29 (*The Novel 100*) stays at 5 instead of
        dropping to 0, and list 479 (*100 Greatest Books of All Time*) stays at 15. Nothing to
        re-audit. Design: `docs/superpowers/specs/2026-12-03-single-voter-location-penalty-waiver-design.md`.
+    4. **Award lists count one year's panel.** After the branch that adds it deploys: run
+       `bin/rails penalties:load_guidance OVERWRITE=1` (empty `mismatched` and `missing`), so the
+       guidance for 13 and 18 says a list gathered across years counts one edition's panel and calls
+       it confirmed. Then Refresh Rankings. The seven lists corrected by hand on 2026-12-03 (8, 16, 19,
+       24, 31, 545, 1063) need that refresh whether or not this branch has deployed. Nothing to
+       re-audit. List 32 (Pulitzer Biography, 20 = five jurors plus the latest Board) was left alone;
+       counting the Board only, it would be about 14 or 15, and a re-audit with the new prompt
+       (Copy audit prompt on its admin page) should bring it there. Design:
+       `docs/superpowers/specs/2026-12-03-list-audit-award-panel-voter-count-design.md`.
 13. **Duplicates.** Safe now; ongoing. Work the pending pairs in the admin Duplicates queue. A merge is
     recorded as a redirect, so the sync never brings the merged book back.
 14. **User-added books checks.** Safe now. Details: `docs/features/user-added-books.md`.
