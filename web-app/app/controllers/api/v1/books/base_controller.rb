@@ -95,9 +95,7 @@ module Api
         # none at all for an empty page. A list with no served items has no
         # key -- callers fetch with a default of 0.
         def item_counts_for(list_ids)
-          return {} if list_ids.empty?
-
-          book_items(::ListItem.where(list_id: list_ids)).group(:list_id).count
+          ::Books::BookListingsQuery.item_counts(list_ids)
         end
       end
     end
