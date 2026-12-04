@@ -98,4 +98,17 @@ class PenaltyGuidanceFileTest < ActiveSupport::TestCase
     assert_includes eleven, "never takes this"
     refute_includes eleven, "one publication's staff) never takes this: experts choosing books"
   end
+
+  test "10 does not count a memoir or a non-book critic as a book person, overrides a narrower description, and 44 takes only a book people's shortlist" do
+    by_id = @entries.index_by { |entry| entry["id"] }
+
+    ten = by_id[10]["guidance"]
+    assert_includes ten, "book critics"
+    assert_includes ten, "a public figure who has also published a memoir is still a public figure"
+    assert_includes ten, "on books this guidance decides"
+
+    forty_four = by_id[44]["guidance"]
+    assert_includes forty_four, "the public voted from a shortlist that book people chose"
+    refute_includes forty_four, "critics, editors or experts chose"
+  end
 end
