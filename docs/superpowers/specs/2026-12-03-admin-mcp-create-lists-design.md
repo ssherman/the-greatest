@@ -115,7 +115,10 @@ How far Codex takes a list took four steps to decide:
 
 A new boolean on `lists`, `activate_after_audit` (the builder may rename it), default false, not
 null. `create_admin_list` sets it true. A verified, complete finish (below) activates the list and
-sets it back to false. Nothing else sets it. The migration ships with its annotaterb update.
+sets it back to false. Nothing else sets it. Any save that moves the list's status away from
+`unapproved` also clears it (a `before_save` on `List`), so a status Shane changes by hand is never
+overridden by a later finish. That rule was added after the final review. The migration ships with
+its annotaterb update.
 
 ### The API operation and MCP tool
 
@@ -132,11 +135,15 @@ same controller as the list read and update (`Api::V1::Admin::Books::ListsContro
 - **The ranking:** it must be a books ranking configuration that is global (no `user_id`) and not
   archived. Anything else is 422 (404 if it does not exist; the builder can pick, as long as the
   detail names the problem). The main ranking is allowed.
-- **What it writes:** a `Books::List` with status `unapproved` and `activate_after_audit` true, a
-  `RankedList` joining it to that ranking, and an open audit on it for the token's owner (as
-  `start_list_audit` with a `list_id` would open one). It never accepts `status`, `raw_content`,
+- **What it writes:** a `Books::List` with status `unapproved`, `activate_after_audit` true and
+  `items_need_revision` true (a new list has no rows, so it cannot match its source; only a verified
+  `finish_list_audit` with `rows_match_source: true` clears it), a `RankedList` joining it to that
+  ranking, and an open audit on it for the token's owner (as `start_list_audit` with a `list_id`
+  would open one). It never accepts `status`, `items_need_revision`, `raw_content`,
   `simplified_content`, `items_json`, `wizard_state`, `activate_after_audit` or the `submitted_*`
-  columns. The ranking ignores the list while it is unapproved.
+  columns. The ranking ignores the list while it is unapproved. Forcing `items_need_revision` was
+  added after the final review: without it, an agent that left the flag out could activate a list
+  with rows missing.
 - **No URL check.** Shared URLs are legitimate (see above), so the server does not refuse one. The
   prompt does the duplicate check.
 - **Response:** 201 with the list as `get_admin_list` returns it, the ranking's `id` and `name`,
@@ -218,7 +225,7 @@ For each entry under "Lists to add":
    the source names that part ("… (Runners-Up)", "… (Honorable Mentions)", "… (Fiction)"). The
    honorable-mention penalty is attached by its guidance, as in an audit.
 3. **Create the list** with `create_admin_list`: the ranking's id, `name`, `source`, `url`,
-   `year_published` and `items_need_revision: true`. Its audit opens with it. Every other field is
+   `year_published`. It starts flagged `items_need_revision`, and its audit opens with it. Every other field is
    set with `update_admin_list` inside the audit, so the audit's recorded changes show each value
    Codex set, and the note says why.
 4. **Research and fill** under the shared rules: description, `voter_details`, voter count and its
@@ -266,7 +273,7 @@ Shane finds unfinished lists with `search_admin_lists status=unapproved` (and
   - 201 writes an unapproved list with the marker, its `RankedList` and an open audit for the
     token's owner.
   - 400s: missing name, missing ranking, wrong JSON types.
-  - 422s: unknown key, `status` or `activate_after_audit` sent, a user ranking, an archived ranking,
+  - 422s: unknown key, `status`, `items_need_revision` or `activate_after_audit` sent, a user ranking, an archived ranking,
     a non-books ranking.
   - 403: a token without write scope or permission.
   - A failed validation writes nothing (no list, no `RankedList`, no audit).
