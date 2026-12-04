@@ -10,10 +10,10 @@ module Api
         end
 
         test "compact shape" do
-          hash = AuthorResource.new(@author, params: {rank: 4}).to_h
+          hash = AuthorResource.new(@author, params: {rank_and_score: ::Api::RankAndScore.new(rank: 4, score: 12.5)}).to_h
 
           assert_equal(
-            %i[id slug name sort_name birth_year death_year rank image_url url api_url],
+            %i[id slug name sort_name birth_year death_year rank score image_url url api_url],
             hash.keys
           )
           assert_equal @author.id, hash[:id]
@@ -23,15 +23,18 @@ module Api
           assert_equal 1828, hash[:birth_year]
           assert_equal 1910, hash[:death_year]
           assert_equal 4, hash[:rank]
+          assert_equal 12.5, hash[:score]
           assert_nil hash[:image_url]
           assert_equal "https://dev-new.thegreatestbooks.org/author/leo-tolstoy", hash[:url]
           assert_equal "https://dev-new.thegreatestbooks.org/api/v1/authors/leo-tolstoy", hash[:api_url]
         end
 
-        test "rank falls back to the primary author ranking when not supplied" do
+        test "rank and score fall back to the primary author ranking when not supplied" do
           RankedItem.create!(item: @author, ranking_configuration: ranking_configurations(:books_authors_global), rank: 3, score: 90)
 
-          assert_equal 3, AuthorResource.new(@author).to_h[:rank]
+          hash = AuthorResource.new(@author).to_h
+          assert_equal 3, hash[:rank]
+          assert_equal 90.0, hash[:score]
         end
 
         test "rank ignores a ranking that is not the primary one" do
@@ -40,14 +43,22 @@ module Api
           assert_nil AuthorResource.new(@author).to_h[:rank]
         end
 
-        test "rank is null for an unranked author" do
-          assert_nil AuthorResource.new(@author).to_h[:rank]
+        test "rank and score are null for an unranked author" do
+          hash = AuthorResource.new(@author).to_h
+          assert_nil hash[:rank]
+          assert_nil hash[:score]
         end
 
-        test "a rank of nil passed explicitly stays nil" do
+        test "a none rank_and_score passed explicitly stays nil, with no fallback to the primary" do
           RankedItem.create!(item: @author, ranking_configuration: ranking_configurations(:books_authors_global), rank: 3, score: 90)
 
-          assert_nil AuthorResource.new(@author, params: {rank: nil}).to_h[:rank]
+          hash = AuthorResource.new(@author, params: {rank_and_score: ::Api::RankAndScore.none}).to_h
+          assert_nil hash[:rank]
+          assert_nil hash[:score]
+        end
+
+        test "an explicit nil rank_and_score raises instead of falling back" do
+          assert_raises(NoMethodError) { AuthorResource.new(@author, params: {rank_and_score: nil}).to_h }
         end
 
         test "image_url is the CDN URL of the primary image" do
@@ -67,7 +78,7 @@ module Api
           hash = AuthorResource.new(@author, with_traits: :full).to_h
 
           assert_equal(
-            %i[id slug name sort_name birth_year death_year rank image_url url api_url
+            %i[id slug name sort_name birth_year death_year rank score image_url url api_url
               alternate_names kind description],
             hash.keys
           )

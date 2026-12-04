@@ -57,12 +57,20 @@ module Api
           assert_nil json[:links][:next]
         end
 
+        test "index rows carry the author ranked item's score as a Float" do
+          get "/api/v1/authors", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+
+          assert_equal [100.0, 90.0, 80.0], json[:data].map { |a| a[:score] }
+          assert json[:data].all? { |a| a[:score].is_a?(Float) }
+        end
+
         test "index rows are the compact shape with a CDN image URL where one exists" do
           get "/api/v1/authors", headers: bearer(ApiTokenSecrets::MEMBER)
           assert_api_conform(status: 200)
 
           tolstoy, _king, bachman = json[:data]
-          assert_equal %i[id slug name sort_name birth_year death_year rank image_url url api_url], tolstoy.keys
+          assert_equal %i[id slug name sort_name birth_year death_year rank score image_url url api_url], tolstoy.keys
           assert_match %r{\Ahttps://images-dev\.thegreatestbooks\.org/}, tolstoy[:image_url]
           assert_nil bachman[:image_url]
           assert_equal "https://dev-new.thegreatestbooks.org/author/leo-tolstoy", tolstoy[:url]
@@ -153,7 +161,7 @@ module Api
 
           assert_response :success
           assert_equal(
-            %i[id slug name sort_name birth_year death_year rank image_url url api_url alternate_names kind description],
+            %i[id slug name sort_name birth_year death_year rank score image_url url api_url alternate_names kind description],
             json[:data].keys
           )
           assert_equal "leo-tolstoy", json[:data][:slug]
@@ -164,6 +172,14 @@ module Api
           assert_equal "Russian writer widely regarded as one of the greatest novelists.", json[:data][:description]
           assert_match %r{\Ahttps://images-dev\.thegreatestbooks\.org/}, json[:data][:image_url]
           assert_equal "https://dev-new.thegreatestbooks.org/author/leo-tolstoy", json[:data][:url]
+        end
+
+        test "show carries the primary author ranking's score as a Float" do
+          get "/api/v1/authors/#{@tolstoy.slug}", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+
+          assert_equal 100.0, json[:data][:score]
+          assert_kind_of Float, json[:data][:score]
         end
 
         test "show does not embed books" do
@@ -181,6 +197,8 @@ module Api
 
           assert_response :success
           assert_nil json[:data][:rank]
+          assert json[:data].key?(:score)
+          assert_nil json[:data][:score]
           assert_nil json[:data][:description]
         end
 

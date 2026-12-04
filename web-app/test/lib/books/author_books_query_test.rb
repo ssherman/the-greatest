@@ -32,7 +32,7 @@ module Books
 
       assert_equal [rank_one, rank_two, old_unranked, a_unranked, b_unranked, undated].map(&:id), books.map(&:id)
       assert_equal [1, 2, nil, nil, nil, nil], books.map(&:ranked_position)
-      assert_equal [99, 98, nil, nil, nil, nil], books.map { |b| b.ranked_score&.to_i }
+      assert_equal [99, 98, nil, nil, nil, nil], books.map(&:ranked_score)
     end
 
     # Duplicate book records are expected in this catalogue, so equal title and

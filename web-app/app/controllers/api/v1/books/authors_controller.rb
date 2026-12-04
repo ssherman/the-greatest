@@ -20,7 +20,7 @@ module Api
             .includes(item: {primary_image: {file_attachment: :blob}})
 
           render_ranked_page(relation, path: "/api/v1/authors") do |ranked_item|
-            AuthorResource.new(ranked_item.item, params: {rank: ranked_item.rank}).to_h
+            AuthorResource.new(ranked_item.item, params: {rank_and_score: ::Api::RankAndScore.of(ranked_item)}).to_h
           end
         end
 

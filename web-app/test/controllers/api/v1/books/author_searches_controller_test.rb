@@ -26,6 +26,7 @@ module Api
 
           assert_equal [@garnett.id, @tolstoy.id, @king.id], json[:data].map { |a| a[:id] }
           assert_equal [nil, 4, nil], json[:data].map { |a| a[:rank] }
+          assert_equal [nil, 1.0, nil], json[:data].map { |a| a[:score] }
           assert_equal "leo-tolstoy", json[:data][1][:slug]
           assert_equal({page: 1, per_page: 50, total_count: 3, total_pages: 1}, json[:meta])
         end

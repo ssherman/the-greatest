@@ -45,9 +45,13 @@ module Api
           "#{::Api::Host.base_url}/api/v1/books/#{book.slug}"
         end
 
+        private
+
         def rank_and_score(book)
-          params[:rank_and_score] || ::Api::RankAndScore.of(book.primary_ranked_item)
+          params.fetch(:rank_and_score) { ::Api::RankAndScore.of(book.primary_ranked_item) }
         end
+
+        public
 
         trait :full do
           attributes :sort_title, :alternate_titles, :book_kind, :book_length, :page_range, :word_count

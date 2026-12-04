@@ -2894,7 +2894,7 @@ components:
           $ref: "#/components/schemas/BookFull"
     Author:
       type: object
-      required: [id, slug, name, sort_name, birth_year, death_year, rank, image_url, url, api_url]
+      required: [id, slug, name, sort_name, birth_year, death_year, rank, score, image_url, url, api_url]
       properties:
         id: {type: integer}
         slug: {type: string}
@@ -2905,6 +2905,9 @@ components:
         rank:
           type: [integer, "null"]
           description: Position in the site's primary author ranking; null when unranked.
+        score:
+          type: [number, "null"]
+          description: Raw score on the primary author ranking. null exactly when rank is null.
         image_url: {type: [string, "null"], format: uri}
         url: {type: string, format: uri, description: The author's page on the site.}
         api_url: {type: string, format: uri}

@@ -141,6 +141,17 @@ module Api
           assert_equal({country_id: "french"}, json[:meta][:filters])
         end
 
+        test "the nested path returns the named configuration's score, not the primary's" do
+          year = ranking_configurations(:books_year_2025)
+          RankedItem.create!(item: books_books(:war_and_peace), ranking_configuration: year, rank: 1, score: 55)
+
+          get "/api/v1/ranking_configurations/#{year.id}/categories/novels/books", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+
+          assert_equal %w[war-and-peace], json[:data].map { |b| b[:slug] }
+          assert_equal [55.0], json[:data].map { |b| b[:score] }
+        end
+
         test "the nested path reads that configuration, ranks relative to it, and links nested on the canonical slug" do
           year = ranking_configurations(:books_year_2025)
           RankedItem.create!(item: books_books(:crime_and_punishment), ranking_configuration: year, rank: 1, score: 100)
