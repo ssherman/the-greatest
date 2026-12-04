@@ -126,6 +126,16 @@ module Api
             assert_equal({}, data[:audits].first[:changes])
           end
 
+          test "show lists only the global rankings the list is on, and whether it activates after its audit" do
+            ::RankedList.create!(list: @list, ranking_configuration: ranking_configurations(:books_user))
+            get "/api/v1/admin/lists/#{@list.id}", headers: bearer(READ)
+            assert_api_response_conform(status: 200, api: :admin)
+
+            rc = ranking_configurations(:books_global)
+            assert_equal [{id: rc.id, name: rc.name}], json[:data][:rankings]
+            assert_equal false, json[:data][:activate_after_audit]
+          end
+
           test "show renders an open audit with field_changes as changes" do
             ListAudit.create!(list: @list, user: users(:admin_user), status: :in_progress, started_at: Time.current,
               lease_expires_at: 1.hour.from_now, sources: [], field_changes: {"year_published" => {"from" => 1, "to" => 2}})

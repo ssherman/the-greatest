@@ -6,6 +6,7 @@ module Api
       module Books
         # GET /api/v1/admin/lists     -- search books lists with audit state and weight (filters: status, audit, items_need_revision=true)
         # GET /api/v1/admin/lists/:id -- one list in full
+        # POST /api/v1/admin/lists    -- a new unapproved list on one global books ranking, with its audit open (Services::Lists::AdminCreate)
         # PATCH /api/v1/admin/lists/:id -- any subset of the editable fields (Services::Lists::AdminUpdate)
         #
         # Root-anchor every ::Books:: reference in this namespace.
@@ -13,7 +14,7 @@ module Api
           include ::Api::V1::Admin::StrictIds
           include ::Api::V1::Admin::FieldUpdate
 
-          require_scopes index: "books:admin:read", show: "books:admin:read", update: "books:admin:write"
+          require_scopes index: "books:admin:read", show: "books:admin:read", update: "books:admin:write", create: "books:admin:write"
 
           SORTS = %w[weight name id].freeze
           AUDITS = %w[not_audited verified unverifiable in_progress].freeze
@@ -31,6 +32,39 @@ module Api
           }.freeze
           CLEARABLE = %w[description voter_details source source_country_origin url year_published number_of_voters
             num_years_covered estimated_quality].freeze
+
+          CREATE_FIELDS = (["ranking_configuration_id"] + FIELDS.keys).freeze
+
+          # POST /api/v1/admin/lists -- 201 with the list in full; its open_audit is the audit finish_list_audit takes
+          def create
+            unless ::Books::ListPolicy.new(current_principal.user, ::Books::List.new).create?
+              return render_problem(::Api::Problem.new(:forbidden, detail: "Your account may not create lists."))
+            end
+
+            body = json_body
+            return bad_body("The body must be a JSON object with ranking_configuration_id and name.") if body.nil?
+
+            unknown = body.keys - CREATE_FIELDS
+            if unknown.any?
+              return render_problem(::Api::Problem.new(:unprocessable,
+                detail: "Unknown field#{"s" if unknown.size > 1}: #{unknown.join(", ")}. Fields: #{CREATE_FIELDS.join(", ")}."))
+            end
+            return bad_body("name is required") unless body.key?("name")
+            ranking_id = body["ranking_configuration_id"]
+            return bad_body("ranking_configuration_id must be an integer") unless ranking_id.is_a?(Integer)
+
+            attrs = body.except("ranking_configuration_id").to_h do |key, value|
+              [key, (value.nil? && CLEARABLE.include?(key)) ? nil : typed_value!(key, value, FIELDS.fetch(key))]
+            end
+
+            result = ::Services::Lists::AdminCreate.call(attrs: attrs, ranking_configuration_id: ranking_id, user: current_principal.user)
+            return render_problem(::Api::Problem.new(:unprocessable, detail: result.errors.join(", "))) unless result.success?
+
+            list = result.data[:list]
+            Rails.logger.info("event=api_admin_list_create token_id=#{current_principal.token.id} token_kind=#{current_principal.token_kind} " \
+              "user_id=#{current_principal.user.id} list_id=#{list.id} ranking_configuration_id=#{ranking_id}")
+            render status: :created, json: {data: ListFullResource.for(list.reload)}
+          end
 
           def index
             status = param_in(:status, ::List.statuses.keys)

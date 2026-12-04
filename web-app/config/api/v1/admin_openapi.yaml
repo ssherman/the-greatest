@@ -4291,6 +4291,55 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+    post:
+      operationId: createAdminList
+      security: [{bearerAuth: ["books:admin:write"]}]
+      summary: Create a books list
+      description: |
+        Creates a books list from a required `name` and a required `ranking_configuration_id` (a JSON integer naming a global books ranking), with any of the other editable fields. The list is created unapproved, on that ranking, with an audit already open for the token's owner. It is not counted or shown until a verified `finish_list_audit` with every row in place and no book request pending makes it active. Malformed JSON, a missing `name` or `ranking_configuration_id`, or a value of the wrong JSON type is 400. An unknown key (`status` and `activate_after_audit` are not accepted), a ranking that is missing, a member's, archived or not a books ranking, or a failed validation is 422 and writes nothing. Returns the new list in the shape of get_admin_list. Requires `books:admin:write`, and the token's owner must be allowed to create lists.
+      x-mcp:
+        description: >-
+          Creates books list `name` on ranking `ranking_configuration_id`, which takes a global ranking's integer id from
+          the admin's prompt. The list is created unapproved, with its audit already open for you; its `open_audit.id` is
+          the audit finish_list_audit takes. It is not counted or shown until a verified finish_list_audit with every row
+          in place and no book request pending makes it active. Search with search_admin_lists first: a list from the
+          same source may already exist. Use it only when the admin asked for a list to be added.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminListCreateRequest"
+      responses:
+        "201":
+          description: The list was created.
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+            X-RateLimit-Daily-Limit:
+              $ref: "#/components/headers/X-RateLimit-Daily-Limit"
+            X-RateLimit-Daily-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Daily-Remaining"
+            X-RateLimit-Daily-Reset:
+              $ref: "#/components/headers/X-RateLimit-Daily-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminListDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /api/v1/admin/lists/{id}:
     x-domain: books
     get:
@@ -6152,7 +6201,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/AdminList"
         - type: object
-          required: [description, voter_details, source_country_origin, url, number_of_voters, num_years_covered, yearly_award, high_quality_source, category_specific, location_specific, creator_specific, voter_count_estimated, voter_count_unknown, voter_names_unknown, estimated_quality, auto_generated, has_raw_content, penalties, weight_details, weight_computed_at, open_audit, audits]
+          required: [description, voter_details, source_country_origin, url, number_of_voters, num_years_covered, yearly_award, high_quality_source, category_specific, location_specific, creator_specific, voter_count_estimated, voter_count_unknown, voter_names_unknown, estimated_quality, auto_generated, has_raw_content, penalties, weight_details, weight_computed_at, open_audit, audits, activate_after_audit, rankings]
           properties:
             description: {type: [string, "null"]}
             voter_details: {type: [string, "null"], description: "Who voted: names, roles, how the panel was chosen and where the roster comes from. Shown publicly on the list page."}
@@ -6193,6 +6242,41 @@ components:
               description: The last five finished or released audits, newest first.
               items:
                 $ref: "#/components/schemas/AdminListAudit"
+            activate_after_audit: {type: boolean, description: "True for a list create_admin_list made: a verified, complete finish_list_audit makes it active."}
+            rankings:
+              type: array
+              description: The global rankings this list is on, by id.
+              items:
+                type: object
+                required: [id, name]
+                properties:
+                  id: {type: integer}
+                  name: {type: string}
+    AdminListCreateRequest:
+      type: object
+      required: [ranking_configuration_id, name]
+      additionalProperties: false
+      properties:
+        ranking_configuration_id: {type: integer, minimum: 1, description: "The global books ranking the list joins, from the admin's prompt."}
+        name: {type: string}
+        description: {type: [string, "null"]}
+        voter_details: {type: [string, "null"], description: "Who voted: names, roles, how the panel was chosen, where the roster comes from. Max 20,000 characters."}
+        source: {type: [string, "null"]}
+        source_country_origin: {type: [string, "null"]}
+        url: {type: [string, "null"]}
+        year_published: {type: [integer, "null"], minimum: -3000, maximum: 3000}
+        number_of_voters: {type: [integer, "null"], minimum: 0}
+        num_years_covered: {type: [integer, "null"], minimum: 0, description: "At least 1 when set; 0 is refused with 422."}
+        estimated_quality: {type: [integer, "null"], minimum: 0, description: "null stores 0."}
+        yearly_award: {type: boolean}
+        high_quality_source: {type: boolean}
+        category_specific: {type: boolean}
+        location_specific: {type: boolean}
+        creator_specific: {type: boolean}
+        voter_count_estimated: {type: boolean}
+        voter_count_unknown: {type: boolean}
+        voter_names_unknown: {type: boolean}
+        items_need_revision: {type: boolean, description: "Set true when the list's books do not match its source."}
     AdminListUpdateRequest:
       type: object
       additionalProperties: false
