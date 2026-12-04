@@ -21,7 +21,8 @@ module Api
           # got is in novels too but unranked; of_mice_and_men is ranked but not in novels.
           assert_equal %w[war-and-peace crime-and-punishment], json[:data].map { |b| b[:slug] }
           assert_equal [1, 2], json[:data].map { |b| b[:rank] }
-          assert_equal %i[api_url authors cover_url first_published_year id rank slug subtitle title url],
+          assert_equal [100.0, 90.0], json[:data].map { |b| b[:score] }
+          assert_equal %i[api_url authors cover_url first_published_year id rank score slug subtitle title url],
             json[:data].first.keys.sort
           assert_equal "https://dev-new.thegreatestbooks.org/api/v1/categories/novels/books?page=1&per_page=50", json[:links][:self]
           assert_equal 2, json[:meta][:total_count]

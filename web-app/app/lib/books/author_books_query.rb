@@ -1,7 +1,8 @@
 module Books
   # The single place an author's books relation is built, shared by the author
   # pages and the API. Every row carries ranked_position (the book's rank on the
-  # given configuration, nil when unranked or when there is no configuration).
+  # given configuration, nil when unranked or when there is no configuration) and
+  # ranked_score (that ranked item's score, nil in the same cases).
   #
   # Ordered ranked books first by rank, then the rest by first_published_year
   # (undated last) and title. books_books.id is the final tie-breaker: duplicate
@@ -21,12 +22,12 @@ module Books
 
       if ranking_configuration.nil?
         return relation
-            .select("books_books.*, NULL::integer AS ranked_position")
+            .select("books_books.*, NULL::integer AS ranked_position, NULL::numeric AS ranked_score")
             .order(Arel.sql("books_books.first_published_year ASC NULLS LAST"), :title, :id)
       end
 
       relation = relation
-        .select("books_books.*, ranked_items.rank AS ranked_position")
+        .select("books_books.*, ranked_items.rank AS ranked_position, ranked_items.score AS ranked_score")
         .joins(
           "LEFT OUTER JOIN ranked_items ON ranked_items.item_id = books_books.id " \
           "AND ranked_items.item_type = 'Books::Book' " \

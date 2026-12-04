@@ -9,16 +9,21 @@ module Api
       # Every model reference is root-anchored: inside Api::V1::Books a bare
       # `Books::Book` resolves to Api::V1::Books::Book and raises NameError.
       #
-      # `params[:rank]` lets the index pass the rank it already has from the
-      # RankedItem row instead of triggering a query per book; show omits it and
-      # the resource reads the primary ranking itself.
+      # `params[:rank_and_score]` (an ::Api::RankAndScore) lets the index pass the
+      # rank and score it already has from the RankedItem row instead of triggering
+      # a query per book; show omits it and the resource reads the primary ranking
+      # itself. rank and score always come from the same RankedItem.
       class BookResource
         include Alba::Resource
 
         attributes :id, :slug, :title, :subtitle, :first_published_year
 
         attribute :rank do |book|
-          params.key?(:rank) ? params[:rank] : book.primary_ranked_item&.rank
+          rank_and_score(book).rank
+        end
+
+        attribute :score do |book|
+          rank_and_score(book).score
         end
 
         # book_authors, not authors: the through association would not use the
@@ -38,6 +43,10 @@ module Api
 
         attribute :api_url do |book|
           "#{::Api::Host.base_url}/api/v1/books/#{book.slug}"
+        end
+
+        def rank_and_score(book)
+          params[:rank_and_score] || ::Api::RankAndScore.of(book.primary_ranked_item)
         end
 
         trait :full do

@@ -10,10 +10,10 @@ module Api
         end
 
         test "compact shape" do
-          hash = BookResource.new(@book, params: {rank: 7}).to_h
+          hash = BookResource.new(@book, params: {rank_and_score: ::Api::RankAndScore.new(rank: 7, score: 12.5)}).to_h
 
           assert_equal(
-            %i[id slug title subtitle first_published_year rank authors cover_url url api_url],
+            %i[id slug title subtitle first_published_year rank score authors cover_url url api_url],
             hash.keys
           )
           assert_equal @book.id, hash[:id]
@@ -22,6 +22,7 @@ module Api
           assert_nil hash[:subtitle]
           assert_equal 1869, hash[:first_published_year]
           assert_equal 7, hash[:rank]
+          assert_equal 12.5, hash[:score]
           assert_equal [{id: books_authors(:tolstoy).id, slug: "leo-tolstoy", name: "Leo Tolstoy"}], hash[:authors]
           assert_nil hash[:cover_url]
           assert_equal "https://dev-new.thegreatestbooks.org/book/war-and-peace", hash[:url]
@@ -38,10 +39,19 @@ module Api
           assert_nil BookResource.new(@book).to_h[:rank]
         end
 
-        test "a rank of nil passed explicitly stays nil" do
+        test "score falls back to the primary ranking when not supplied, as a number" do
           RankedItem.create!(item: @book, ranking_configuration: ranking_configurations(:books_global), rank: 3, score: 90)
 
-          assert_nil BookResource.new(@book, params: {rank: nil}).to_h[:rank]
+          assert_equal 90.0, BookResource.new(@book).to_h[:score]
+        end
+
+        test "a none rank_and_score passed explicitly stays nil, with no fallback to the primary" do
+          RankedItem.create!(item: @book, ranking_configuration: ranking_configurations(:books_global), rank: 3, score: 90)
+
+          hash = BookResource.new(@book, params: {rank_and_score: ::Api::RankAndScore.none}).to_h
+
+          assert_nil hash[:rank]
+          assert_nil hash[:score]
         end
 
         test "authors are in position order" do
@@ -62,7 +72,7 @@ module Api
           hash = BookResource.new(@book, with_traits: :full).to_h
 
           assert_equal(
-            %i[id slug title subtitle first_published_year rank authors cover_url url api_url
+            %i[id slug title subtitle first_published_year rank score authors cover_url url api_url
               sort_title alternate_titles book_kind book_length page_range word_count description
               original_language categories countries],
             hash.keys

@@ -59,8 +59,9 @@ module Api
 
           row = json[:data].first
           assert_equal %i[position book], row.keys
-          assert_equal %i[id slug title subtitle first_published_year rank authors cover_url url api_url], row[:book].keys
+          assert_equal %i[id slug title subtitle first_published_year rank score authors cover_url url api_url], row[:book].keys
           assert_equal [1, 2, nil, nil], json[:data].map { |r| r[:book][:rank] }, "rank is the primary's and null for an unranked book"
+          assert_equal [100.0, 90.0, nil, nil], json[:data].map { |r| r[:book][:score] }, "score is the primary's and null for an unranked book"
           assert_equal "https://dev-new.thegreatestbooks.org/api/v1/books/war-and-peace", row[:book][:api_url]
         end
 
@@ -133,6 +134,7 @@ module Api
           assert_api_conform(status: 200)
 
           assert_equal [nil, nil, nil, nil], json[:data].map { |row| row[:book][:rank] }
+          assert_equal [nil, nil, nil, nil], json[:data].map { |row| row[:book][:score] }
         end
 
         test "invalid pagination parameters are a 400 problem" do

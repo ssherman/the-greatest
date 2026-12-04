@@ -2739,7 +2739,7 @@ components:
         name: {type: string}
     Book:
       type: object
-      required: [id, slug, title, subtitle, first_published_year, rank, authors, cover_url, url, api_url]
+      required: [id, slug, title, subtitle, first_published_year, rank, score, authors, cover_url, url, api_url]
       properties:
         id: {type: integer}
         slug: {type: string}
@@ -2749,6 +2749,9 @@ components:
         rank:
           type: [integer, "null"]
           description: Position in the site's primary ranking; null when unranked.
+        score:
+          type: [number, "null"]
+          description: "Raw score on the same ranking as rank: the sum of what each list it appears on contributes. null exactly when rank is null."
         authors:
           type: array
           items:
