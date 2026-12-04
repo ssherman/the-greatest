@@ -14,6 +14,12 @@ class Books::ListAppearanceRowComponent < ViewComponent::Base
     @listing.list
   end
 
+  # The position is the published one but the count covers catalog books only,
+  # so P can exceed C (a list may even store its year as the position).
+  def show_count?
+    @item_count.present? && @listing.position <= @item_count
+  end
+
   def weight
     @listing.weight
   end

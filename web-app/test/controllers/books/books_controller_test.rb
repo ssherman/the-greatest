@@ -197,8 +197,16 @@ module Books
     test "under another configuration the lists and weights are that configuration's" do
       rc = ranking_configurations(:books_inherited)
       other = add_fed_list(@book, name: "Only on inherited", weight: 70, rc: rc)
+      RankedItem.create!(item: @book, ranking_configuration: @rc, rank: 1, score: 10)
+      inherited_item = RankedItem.create!(item: @book, ranking_configuration: rc, rank: 2, score: 77.5)
 
       get "/rc/#{rc.id}/book/#{@book.slug}"
+
+      assert_equal inherited_item, @controller.view_assigns["ranked_item"]
+      assert_equal rc.ranked_items.where.not(rank: nil).count, @controller.view_assigns["ranked_count"]
+      assert_select "[data-testid='rank-stats']", text: /#2/
+      assert_select "[data-testid='rank-stats']", text: /77\.5/
+      assert_select "a[href=?]", "/rc/#{rc.id}/lists/#{other.id}"
 
       listing = @controller.view_assigns["listings"].find { |l| l.list_id == other.id }
       assert_equal 70, listing.weight.to_i
@@ -206,6 +214,7 @@ module Books
       get "/book/#{@book.slug}"
 
       assert_not_includes @controller.view_assigns["listings"].map(&:list_id), other.id
+      assert_select "a[href=?]", "/lists/#{other.id}", 0
     end
 
     test "rendering many lists costs the same number of queries" do

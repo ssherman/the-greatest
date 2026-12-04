@@ -1,6 +1,6 @@
 <li class="flex items-start justify-between gap-4 py-2.5" data-testid="book-list-row" data-weight="<%= weight %>">
   <div class="min-w-0">
-    <%= link_to list.name, books_list_path(@listing.list_id), class: "link font-medium" %>
+    <%= link_to list.name, helpers.books_list_path_with_rc(@listing.list_id), class: "link font-medium" %>
     <% if meta_line.present? %>
       <p class="text-sm text-base-content/70"><%= meta_line %></p>
     <% end %>
@@ -9,8 +9,8 @@
     <% if weight %>
       <span class="badge badge-primary badge-sm">Weight <%= weight %>%</span>
     <% end %>
-    <% if @listing.position && @item_count %>
-      <span class="text-xs text-base-content/70 tabular-nums">#<%= @listing.position %> of <%= @item_count %></span>
+    <% if @listing.position %>
+      <span class="text-xs text-base-content/70 tabular-nums">#<%= @listing.position %><%= " of #{@item_count}" if show_count? %></span>
     <% end %>
   </div>
 </li>

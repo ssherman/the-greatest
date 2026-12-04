@@ -2748,7 +2748,7 @@ components:
         first_published_year: {type: [integer, "null"]}
         rank:
           type: [integer, "null"]
-          description: Position in the site's primary ranking; null when unranked.
+          description: Position in the ranking this row was read through (the primary unless the path names a configuration); null when unranked.
         score:
           type: [number, "null"]
           description: "Raw score on the same ranking as rank: the sum of what each list it appears on contributes. null exactly when rank is null."
@@ -2904,10 +2904,10 @@ components:
         death_year: {type: [integer, "null"]}
         rank:
           type: [integer, "null"]
-          description: Position in the site's primary author ranking; null when unranked.
+          description: Position in the author ranking this row was read through (the primary unless the path names a configuration); null when unranked.
         score:
           type: [number, "null"]
-          description: Raw score on the primary author ranking. null exactly when rank is null.
+          description: Raw score on the same ranking as rank. null exactly when rank is null.
         image_url: {type: [string, "null"], format: uri}
         url: {type: string, format: uri, description: The author's page on the site.}
         api_url: {type: string, format: uri}

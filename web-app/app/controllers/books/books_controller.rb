@@ -28,7 +28,7 @@ class Books::BooksController < ApplicationController
       .find_by!(slug: params[:slug])
 
     # Scoped to a non-null rank: rank is nullable, and an unranked RankedItem would
-    # otherwise mark the page indexable and reach `rank.ordinalize` in the view.
+    # otherwise mark the page indexable, and RankStatsComponent would render "#" with a nil rank.
     @ranked_item = if @ranking_configuration
       @ranking_configuration.ranked_items.where.not(rank: nil).find_by(item: @book)
     end

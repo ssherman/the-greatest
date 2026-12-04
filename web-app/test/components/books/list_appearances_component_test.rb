@@ -85,4 +85,17 @@ class Books::ListAppearancesComponentTest < ViewComponent::TestCase
 
     assert_no_selector "#lists"
   end
+
+  test "a position beyond the catalog count shows no total" do
+    render_rows([row(id: 1, position: 30)], {1 => 8})
+
+    assert_text "#30"
+    assert_no_text "of 8"
+  end
+
+  test "a position within the count shows the total" do
+    render_rows([row(id: 1, position: 3)], {1 => 8})
+
+    assert_text "#3 of 8"
+  end
 end

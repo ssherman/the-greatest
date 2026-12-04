@@ -12,7 +12,7 @@
     </ul>
     <% if hidden.any? %>
       <details>
-        <summary class="btn btn-sm btn-ghost mt-1">Show all <%= @listings.size %> lists</summary>
+        <summary class="btn btn-sm btn-ghost mt-1 list-none [&::-webkit-details-marker]:hidden">Show all <%= @listings.size %> lists</summary>
         <ul class="divide-y divide-base-300 mt-2">
           <% hidden.each do |listing| %>
             <%= render Books::ListAppearanceRowComponent.new(listing: listing, item_count: item_count(listing)) %>

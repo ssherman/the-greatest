@@ -12,7 +12,8 @@ module Api
       # `params[:rank_and_score]` (an ::Api::RankAndScore) lets the index pass the
       # rank and score it already has from the RankedItem row instead of triggering
       # a query per book; show omits it and the resource reads the primary ranking
-      # itself. rank and score always come from the same RankedItem.
+      # itself. rank and score always come from the same RankedItem. An explicit nil
+      # is an error, not a fallback.
       class BookResource
         include Alba::Resource
 
@@ -48,6 +49,8 @@ module Api
         private
 
         def rank_and_score(book)
+          raise ArgumentError, "pass rank_and_score:, not rank:" if params.key?(:rank)
+
           params.fetch(:rank_and_score) { ::Api::RankAndScore.of(book.primary_ranked_item) }
         end
 

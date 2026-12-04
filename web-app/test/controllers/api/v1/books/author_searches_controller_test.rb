@@ -18,7 +18,7 @@ module Api
         def search(params = {q: "tolstoy"}) = get("/api/v1/search/authors", params: params, headers: bearer(ApiTokenSecrets::MEMBER))
 
         test "returns the matches in hit order, in the Author shape, with the primary author rank" do
-          RankedItem.create!(item: @tolstoy, ranking_configuration: ranking_configurations(:books_authors_global), rank: 4, score: 1)
+          RankedItem.create!(item: @tolstoy, ranking_configuration: ranking_configurations(:books_authors_global), rank: 4, score: 12.5)
           ::Search::Books::Search::AuthorGeneral.stubs(:call).returns(hits(@garnett, @tolstoy, @king))
 
           search
@@ -26,7 +26,8 @@ module Api
 
           assert_equal [@garnett.id, @tolstoy.id, @king.id], json[:data].map { |a| a[:id] }
           assert_equal [nil, 4, nil], json[:data].map { |a| a[:rank] }
-          assert_equal [nil, 1.0, nil], json[:data].map { |a| a[:score] }
+          assert_equal [nil, 12.5, nil], json[:data].map { |a| a[:score] }
+          assert_kind_of Float, json[:data][1][:score]
           assert_equal "leo-tolstoy", json[:data][1][:slug]
           assert_equal({page: 1, per_page: 50, total_count: 3, total_pages: 1}, json[:meta])
         end

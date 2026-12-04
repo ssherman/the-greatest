@@ -12,7 +12,7 @@ module Api
           @primary = ranking_configurations(:books_global)
           @book = books_books(:war_and_peace)
           # Created in an order that differs from the weight order, so the two
-          # orderings (weighted first on the primary; by id with no primary)
+          # orderings (weighted first on the primary; by list name with no primary)
           # are distinguishable. Two weighted on the primary, one active on no
           # configuration, one active on the year configuration only, one
           # approved-not-active, and one the book is not on at all.

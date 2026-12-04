@@ -49,6 +49,8 @@ module Api
         private
 
         def rank_and_score(author)
+          raise ArgumentError, "pass rank_and_score:, not rank:" if params.key?(:rank)
+
           params.fetch(:rank_and_score) { ::Api::RankAndScore.of(author.primary_ranked_item) }
         end
 

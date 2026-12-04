@@ -54,6 +54,15 @@ module Api
           assert_nil hash[:score]
         end
 
+        test "a stale rank param raises" do
+          error = assert_raises(ArgumentError) { BookResource.new(@book, params: {rank: 3}).to_h }
+          assert_equal "pass rank_and_score:, not rank:", error.message
+        end
+
+        test "an explicit nil rank_and_score raises instead of falling back" do
+          assert_raises(NoMethodError) { BookResource.new(@book, params: {rank_and_score: nil}).to_h }
+        end
+
         test "authors are in position order" do
           second = books_authors(:garnett)
           ::Books::BookAuthor.create!(book: @book, author: second, position: 2, role: 0)
