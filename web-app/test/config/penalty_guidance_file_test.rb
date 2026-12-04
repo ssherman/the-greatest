@@ -79,4 +79,23 @@ class PenaltyGuidanceFileTest < ActiveSupport::TestCase
 
     assert_includes guidance, "A recorded count that adds people across editions, or counts a jury that only shortlists, is contradicted by the source: replace it with one edition's panel."
   end
+
+  test "10 charges panels of people who are not book people, 44 the mixed ones, and 11 names no staff as experts" do
+    by_id = @entries.index_by { |entry| entry["id"] }
+
+    ten = by_id[10]["guidance"]
+    ["celebrities", "public figures", "visual artists", "general staff outside its books coverage",
+      "librarians", "booksellers", "books desk", "Mostly not book people", "roughly half"].each do |phrase|
+      assert_includes ten, phrase
+    end
+    assert_includes ten, "use 44"
+
+    forty_four = by_id[44]["guidance"]
+    assert_includes forty_four, "book people"
+    assert_includes forty_four, "the public voted from a shortlist"
+
+    eleven = by_id[11]["guidance"]
+    assert_includes eleven, "never takes this"
+    refute_includes eleven, "one publication's staff) never takes this: experts choosing books"
+  end
 end

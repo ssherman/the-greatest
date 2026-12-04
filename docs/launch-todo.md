@@ -345,6 +345,13 @@ In order. Each step says whether it is safe now or what it waits for.
        counting the Board only, it would be about 14 or 15, and a re-audit with the new prompt
        (Copy audit prompt on its admin page) should bring it there. Design:
        `docs/superpowers/specs/2026-12-03-list-audit-award-panel-voter-count-design.md`.
+    5. **Penalty 10 covers anyone who is not a book person.** After the branch that adds it deploys:
+       run `bin/rails penalties:load_guidance OVERWRITE=1` (empty `mismatched` and `missing`), so
+       audits charge 10 on lists chosen mostly by celebrities, public figures, visual artists or an
+       outlet's general staff, and 44 on panels of roughly half book people. Penalty 10 was attached
+       by hand on 2026-12-04 to lists 143, 148, 150, 228, 288 and 342 (and 7 to 143); those need a
+       Refresh Rankings whether or not this branch has deployed. Design:
+       `docs/superpowers/specs/2026-12-04-penalty-10-book-people-design.md`.
 13. **Duplicates.** Safe now; ongoing. Work the pending pairs in the admin Duplicates queue. A merge is
     recorded as a redirect, so the sync never brings the merged book back.
 14. **User-added books checks.** Safe now. Details: `docs/features/user-added-books.md`.
