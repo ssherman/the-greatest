@@ -29,6 +29,10 @@ module Services
           )
         end
 
+        def marked!
+          @list.update_columns(status: ::List.statuses[:unapproved], activate_after_audit: true)
+        end
+
         test "finishes with after snapshot, diff and cleared lease" do
           @list.update!(name: "Renamed")
           result = finish
@@ -58,6 +62,62 @@ module Services
           assert_equal [mine.id], audit.field_changes["pending_submissions"]
           assert_not_includes audit.field_changes["pending_submissions"], elsewhere.id
           assert_not_includes audit.field_changes["pending_submissions"], stuck.id
+        end
+
+        test "a verified finish that leaves the rows complete activates a marked unapproved list" do
+          marked!
+          result = finish(rows_match_source: false)
+          assert result.data[:activated]
+          @list.reload
+          assert @list.active?
+          refute @list.activate_after_audit
+        end
+
+        test "a verified finish with rows_match_source activates a marked, flagged list" do
+          marked!
+          flag_and_restart
+          result = finish(rows_match_source: true)
+          assert result.data[:activated]
+          assert @list.reload.active?
+        end
+
+        test "unverifiable does not activate" do
+          marked!
+          result = finish(verdict: "unverifiable", sources: [])
+          refute result.data[:activated]
+          @list.reload
+          assert @list.unapproved?
+          assert @list.activate_after_audit
+        end
+
+        test "rows still flagged do not activate" do
+          marked!
+          flag_and_restart
+          result = finish
+          refute result.data[:activated]
+          assert @list.reload.unapproved?
+        end
+
+        test "a pending book request blocks activation even without rows_match_source" do
+          marked!
+          pending_request(:queued)
+          result = finish
+          assert result.success?
+          refute result.data[:activated]
+          assert @list.reload.unapproved?
+        end
+
+        test "a status Shane changed by hand is left alone" do
+          marked!
+          @list.update_columns(status: ::List.statuses[:approved])
+          refute finish.data[:activated]
+          assert @list.reload.approved?
+        end
+
+        test "an unmarked unapproved list is never activated" do
+          @list.update_columns(status: ::List.statuses[:unapproved])
+          refute finish.data[:activated]
+          assert @list.reload.unapproved?
         end
 
         test "an unverifiable audit needs no sources" do

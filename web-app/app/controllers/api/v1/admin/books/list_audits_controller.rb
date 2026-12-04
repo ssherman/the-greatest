@@ -59,7 +59,11 @@ module Api
             result = ::Services::Lists::Audits::Finish.call(audit: audit, user: current_principal.user,
               verdict: body["verdict"], note: body["note"], sources: body["sources"],
               rows_match_source: body["rows_match_source"] == true)
-            respond(result, "finish")
+            return failed(result) unless result.success?
+
+            audit = result.data[:audit]
+            log("finish", audit, activated: result.data[:activated])
+            render json: {data: ListAuditResource.new(audit).to_h, activated: result.data[:activated]}
           end
 
           def release

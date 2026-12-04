@@ -4613,7 +4613,7 @@ paths:
       security: [{bearerAuth: ["books:admin:write"]}]
       summary: Finish a list audit
       description: |
-        Closes the audit the token's owner holds with a `verdict`, a required `note` and `sources` (an array of http(s) URLs). `verified` means the list was researched and now matches what its source supports, and needs at least one source; `unverifiable` means not enough could be found to judge. The server computes `changes`, the fields that differ between the list when the audit began and now. A finished audit takes the list out of the queue for good. An audit that is not in progress or is held by someone else is 409; a bad verdict, blank note or bad sources is 422, and so is a source on one of our own sites (thegreatestbooks.org, thegreatestmusic.org, thegreatest.games, any subdomain, or an archived copy of one). `rows_match_source: true` clears the list's `items_need_revision` flag when every row now matches the source; it needs a `verified` verdict and no pending book requests for the list (422 otherwise), and it is the only way an API client clears the flag. Requires `books:admin:write`.
+        Closes the audit the token's owner holds with a `verdict`, a required `note` and `sources` (an array of http(s) URLs). `verified` means the list was researched and now matches what its source supports, and needs at least one source; `unverifiable` means not enough could be found to judge. The server computes `changes`, the fields that differ between the list when the audit began and now. A finished audit takes the list out of the queue for good. An audit that is not in progress or is held by someone else is 409; a bad verdict, blank note or bad sources is 422, and so is a source on one of our own sites (thegreatestbooks.org, thegreatestmusic.org, thegreatest.games, any subdomain, or an archived copy of one). `rows_match_source: true` clears the list's `items_need_revision` flag when every row now matches the source; it needs a `verified` verdict and no pending book requests for the list (422 otherwise), and it is the only way an API client clears the flag. A verified finish with every row in place and no request pending activates a list that `create_admin_list` made; anything else leaves it unapproved. Requires `books:admin:write`.
       x-mcp:
         description: >-
           Finishes audit `id`, which you must hold. `verdict` is `verified` (you researched the list and it now matches what its
@@ -4624,6 +4624,7 @@ paths:
           A finished list is not offered again. Pass `rows_match_source: true` when every row of the list now matches its source:
           it clears the list's `items_need_revision` flag and is the only way you can clear it. It needs a `verified` verdict and
           no pending book requests for the list (422 otherwise); never pass it while anything is left unfixed.
+          A verified finish with every row in place and no request pending activates a list that `create_admin_list` made; anything else leaves it unapproved.
           An audit that is not in progress or is not yours is a 409. The list's weight does not change until an admin refreshes the ranking configuration.
       parameters:
         - $ref: "#/components/parameters/id"
@@ -4652,7 +4653,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AdminListAuditResult"
+                $ref: "#/components/schemas/AdminListAuditFinished"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -6308,6 +6309,15 @@ components:
       properties:
         data:
           $ref: "#/components/schemas/AdminListAudit"
+    AdminListAuditFinished:
+      type: object
+      required: [data, activated]
+      properties:
+        data:
+          $ref: "#/components/schemas/AdminListAudit"
+        activated:
+          type: boolean
+          description: "True when this finish made the list active: it was created by create_admin_list, still unapproved, verified, with every row in place and no book request pending."
     AdminListUpdated:
       type: object
       required: [data, changed]
