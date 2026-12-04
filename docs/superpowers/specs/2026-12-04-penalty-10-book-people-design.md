@@ -1,0 +1,73 @@
+# Penalty 10 covers anyone who is not a book person
+
+Short design, approved in conversation with Shane on 2026-12-04.
+
+## Why
+
+Penalty 10 is named "Voters: not critics, authors, or experts", but its guidance says only "The general public
+chose the books (reader polls, public votes, Goodreads-style voting)". The list audits followed the guidance and
+took 10 off lists chosen by celebrities, public figures and magazine staff, because those people are not "the
+general public". Those lists jumped to weights of 85–90, in the top tier of the ranking:
+
+| List | Who chose | Weight before audit → after |
+|---|---|---|
+| 148 *The Celebrity Reading List* | actors, athletes, politicians, some authors | 30 → 90 |
+| 150 *Recommended Books* (Academy of Achievement) | CEOs, athletes, scientists, ~24 of 76 writers | 0 → 90 |
+| 342 *Good Housekeeping Team* | beauty intern, finance editor, one books editor | 23 → 85 |
+| 228 / 288 *As if You Don't Have Enough to Read* | NYT Magazine staff, incl. photo editors | 47 → 87 / 50 → 87 |
+
+Shane's rulings: "artists are not book experts" and "celebrities are not experts either". The Graphic Canon
+(143), chosen largely by visual artists, reached 95 the same way.
+
+## Goals
+
+- Penalty 10's guidance charges a list chosen mostly by people who are not book people, whoever they are.
+- Penalty 44's guidance covers a panel that mixes book people with non-book people, not only experts with the
+  public.
+- Penalty 11's guidance stops implying that "one publication's staff" are experts.
+
+## Non-goals
+
+- No change to the weight calculator, to any penalty's value, or to any penalty's name or public description.
+  The name already says what the rule now says.
+- No automatic re-audit. The six lists above were fixed by hand; others are found by a search and reviewed.
+
+## Approaches
+
+- **A. Broaden 10's guidance to match its name (chosen).** One YAML entry changes, plus matching wording in 44
+  and 11. Every future audit applies it.
+- B. A new penalty for celebrity or public-figure panels. Rejected: 10's name already covers them, and a new
+  penalty needs a value on every books configuration and a public description.
+- C. Fix the lists by hand and leave the guidance. Rejected: the next audit of a similar list removes 10 again.
+
+## The rule
+
+**Book people** are critics, authors of books, literary scholars and teachers, librarians, booksellers, and
+editors and publishers of books. For a list on one subject, experts in that subject count too (philosophy
+teachers choosing philosophy books).
+
+**Not book people:** the general public, celebrities and public figures (actors, musicians, athletes,
+politicians, business leaders), visual artists, and an outlet's general staff outside its books coverage.
+
+Judge the panel as a whole:
+
+- mostly not book people → 10;
+- roughly half book people → 44 (and 44 still covers the public voting on an expert shortlist);
+- mostly book people → neither.
+
+Calls made here, not by Shane: booksellers count as book people (11 already lists them among professions, and
+list 1137 is chosen by 21 bookshops); "an outlet's books coverage" means its books desk or books editors, so a
+newspaper's books desk counts and its photo editors do not.
+
+## Production
+
+- Already done by hand on 2026-12-04 through the admin MCP, with Shane's OK: 10 on 143, 148, 150, 228, 288,
+  342, and 7 on 143.
+- After this deploys: `bin/rails penalties:load_guidance OVERWRITE=1` (empty `mismatched` and `missing`), then
+  Refresh Rankings. Recorded as launch-todo §4 step 12.5.
+- Follow-up: search the `voter_details` and `description` of audited lists for celebrity, public-figure, artist
+  or general-staff panels that carry neither 10 nor 44, and bring the candidates to Shane.
+
+## Left to the builder
+
+The exact wording of the three guidance entries, and a guidance-file test that pins the new rule's key phrases.
