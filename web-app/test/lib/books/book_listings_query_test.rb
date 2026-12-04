@@ -78,5 +78,17 @@ module Books
       assert_equal({list.id => 1}, ::Books::BookListingsQuery.item_counts([list.id]))
       assert_equal({}, ::Books::BookListingsQuery.item_counts([]))
     end
+
+    test "catalog_book_items excludes non-book listable types and provisional books" do
+      list = list_with("A", weight: 5)
+      other = list_with("B", weight: 5, book: books_books(:crime_and_punishment))
+      other.list_items.first.update_column(:listable_type, "Music::Album")
+      provisional = ::Books::Book.create!(title: "Draft", provisional: true)
+      ListItem.create!(list: list, listable: provisional, position: 2)
+
+      kept = ::Books::BookListingsQuery.catalog_book_items(ListItem.where(list_id: [list.id, other.id]))
+      assert_equal [list.id], kept.map(&:list_id)
+      assert_equal [@book.id], kept.map(&:listable_id)
+    end
   end
 end

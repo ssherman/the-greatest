@@ -46,10 +46,16 @@ module Books
     def self.item_counts(list_ids)
       return {} if list_ids.empty?
 
-      ::ListItem.where(list_id: list_ids)
-        .by_listable_type("Books::Book")
-        .where(listable_id: ::Books::Book.catalog.select(:id))
-        .group(:list_id).count
+      catalog_book_items(::ListItem.where(list_id: list_ids)).group(:list_id).count
+    end
+
+    # The one definition of the list items the API serves and counts: rows
+    # whose listable is a Books::Book that exists and is not a provisional
+    # import (importers can leave listable_id null, write another
+    # listable_type, or leave an id whose book is gone). Both a list's
+    # item_count and its /items total_count go through it, so they agree.
+    def self.catalog_book_items(scope)
+      scope.by_listable_type("Books::Book").where(listable_id: ::Books::Book.catalog.select(:id))
     end
   end
 end

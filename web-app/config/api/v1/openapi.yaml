@@ -128,7 +128,7 @@ paths:
       operationId: listBookLists
       security: [{bearerAuth: ["books:read"]}]
       summary: Lists a book is on
-      description: Every active list the book appears on, with its `position` there. Lists that feed the primary ranking come first, heaviest first; the rest follow by id with `weight` null.
+      description: Every active list the book appears on, with its `position` there. Lists that feed the primary ranking come first, heaviest first, ties by list name; the rest follow by list name with `weight` null.
       x-mcp:
         description: >-
           Returns the active lists one book appears on and its `position` on each, with the lists that

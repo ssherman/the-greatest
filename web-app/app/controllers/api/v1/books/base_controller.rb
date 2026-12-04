@@ -71,10 +71,11 @@ module Api
         # whose book is a provisional import (Goodreads import spec §9).
         # Filtering in the relation rather than in the serializer keeps
         # total_count, per_page and the rows consistent (spec D6), and
-        # item_counts_for uses the same predicate so a list's item_count
+        # item_counts_for uses the same predicate, defined once in
+        # Books::BookListingsQuery.catalog_book_items, so a list's item_count
         # always equals its /items total_count.
         def book_items(scope)
-          scope.by_listable_type("Books::Book").where(listable_id: ::Books::Book.catalog.select(:id))
+          ::Books::BookListingsQuery.catalog_book_items(scope)
         end
 
         # {list_id => [{id:, name:}, ...]} of each list's own static penalty
