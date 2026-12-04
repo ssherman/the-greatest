@@ -61,9 +61,11 @@ module Services
 
         # A list create_admin_list made goes live only on a finish that says the
         # research held up: verified, every row in place, no requested book still
-        # on its way. Re-read first so a status changed by hand mid-audit wins.
+        # on its way. The list row is locked (and re-read) first, so a status changed
+        # by hand mid-audit wins and cannot slip in before the update.
         def activate?(pending)
-          list = @audit.list.reload
+          list = @audit.list
+          list.lock!
           @verdict == "verified" && list.activate_after_audit && list.unapproved? &&
             !list.items_need_revision && pending.empty?
         end

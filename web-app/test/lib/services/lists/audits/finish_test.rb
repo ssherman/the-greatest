@@ -96,6 +96,7 @@ module Services
           result = finish
           refute result.data[:activated]
           assert @list.reload.unapproved?
+          assert @list.activate_after_audit
         end
 
         test "a pending book request blocks activation even without rows_match_source" do
@@ -105,6 +106,7 @@ module Services
           assert result.success?
           refute result.data[:activated]
           assert @list.reload.unapproved?
+          assert @list.activate_after_audit
         end
 
         test "a status Shane changed by hand is left alone" do
@@ -112,6 +114,7 @@ module Services
           @list.update_columns(status: ::List.statuses[:approved])
           refute finish.data[:activated]
           assert @list.reload.approved?
+          assert @list.activate_after_audit
         end
 
         test "an unmarked unapproved list is never activated" do
