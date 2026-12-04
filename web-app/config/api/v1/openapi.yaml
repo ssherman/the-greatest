@@ -128,7 +128,7 @@ paths:
       operationId: listBookLists
       security: [{bearerAuth: ["books:read"]}]
       summary: Lists a book is on
-      description: Every active list the book appears on, with its `position` there. Lists that feed the primary ranking come first, heaviest first; the rest follow by id with `weight` null.
+      description: Every active list the book appears on, with its `position` there. Lists that feed the primary ranking come first, heaviest first, ties by list name; the rest follow by list name with `weight` null.
       x-mcp:
         description: >-
           Returns the active lists one book appears on and its `position` on each, with the lists that
@@ -2739,7 +2739,7 @@ components:
         name: {type: string}
     Book:
       type: object
-      required: [id, slug, title, subtitle, first_published_year, rank, authors, cover_url, url, api_url]
+      required: [id, slug, title, subtitle, first_published_year, rank, score, authors, cover_url, url, api_url]
       properties:
         id: {type: integer}
         slug: {type: string}
@@ -2748,7 +2748,10 @@ components:
         first_published_year: {type: [integer, "null"]}
         rank:
           type: [integer, "null"]
-          description: Position in the site's primary ranking; null when unranked.
+          description: Position in the ranking this row was read through (the primary unless the path names a configuration); null when unranked.
+        score:
+          type: [number, "null"]
+          description: "Raw score on the same ranking as rank: the sum of what each list it appears on contributes. null exactly when rank is null."
         authors:
           type: array
           items:
@@ -2891,7 +2894,7 @@ components:
           $ref: "#/components/schemas/BookFull"
     Author:
       type: object
-      required: [id, slug, name, sort_name, birth_year, death_year, rank, image_url, url, api_url]
+      required: [id, slug, name, sort_name, birth_year, death_year, rank, score, image_url, url, api_url]
       properties:
         id: {type: integer}
         slug: {type: string}
@@ -2901,7 +2904,10 @@ components:
         death_year: {type: [integer, "null"]}
         rank:
           type: [integer, "null"]
-          description: Position in the site's primary author ranking; null when unranked.
+          description: Position in the author ranking this row was read through (the primary unless the path names a configuration); null when unranked.
+        score:
+          type: [number, "null"]
+          description: Raw score on the same ranking as rank. null exactly when rank is null.
         image_url: {type: [string, "null"], format: uri}
         url: {type: string, format: uri, description: The author's page on the site.}
         api_url: {type: string, format: uri}

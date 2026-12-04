@@ -32,6 +32,7 @@ module Books
 
       assert_equal [rank_one, rank_two, old_unranked, a_unranked, b_unranked, undated].map(&:id), books.map(&:id)
       assert_equal [1, 2, nil, nil, nil, nil], books.map(&:ranked_position)
+      assert_equal [99, 98, nil, nil, nil, nil], books.map(&:ranked_score)
     end
 
     # Duplicate book records are expected in this catalogue, so equal title and
@@ -133,6 +134,7 @@ module Books
 
       assert_equal [early.id, late.id], books.map(&:id)
       assert_equal [nil, nil], books.map(&:ranked_position)
+      assert_equal [nil, nil], books.map(&:ranked_score)
       assert_empty Books::AuthorBooksQuery.call(author: @author, ranking_configuration: nil, ranked_only: true)
     end
 

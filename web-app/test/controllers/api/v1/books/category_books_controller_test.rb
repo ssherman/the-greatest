@@ -21,7 +21,8 @@ module Api
           # got is in novels too but unranked; of_mice_and_men is ranked but not in novels.
           assert_equal %w[war-and-peace crime-and-punishment], json[:data].map { |b| b[:slug] }
           assert_equal [1, 2], json[:data].map { |b| b[:rank] }
-          assert_equal %i[api_url authors cover_url first_published_year id rank slug subtitle title url],
+          assert_equal [100.0, 90.0], json[:data].map { |b| b[:score] }
+          assert_equal %i[api_url authors cover_url first_published_year id rank score slug subtitle title url],
             json[:data].first.keys.sort
           assert_equal "https://dev-new.thegreatestbooks.org/api/v1/categories/novels/books?page=1&per_page=50", json[:links][:self]
           assert_equal 2, json[:meta][:total_count]
@@ -138,6 +139,17 @@ module Api
           assert_api_conform(status: 200)
           assert_equal %w[war-and-peace], json[:data].map { |b| b[:slug] }
           assert_equal({country_id: "french"}, json[:meta][:filters])
+        end
+
+        test "the nested path returns the named configuration's score, not the primary's" do
+          year = ranking_configurations(:books_year_2025)
+          RankedItem.create!(item: books_books(:war_and_peace), ranking_configuration: year, rank: 1, score: 55)
+
+          get "/api/v1/ranking_configurations/#{year.id}/categories/novels/books", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+
+          assert_equal %w[war-and-peace], json[:data].map { |b| b[:slug] }
+          assert_equal [55.0], json[:data].map { |b| b[:score] }
         end
 
         test "the nested path reads that configuration, ranks relative to it, and links nested on the canonical slug" do

@@ -12,9 +12,11 @@ module Api
       # Every model reference is root-anchored: inside Api::V1::Books a bare
       # `Books::Author` resolves to Api::V1::Books::Author and raises NameError.
       #
-      # `params[:rank]` lets the index pass the rank it already has from the
-      # RankedItem row instead of triggering a query per author; show omits it
-      # and the resource reads the primary author ranking itself.
+      # `params[:rank_and_score]` (an ::Api::RankAndScore) lets the index pass the
+      # rank and score it already has from the RankedItem row instead of triggering
+      # a query per author; show and search omit it and the resource reads the
+      # primary author ranking itself. rank and score always come from the same
+      # RankedItem. An explicit nil is an error, not a fallback.
       #
       # Show does not embed books (spec D13): an unbounded array is the wrong
       # shape; /api/v1/authors/{slug}/books is where they are.
@@ -24,7 +26,11 @@ module Api
         attributes :id, :slug, :name, :sort_name, :birth_year, :death_year
 
         attribute :rank do |author|
-          params.key?(:rank) ? params[:rank] : author.primary_ranked_item&.rank
+          rank_and_score(author).rank
+        end
+
+        attribute :score do |author|
+          rank_and_score(author).score
         end
 
         attribute :image_url do |author|
@@ -39,6 +45,16 @@ module Api
         attribute :api_url do |author|
           "#{::Api::Host.base_url}/api/v1/authors/#{author.slug}"
         end
+
+        private
+
+        def rank_and_score(author)
+          raise ArgumentError, "pass rank_and_score:, not rank:" if params.key?(:rank)
+
+          params.fetch(:rank_and_score) { ::Api::RankAndScore.of(author.primary_ranked_item) }
+        end
+
+        public
 
         trait :full do
           attributes :alternate_names, :kind

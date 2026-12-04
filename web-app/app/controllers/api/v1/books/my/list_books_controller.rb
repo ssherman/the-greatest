@@ -47,13 +47,13 @@ module Api
               .order(Arel.sql(SORTS.fetch(sort)))
 
             render_page(relation, path: "/api/v1/my/lists/#{list.id}/books", query: {sort: sort}) do |items|
-              ranks = ranks_for(items.map(&:listable_id))
+              rankings = rankings_for(items.map(&:listable_id))
               items.map do |item|
                 {
                   position: item.position,
                   added_at: item.created_at.utc.iso8601,
                   completed_on: iso_date(item.completed_on),
-                  book: BookResource.new(item.listable, params: {rank: ranks[item.listable_id]}).to_h
+                  book: BookResource.new(item.listable, params: {rank_and_score: rankings.fetch(item.listable_id, ::Api::RankAndScore.none)}).to_h
                 }
               end
             end

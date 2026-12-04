@@ -65,6 +65,7 @@ module Api
           assert_equal "application/json; charset=utf-8", response.content_type
           assert_equal %w[war-and-peace crime-and-punishment of-mice-and-men], json[:data].map { |b| b[:slug] }
           assert_equal [1, 2, 3], json[:data].map { |b| b[:rank] }
+          assert_equal [100.0, 90.0, 80.0], json[:data].map { |b| b[:score] }
           assert_equal({page: 1, per_page: 50, total_count: 3, total_pages: 1}, json[:meta])
           assert_equal "https://dev-new.thegreatestbooks.org/api/v1/books?page=1&per_page=50", json[:links][:self]
           assert_nil json[:links][:next]
@@ -162,6 +163,7 @@ module Api
 
           assert_equal %w[of-mice-and-men war-and-peace], json[:data].map { |b| b[:slug] }
           assert_equal [1, 2], json[:data].map { |b| b[:rank] }
+          assert_equal [100.0, 90.0], json[:data].map { |b| b[:score] }, "the year configuration's scores, not the primary's"
           assert_equal 2, json[:meta][:total_count]
         end
 
@@ -373,6 +375,8 @@ module Api
           assert_response :success
           assert_equal "war-and-peace", json[:data][:slug]
           assert_equal 1, json[:data][:rank]
+          assert_equal 100.0, json[:data][:score]
+          assert_kind_of Float, json[:data][:score]
           assert json[:data].key?(:description)
           assert json[:data].key?(:categories)
           assert_equal "https://dev-new.thegreatestbooks.org/book/war-and-peace", json[:data][:url]
@@ -384,19 +388,34 @@ module Api
 
           assert_response :success
           assert_nil json[:data][:rank]
+          assert json[:data].key?(:score)
+          assert_nil json[:data][:score]
+        end
+
+        test "show of a book whose ranked item has a null rank has a null score too" do
+          RankedItem.where(item: books_books(:got)).delete_all
+          RankedItem.create!(item: books_books(:got), ranking_configuration: @rc, rank: nil, score: 40)
+
+          get "/api/v1/books/#{books_books(:got).slug}", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+
+          assert_nil json[:data][:rank]
+          assert json[:data].key?(:score)
+          assert_nil json[:data][:score]
         end
 
         # --- show, nested under a ranking configuration ----------------------------
 
         test "nested show carries that configuration's rank" do
           year = ranking_configurations(:books_year_2025)
-          RankedItem.create!(item: @war_and_peace, ranking_configuration: year, rank: 7, score: 10)
+          RankedItem.create!(item: @war_and_peace, ranking_configuration: year, rank: 7, score: 90)
 
           get "/api/v1/ranking_configurations/#{year.id}/books/#{@war_and_peace.slug}", headers: bearer(ApiTokenSecrets::MEMBER)
           assert_api_conform(status: 200)
 
           assert_equal "war-and-peace", json[:data][:slug]
           assert_equal 7, json[:data][:rank], "the year configuration's rank, not the primary's 1"
+          assert_equal 90.0, json[:data][:score], "the year configuration's score, not the primary's 100"
           assert json[:data].key?(:description), "still the full shape"
         end
 
@@ -409,6 +428,8 @@ module Api
 
           assert json[:data].key?(:rank)
           assert_nil json[:data][:rank], "ranked 1 on the primary but not here: no fallback to the primary"
+          assert json[:data].key?(:score)
+          assert_nil json[:data][:score]
         end
 
         test "the primary's id nested gives the same rank as the bare show" do

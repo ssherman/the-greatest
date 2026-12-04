@@ -111,6 +111,8 @@ module Api
             get "/api/v1/my/lists/read/books", headers: bearer(@token)
 
             assert_equal [7, nil, nil], json[:data].map { |row| row[:book][:rank] }
+            assert_equal [90.0, nil, nil], json[:data].map { |row| row[:book][:score] }
+            assert json[:data].all? { |row| row[:book].key?(:score) }
           end
 
           test "the query count does not grow with the number of books on the page" do
