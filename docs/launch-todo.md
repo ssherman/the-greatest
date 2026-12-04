@@ -352,7 +352,10 @@ In order. Each step says whether it is safe now or what it waits for.
        that a list no person chose (a ranking computed from library holdings, sales or loans) is
        "Unknown Count". Penalty 10 was attached by hand on 2026-12-04 to lists 143, 148, 150, 228, 288
        and 342 (and 7 to 143), and list 381 (*The Complete 500: OCLC*) got Unknown Count back; those
-       need a Refresh Rankings whether or not this branch has deployed. Design:
+       need a Refresh Rankings whether or not this branch has deployed. The branch also changes the
+       audit prompt's series rule: a source naming every book of a work with an established whole-work
+       record (all three Lord of the Rings volumes) gets one row on that record. It needs no load; it
+       takes effect on deploy. Design:
        `docs/superpowers/specs/2026-12-04-penalty-10-book-people-design.md`.
 13. **Duplicates.** Safe now; ongoing. Work the pending pairs in the admin Duplicates queue. A merge is
     recorded as a redirect, so the sync never brings the merged book back.

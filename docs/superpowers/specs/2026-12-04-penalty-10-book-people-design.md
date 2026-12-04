@@ -79,6 +79,26 @@ than quality. Penalty 14's guidance and the audit prompt's voter-count rules bot
 which also lands at the floor, because 10's weight card would say the voters were not experts, which is wrong
 for holdings that librarians buy. List 381 got Unknown Count back by hand the same day.
 
+## Addendum: every part of a work is one row on its whole-work record (Shane, 2026-12-04)
+
+A reader found *The Complete 500: OCLC* (381) splitting The Lord of the Rings into its three volumes and *1,000
+Books to Read Before You Die* (403) splitting The Divine Comedy into its three canticles. Shane had fixed such
+lists by hand before; audits kept undoing it because the series rule said several books named as separate entries
+each go on their own record, with Inferno, Purgatorio and Paradiso as the example (a call made in review on
+2026-11-29, not by Shane).
+
+Shane's rulings: a list naming every book of a work that has an established whole-work record (rank 2,000 or
+better) gets one row on that record (all three Tolkien volumes → The Lord of the Rings; all three canticles →
+The Divine Comedy). A later book named alone stays on itself (The Two Towers alone → The Two Towers). The first
+book named alone still goes on the whole work (Swann's Way → In Search of Lost Time), as before.
+
+Calls made here, not by Shane: the one row takes the best position the source gives any of the parts (none on an
+unranked list), and the other parts' rows are removed. A source that names only some of the parts as separate
+entries keeps one row per named book, the first book included, because the rulings cover only "all" and "one
+later book".
+
+Production: lists already split are repaired through the admin MCP after Shane confirms the candidates.
+
 ## Left to the builder
 
 The exact wording of the three guidance entries, and a guidance-file test that pins the new rule's key phrases.
