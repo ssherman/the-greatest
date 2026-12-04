@@ -144,7 +144,82 @@ module Books
 
       assert_response :success
       assert_nil @controller.view_assigns["ranked_item"]
+      assert_nil @controller.view_assigns["ranked_count"]
       refute @controller.view_assigns["indexable"]
+    end
+
+    def add_fed_list(book, name:, weight:, position: 1, rc: @rc)
+      list = Books::List.create!(name: name, status: :active)
+      RankedList.create!(list: list, ranking_configuration: rc, weight: weight)
+      ListItem.create!(list: list, listable: book, position: position)
+      list
+    end
+
+    test "show assigns the book's lists heaviest first" do
+      light = add_fed_list(@book, name: "Light", weight: 20)
+      heavy = add_fed_list(@book, name: "Heavy", weight: 90)
+      none = add_fed_list(@book, name: "Aardvark", weight: nil)
+
+      get "/book/#{@book.slug}"
+
+      listings = @controller.view_assigns["listings"]
+      assert_equal [heavy.id, light.id, none.id], listings.map(&:list_id)
+      assert_equal [90, 20], listings.first(2).map { |l| l.weight.to_i }
+      assert_nil listings.last.weight
+    end
+
+    test "show assigns batched item counts for the lists" do
+      list = add_fed_list(@book, name: "Counted", weight: 50)
+      ListItem.create!(list: list, listable: books_books(:crime_and_punishment), position: 2)
+
+      get "/book/#{@book.slug}"
+
+      assert_equal({list.id => 2}, @controller.view_assigns["list_item_counts"])
+    end
+
+    test "a ranked book assigns the configuration's ranked count" do
+      RankedItem.create!(item: @book, ranking_configuration: @rc, rank: 1, score: 10)
+
+      get "/book/#{@book.slug}"
+
+      expected = @rc.ranked_items.where.not(rank: nil).count
+      assert_equal expected, @controller.view_assigns["ranked_count"]
+      assert_select "[data-testid='rank-stats']"
+    end
+
+    test "an unranked book assigns no ranked count" do
+      get "/book/#{@book.slug}"
+
+      assert_nil @controller.view_assigns["ranked_count"]
+      assert_select "[data-testid='rank-stats']", 0
+    end
+
+    test "under another configuration the lists and weights are that configuration's" do
+      rc = ranking_configurations(:books_inherited)
+      other = add_fed_list(@book, name: "Only on inherited", weight: 70, rc: rc)
+
+      get "/rc/#{rc.id}/book/#{@book.slug}"
+
+      listing = @controller.view_assigns["listings"].find { |l| l.list_id == other.id }
+      assert_equal 70, listing.weight.to_i
+
+      get "/book/#{@book.slug}"
+
+      assert_not_includes @controller.view_assigns["listings"].map(&:list_id), other.id
+    end
+
+    test "rendering many lists costs the same number of queries" do
+      book = books_books(:crime_and_punishment)
+      add_fed_list(book, name: "List 0", weight: 10)
+
+      get "/book/#{book.slug}"
+      baseline = count_queries { get "/book/#{book.slug}" }
+
+      (1..29).each { |i| add_fed_list(book, name: "List #{i}", weight: 10 + i) }
+      with_more = count_queries { get "/book/#{book.slug}" }
+
+      assert_select "[data-testid='book-list-row']", 30
+      assert_equal baseline, with_more, "rendering lists must not issue a query per list"
     end
 
     test "list names on the book page link to the list" do

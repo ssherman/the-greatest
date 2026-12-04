@@ -1,0 +1,24 @@
+<div class="card bg-base-100 shadow-md scroll-mt-24" id="lists" data-testid="book-lists">
+  <div class="card-body">
+    <h2 class="card-title text-xl">Appears on <%= pluralize(@listings.size, "list") %></h2>
+    <p class="text-sm text-base-content/70">
+      Heaviest first. A list's weight is how much it counts toward the ranking.
+      <%= link_to "About weights", books_rankings_path(anchor: "list-weights"), class: "link" %>
+    </p>
+    <ul class="divide-y divide-base-300 mt-2">
+      <% shown.each do |listing| %>
+        <%= render Books::ListAppearanceRowComponent.new(listing: listing, item_count: item_count(listing)) %>
+      <% end %>
+    </ul>
+    <% if hidden.any? %>
+      <details>
+        <summary class="btn btn-sm btn-ghost mt-1">Show all <%= @listings.size %> lists</summary>
+        <ul class="divide-y divide-base-300 mt-2">
+          <% hidden.each do |listing| %>
+            <%= render Books::ListAppearanceRowComponent.new(listing: listing, item_count: item_count(listing)) %>
+          <% end %>
+        </ul>
+      </details>
+    <% end %>
+  </div>
+</div>

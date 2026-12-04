@@ -48,12 +48,12 @@ class Books::BooksController < ApplicationController
       .sort_by { |type, _| [CATEGORY_TYPE_ORDER.index(type) || CATEGORY_TYPE_ORDER.size, type.to_s] }
     @description = @book.primary_description
 
-    @list_items = @book.list_items
-      .joins(:list)
-      .where(list_id: @ranking_configuration.ranked_lists.select(:list_id))
-      .where(lists: {status: :active})
-      .includes(:list)
-      .order(Arel.sql("list_items.position ASC NULLS LAST"), "lists.name")
+    # Lists the configuration feeds, heaviest first, each carrying its weight. An
+    # Array so the view's size and the card's slicing never re-query.
+    @listings = ::Books::BookListingsQuery.call(book: @book, ranking_configuration: @ranking_configuration, fed_only: true).to_a
+    @list_item_counts = ::Books::BookListingsQuery.item_counts(@listings.map(&:list_id))
+    # The "of N books" in the rank box; only queried for a ranked book.
+    @ranked_count = @ranking_configuration.ranked_items.where.not(rank: nil).count if @ranked_item
 
     # Preloaded above, so this is not a query. Nil for the 72,659 books nobody has
     # rated -- both review components render nothing in that case.
