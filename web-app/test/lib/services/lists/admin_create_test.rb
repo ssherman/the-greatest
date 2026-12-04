@@ -62,6 +62,33 @@ module Services
         end
       end
 
+      def stub_start_failure
+        failure = Audits::Start::Result.new(success?: false, data: {conflict: true}, errors: ["start failed"])
+        Audits::Start.stubs(:call).returns(failure)
+      end
+
+      test "a failed audit start rolls back the list and ranked list" do
+        stub_start_failure
+        assert_no_difference(["::List.count", "::RankedList.count", "::ListAudit.count"]) do
+          result = create({"name" => "X"}, ranking_configurations(:books_global))
+          refute result.success?
+          assert_equal({}, result.data)
+          assert_equal ["start failed"], result.errors
+        end
+      end
+
+      test "a failed audit start rolls back even inside the caller's own transaction" do
+        stub_start_failure
+        lists_before = ::List.count
+        ranked_before = ::RankedList.count
+        result = nil
+        ActiveRecord::Base.transaction do
+          result = create({"name" => "X"}, ranking_configurations(:books_global))
+        end
+        refute result.success?
+        assert_equal [lists_before, ranked_before], [::List.count, ::RankedList.count]
+      end
+
       test "a nil estimated_quality stores 0" do
         result = create({"name" => "X", "estimated_quality" => nil}, ranking_configurations(:books_global))
         assert_equal 0, result.data[:list].estimated_quality

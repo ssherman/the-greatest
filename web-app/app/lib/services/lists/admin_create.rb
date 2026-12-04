@@ -28,7 +28,9 @@ module Services
         attrs["estimated_quality"] = 0 if attrs.key?("estimated_quality") && attrs["estimated_quality"].nil?
 
         result = nil
-        ::List.transaction do
+        # requires_new: a savepoint, so the Rollback below still undoes the writes when
+        # a caller has wrapped this call in a transaction of its own.
+        ::List.transaction(requires_new: true) do
           list = ::Books::List.new(attrs.merge("status" => :unapproved, "activate_after_audit" => true))
           unless list.save
             result = failure(list.errors.full_messages)
