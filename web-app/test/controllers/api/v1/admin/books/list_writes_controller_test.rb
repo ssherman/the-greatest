@@ -220,7 +220,7 @@ module Api
 
           test "create writes an unapproved, marked list on the ranking with its audit open" do
             rc = ranking_configurations(:books_year_2025)
-            post_list({ranking_configuration_id: rc.id, name: "Best of 2025", url: "https://example.com/b", items_need_revision: true})
+            post_list({ranking_configuration_id: rc.id, name: "Best of 2025", url: "https://example.com/b"})
             assert_api_response_conform(status: 201, api: :admin)
             list = ::Books::List.find(json[:data][:id])
             assert_equal ["unapproved", true, true], [list.status, list.activate_after_audit, list.items_need_revision]
@@ -242,10 +242,10 @@ module Api
             end
           end
 
-          test "create refuses status, activate_after_audit and unknown keys with 422 naming the accepted fields" do
+          test "create refuses status, activate_after_audit, items_need_revision and unknown keys with 422 naming the accepted fields" do
             id = ranking_configurations(:books_global).id
             assert_no_difference(["::List.count", "::ListAudit.count"]) do
-              [{status: "active"}, {activate_after_audit: false}, {bogus: 1}].each do |extra|
+              [{status: "active"}, {activate_after_audit: false}, {items_need_revision: true}, {bogus: 1}].each do |extra|
                 post_list({name: "X", ranking_configuration_id: id}.merge(extra))
                 assert_api_response_conform(status: 422, api: :admin)
                 assert_includes json[:detail], "ranking_configuration_id"

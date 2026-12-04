@@ -4296,13 +4296,14 @@ paths:
       security: [{bearerAuth: ["books:admin:write"]}]
       summary: Create a books list
       description: |
-        Creates a books list from a required `name` and a required `ranking_configuration_id` (a JSON integer naming a global books ranking), with any of the other editable fields. The list is created unapproved, on that ranking, with an audit already open for the token's owner. It is not counted or shown until a verified `finish_list_audit` with every row in place and no book request pending makes it active. Malformed JSON, a missing `name` or `ranking_configuration_id`, or a value of the wrong JSON type is 400. An unknown key (`status` and `activate_after_audit` are not accepted), a ranking that is missing, a member's, archived or not a books ranking, or a failed validation is 422 and writes nothing. Returns the new list in the shape of get_admin_list. Requires `books:admin:write`, and the token's owner must be allowed to create lists.
+        Creates a books list from a required `name` and a required `ranking_configuration_id` (a JSON integer naming a global books ranking), with any of the other editable fields. The list is created unapproved, on that ranking, with an audit already open for the token's owner. The list starts flagged `items_need_revision`, and only a verified `finish_list_audit` with `rows_match_source: true` clears it. It is not counted or shown until that finish, with no book request pending, makes it active. Malformed JSON, a missing `name` or `ranking_configuration_id`, or a value of the wrong JSON type is 400. An unknown key (`status`, `activate_after_audit` and `items_need_revision` are not accepted), a ranking that is missing, a member's, archived or not a books ranking, or a failed validation is 422 and writes nothing. Returns the new list in the shape of get_admin_list. Requires `books:admin:write`, and the token's owner must be allowed to create lists.
       x-mcp:
         description: >-
           Creates books list `name` on ranking `ranking_configuration_id`, which takes a global ranking's integer id from
           the admin's prompt. The list is created unapproved, with its audit already open for you; its `open_audit.id` is
-          the audit finish_list_audit takes. It is not counted or shown until a verified finish_list_audit with every row
-          in place and no book request pending makes it active. Search with search_admin_lists first: a list from the
+          the audit finish_list_audit takes. The list starts flagged items_need_revision, and only a verified
+          finish_list_audit with rows_match_source: true clears it. It is not counted or shown until that finish, with
+          no book request pending, makes it active. Search with search_admin_lists first: a list from the
           same source may already exist. Use it only when the admin asked for a list to be added.
       requestBody:
         required: true
@@ -6242,7 +6243,7 @@ components:
               description: The last five finished or released audits, newest first.
               items:
                 $ref: "#/components/schemas/AdminListAudit"
-            activate_after_audit: {type: boolean, description: "True for a list create_admin_list made: a verified, complete finish_list_audit makes it active."}
+            activate_after_audit: {type: boolean, description: "True while a list that create_admin_list made waits, unapproved, for a verified finish_list_audit with every row in place to make it active. Cleared when the list is activated or its status is changed by hand."}
             rankings:
               type: array
               description: The global rankings this list is on, by id.
@@ -6276,7 +6277,6 @@ components:
         voter_count_estimated: {type: boolean}
         voter_count_unknown: {type: boolean}
         voter_names_unknown: {type: boolean}
-        items_need_revision: {type: boolean, description: "Set true when the list's books do not match its source."}
     AdminListUpdateRequest:
       type: object
       additionalProperties: false

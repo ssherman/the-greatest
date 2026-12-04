@@ -8,6 +8,8 @@ module Services
     # The list is saved `unapproved` so rankings and the public pages ignore it, and
     # carries activate_after_audit: true. That marker tells a verified finish_list_audit
     # to activate the list, which is the only way an agent-created list becomes live.
+    # It also starts with items_need_revision true: a new list has no rows, so it cannot match
+    # its source, and only a verified finish with rows_match_source: true clears the flag.
     # A list created in the admin UI never has the marker, so finishing an audit on it
     # leaves its status alone. See
     # docs/superpowers/specs/2026-12-03-admin-mcp-create-lists-design.md.
@@ -31,7 +33,7 @@ module Services
         # requires_new: a savepoint, so the Rollback below still undoes the writes when
         # a caller has wrapped this call in a transaction of its own.
         ::List.transaction(requires_new: true) do
-          list = ::Books::List.new(attrs.merge("status" => :unapproved, "activate_after_audit" => true))
+          list = ::Books::List.new(attrs.merge("status" => :unapproved, "activate_after_audit" => true, "items_need_revision" => true))
           unless list.save
             result = failure(list.errors.full_messages)
             raise ActiveRecord::Rollback

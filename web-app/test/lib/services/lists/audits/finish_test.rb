@@ -117,6 +117,15 @@ module Services
           assert @list.activate_after_audit
         end
 
+        test "a list Shane moved to approved and back to unapproved is not activated by a later finish" do
+          marked!
+          @list.update!(status: :approved)
+          @list.update!(status: :unapproved)
+          refute @list.reload.activate_after_audit
+          refute finish.data[:activated]
+          assert @list.reload.unapproved?
+        end
+
         test "an unmarked unapproved list is never activated" do
           @list.update_columns(status: ::List.statuses[:unapproved])
           refute finish.data[:activated]

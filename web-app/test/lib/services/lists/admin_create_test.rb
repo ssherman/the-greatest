@@ -8,7 +8,7 @@ module Services
       end
 
       test "creates an unapproved, marked list on the ranking with an open audit for the user" do
-        result = create({"name" => "Best of 2025", "url" => "https://example.com/best", "items_need_revision" => true},
+        result = create({"name" => "Best of 2025", "url" => "https://example.com/best"},
           ranking_configurations(:books_year_2025))
         assert result.success?
         list = result.data[:list]
@@ -20,6 +20,25 @@ module Services
         audit = result.data[:audit]
         assert audit.in_progress?
         assert_equal [list.id, users(:admin_user).id], [audit.list_id, audit.user_id]
+      end
+
+      test "a verified finish without rows_match_source does not activate a created list" do
+        result = create({"name" => "Partial"}, ranking_configurations(:books_global))
+        list = result.data[:list]
+        finished = Audits::Finish.call(audit: result.data[:audit], user: users(:admin_user), verdict: "verified",
+          note: "Checked", sources: ["https://example.com/a"], rows_match_source: false)
+        assert finished.success?
+        refute finished.data[:activated]
+        assert list.reload.unapproved?
+        assert list.items_need_revision
+      end
+
+      test "a verified finish with rows_match_source activates a created list" do
+        result = create({"name" => "Complete"}, ranking_configurations(:books_global))
+        finished = Audits::Finish.call(audit: result.data[:audit], user: users(:admin_user), verdict: "verified",
+          note: "Checked", sources: ["https://example.com/a"], rows_match_source: true)
+        assert finished.data[:activated]
+        assert result.data[:list].reload.active?
       end
 
       test "accepts the main ranking" do

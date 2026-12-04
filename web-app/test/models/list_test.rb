@@ -279,6 +279,22 @@ class ListTest < ActiveSupport::TestCase
     assert_not_nil list.reload.activated_at
   end
 
+  test "a hand status change away from unapproved clears activate_after_audit" do
+    %i[approved active rejected].each do |status|
+      list = lists(:basic_list)
+      list.update_columns(status: ::List.statuses[:unapproved], activate_after_audit: true)
+      list.update!(status: status)
+      refute list.reload.activate_after_audit, status.to_s
+    end
+  end
+
+  test "a marked list saved while still unapproved keeps activate_after_audit" do
+    list = lists(:basic_list)
+    list.update_columns(status: ::List.statuses[:unapproved], activate_after_audit: true)
+    list.update!(name: "Renamed")
+    assert list.reload.activate_after_audit
+  end
+
   test "does not stamp activated_at when a list changes to a non-active status" do
     list = lists(:basic_list)
 

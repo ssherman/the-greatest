@@ -597,6 +597,9 @@ module Services
       assert_includes prompt, rc.name
       %w[create_admin_list search_admin_lists start_list_audit finish_list_audit request_book rows_match_source].each { |tool| assert_includes prompt, tool }
       assert_includes prompt, "The median number of voters on this ranking is"
+      refute_includes prompt, "`year_published` and `items_need_revision: true`"
+      assert_includes prompt, "starts flagged `items_need_revision`"
+      assert_includes prompt, "update_admin_list_item"
       assert prompt.rstrip.end_with?("## Lists to add")
     end
 

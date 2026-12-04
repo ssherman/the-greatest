@@ -33,7 +33,8 @@ module Api
           CLEARABLE = %w[description voter_details source source_country_origin url year_published number_of_voters
             num_years_covered estimated_quality].freeze
 
-          CREATE_FIELDS = (["ranking_configuration_id"] + FIELDS.keys).freeze
+          # items_need_revision is not accepted on create: a new list starts flagged (see Services::Lists::AdminCreate).
+          CREATE_FIELDS = (["ranking_configuration_id"] + FIELDS.keys - ["items_need_revision"]).freeze
 
           # POST /api/v1/admin/lists -- 201 with the list in full; its open_audit is the audit finish_list_audit takes
           def create

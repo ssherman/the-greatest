@@ -192,6 +192,17 @@ module Api
       assert_equal 0, series.series_books.count
     end
 
+    test "create_admin_list creates an unapproved list on the given ranking" do
+      rc = ranking_configurations(:books_global)
+
+      call_tool("create_admin_list", {name: "Through The Tools", ranking_configuration_id: rc.id}, token: @write_secret)
+
+      assert_equal false, json.dig("result", "isError")
+      list = ::Books::List.find(tool_text.dig("data", "id"))
+      assert list.unapproved?
+      assert ::RankedList.exists?(list_id: list.id, ranking_configuration_id: rc.id)
+    end
+
     test "a non-numeric category id carries the REST not_found problem" do
       call_tool("get_admin_category", {id: "abc"}, token: ApiTokenSecrets::ADMIN_READ)
 
