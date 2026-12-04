@@ -376,6 +376,7 @@ module Services
         "A null `number_of_voters` or `num_years_covered` means no penalty from that curve",
         "Keep a recorded `number_of_voters` unless a source contradicts it",
         "Set `voter_count_unknown` to true only when no count was ever recorded",
+        "or when no person chose the list (a ranking computed from library holdings, sales or loans",
         "A page that does not load for you is not evidence",
         "If a page will not load for you, try `fetch_page` before giving up on it.",
         "Never clear or downgrade a recorded fact because you could not reach or confirm its source",

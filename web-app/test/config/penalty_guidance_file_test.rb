@@ -111,4 +111,13 @@ class PenaltyGuidanceFileTest < ActiveSupport::TestCase
     assert_includes forty_four, "the public voted from a shortlist that book people chose"
     refute_includes forty_four, "critics, editors or experts chose"
   end
+
+  test "14 also covers a list no person chose, computed from holdings, sales or loans, and leaves the count null" do
+    guidance = @entries.find { |entry| entry["id"] == 14 }["guidance"]
+
+    assert_includes guidance, "a list that no person chose"
+    assert_includes guidance, "library holdings, sales or loans"
+    assert_includes guidance, "not a vote or a rating"
+    assert_includes guidance, "leave `number_of_voters` null"
+  end
 end

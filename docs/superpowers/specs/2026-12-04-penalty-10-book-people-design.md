@@ -68,6 +68,17 @@ newspaper's books desk counts and its photo editors do not.
 - Follow-up: search the `voter_details` and `description` of audited lists for celebrity, public-figure, artist
   or general-staff panels that carry neither 10 nor 44, and bring the candidates to Shane.
 
+## Addendum: lists no person chose (approved by Shane, 2026-12-04)
+
+The audit of list 381 (*The Complete 500: OCLC*, a ranking of novels by how many libraries hold them) cleared
+"Unknown Count" because the method is known, and the list went from 0 to 45: no voter count meant no voter
+penalty. The guidance had no case for a list nobody chose. Rule: a ranking computed from counts of library
+holdings, sales or loans (not a vote or a rating, which people cast) takes `voter_count_unknown: true` with
+`number_of_voters` null and `voter_count_estimated` false, and still takes 3 when it ranks by something other
+than quality. Penalty 14's guidance and the audit prompt's voter-count rules both say so. Rejected: 10 plus 3,
+which also lands at the floor, because 10's weight card would say the voters were not experts, which is wrong
+for holdings that librarians buy. List 381 got Unknown Count back by hand the same day.
+
 ## Left to the builder
 
 The exact wording of the three guidance entries, and a guidance-file test that pins the new rule's key phrases.

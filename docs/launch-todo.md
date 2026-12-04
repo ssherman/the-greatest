@@ -348,9 +348,11 @@ In order. Each step says whether it is safe now or what it waits for.
     5. **Penalty 10 covers anyone who is not a book person.** After the branch that adds it deploys:
        run `bin/rails penalties:load_guidance OVERWRITE=1` (empty `mismatched` and `missing`), so
        audits charge 10 on lists chosen mostly by celebrities, public figures, visual artists or an
-       outlet's general staff, and 44 on panels of roughly half book people. Penalty 10 was attached
-       by hand on 2026-12-04 to lists 143, 148, 150, 228, 288 and 342 (and 7 to 143); those need a
-       Refresh Rankings whether or not this branch has deployed. Design:
+       outlet's general staff, and 44 on panels of roughly half book people. The same load teaches 14
+       that a list no person chose (a ranking computed from library holdings, sales or loans) is
+       "Unknown Count". Penalty 10 was attached by hand on 2026-12-04 to lists 143, 148, 150, 228, 288
+       and 342 (and 7 to 143), and list 381 (*The Complete 500: OCLC*) got Unknown Count back; those
+       need a Refresh Rankings whether or not this branch has deployed. Design:
        `docs/superpowers/specs/2026-12-04-penalty-10-book-people-design.md`.
 13. **Duplicates.** Safe now; ongoing. Work the pending pairs in the admin Duplicates queue. A merge is
     recorded as a redirect, so the sync never brings the merged book back.
