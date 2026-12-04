@@ -492,6 +492,13 @@ class RankingConfigurationTest < ActiveSupport::TestCase
     assert_not ranking_configurations(:music_artists_global).supports_year_rollups?
   end
 
+  test "generated year lists carry the high-quality flag in every domain except books" do
+    assert_not ranking_configurations(:books_global).generated_lists_high_quality?
+    assert ranking_configurations(:games_global).generated_lists_high_quality?
+    assert ranking_configurations(:music_albums_global).generated_lists_high_quality?
+    assert ranking_configurations(:music_songs_global).generated_lists_high_quality?
+  end
+
   test "generated_list_noun capitalises the media noun" do
     assert_equal "Books", ranking_configurations(:books_global).generated_list_noun
     assert_equal "Games", ranking_configurations(:games_global).generated_list_noun

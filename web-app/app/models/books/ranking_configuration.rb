@@ -60,6 +60,8 @@ module Books
 
     def generated_list_class = ::Books::List
 
+    def generated_lists_high_quality? = false
+
     def ranking_archive_class = ::Books::RankingArchive
   end
 end

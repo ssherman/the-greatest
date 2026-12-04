@@ -241,7 +241,7 @@ module Services
           # The contributing publications are known, but not enumerated as named
           # voters. Costs 5% and is true.
           voter_names_unknown: true,
-          high_quality_source: true,
+          high_quality_source: @config.generated_lists_high_quality?,
           year_published: @config.year,
           category_specific: false,
           location_specific: false,
