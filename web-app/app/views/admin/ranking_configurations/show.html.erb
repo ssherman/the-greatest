@@ -26,6 +26,13 @@
       </div>
     </div>
     <div class="flex gap-2">
+      <% if @agent_prompt %>
+        <div data-controller="clipboard-copy">
+          <textarea hidden readonly data-clipboard-copy-target="source"><%= @agent_prompt %></textarea>
+          <button type="button" class="btn" data-action="clipboard-copy#copy"
+                  data-clipboard-copy-target="button" data-testid="copy-agent-prompt">Copy prompt</button>
+        </div>
+      <% end %>
       <% if ranking_configuration_policy.edit? %>
         <%= link_to edit_ranking_configuration_path(@ranking_configuration), class: "btn btn-primary" do %>
           <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">

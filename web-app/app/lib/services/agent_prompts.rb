@@ -49,6 +49,24 @@ module Services
       ERB.new(file.read, trim_mode: "-").result_with_hash(locals)
     end
 
+    # The prompt for adding new lists to one ranking through create_admin_list. Nil unless
+    # the ranking is a global, unarchived books ranking. It ends with an empty "Lists to add"
+    # heading that the admin pastes the entries under.
+    def self.for_new_lists(ranking_configuration:)
+      ranking = ranking_configuration
+      return unless ranking.is_a?(::Books::RankingConfiguration) && ranking.global? && !ranking.archived?
+
+      file = Rails.root.join("config", "mcp", "books", "prompts", "new_lists.md.erb")
+      locals = {mcp_url: mcp_url, ranking: ranking, year: ranking.year,
+                research_rules: render_partial("list_research_rules", ranking_label: "this ranking",
+                  median_voters: median_voters(ranking)),
+                series_rule: render_partial("list_series_rule"),
+                poets_rule: render_partial("list_poets_rule"),
+                request_rules: render_partial("list_request_rules"),
+                request_wait_rules: render_partial("list_request_wait_rules")}
+      ERB.new(file.read, trim_mode: "-").result_with_hash(locals)
+    end
+
     # A rule block the list prompts share, from config/mcp/books/prompts/_<name>.md.erb.
     def self.render_partial(name, **locals)
       file = Rails.root.join("config", "mcp", "books", "prompts", "_#{name}.md.erb")

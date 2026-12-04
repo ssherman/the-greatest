@@ -79,6 +79,14 @@ A requirement about where a book was **published**, or that an edition exists in
 - The books admin list page has **Copy audit prompt** (the prompt pinned to that list, with its current weight lines) and the list's audit history.
 - The lists index has a "Last audit" column and an `audit` filter with the same four values as the tool.
 
+## New-list prompt
+
+The books ranking configuration page (`app/views/admin/ranking_configurations/show.html.erb`) has a Copy prompt button (`data-testid="copy-agent-prompt"`, the same `clipboard-copy` markup as the list audits page). It shows only when `Services::AgentPrompts.for_new_lists(ranking_configuration:)` returns a prompt, which it does for a global, unarchived `Books::RankingConfiguration`. Member, archived, authors, music and games pages get no button (`agent_prompt_for` is nil in the base controller, overridden in `Admin::Books::RankingConfigurationsController`).
+
+The prompt (`config/mcp/books/prompts/new_lists.md.erb`) names the ranking's id and name and ends with an empty `## Lists to add` heading. Shane pastes entries under it: a URL, or pasted text with a line saying where it came from, optionally with a note ("main list only"). For each entry Codex looks for an existing list first (`search_admin_lists`; resume, skip or report, never duplicate), splits the page into its lists, calls `create_admin_list` (which opens the audit), researches and fills the list through `update_admin_list`, adds every row in the source's order, finishes with `finish_list_audit` (a verified finish with `rows_match_source: true` activates the list) and reports. A year ranking (`year` present) adds three rules: leave `num_years_covered` blank and `yearly_award` false, `year_published` is normally the ranking's year, and the list goes only on this ranking.
+
+The research, series, poets and request rules are shared with the audit prompt through partials in `config/mcp/books/prompts/` (`_list_research_rules`, `_list_series_rule`, `_list_poets_rule`, `_list_request_rules`, `_list_request_wait_rules`), rendered by `AgentPrompts.render_partial`. The research partial takes the ranking's label and median voter count: the audit prompt passes the main ranking, this prompt passes the chosen one.
+
 ## List rows
 
 The agent fixes rows itself instead of only flagging them. The three row tools sit under the admin API: `POST /api/v1/admin/lists/:id/items` (`book_id`, optional `position`), `PATCH /api/v1/admin/list_items/:id` (`book_id` and/or `position`; null clears it) and `DELETE /api/v1/admin/list_items/:id`. They answer with the `ListItemResource` shape, refuse a list that is not a `Books::List` (404), refuse an auto-generated list (422) and refuse unknown body keys (422 naming the accepted ones).
