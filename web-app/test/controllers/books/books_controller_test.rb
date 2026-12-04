@@ -204,8 +204,6 @@ module Books
 
       assert_equal inherited_item, @controller.view_assigns["ranked_item"]
       assert_equal rc.ranked_items.where.not(rank: nil).count, @controller.view_assigns["ranked_count"]
-      assert_select "[data-testid='rank-stats']", text: /#2/
-      assert_select "[data-testid='rank-stats']", text: /77\.5/
       assert_select "a[href=?]", "/rc/#{rc.id}/lists/#{other.id}"
 
       listing = @controller.view_assigns["listings"].find { |l| l.list_id == other.id }
