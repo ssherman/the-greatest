@@ -99,6 +99,14 @@ later book".
 
 Production: lists already split are repaired through the admin MCP after Shane confirms the candidates.
 
+## Addendum: where 10 starts (Shane, 2026-12-04)
+
+The re-audit of list 863 (a 1983 newspaper's desert-island poll) found 6 book people and 8 others among its 14
+named respondents. Under "roughly half → 44" it took 44; Shane moved it to 10. Rule now: half or more of the panel
+not book people → 10; from about a third up to half → 44 (the public ranking a book people's shortlist is still
+44); fewer than about a third → neither. Judge by head count where the source names the panel. The lower bound of
+"about a third" is a call made here, not by Shane, replacing the old "mostly book people → neither".
+
 ## Left to the builder
 
 The exact wording of the three guidance entries, and a guidance-file test that pins the new rule's key phrases.
