@@ -620,5 +620,54 @@ module Services
       assert_no_match(/show the book is real/, prompt)
       assert_match(/URLs the approval rests on/, approve)
     end
+
+    test "new lists prompt names the ranking, its tools and ends with the Lists to add heading" do
+      rc = ranking_configurations(:books_global)
+      prompt = AgentPrompts.for_new_lists(ranking_configuration: rc)
+      assert_includes prompt, "#{::Api::Host.base_url}/api/mcp/admin"
+      assert_includes prompt, "ranking_configuration_id #{rc.id}"
+      assert_includes prompt, rc.name
+      %w[create_admin_list search_admin_lists start_list_audit finish_list_audit request_book rows_match_source].each { |tool| assert_includes prompt, tool }
+      assert_includes prompt, "The median number of voters on this ranking is"
+      refute_includes prompt, "`year_published` and `items_need_revision: true`"
+      assert_includes prompt, "starts flagged `items_need_revision`"
+      assert_includes prompt, "update_admin_list_item"
+      assert prompt.rstrip.end_with?("## Lists to add")
+    end
+
+    test "the year rules appear only for a year ranking" do
+      rule = "In this year ranking, leave `num_years_covered` blank and `yearly_award` false."
+      assert_includes AgentPrompts.for_new_lists(ranking_configuration: ranking_configurations(:books_year_2025)), rule
+      refute_includes AgentPrompts.for_new_lists(ranking_configuration: ranking_configurations(:books_global)), rule
+    end
+
+    test "the new lists prompt carries the shared series, poets and request rules" do
+      prompt = AgentPrompts.for_new_lists(ranking_configuration: ranking_configurations(:books_global))
+      assert_includes prompt, "Series and multi-volume works"
+      assert_includes prompt, "**Poets.**"
+      assert_includes prompt, AgentPrompts.render_partial("list_request_rules").strip
+      assert_includes prompt, "Wait for each `request_book`"
+    end
+
+    test "no new lists prompt for a member's, an archived, an authors or a games ranking" do
+      archived = ranking_configurations(:books_inherited).tap { |rc| rc.update!(archived: true) }
+      [ranking_configurations(:books_user), archived, ranking_configurations(:books_authors_global), ranking_configurations(:games_global)].each do |rc|
+        assert_nil AgentPrompts.for_new_lists(ranking_configuration: rc)
+      end
+    end
+
+    test "median_voters is nil without a ranking, 50 without counted lists, else the ranking's value" do
+      assert_nil AgentPrompts.median_voters(nil)
+      rc = ranking_configurations(:books_global)
+      rc.stubs(:median_voter_count).returns(nil)
+      assert_equal 50, AgentPrompts.median_voters(rc)
+      rc.stubs(:median_voter_count).returns(120)
+      assert_equal 120, AgentPrompts.median_voters(rc)
+    end
+
+    test "render_partial passes its locals through" do
+      text = AgentPrompts.render_partial("list_research_rules", ranking_label: "X ranking", median_voters: 7)
+      assert_includes text, "The median number of voters on X ranking is 7"
+    end
   end
 end

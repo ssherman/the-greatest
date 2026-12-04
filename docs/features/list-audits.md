@@ -25,13 +25,14 @@ All on the admin MCP endpoint (`POST /api/mcp/admin`, see `docs/features/mcp-ser
 | `search_admin_lists` | Books lists with status, item count, weight on the default primary configuration and latest finished audit. Filters `q`, `status`, `audit` (`not_audited`, `verified`, `unverifiable`, `in_progress`), `sort` (`weight`, `name`, `id`) |
 | `get_admin_list` | One list with its editable fields, flags, attached penalties and audit state |
 | `list_admin_list_items` | The list's items, to check against the source |
+| `create_admin_list` | Creates a books list on a global books ranking, `unapproved`, marked `activate_after_audit` and flagged `items_need_revision`, with an audit already open for the caller (`books:admin:write`, `Books::ListPolicy#create?`). See "Activation at finish" |
 | `create_admin_list_item`, `update_admin_list_item`, `delete_admin_list_item` | Add, change and remove one row of a books list (`books:admin:write`, `Books::ListPolicy#update?`). See "List rows" below |
 | `request_book` | Ask for a book the catalogue lacks, optionally landing it on the list at a position. See "List rows" below and `docs/features/user-added-books.md` |
 | `list_admin_penalties` | The books penalty catalogue with each penalty's `guidance` and, for a dynamic one, the list field that drives it |
 | `update_admin_list` | Edit a subset of the list's fields and the nine flags; returns `changed` |
 | `attach_list_penalty`, `detach_list_penalty` | Static penalties only. A dynamic penalty is a 422 naming the field to set instead |
 | `start_list_audit` | Takes the next list (or the one in `list_id`) and returns the audit plus the list |
-| `finish_list_audit` | Closes the audit with `verdict`, `note`, `sources` and an optional `rows_match_source` (clears `items_need_revision`); returns the server-computed `changes` |
+| `finish_list_audit` | Closes the audit with `verdict`, `note`, `sources` and an optional `rows_match_source` (clears `items_need_revision`); returns the server-computed `changes`, and `activated` (true when it made a `create_admin_list` list active) |
 | `release_list_audit` | Gives the list back with no verdict |
 
 Public side: `GET /api/v1/penalties` (`list_penalties`) lists the penalty catalogue, and the full `get_list` shape carries `penalties` (name, category, category title, description), the set the website's weight breakdown shows. Details in `docs/features/public-api.md`.
@@ -43,6 +44,7 @@ Public side: `GET /api/v1/penalties` (`list_penalties`) lists the penalty catalo
 - **One open audit per list**, enforced by a partial unique index. The lease is 3 hours (`ListAudit::LEASE`) and `start_list_audit` renews it on resume. An expired lease frees the list for another admin.
 - **A start with no id always claims a new list**, so two sessions on one admin account never share one. Resume is by id only: `start_list_audit` with the `list_id` of your own open audit renews its lease (`resumed: true`). A list held by someone else is a 409. Start, finish and release also need `Books::ListPolicy#update?` for the token's owner (403 otherwise).
 - **Finish** needs a `verified`/`unverifiable` verdict, a non-blank `note` and `sources` (http(s) URLs; at least one for `verified`). A source on our own sites (thegreatestbooks.org, thegreatestmusic.org, thegreatest.games, any subdomain, or an archived copy of one) is refused with a 422: those pages repeat our own data, and a search for a list often puts them first. `rows_match_source: true` also clears `items_need_revision` (see below). Through the API only the holder may finish or release (409 otherwise). The admin page's Release lets any books admin with write access release someone else's audit.
+- **Activation at finish.** A list made by `create_admin_list` is `unapproved` with `lists.activate_after_audit` true. Its finish switches it to `active` (and clears the marker) only when the verdict is `verified`, the list is still `unapproved`, `items_need_revision` is false once `rows_match_source` is applied (`create_admin_list` always starts the list flagged, so only a verified finish with `rows_match_source: true` gets there), and no admin book request for the list is pending. The finish response reports `activated`. Anything else leaves it unapproved with the marker kept, so a later audit can still activate it; a status changed by hand is never overridden, and an unmarked list is never activated. The marker is cleared by a `before_save` on `List` whenever the status changes to anything but `unapproved`, so a list Shane moves to approved, active or rejected and later back to unapproved is not activated by a later finish. Why: a list should go live only after research said its rows match the source, with nothing still on its way.
 - **Snapshots.** `start` stores a `before` snapshot of the list's fields, flags and penalties; `finish` stores `after` and computes `field_changes` (returned as `changes`) from the two. The agent never reports its own diff.
 - **Release** marks the audit `released`; the list goes behind lists never started.
 
@@ -77,6 +79,14 @@ A requirement about where a book was **published**, or that an edition exists in
 - `/admin/list_audits` (books host): counts (not audited, verified, unverifiable, in progress), every audit, newest first, 50 per page, **Copy prompt** (the prompt with no list: the agent starts the queue) and **Release** on an open audit, for a stuck lease.
 - The books admin list page has **Copy audit prompt** (the prompt pinned to that list, with its current weight lines) and the list's audit history.
 - The lists index has a "Last audit" column and an `audit` filter with the same four values as the tool.
+
+## New-list prompt
+
+The books ranking configuration page (`app/views/admin/ranking_configurations/show.html.erb`) has a Copy prompt button (`data-testid="copy-agent-prompt"`, the same `clipboard-copy` markup as the list audits page). It shows only when `Services::AgentPrompts.for_new_lists(ranking_configuration:)` returns a prompt, which it does for a global, unarchived `Books::RankingConfiguration`. Member, archived, authors, music and games pages get no button (`agent_prompt_for` is nil in the base controller, overridden in `Admin::Books::RankingConfigurationsController`).
+
+The prompt (`config/mcp/books/prompts/new_lists.md.erb`) names the ranking's id and name and ends with an empty `## Lists to add` heading. Shane pastes entries under it: a URL, or pasted text with a line saying where it came from, optionally with a note ("main list only"). For each entry Codex looks for an existing list first (`search_admin_lists`; resume, skip or report, never duplicate), splits the page into its lists, calls `create_admin_list` (which opens the audit), researches and fills the list through `update_admin_list`, adds every row in the source's order, finishes with `finish_list_audit` (a verified finish with `rows_match_source: true` activates the list) and reports. A year ranking (`year` present) adds three rules: leave `num_years_covered` blank and `yearly_award` false, `year_published` is normally the ranking's year, and the list goes only on this ranking.
+
+The research, series, poets and request rules are shared with the audit prompt through partials in `config/mcp/books/prompts/` (`_list_research_rules`, `_list_series_rule`, `_list_poets_rule`, `_list_request_rules`, `_list_request_wait_rules`), rendered by `AgentPrompts.render_partial`. The research partial takes the ranking's label and median voter count: the audit prompt passes the main ranking, this prompt passes the chosen one.
 
 ## List rows
 

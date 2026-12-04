@@ -312,6 +312,12 @@ module Api
           delete "/api/v1/admin/list_items/#{row.id}", headers: bearer(MERGE)
         },
         ["DELETE", "/api/v1/admin/list_items/{id}", "429"] => -> { with_exhausted_limit { delete "/api/v1/admin/list_items/#{::ListItem.create!(list: lists(:books_list), metadata: {"title" => "Loose"}, position: 1).id}", headers: bearer(MERGE) } },
+        ["POST", "/api/v1/admin/lists", "201"] => -> { post "/api/v1/admin/lists", params: {name: "Coverage list", ranking_configuration_id: ranking_configurations(:books_global).id}, as: :json, headers: bearer(MERGE) },
+        ["POST", "/api/v1/admin/lists", "400"] => -> { post "/api/v1/admin/lists", params: {ranking_configuration_id: ranking_configurations(:books_global).id}, as: :json, headers: bearer(MERGE) },
+        ["POST", "/api/v1/admin/lists", "401"] => -> { post "/api/v1/admin/lists", params: {name: "X", ranking_configuration_id: ranking_configurations(:books_global).id}, as: :json },
+        ["POST", "/api/v1/admin/lists", "403"] => -> { post "/api/v1/admin/lists", params: {name: "X", ranking_configuration_id: ranking_configurations(:books_global).id}, as: :json, headers: bearer(READ) },
+        ["POST", "/api/v1/admin/lists", "422"] => -> { post "/api/v1/admin/lists", params: {name: "X", ranking_configuration_id: ranking_configurations(:books_global).id, bogus: 1}, as: :json, headers: bearer(MERGE) },
+        ["POST", "/api/v1/admin/lists", "429"] => -> { with_exhausted_limit { post "/api/v1/admin/lists", params: {name: "X", ranking_configuration_id: ranking_configurations(:books_global).id}, as: :json, headers: bearer(MERGE) } },
         ["PATCH", "/api/v1/admin/lists/{id}", "200"] => -> { patch "/api/v1/admin/lists/#{lists(:books_list).id}", params: {number_of_voters: 12}, as: :json, headers: bearer(MERGE) },
         ["PATCH", "/api/v1/admin/lists/{id}", "400"] => -> { patch "/api/v1/admin/lists/#{lists(:books_list).id}", params: {number_of_voters: "12"}, as: :json, headers: bearer(MERGE) },
         ["PATCH", "/api/v1/admin/lists/{id}", "401"] => -> { patch "/api/v1/admin/lists/#{lists(:books_list).id}", params: {number_of_voters: 12}, as: :json },

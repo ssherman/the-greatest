@@ -20,4 +20,6 @@ class Admin::Books::RankingConfigurationsController < Admin::RankingConfiguratio
   def execute_action_ranking_configuration_path(config, **opts) = execute_action_admin_books_ranking_configuration_path(config, **opts)
 
   def index_action_ranking_configurations_path(**opts) = index_action_admin_books_ranking_configurations_path(**opts)
+
+  def agent_prompt_for(config) = ::Services::AgentPrompts.for_new_lists(ranking_configuration: config)
 end

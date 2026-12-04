@@ -40,15 +40,43 @@ module Services
       file = Rails.root.join("config", "mcp", "books", "prompts", "list_audit.md.erb")
       locals = {mcp_url: mcp_url, remaining: list ? nil : ::Services::Lists::Audits::Queue.remaining, list: list,
                 list_block: list && list_audit_block(list),
-                primary_median_voters: primary_median_voters}
+                research_rules: render_partial("list_research_rules", ranking_label: "the main ranking",
+                  median_voters: median_voters(::Books::RankingConfiguration.default_primary)),
+                series_rule: render_partial("list_series_rule"),
+                poets_rule: render_partial("list_poets_rule"),
+                request_rules: render_partial("list_request_rules"),
+                request_wait_rules: render_partial("list_request_wait_rules")}
+      ERB.new(file.read, trim_mode: "-").result_with_hash(locals)
+    end
+
+    # The prompt for adding new lists to one ranking through create_admin_list. Nil unless
+    # the ranking is a global, unarchived books ranking. It ends with an empty "Lists to add"
+    # heading that the admin pastes the entries under.
+    def self.for_new_lists(ranking_configuration:)
+      ranking = ranking_configuration
+      return unless ranking.is_a?(::Books::RankingConfiguration) && ranking.global? && !ranking.archived?
+
+      file = Rails.root.join("config", "mcp", "books", "prompts", "new_lists.md.erb")
+      locals = {mcp_url: mcp_url, ranking: ranking, year: ranking.year,
+                research_rules: render_partial("list_research_rules", ranking_label: "this ranking",
+                  median_voters: median_voters(ranking)),
+                series_rule: render_partial("list_series_rule"),
+                poets_rule: render_partial("list_poets_rule"),
+                request_rules: render_partial("list_request_rules"),
+                request_wait_rules: render_partial("list_request_wait_rules")}
+      ERB.new(file.read, trim_mode: "-").result_with_hash(locals)
+    end
+
+    # A rule block the list prompts share, from config/mcp/books/prompts/_<name>.md.erb.
+    def self.render_partial(name, **locals)
+      file = Rails.root.join("config", "mcp", "books", "prompts", "_#{name}.md.erb")
       ERB.new(file.read, trim_mode: "-").result_with_hash(locals)
     end
 
     # The median the weight calculator uses: the configuration's, or 50 when it has none.
-    # Nil only when there is no default primary configuration.
-    def self.primary_median_voters
-      primary = ::Books::RankingConfiguration.default_primary
-      primary && (primary.median_voter_count || 50)
+    # Nil only when there is no ranking configuration.
+    def self.median_voters(ranking)
+      ranking && (ranking.median_voter_count || 50)
     end
 
     def self.list_audit_block(list)
@@ -80,7 +108,7 @@ module Services
 
     def self.value_text(value) = value.nil? ? "null" : value.to_s
 
-    private_class_method :list_audit_block, :weight_lines, :value_text, :primary_median_voters
+    private_class_method :list_audit_block, :weight_lines, :value_text
 
     def self.mcp_url = "#{::Api::Host.base_url}/api/mcp/admin"
 

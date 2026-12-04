@@ -200,6 +200,14 @@ module Admin
         assert_response :success
         assert_select "form[action=?]", execute_action_admin_books_ranking_configuration_path(@rc, action_name: "ArchiveRanking"), count: 0
       end
+
+      test "show answers for a global ranking, which has a prompt, and a member's, which has none" do
+        sign_in_as(@admin_user, stub_auth: true)
+        get admin_books_ranking_configuration_path(@rc)
+        assert_response :success
+        get admin_books_ranking_configuration_path(ranking_configurations(:books_user))
+        assert_response :success
+      end
     end
   end
 end

@@ -44,17 +44,31 @@ module Services
               @audit.list.update!(items_need_revision: false) if @audit.list.items_need_revision
             end
 
+            activated = activate?(pending)
+            @audit.list.update!(status: :active, activate_after_audit: false) if activated
+
             after = Snapshot.call(@audit.list)
             @audit.update!(
               verdict: @verdict, note: @note, sources: @sources, after: after,
               field_changes: Diff.call(before: @audit.before, after: after).merge("pending_submissions" => pending),
               status: :finished, finished_at: Time.current, lease_expires_at: nil
             )
-            Result.new(success?: true, data: {audit: @audit}, errors: [])
+            Result.new(success?: true, data: {audit: @audit, activated: activated}, errors: [])
           end
         end
 
         private
+
+        # A list create_admin_list made goes live only on a finish that says the
+        # research held up: verified, every row in place, no requested book still
+        # on its way. The list row is locked (and re-read) first, so a status changed
+        # by hand mid-audit wins and cannot slip in before the update.
+        def activate?(pending)
+          list = @audit.list
+          list.lock!
+          @verdict == "verified" && list.activate_after_audit && list.unapproved? &&
+            !list.items_need_revision && pending.empty?
+        end
 
         # Admin requests for new books on this list that are still queued or being
         # looked up; the audit is not the whole story while they are. A request
