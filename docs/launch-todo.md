@@ -357,6 +357,12 @@ In order. Each step says whether it is safe now or what it waits for.
        record (all three Lord of the Rings volumes) gets one row on that record. It needs no load; it
        takes effect on deploy. Design:
        `docs/superpowers/specs/2026-12-04-penalty-10-book-people-design.md`.
+    6. **Penalty 10 at half or more.** After the branch that adds it deploys: run
+       `bin/rails penalties:load_guidance OVERWRITE=1` (empty `mismatched` and `missing`), so audits
+       charge 10 when half or more of a panel are not book people, 44 from about a third up to half,
+       and neither below a third. List 863 (*Five Books to Read on a Desert Island*, 8 of 14 not book
+       people) was moved from 44 to 10 by hand on 2026-12-04 under this rule. Design: the addendum in
+       `docs/superpowers/specs/2026-12-04-penalty-10-book-people-design.md`.
 13. **Duplicates.** Safe now; ongoing. Work the pending pairs in the admin Duplicates queue. A merge is
     recorded as a redirect, so the sync never brings the merged book back.
 14. **User-added books checks.** Safe now. Details: `docs/features/user-added-books.md`.

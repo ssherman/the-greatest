@@ -85,7 +85,7 @@ class PenaltyGuidanceFileTest < ActiveSupport::TestCase
 
     ten = by_id[10]["guidance"]
     ["celebrities", "public figures", "visual artists", "general staff outside its books coverage",
-      "librarians", "booksellers", "books desk", "Mostly not book people", "roughly half"].each do |phrase|
+      "librarians", "booksellers", "books desk"].each do |phrase|
       assert_includes ten, phrase
     end
     assert_includes ten, "use 44"
@@ -97,6 +97,20 @@ class PenaltyGuidanceFileTest < ActiveSupport::TestCase
     eleven = by_id[11]["guidance"]
     assert_includes eleven, "never takes this"
     refute_includes eleven, "one publication's staff) never takes this: experts choosing books"
+  end
+
+  test "10 takes a panel that is half or more not book people, 44 a third to half, and neither below a third" do
+    by_id = @entries.index_by { |entry| entry["id"] }
+
+    ten = by_id[10]["guidance"]
+    assert_includes ten, "Half or more of the panel are not book people: attach this."
+    assert_includes ten, "From about a third up to half not book people, or the public ranking a shortlist that book people chose: use 44 instead."
+    assert_includes ten, "Fewer than about a third not book people: neither."
+    refute_includes ten, "Mostly not book people: attach this."
+
+    forty_four = by_id[44]["guidance"]
+    assert_includes forty_four, "from about a third up to half of the panel were not book people"
+    assert_includes forty_four, "If half or more of the panel were not book people"
   end
 
   test "10 does not count a memoir or a non-book critic as a book person, overrides a narrower description, and 44 takes only a book people's shortlist" do
