@@ -1,0 +1,64 @@
+# frozen_string_literal: true
+
+module Services
+  module Lists
+    # Creates a books list for an admin's AI agent (the admin API's create_admin_list)
+    # on one global books ranking, with its audit already open for the caller.
+    #
+    # The list is saved `unapproved` so rankings and the public pages ignore it, and
+    # carries activate_after_audit: true. That marker tells a verified finish_list_audit
+    # to activate the list, which is the only way an agent-created list becomes live.
+    # A list created in the admin UI never has the marker, so finishing an audit on it
+    # leaves its status alone. See
+    # docs/superpowers/specs/2026-12-03-admin-mcp-create-lists-design.md.
+    #
+    # attrs is a String-keyed Hash, already typed by the caller, whose keys are a
+    # subset of AdminUpdate::FIELDS (others are ignored). A nil estimated_quality
+    # stores 0, as AdminUpdate does. Nothing is written on failure: the list, its
+    # ranked_list and its audit are created in one transaction.
+    class AdminCreate
+      Result = Struct.new(:success?, :data, :errors, keyword_init: true)
+
+      def self.call(attrs:, ranking_configuration_id:, user:)
+        ranking = ::Books::RankingConfiguration.find_by(id: ranking_configuration_id)
+        refusal = refusal_for(ranking, ranking_configuration_id)
+        return failure([refusal]) if refusal
+
+        attrs = attrs.to_h.stringify_keys.slice(*AdminUpdate::FIELDS)
+        attrs["estimated_quality"] = 0 if attrs.key?("estimated_quality") && attrs["estimated_quality"].nil?
+
+        result = nil
+        ::List.transaction do
+          list = ::Books::List.new(attrs.merge("status" => :unapproved, "activate_after_audit" => true))
+          unless list.save
+            result = failure(list.errors.full_messages)
+            raise ActiveRecord::Rollback
+          end
+
+          ::RankedList.create!(list: list, ranking_configuration: ranking)
+
+          started = Audits::Start.call(user: user, list: list)
+          unless started.success?
+            result = failure(started.errors)
+            raise ActiveRecord::Rollback
+          end
+
+          result = Result.new(success?: true, data: {list: list, audit: started.data[:audit]}, errors: [])
+        end
+        result
+      end
+
+      def self.refusal_for(ranking, id)
+        return "ranking_configuration_id #{id} is not a books ranking" unless ranking
+        return "ranking_configuration_id #{id} is a member's ranking, not a global books ranking" unless ranking.global?
+        "ranking_configuration_id #{id} is archived" if ranking.archived?
+      end
+      private_class_method :refusal_for
+
+      def self.failure(errors)
+        Result.new(success?: false, data: {}, errors: errors)
+      end
+      private_class_method :failure
+    end
+  end
+end

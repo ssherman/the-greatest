@@ -1,0 +1,77 @@
+require "test_helper"
+
+module Services
+  module Lists
+    class AdminCreateTest < ActiveSupport::TestCase
+      def create(attrs, ranking, user: users(:admin_user))
+        AdminCreate.call(attrs: attrs, ranking_configuration_id: ranking.respond_to?(:id) ? ranking.id : ranking, user: user)
+      end
+
+      test "creates an unapproved, marked list on the ranking with an open audit for the user" do
+        result = create({"name" => "Best of 2025", "url" => "https://example.com/best", "items_need_revision" => true},
+          ranking_configurations(:books_year_2025))
+        assert result.success?
+        list = result.data[:list]
+        assert_instance_of ::Books::List, list
+        assert list.unapproved?
+        assert list.activate_after_audit
+        assert list.items_need_revision
+        assert ::RankedList.exists?(list_id: list.id, ranking_configuration_id: ranking_configurations(:books_year_2025).id)
+        audit = result.data[:audit]
+        assert audit.in_progress?
+        assert_equal [list.id, users(:admin_user).id], [audit.list_id, audit.user_id]
+      end
+
+      test "accepts the main ranking" do
+        assert create({"name" => "X"}, ranking_configurations(:books_global)).success?
+      end
+
+      test "refuses a ranking that is not a global, unarchived books ranking and writes nothing" do
+        [ranking_configurations(:books_user), ranking_configurations(:books_authors_global), ranking_configurations(:games_global)].each do |rc|
+          assert_no_difference(["::List.count", "::RankedList.count", "::ListAudit.count"]) do
+            result = create({"name" => "X"}, rc)
+            refute result.success?
+            assert_match(/ranking_configuration_id/, result.errors.join)
+          end
+        end
+      end
+
+      test "refuses an archived ranking" do
+        rc = ranking_configurations(:books_inherited)
+        rc.update!(archived: true)
+        assert_no_difference(["::List.count", "::RankedList.count", "::ListAudit.count"]) do
+          result = create({"name" => "X"}, rc)
+          refute result.success?
+          assert_match(/ranking_configuration_id/, result.errors.join)
+        end
+      end
+
+      test "refuses an id with no ranking" do
+        assert_no_difference(["::List.count", "::RankedList.count", "::ListAudit.count"]) do
+          result = create({"name" => "X"}, 0)
+          refute result.success?
+          assert_match(/ranking_configuration_id 0/, result.errors.join)
+        end
+      end
+
+      test "a failed validation writes nothing" do
+        assert_no_difference(["::List.count", "::RankedList.count", "::ListAudit.count"]) do
+          result = create({"name" => "X", "url" => "ftp://x"}, ranking_configurations(:books_global))
+          refute result.success?
+          assert_match(/Url/, result.errors.join)
+        end
+      end
+
+      test "a nil estimated_quality stores 0" do
+        result = create({"name" => "X", "estimated_quality" => nil}, ranking_configurations(:books_global))
+        assert_equal 0, result.data[:list].estimated_quality
+      end
+
+      test "the new list is not in the audit queue" do
+        list = create({"name" => "X"}, ranking_configurations(:books_global)).data[:list]
+        ::ListAudit.where(list_id: list.id).update_all(lease_expires_at: 1.hour.ago)
+        refute_includes ::Services::Lists::Audits::Queue.relation.pluck(:id), list.id
+      end
+    end
+  end
+end

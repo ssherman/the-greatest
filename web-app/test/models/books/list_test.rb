@@ -5,6 +5,7 @@ require "test_helper"
 # Table name: lists
 #
 #  id                    :bigint           not null, primary key
+#  activate_after_audit  :boolean          default(FALSE), not null
 #  activated_at          :datetime
 #  auto_generated_kind   :integer
 #  auto_generated_year   :integer
