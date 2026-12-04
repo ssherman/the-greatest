@@ -79,4 +79,45 @@ class PenaltyGuidanceFileTest < ActiveSupport::TestCase
 
     assert_includes guidance, "A recorded count that adds people across editions, or counts a jury that only shortlists, is contradicted by the source: replace it with one edition's panel."
   end
+
+  test "10 charges panels of people who are not book people, 44 the mixed ones, and 11 names no staff as experts" do
+    by_id = @entries.index_by { |entry| entry["id"] }
+
+    ten = by_id[10]["guidance"]
+    ["celebrities", "public figures", "visual artists", "general staff outside its books coverage",
+      "librarians", "booksellers", "books desk", "Mostly not book people", "roughly half"].each do |phrase|
+      assert_includes ten, phrase
+    end
+    assert_includes ten, "use 44"
+
+    forty_four = by_id[44]["guidance"]
+    assert_includes forty_four, "book people"
+    assert_includes forty_four, "the public voted from a shortlist"
+
+    eleven = by_id[11]["guidance"]
+    assert_includes eleven, "never takes this"
+    refute_includes eleven, "one publication's staff) never takes this: experts choosing books"
+  end
+
+  test "10 does not count a memoir or a non-book critic as a book person, overrides a narrower description, and 44 takes only a book people's shortlist" do
+    by_id = @entries.index_by { |entry| entry["id"] }
+
+    ten = by_id[10]["guidance"]
+    assert_includes ten, "book critics"
+    assert_includes ten, "a public figure who has also published a memoir is still a public figure"
+    assert_includes ten, "on books this guidance decides"
+
+    forty_four = by_id[44]["guidance"]
+    assert_includes forty_four, "the public voted from a shortlist that book people chose"
+    refute_includes forty_four, "critics, editors or experts chose"
+  end
+
+  test "14 also covers a list no person chose, computed from holdings, sales or loans, and leaves the count null" do
+    guidance = @entries.find { |entry| entry["id"] == 14 }["guidance"]
+
+    assert_includes guidance, "a list that no person chose"
+    assert_includes guidance, "library holdings, sales or loans"
+    assert_includes guidance, "not a vote or a rating"
+    assert_includes guidance, "leave `number_of_voters` null"
+  end
 end

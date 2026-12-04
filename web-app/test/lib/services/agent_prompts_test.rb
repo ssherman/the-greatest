@@ -376,6 +376,7 @@ module Services
         "A null `number_of_voters` or `num_years_covered` means no penalty from that curve",
         "Keep a recorded `number_of_voters` unless a source contradicts it",
         "Set `voter_count_unknown` to true only when no count was ever recorded",
+        "or when no person chose the list (a ranking computed from library holdings, sales or loans",
         "A page that does not load for you is not evidence",
         "If a page will not load for you, try `fetch_page` before giving up on it.",
         "Never clear or downgrade a recorded fact because you could not reach or confirm its source",
@@ -443,8 +444,13 @@ module Services
           "A row on any other record is wrong even when its title matches the source's wording: relink it",
           "other than the established whole-work record above",
           "named without its later books",
-          "When the source names several books of a series as separate entries, each goes on its own record"
+          "When the source names every book of a work that has an established whole-work record, even as separate entries, they are one row on that record",
+          "at the best position the source gives any of them",
+          "Inferno, Purgatorio and Paradiso → one row on The Divine Comedy",
+          "The Fellowship of the Ring, The Two Towers and The Return of the King → one row on The Lord of the Rings",
+          "When the source names only some of a series' books as separate entries, each goes on its own record"
         ].each { |phrase| assert_includes prompt, phrase }
+        refute_includes prompt, "Inferno, Purgatorio and Paradiso as three entries are three rows on those three books"
       end
     end
 
