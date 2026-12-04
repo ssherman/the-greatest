@@ -121,7 +121,7 @@
     </p>
   <% end %>
 
-  <h2 class="text-2xl font-bold mb-4">How a list earns its weight</h2>
+  <h2 id="list-weights" class="text-2xl font-bold mb-4 scroll-mt-24">How a list earns its weight</h2>
   <p class="leading-relaxed mb-4">
     Every list starts at 100 and loses ground for anything that makes it less
     representative, such as a tiny voting panel, an undocumented process, or a
@@ -158,7 +158,7 @@
     </ul>
   <% end %>
 
-  <h2 class="text-2xl font-bold mb-4">How something earns its score</h2>
+  <h2 id="how-scores-work" class="text-2xl font-bold mb-4 scroll-mt-24">How something earns its score</h2>
   <div class="mb-10">
     <%= render Rankings::ScoreCurveComponent.new(curve: data.score_curve, media_nouns: configuration.media_noun_plural) %>
   </div>

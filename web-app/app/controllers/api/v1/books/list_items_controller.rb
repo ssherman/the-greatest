@@ -21,25 +21,25 @@ module Api
             .order(Arel.sql("list_items.position ASC NULLS LAST, list_items.id ASC"))
 
           render_page(relation, path: "/api/v1/lists/#{list.id}/items") do |items|
-            ranks = ranks_for(items.map(&:listable_id))
+            rankings = rankings_for(items.map(&:listable_id))
             items.map do |item|
-              {position: item.position, book: BookResource.new(item.listable, params: {rank: ranks[item.listable_id]}).to_h}
+              {position: item.position, book: BookResource.new(item.listable, params: {rank_and_score: rankings.fetch(item.listable_id, ::Api::RankAndScore.none)}).to_h}
             end
           end
         end
 
         private
 
-        # {book_id => rank} on the primary configuration in one query; {} when
-        # there is no primary or the page is empty. The key is always passed to
-        # BookResource (nil for an unranked book) so it never falls back to the
-        # per-row primary_ranked_item lookup.
-        def ranks_for(book_ids)
+        # {book_id => Api::RankAndScore} on the primary configuration in one query; {} when
+        # there is no primary or the page is empty. Callers fetch with RankAndScore.none, so an
+        # unranked book never falls back to the per-row primary_ranked_item lookup.
+        def rankings_for(book_ids)
           primary = ::Books::RankingConfiguration.default_primary
           return {} if primary.nil? || book_ids.empty?
 
           ::RankedItem.where(ranking_configuration_id: primary.id, item_type: "Books::Book", item_id: book_ids)
-            .pluck(:item_id, :rank).to_h
+            .pluck(:item_id, :rank, :score)
+            .to_h { |id, rank, score| [id, ::Api::RankAndScore.new(rank: rank, score: score)] }
         end
       end
     end

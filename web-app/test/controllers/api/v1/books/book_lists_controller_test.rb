@@ -12,7 +12,7 @@ module Api
           @primary = ranking_configurations(:books_global)
           @book = books_books(:war_and_peace)
           # Created in an order that differs from the weight order, so the two
-          # orderings (weighted first on the primary; by id with no primary)
+          # orderings (weighted first on the primary; by list name with no primary)
           # are distinguishable. Two weighted on the primary, one active on no
           # configuration, one active on the year configuration only, one
           # approved-not-active, and one the book is not on at all.
@@ -78,15 +78,25 @@ module Api
           assert_equal "https://dev-new.thegreatestbooks.org/api/v1/books/war-and-peace/lists?page=1&per_page=3", json[:links][:prev]
         end
 
-        test "with no primary ranking configuration every weight is null and the order is by list id" do
+        test "with no primary ranking configuration every weight is null and the order is by list name" do
           ::Books::RankingConfiguration.stubs(:default_primary).returns(nil)
 
           get "/api/v1/books/#{@book.slug}/lists", headers: bearer(ApiTokenSecrets::MEMBER)
           assert_api_conform(status: 200)
 
-          assert_equal [@weighted_low.id, @weighted_high.id, @unweighted.id, @year_only.id], json[:data].map { |row| row[:list][:id] }
+          assert_equal [@unweighted.id, @weighted_high.id, @weighted_low.id, @year_only.id], json[:data].map { |row| row[:list][:id] }
           assert_equal [nil, nil, nil, nil], json[:data].map { |row| row[:list][:weight] }
           assert_equal 4, json[:meta][:total_count]
+        end
+
+        test "equal weights order by list name" do
+          @weighted_low.ranked_lists.first.update!(weight: 80)
+
+          get "/api/v1/books/#{@book.slug}/lists", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+
+          assert_equal [@weighted_high.id, @weighted_low.id], json[:data].first(2).map { |row| row[:list][:id] }
+          assert_equal [80, 80], json[:data].first(2).map { |row| row[:list][:weight] }
         end
 
         test "a book on no list is an empty 200" do
