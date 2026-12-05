@@ -178,8 +178,23 @@ module Workflows
 
         def apply(page)
           ::Services::Books::GoodreadsEnrichment::Apply.call(book: @book, page: page)
+          attach_cover(page)
           Workflows::Outcome.succeeded("matched",
             {"matched" => true, "goodreads_book_id" => page.goodreads_book_id, "page_id" => page.id})
+        end
+
+        # After Apply's own transaction has closed. A cover that cannot be had
+        # never changes the step's outcome: a failure is logged and the step
+        # still matches.
+        def attach_cover(page)
+          return if page.cover_url.blank?
+
+          result = ::Services::Books::Covers::Attach.call(target: @book, source: "goodreads", url: page.cover_url)
+          return unless result.data[:outcome] == :failed
+
+          Rails.logger.warn("Goodreads step: cover for book #{@book.id} failed: #{result.data[:reason]}")
+        rescue => e
+          Rails.logger.warn("Goodreads step: cover for book #{@book.id} raised #{e.class}: #{e.message}")
         end
 
         def miss(outcome)

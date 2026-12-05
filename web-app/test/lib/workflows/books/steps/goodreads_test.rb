@@ -466,6 +466,42 @@ module Workflows
           assert_equal 1, ledger_rows.count
         end
 
+        def matched_page_with_cover(url)
+          search_row(row(MAIN, title: "Catch-22"))
+          record = page(MAIN, best: MAIN)
+          record.update!(cover_url: url)
+          pick(MAIN)
+          ::Services::Books::GoodreadsEnrichment::Apply.stubs(:call).returns(stub)
+        end
+
+        test "a matched page with a cover_url attaches it as the book's cover, source goodreads" do
+          url = "https://example.com/cover.jpg"
+          matched_page_with_cover(url)
+          ::Services::Books::Covers::Attach.expects(:call).once.with(target: @book, source: "goodreads", url: url)
+            .returns(::Services::Books::Covers::Attach::Result.new(success?: true, data: {outcome: :applied}, errors: []))
+
+          outcome = execute
+
+          assert_equal [:succeeded, "matched"], [outcome.kind, outcome.outcome]
+        end
+
+        test "a matched page without a cover_url attaches nothing" do
+          matched_page_with_cover(nil)
+          ::Services::Books::Covers::Attach.expects(:call).never
+
+          assert_equal "matched", execute.outcome
+        end
+
+        test "a refused cover does not fail the step" do
+          matched_page_with_cover("https://example.com/cover.jpg")
+          ::Services::Books::Covers::Attach.stubs(:call)
+            .returns(::Services::Books::Covers::Attach::Result.new(success?: false, data: {outcome: :failed, reason: "timeout"}, errors: ["timeout"]))
+
+          outcome = execute
+
+          assert_equal [:succeeded, "matched", true], [outcome.kind, outcome.outcome, outcome.result["matched"]]
+        end
+
         test "a raise from Apply propagates" do
           search_row(row(MAIN, title: "Catch-22"))
           page(MAIN, best: MAIN)
