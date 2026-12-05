@@ -20,16 +20,7 @@
   <div class="lg:col-span-1">
     <div class="card bg-base-100 shadow-xl sticky top-20" data-testid="book-sidebar-card">
       <figure class="p-4 lg:p-6">
-        <% if @book.primary_image&.file&.attached? %>
-          <%= image_tag rails_public_blob_url(@book.primary_image.file),
-              alt: "Cover of #{@book.title}",
-              loading: "eager", fetchpriority: "high", decoding: "async",
-              class: "w-full max-w-[180px] sm:max-w-[240px] lg:max-w-none h-auto mx-auto rounded-lg shadow-md" %>
-        <% else %>
-          <div class="w-full max-w-[180px] sm:max-w-[240px] lg:max-w-none mx-auto aspect-[2/3] bg-base-300 rounded-lg flex items-center justify-center" aria-hidden="true">
-            <span class="text-5xl opacity-40">📖</span>
-          </div>
-        <% end %>
+        <%= render Books::CoverComponent.new(book: @book) %>
       </figure>
       <% if @book.first_published_year %>
         <div class="card-body pt-0">
