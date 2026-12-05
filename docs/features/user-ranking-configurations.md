@@ -3,7 +3,7 @@
 ## Overview
 
 Signed-in users create their own ranking configurations: name and describe
-one, share it by link or keep it private, tune the six algorithm settings,
+one, share it by link or keep it private, tune the eight algorithm settings,
 switch each catalogue penalty on or off with its own value, choose which lists
 feed it, and view the result on the public `/rc/<id>` pages. Weights and
 rankings are recalculated in the background on creation and on demand.
@@ -31,6 +31,15 @@ Everything lives on `ranking_configurations` (STI, `Books::RankingConfiguration`
 Rules for user-owned rows only: `min_list_weight` 0..100, `description` ≤ 1000,
 never `primary`, at most `RankingConfiguration::MAX_PER_USER` (5) per user per
 type. Model-wide: `max_list_dates_penalty_age` ≤ 200.
+
+Two of the eight settings control the voter-count penalty.
+`voter_count_full_credit` (integer 2..1,000,000, or blank) is the number of
+voters at which a list stops paying that penalty; smaller panels pay more the
+smaller they are. Blank means the ranking uses the median voter count of its
+own lists. `voter_count_curve_exponent` (above 0, up to 10, default 1.5) sets how
+quickly the penalty fades as panels grow, and only matters when a full-credit
+number is set. Both appear on the member form; the show page lists the curve only when a number is set. They matter only while the voter-count penalty is switched on for the ranking. The
+new-ranking form copies them from the official ranking.
 
 A penalty is **on** when a `PenaltyApplication` row exists for it and **off**
 when none does — the weight calculator already skips penalties without a row.

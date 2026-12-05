@@ -107,6 +107,8 @@ module Actions
           exponent: source.exponent,
           bonus_pool_percentage: source.bonus_pool_percentage,
           min_list_weight: source.min_list_weight,
+          voter_count_full_credit: source.voter_count_full_credit,
+          voter_count_curve_exponent: source.voter_count_curve_exponent,
           inherit_penalties: source.inherit_penalties,
           # Forced, not copied. Every list in a year configuration is from that
           # year, so the date penalty has nothing to discriminate -- and cloning

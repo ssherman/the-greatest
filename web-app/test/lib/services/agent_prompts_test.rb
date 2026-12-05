@@ -681,18 +681,44 @@ module Services
       end
     end
 
-    test "median_voters is nil without a ranking, 50 without counted lists, else the ranking's value" do
-      assert_nil AgentPrompts.median_voters(nil)
+    test "voter_rule_sentence states the median rule, with 50 when the ranking has no counted lists" do
       rc = ranking_configurations(:books_global)
-      rc.stubs(:median_voter_count).returns(nil)
-      assert_equal 50, AgentPrompts.median_voters(rc)
       rc.stubs(:median_voter_count).returns(120)
-      assert_equal 120, AgentPrompts.median_voters(rc)
+      assert_includes AgentPrompts.voter_rule_sentence(rc, "this ranking"), "The median number of voters on this ranking is 120."
+      assert_equal "The median number of voters on this ranking is 120. A voter count above the median costs nothing. At or below it the voter penalty is its maximum times (1 - count / median) squared, and a count of 1 or fewer takes the full penalty.",
+        AgentPrompts.voter_rule_sentence(rc, "this ranking")
+      rc.stubs(:median_voter_count).returns(nil)
+      assert_includes AgentPrompts.voter_rule_sentence(rc, "this ranking"), "is 50."
+      assert_includes AgentPrompts.voter_rule_sentence(nil, "the main ranking"), "The median number of voters on the main ranking is not available."
+    end
+
+    test "voter_rule_sentence states the fixed rule when the ranking sets a number" do
+      rc = ranking_configurations(:books_global)
+      rc.assign_attributes(voter_count_full_credit: 100, voter_count_curve_exponent: 1.5)
+      assert_equal "On this ranking a list needs 100 voters to pay no voter penalty. Below that the penalty is its maximum " \
+        "times (1 - ln(count) / ln(100)) to the power 1.5, and a count of 1 or fewer takes the full penalty.",
+        AgentPrompts.voter_rule_sentence(rc, "this ranking")
     end
 
     test "render_partial passes its locals through" do
-      text = AgentPrompts.render_partial("list_research_rules", ranking_label: "X ranking", median_voters: 7)
-      assert_includes text, "The median number of voters on X ranking is 7"
+      text = AgentPrompts.render_partial("list_research_rules", ranking_label: "X ranking", voter_rule_sentence: "SENTENCE-7")
+      assert_includes text, "- SENTENCE-7"
+    end
+
+    test "the list prompts carry the fixed rule and drop the moving-median line when the ranking sets a number" do
+      rc = ranking_configurations(:books_global)
+      rc.update!(voter_count_full_credit: 100)
+      prompt = AgentPrompts.for_new_lists(ranking_configuration: rc)
+      assert_includes prompt, "On this ranking a list needs 100 voters to pay no voter penalty."
+      refute_includes prompt, "median voter count moves"
+      refute_includes prompt, "The median number of voters"
+      assert_includes AgentPrompts.for_list_audit, "On the main ranking a list needs 100 voters to pay no voter penalty."
+    end
+
+    test "the new lists prompt keeps the moving-median line on a median ranking" do
+      prompt = AgentPrompts.for_new_lists(ranking_configuration: ranking_configurations(:books_global))
+      assert_includes prompt, "The median number of voters on this ranking is"
+      assert_includes prompt, "median voter count moves as lists are added"
     end
   end
 end

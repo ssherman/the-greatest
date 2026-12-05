@@ -15,19 +15,24 @@ module Api
     PENALTY_KEYS = %w[enabled value].freeze
 
     # What each setting accepts. The boolean column is NOT NULL, so null is not
-    # a value for it; the two date-penalty limits are nullable integers.
+    # a value for it; the two date-penalty limits and voter_count_full_credit
+    # are nullable integers. voter_count_curve_exponent's column is NOT NULL, so
+    # null is not a value for it either.
     SETTING_TYPES = {
       "exponent" => ->(v) { v.is_a?(Numeric) },
       "bonus_pool_percentage" => ->(v) { v.is_a?(Numeric) },
       "min_list_weight" => ->(v) { v.is_a?(Integer) },
       "apply_list_dates_penalty" => ->(v) { v == true || v == false },
       "max_list_dates_penalty_age" => ->(v) { v.nil? || v.is_a?(Integer) },
-      "max_list_dates_penalty_percentage" => ->(v) { v.nil? || v.is_a?(Integer) }
+      "max_list_dates_penalty_percentage" => ->(v) { v.nil? || v.is_a?(Integer) },
+      "voter_count_full_credit" => ->(v) { v.nil? || v.is_a?(Integer) },
+      "voter_count_curve_exponent" => ->(v) { v.is_a?(Numeric) }
     }.freeze
     SETTING_DESCRIPTIONS = {
       "exponent" => "a number", "bonus_pool_percentage" => "a number", "min_list_weight" => "an integer",
       "apply_list_dates_penalty" => "true or false",
-      "max_list_dates_penalty_age" => "an integer or null", "max_list_dates_penalty_percentage" => "an integer or null"
+      "max_list_dates_penalty_age" => "an integer or null", "max_list_dates_penalty_percentage" => "an integer or null",
+      "voter_count_full_credit" => "an integer or null", "voter_count_curve_exponent" => "a number"
     }.freeze
 
     private

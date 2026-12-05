@@ -29,8 +29,10 @@ A list from pasted text with no findable web source cannot finish `verified` (th
 
 <%= research_rules -%>
 
+<% unless ranking.voter_count_rule.fixed? -%>
 This ranking's median voter count moves as lists are added to it; on a ranking with no counted lists it is 50, the weight calculator's fallback.
 
+<% end -%>
 Rows:
 
 - Add only entries the source names, and never tally ballots.

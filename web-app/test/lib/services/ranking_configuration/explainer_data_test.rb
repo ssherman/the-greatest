@@ -212,7 +212,7 @@ module Services
         assert_not_equal counts[albums], counts[songs]
       end
 
-      test "median_voter_counts is gathered per configuration rather than queried by the component" do
+      test "voter_count_rules is gathered per configuration rather than queried by the component" do
         # None of the shared fixtures carry number_of_voters, so without a
         # real value here this would only ever assert nil == nil.
         list = ::Books::List.create!(name: "Voter Count Padding List", status: :approved, number_of_voters: 42)
@@ -220,9 +220,19 @@ module Services
 
         result = ExplainerData.call(configurations: [@configuration])
 
-        counts = result.data.median_voter_counts
-        assert_equal [@configuration], counts.keys
-        assert_equal 42, counts[@configuration]
+        rules = result.data.voter_count_rules
+        assert_equal [@configuration], rules.keys
+        assert_not rules[@configuration].fixed?
+        assert_equal 42, rules[@configuration].full_credit
+      end
+
+      test "voter_count_rules reports a fixed full-credit number" do
+        @configuration.update!(voter_count_full_credit: 100)
+
+        rule = ExplainerData.call(configurations: [@configuration]).data.voter_count_rules[@configuration]
+
+        assert rule.fixed?
+        assert_equal 100, rule.full_credit
       end
 
       test "automatic_adjustments contains only dynamic penalties, and reuses the loaded penalty set" do

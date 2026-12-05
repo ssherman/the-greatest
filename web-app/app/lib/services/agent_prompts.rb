@@ -41,7 +41,7 @@ module Services
       locals = {mcp_url: mcp_url, remaining: list ? nil : ::Services::Lists::Audits::Queue.remaining, list: list,
                 list_block: list && list_audit_block(list),
                 research_rules: render_partial("list_research_rules", ranking_label: "the main ranking",
-                  median_voters: median_voters(::Books::RankingConfiguration.default_primary)),
+                  voter_rule_sentence: voter_rule_sentence(::Books::RankingConfiguration.default_primary, "the main ranking")),
                 series_rule: render_partial("list_series_rule"),
                 poets_rule: render_partial("list_poets_rule"),
                 request_rules: render_partial("list_request_rules"),
@@ -59,7 +59,7 @@ module Services
       file = Rails.root.join("config", "mcp", "books", "prompts", "new_lists.md.erb")
       locals = {mcp_url: mcp_url, ranking: ranking, year: ranking.year,
                 research_rules: render_partial("list_research_rules", ranking_label: "this ranking",
-                  median_voters: median_voters(ranking)),
+                  voter_rule_sentence: voter_rule_sentence(ranking, "this ranking")),
                 series_rule: render_partial("list_series_rule"),
                 poets_rule: render_partial("list_poets_rule"),
                 request_rules: render_partial("list_request_rules"),
@@ -73,10 +73,21 @@ module Services
       ERB.new(file.read, trim_mode: "-").result_with_hash(locals)
     end
 
-    # The median the weight calculator uses: the configuration's, or 50 when it has none.
-    # Nil only when there is no ranking configuration.
-    def self.median_voters(ranking)
-      ranking && (ranking.median_voter_count || 50)
+    # The voter-count line of the research rules, stating the rule the ranking's weights use:
+    # a fixed full-credit number when it sets one, else its median (50 when it has no counted
+    # lists). With no ranking configuration the median is "not available".
+    def self.voter_rule_sentence(ranking, ranking_label)
+      rule = ranking&.voter_count_rule
+      if rule&.fixed?
+        "On #{ranking_label} a list needs #{rule.full_credit} voters to pay no voter penalty. Below that the penalty is " \
+          "its maximum times (1 - ln(count) / ln(#{rule.full_credit})) to the power #{rule.exponent}, " \
+          "and a count of 1 or fewer takes the full penalty."
+      else
+        median = ranking && (rule.full_credit || ::RankingConfiguration::DEFAULT_MEDIAN_VOTER_COUNT)
+        "The median number of voters on #{ranking_label} is #{median.nil? ? "not available" : median}. " \
+          "A voter count above the median costs nothing. At or below it the voter penalty is its maximum times " \
+          "(1 - count / median) squared, and a count of 1 or fewer takes the full penalty."
+      end
     end
 
     def self.list_audit_block(list)

@@ -27,6 +27,8 @@
 #  secondary_mapped_list_cutoff_limit :integer
 #  type                               :string           not null
 #  user_shared                        :boolean          default(FALSE), not null
+#  voter_count_curve_exponent         :decimal(10, 2)   default(1.5), not null
+#  voter_count_full_credit            :integer
 #  year                               :integer
 #  created_at                         :datetime         not null
 #  updated_at                         :datetime         not null
@@ -60,11 +62,25 @@ class RankingConfiguration < ApplicationRecord
   # was killed before its rescue could run -- and may be claimed again.
   REFRESH_STALE_AFTER = 1.hour
 
+  # The median the weight calculator and the audit prompts fall back to when a
+  # median-mode ranking has no list with a counted number_of_voters.
+  DEFAULT_MEDIAN_VOTER_COUNT = 50
+
+  # How the voter-count penalty is anchored: `fixed` is true when the ranking
+  # names its own full-credit number (and curve exponent), false when the
+  # number is the median of the ranking's lists (exponent is nil then).
+  VoterCountRule = Data.define(:fixed, :full_credit, :exponent) do
+    def fixed?
+      fixed
+    end
+  end
+
   # The attributes a user can tune and that change the computed result. Editing
   # any of these marks a user-owned configuration as needing a refresh.
   RANKING_SETTINGS = %w[
     exponent bonus_pool_percentage min_list_weight apply_list_dates_penalty
     max_list_dates_penalty_age max_list_dates_penalty_percentage
+    voter_count_full_credit voter_count_curve_exponent
   ].freeze
 
   enum :refresh_status, {idle: 0, queued: 1, running: 2, failed: 3}, prefix: :refresh
@@ -99,6 +115,8 @@ class RankingConfiguration < ApplicationRecord
   validates :primary_mapped_list_cutoff_limit, numericality: {only_integer: true, greater_than: 0}, allow_nil: true
   validates :secondary_mapped_list_cutoff_limit, numericality: {only_integer: true, greater_than: 0}, allow_nil: true
   validates :year, numericality: {only_integer: true, greater_than: 0}, allow_nil: true
+  validates :voter_count_full_credit, numericality: {only_integer: true, greater_than_or_equal_to: 2, less_than_or_equal_to: 1_000_000}, allow_nil: true
+  validates :voter_count_curve_exponent, presence: true, numericality: {greater_than: 0, less_than_or_equal_to: 10}
 
   # User-owned only. The books primary stores -50 and must stay valid; the
   # weight calculator floors at 0 anyway (see #weight_floor).
@@ -254,6 +272,16 @@ class RankingConfiguration < ApplicationRecord
   # than the raw column so callers never state an impossible minimum.
   def weight_floor
     [min_list_weight, 0].max
+  end
+
+  # The calculator, the audit prompts and the explainer read the voter-count
+  # rule from here so they cannot drift apart.
+  def voter_count_rule
+    if voter_count_full_credit
+      VoterCountRule.new(fixed: true, full_credit: voter_count_full_credit, exponent: voter_count_curve_exponent.to_f)
+    else
+      VoterCountRule.new(fixed: false, full_credit: median_voter_count, exponent: nil)
+    end
   end
 
   def median_voter_count
