@@ -51,6 +51,10 @@ module Services
       end
 
       test "stale lists exactly the pending unmatched decisions a newer one of the same finder and author replaced" do
+        decide(@tolstoy, finder: VIAF)
+        decide(@king)
+        decide(music_albums(:dark_side_of_the_moon)).update_columns(subject_id: @tolstoy.id)
+        decide(@tolstoy, reviewed_at: 1.day.ago)
         stale = decide(@tolstoy, decided_by: :fallback)
         decide(@tolstoy, outcome: :matched, confidence: :medium)
         decide(@tolstoy, decided_by: :fallback)
