@@ -1,0 +1,54 @@
+# frozen_string_literal: true
+
+module Services
+  module Books
+    module Covers
+      # Copies one of a book's own edition images onto the book as its cover, for
+      # a book that has none worth keeping. Editions are tried in binding order
+      # (hardcover first), lowest popularity first within a binding, nil last,
+      # stopping at the first image that is applied or that the book does not need.
+      class EditionCover
+        Result = Struct.new(:success?, :data, :errors, keyword_init: true)
+
+        def self.call(**)
+          new(**).call
+        end
+
+        def initialize(book:)
+          @book = book
+        end
+
+        def call
+          attempts = []
+          image = nil
+          outcome = :nothing_to_apply
+
+          candidates.each do |edition, edition_image|
+            result = Attach.call(target: @book, source: "edition", from_image: edition_image, metadata: {"source_edition_id" => edition.id})
+            attempts << {edition_id: edition.id, binding: edition.book_binding, outcome: result.data[:outcome], reason: result.data[:reason]}
+            outcome = result.data[:outcome]
+            if %i[applied nothing_to_apply].include?(outcome)
+              image = result.data[:image]
+              break
+            end
+          end
+
+          Result.new(success?: true, errors: [], data: {outcome: outcome, attempts: attempts, image: image})
+        end
+
+        private
+
+        def candidates
+          rank = Rules::BINDING_ORDER.each_with_index.to_h
+          pairs = @book.editions.includes(:primary_image).filter_map do |edition|
+            image = edition.primary_image
+            [edition, image] if image&.file&.attached?
+          end
+          pairs.sort_by do |edition, _|
+            [rank.fetch(edition.book_binding.to_s, rank.size), edition.popularity.nil? ? 1 : 0, edition.popularity.to_i, edition.id]
+          end
+        end
+      end
+    end
+  end
+end

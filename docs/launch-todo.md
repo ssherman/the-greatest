@@ -452,6 +452,16 @@ In order. Each step says whether it is safe now or what it waits for.
     page and confirm the box shows both the Bookshop.org and Amazon buttons, that the Amazon href carries
     the partner tag (a non-empty `tag=` value: `https://www.amazon.com/dp/<ASIN>?tag=<tag>`; an empty or
     missing tag earns nothing), and that a book card shows the "Buy:" line.
+29. **Covers: remove the junk images. Shane runs with `!`.** Safe now, after the covers PR deploys.
+    `bin/rails "books:covers:remove_junk[dry_run]"` prints counts by size and by month and destroys
+    nothing; expect about 311 at 60x40 and about 15 at 110x1 (images with no recorded size are counted and
+    left alone). Then `bin/rails "books:covers:remove_junk[apply]"` queues a job on `low` that destroys them.
+    Safe to re-run. Run it before step 30, so those books have no cover when the promotion looks.
+30. **Covers: promote unused edition covers. Shane runs with `!`.** Waits for step 29. `bin/rails
+    "books:covers:promote_edition_covers[dry_run]"` prints how many books have no usable cover and an
+    edition image; expect about 192 of them ranked. Then `[apply]` queues a self-continuing job on `low`
+    (500 books at a time, hardcover first) that copies the best edition image onto each book. Safe to
+    re-run: a book that already has a good cover is skipped.
 
 ## 5. Cutover, hostname switch, after launch
 

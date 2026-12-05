@@ -1,0 +1,35 @@
+namespace :books do
+  namespace :covers do
+    desc "Remove book and edition images that fail the cover size rules: books:covers:remove_junk[dry_run|apply]"
+    task :remove_junk, [:mode] => :environment do |_task, args|
+      case args[:mode]
+      when "dry_run"
+        result = Services::Books::Covers::RemoveJunk.call
+        puts "dry run (nothing destroyed):"
+        puts "  by size: #{result.data[:by_size]}"
+        puts "  by month: #{result.data[:by_month]}"
+        puts "  unknown dimensions (left alone): #{result.data[:unknown_dimensions]}"
+      when "apply"
+        Books::Covers::RemoveJunkJob.perform_async
+        puts "queued Books::Covers::RemoveJunkJob on the low queue. The counts are logged by the worker when it finishes."
+      else
+        abort "usage: books:covers:remove_junk[dry_run|apply]"
+      end
+    end
+
+    desc "Promote unused edition covers onto books with no usable cover: books:covers:promote_edition_covers[dry_run|apply]"
+    task :promote_edition_covers, [:mode] => :environment do |_task, args|
+      case args[:mode]
+      when "dry_run"
+        scope = ::Books::Book.where(Services::Books::Covers::Rules.needs_cover_sql)
+          .where(id: ::Books::Edition.joins(:images).select(:book_id))
+        puts "dry run (nothing changed): #{scope.count} books have no usable cover and an edition image."
+      when "apply"
+        Books::Covers::PromoteEditionCoversJob.perform_async
+        puts "queued Books::Covers::PromoteEditionCoversJob on the low queue; it re-enqueues itself 500 books at a time."
+      else
+        abort "usage: books:covers:promote_edition_covers[dry_run|apply]"
+      end
+    end
+  end
+end
