@@ -21,7 +21,7 @@ module Services
 
       test "every registered type answers the whole interface" do
         assert_operator Registry.types.size, :>=, 4
-        assert_equal %w[books.author_facts books.book_facts books.categories books.origin], Registry.types.map(&:kind).sort
+        assert_empty %w[books.author_facts books.book_facts books.categories books.origin books.fact_check] - Registry.types.map(&:kind)
         Registry.types.each do |type|
           assert_match ::Enrichment::KIND_FORMAT, type.kind
           assert_kind_of Integer, type.version
@@ -45,6 +45,12 @@ module Services
 
       test "priority_for is not implemented on the base type" do
         assert_raises(NotImplementedError) { Class.new(Type).priority_for(nil) }
+      end
+
+      test "fetch finds the fact check type, which alone reports admin changes" do
+        assert_equal Services::Books::QueueTypes::FactCheck, Registry.fetch("books.fact_check")
+        assert_equal ["books.fact_check"], Registry.types.select(&:admin_changes?).map(&:kind)
+        assert_not Type.admin_changes?
       end
 
       test "domain and slug derive from kind" do

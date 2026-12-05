@@ -44,7 +44,7 @@ A real `merge_categories` can fail part way and answer with `merged`, `failed` a
 
 ## The enrichment queues
 
-`list_enrichment_queues`, `get_enrichment_queue`, `claim_enrichment_items`, `submit_enrichment_item` and `skip_enrichment_item` work a queue of records that need research. You decide each item yourself; do not ask before submitting or skipping. Submitting never overwrites a value the catalogue holds. Work only the items you claimed, and send their `lease_token` back.
+`list_enrichment_queues`, `get_enrichment_queue`, `claim_enrichment_items`, `submit_enrichment_item` and `skip_enrichment_item` work a queue of records that need research. You decide each item yourself; do not ask before submitting or skipping. Most queues only fill blanks and never overwrite a value the catalogue holds; the fact_check queue may replace a stored value, as its Copy prompt explains. Work only the items you claimed, and send their `lease_token` back.
 
 ## News posts
 
