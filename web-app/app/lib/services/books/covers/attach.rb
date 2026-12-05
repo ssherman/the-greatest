@@ -33,7 +33,7 @@ module Services
 
         def call
           existing = primary_image
-          return finish(:nothing_to_apply, "same_url") if @url && existing&.metadata&.dig("source_url") == @url
+          return same_url(existing) if @url && existing&.metadata&.dig("source_url") == @url
           # Decided before any download or upload: a cover that cannot be
           # replaced makes the bytes worthless, and the sweep and every edition
           # match would otherwise pay a download and a storage round trip for it.
@@ -62,6 +62,21 @@ module Services
         end
 
         private
+
+        def same_url(existing)
+          protect(existing)
+          finish(:nothing_to_apply, "same_url")
+        end
+
+        # An override naming the cover already in place makes that cover the
+        # caller's choice: it takes the caller's source, so an automatic source
+        # cannot replace it later.
+        def protect(existing)
+          return unless @override
+          return if Rules::PROTECTED_SOURCES.include?(existing.metadata&.dig("source"))
+
+          existing.update!(metadata: (existing.metadata || {}).merge("source" => @source.to_s))
+        end
 
         def obtain
           if @url
@@ -116,6 +131,7 @@ module Services
             if existing.nil?
               outcome = :applied
             elsif @url && existing.metadata&.dig("source_url") == @url
+              protect(existing)
               outcome = :nothing_to_apply
               reason = "same_url"
             elsif @override

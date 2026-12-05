@@ -68,6 +68,18 @@ module Api
             assert_equal old.id, row.facts["replaced_image_id"]
           end
 
+          test "the url already in use as a small automatic cover is 200 and the cover becomes protected" do
+            image = existing_cover(width: 120, source: "goodreads", url: URL)
+            ::Services::Books::Covers::SafeDownload.expects(:call).never
+
+            post_cover({image_url: URL})
+
+            assert_api_response_conform(status: 200, api: :admin)
+            assert_equal "admin_mcp", json[:data][:source]
+            assert_equal "admin_mcp", image.reload.metadata["source"]
+            assert_not ::Services::Books::Covers::Rules.upgradeable?(image)
+          end
+
           test "the same image URL again is 200 with the existing image and no new image" do
             stub_download(bytes(400, 600))
             post_cover({image_url: URL})

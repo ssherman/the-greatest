@@ -154,7 +154,7 @@ machinery is in `docs/features/enrichment-queue.md`).
 (`Api::V1::Admin::Books::BookCoversController`). It calls `Attach` with `override: true`, so it replaces
 any cover and keeps the old image non-primary. The result is stored with source `admin_mcp` and is
 never replaced automatically. 201 when applied (with `replaced_image_id`); 200 with the existing image
-when the same URL is already the cover (no ledger row); 422 with the reason when refused or failed; 400
+when the same URL is already the cover (no ledger row; if that cover came from an automatic source its source is changed to `admin_mcp`, so it is protected too); 422 with the reason when refused or failed; 400
 for unknown fields or non-http(s) URLs. Every attempt that reaches the download writes a `books.cover`
 ledger row with provider `admin_mcp`. For bulk work use the queue.
 

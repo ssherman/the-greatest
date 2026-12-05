@@ -220,6 +220,26 @@ module Services
           assert_equal 1, @book.images.count
         end
 
+        test "an override with the url already in use takes the cover over, so a later automatic source cannot replace it" do
+          existing_cover(@book, width: 120, source: "goodreads", url: URL)
+
+          result = Attach.call(target: @book, source: "admin_mcp", url: URL, override: true)
+
+          assert_equal [:nothing_to_apply, "same_url"], [result.data[:outcome], result.data[:reason]]
+          assert_equal "admin_mcp", @book.images.primary.sole.metadata["source"]
+          stub_download(bytes(400, 600), url: "https://example.com/other.jpg")
+          later = attach(url: "https://example.com/other.jpg")
+          assert_equal [:nothing_to_apply, "existing_cover_kept"], [later.data[:outcome], later.data[:reason]]
+        end
+
+        test "without an override the same url leaves the source alone" do
+          existing_cover(@book, width: 120, source: "goodreads", url: URL)
+
+          attach(url: URL)
+
+          assert_equal "goodreads", @book.images.primary.sole.metadata["source"]
+        end
+
         test "a download error is failed, not raised" do
           %w[too_large download_failed].each do |reason|
             SafeDownload.stubs(:call).raises(SafeDownload::Error.new(reason))
