@@ -1,0 +1,182 @@
+require "test_helper"
+
+module Services
+  module Books
+    module Covers
+      class AttachTest < ActiveSupport::TestCase
+        URL = "https://example.com/cover.jpg"
+
+        setup do
+          @book = books_books(:war_and_peace)
+        end
+
+        def bytes(width, height, ext = ".jpg")
+          Vips::Image.black(width, height).write_to_buffer(ext)
+        end
+
+        def stub_download(data, content_type: "image/jpeg", url: URL)
+          file = Tempfile.new("cover")
+          file.binmode
+          file.write(data)
+          file.rewind
+          file.define_singleton_method(:content_type) { content_type }
+          file.define_singleton_method(:original_filename) { "cover.jpg" }
+          Down.stubs(:download).with(url, max_size: Rules::MAX_BYTES).returns(file)
+        end
+
+        def existing_cover(target, width:, source: "amazon", url: nil)
+          image = target.images.build(primary: true, metadata: {"source" => source, "source_url" => url}.compact)
+          image.file.attach(io: StringIO.new(bytes(width, width * 3 / 2)), filename: "old.jpg", content_type: "image/jpeg",
+            metadata: {"width" => width, "height" => width * 3 / 2, "identified" => true, "analyzed" => true})
+          image.save!
+          image
+        end
+
+        def attach(**args)
+          Attach.call(target: @book, source: "goodreads", **args)
+        end
+
+        test "applies a 300x450 jpeg to a book with no cover" do
+          stub_download(bytes(300, 450))
+
+          result = attach(url: URL)
+
+          assert result.success?
+          assert_equal :applied, result.data[:outcome]
+          assert_equal 1, @book.images.primary.count
+          image = @book.images.primary.first
+          assert_equal({"width" => 300, "height" => 450}, image.file.blob.metadata.slice("width", "height"))
+          assert_equal "goodreads", image.metadata["source"]
+          assert_equal URL, image.metadata["source_url"]
+        end
+
+        test "refuses the 60x40 gif" do
+          stub_download(bytes(60, 40, ".gif"), content_type: "image/gif")
+
+          result = attach(url: URL)
+
+          assert_equal [:refused, "too_small"], [result.data[:outcome], result.data[:reason]]
+          assert_equal 0, @book.images.count
+        end
+
+        test "refuses an html response without handing it to Vips" do
+          stub_download("<html>login</html>", content_type: "text/html")
+          Dimensions.expects(:call).never
+
+          result = attach(url: URL)
+
+          assert_equal [:refused, "bad_type"], [result.data[:outcome], result.data[:reason]]
+          assert_equal 0, @book.images.count
+        end
+
+        test "refuses html that claims to be a jpeg" do
+          stub_download("<html>login</html>", content_type: "image/jpeg")
+          Dimensions.expects(:call).never
+
+          assert_equal "bad_type", attach(url: URL).data[:reason]
+        end
+
+        test "keeps a big cover" do
+          original = existing_cover(@book, width: 300)
+          stub_download(bytes(600, 900))
+
+          result = attach(url: URL)
+
+          assert_equal :nothing_to_apply, result.data[:outcome]
+          assert_equal [original.id], @book.images.pluck(:id)
+        end
+
+        test "upgrades a small cover and destroys the old one" do
+          old = existing_cover(@book, width: 120)
+          stub_download(bytes(300, 450))
+
+          result = attach(url: URL)
+
+          assert_equal :applied, result.data[:outcome]
+          assert_equal old.id, result.data[:replaced_image_id]
+          assert_not Image.exists?(old.id)
+          assert_equal 1, @book.images.primary.count
+        end
+
+        test "does not upgrade with a narrower image" do
+          existing_cover(@book, width: 120)
+          stub_download(bytes(100, 150))
+
+          assert_equal :nothing_to_apply, attach(url: URL).data[:outcome]
+        end
+
+        test "never replaces a protected small cover" do
+          existing_cover(@book, width: 120, source: "admin")
+          stub_download(bytes(300, 450))
+
+          assert_equal :nothing_to_apply, attach(url: URL).data[:outcome]
+        end
+
+        test "override replaces a big cover and keeps the old one as non-primary" do
+          old = existing_cover(@book, width: 300)
+          stub_download(bytes(400, 600))
+
+          result = Attach.call(target: @book, source: "admin_mcp", url: URL, override: true)
+
+          assert_equal :applied, result.data[:outcome]
+          assert Image.exists?(old.id)
+          assert_not old.reload.primary
+          assert_equal 1, @book.images.primary.count
+        end
+
+        test "the same url twice is nothing_to_apply" do
+          stub_download(bytes(300, 450))
+          attach(url: URL)
+
+          result = attach(url: URL)
+
+          assert_equal :nothing_to_apply, result.data[:outcome]
+          assert_equal 1, @book.images.count
+        end
+
+        test "a download error is failed, not raised" do
+          [Down::TooLarge.new("file is too large"), Down::TimeoutError.new("timed out")].each do |error|
+            Down.stubs(:download).raises(error)
+
+            result = attach(url: URL)
+
+            assert_not result.success?
+            assert_equal :failed, result.data[:outcome]
+            assert_includes result.data[:reason], error.message
+          end
+          assert_equal 0, @book.images.count
+        end
+
+        test "io bytes are attached with extra metadata" do
+          result = Attach.call(target: @book, source: "legacy_migration", io: StringIO.new(bytes(300, 450)),
+            content_type: "image/jpeg", filename: "legacy.jpg", metadata: {"legacy_blob_key" => "k"})
+
+          assert_equal :applied, result.data[:outcome]
+          assert_equal ["legacy_migration", "k"], @book.images.primary.first.metadata.values_at("source", "legacy_blob_key")
+        end
+
+        test "from_image copies an edition cover onto the book" do
+          edition = books_editions(:wp_maude)
+          source_image = existing_cover(edition, width: 300)
+
+          result = Attach.call(target: @book, source: "edition", from_image: source_image)
+
+          assert_equal :applied, result.data[:outcome]
+          copy = @book.images.primary.first
+          assert_equal source_image.file.blob.checksum, copy.file.blob.checksum
+          assert_equal "edition", copy.metadata["source"]
+        end
+
+        test "an edition target works" do
+          edition = books_editions(:wp_maude)
+          stub_download(bytes(300, 450))
+
+          result = Attach.call(target: edition, source: "amazon_edition", url: URL)
+
+          assert_equal :applied, result.data[:outcome]
+          assert_equal 1, edition.images.primary.count
+        end
+      end
+    end
+  end
+end
