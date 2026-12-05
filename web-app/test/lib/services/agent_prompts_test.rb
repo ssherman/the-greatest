@@ -66,6 +66,13 @@ module Services
       assert_includes prompt, "review_match_decision"
     end
 
+    test "match decisions tells the agent to skip unmatched link decisions, which only fallbacks reach" do
+      prompt = AgentPrompts.call(domain: :books, queue: :match_decisions)
+
+      assert_includes prompt, "Skip them"
+      refute_includes prompt, "look for the right entity"
+    end
+
     test "match decisions counts only decisions needing review with verify hidden" do
       finder = "DataImporters::Books::Author::Finder"
       count = -> { AgentPrompts.call(domain: :books, queue: :match_decisions)[/(\d+) pending author match decisions/, 1].to_i }

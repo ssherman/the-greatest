@@ -47,7 +47,7 @@ module Services
           when :unmatched then unmatched
           else finish(:failed, write(outcome: :failed, reason: "resolve_failed", error: resolved[:reason]))
           end
-        rescue ::Wikimedia::Exceptions::RateLimited => e
+        rescue ::Wikimedia::Exceptions::RateLimited, ::Services::Ai::RateLimited => e
           # A decision was already recorded (a match or non-match this run
           # chose): leave a failed row carrying whatever facts were applied
           # before the wait, so the run isn't invisible to the audit pages.
@@ -55,7 +55,8 @@ module Services
           # was decided or applied, so nothing is written, and an id put back
           # this run is taken back off for the rescheduled run to restore and
           # record. Either way the exception still propagates so the job
-          # reschedules.
+          # reschedules. An OpenAI rate limit (Services::Ai::RateLimited) takes
+          # the same path.
           if @decision
             write(outcome: :failed, reason: "rate_limited", error: "#{e.class.name.demodulize}: #{e.message}", facts: @facts || {})
           else

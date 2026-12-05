@@ -52,6 +52,16 @@ module Workflows
           call(Wikidata.new(refresh: true), author_run)
         end
 
+        test "an AI rate limit waits a minute plus jitter without releasing" do
+          ::Services::Books::Authors::EnrichFromWikidata.stubs(:call).raises(::Services::Ai::RateLimited, "status=429")
+          adapter = Wikidata.new(refresh_from: :options)
+          adapter.stubs(:rand).returns(7)
+
+          result = call(adapter, author_run)
+
+          assert_equal [:wait, 67.seconds.from_now, false], [result.kind, result.run_after, result.release]
+        end
+
         test "a rate limit waits past retry_after plus jitter" do
           ::Services::Books::Authors::EnrichFromWikidata.stubs(:call).raises(::Wikimedia::Exceptions::RateLimited.new("busy", retry_after: 60))
           adapter = Wikidata.new(refresh_from: :options)

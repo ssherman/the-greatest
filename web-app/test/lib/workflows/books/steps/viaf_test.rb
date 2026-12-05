@@ -95,6 +95,24 @@ module Workflows
           assert_nil @schedule.horizon
         end
 
+        test "an AI rate limit waits a minute plus jitter and keeps the step's place in the line" do
+          ::Services::Books::Authors::EnrichFromViaf.stubs(:call).raises(::Services::Ai::RateLimited, "status=429")
+
+          result = call(in_line: true)
+
+          assert_equal [:wait, 67.seconds.from_now, false, {"in_line" => true}],
+            [result.kind, result.run_after, result.release, result.result]
+        end
+
+        test "an AI rate limit on a step not yet in line does not join the line" do
+          ::Services::Books::Authors::EnrichFromViaf.stubs(:call).raises(::Services::Ai::RateLimited, "status=429")
+
+          result = call
+
+          assert_equal [67.seconds.from_now, false, {"in_line" => false}], [result.run_after, result.release, result.result]
+          assert_nil @schedule.horizon
+        end
+
         test "a pause on the step's own turn goes to the back of the line and releases" do
           2.times { @schedule.reserve(not_before: 30) }
           ::Services::Books::Authors::EnrichFromViaf.stubs(:call).raises(::Viaf::Exceptions::Paused.new("paused", retry_after: 3600))

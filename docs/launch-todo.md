@@ -204,8 +204,8 @@ In order. Each step says whether it is safe now or what it waits for.
 - **Open Library's one `/resolve` slot**: `books:verify`, a re-import pass's `match`, member Goodreads
   imports and `goodreads_replay:finish_legacy`, and the list wizard. A caller that cannot get the slot
   within its budget decides without Open Library, so its results get worse, not just slower.
-- **The Wikimedia pace** (one request a second): `books:authors:enrich` and
-  `books:categorize:backfill`. Two at once halves each.
+- **The Wikimedia pace** (one request a second): `books:authors:enrich`,
+  `books:authors:clear_decision_queue` and `books:categorize:backfill`. Two at once halves each.
 - **Goodreads fetches** (`GOODREADS_DAILY_FETCH_CAP`, default 1,500 a day): the enrichment of the
   rebuild's fixed books (300 in flight on 2026-11-26), the re-import's new books once their enrichment is
   on, and readers' Goodreads links (100 a day reserved).
@@ -478,6 +478,14 @@ In order. Each step says whether it is safe now or what it waits for.
     page and confirm the box shows both the Bookshop.org and Amazon buttons, that the Amazon href carries
     the partner tag (a non-empty `tag=` value: `https://www.amazon.com/dp/<ASIN>?tag=<tag>`; an empty or
     missing tag earns nothing), and that a book card shows the "Buy:" line.
+29. **Clear the match decision queue (once, after the queue-cleanup PR deploys).** Shane runs with `!`.
+    `bin/rails books:authors:clear_decision_queue` is a dry run: check the counts, then run it with
+    `APPLY=1`. It unflags old no-match and superseded Wikidata/VIAF decisions and re-runs the authors whose
+    latest decision is a still-pending AI fallback. Wikidata re-runs start one every 2 s, sharing the
+    Wikimedia pace with `books:authors:enrich` and `books:categorize:backfill`; VIAF re-runs start at once
+    and wait their turn on the VIAF line. Safe to repeat. `bin/rails workflows:stuck` will not list author
+    runs waiting on an OpenAI rate limit (their wake time keeps moving forward), so watch the count of
+    waiting author steps instead.
 
 ## 5. Cutover, hostname switch, after launch
 

@@ -13,6 +13,9 @@ module Workflows
       class Wikidata
         RESCHEDULE_JITTER = 0..30
 
+        # Seconds to wait when the OpenAI call was rate limited (no retry_after).
+        AI_RATE_LIMIT_WAIT = 60
+
         def initialize(refresh: false, refresh_from: nil)
           @refresh = refresh
           @refresh_from = refresh_from
@@ -23,6 +26,8 @@ module Workflows
           Workflows::Outcome.succeeded(result.data[:outcome].to_s)
         rescue ::Wikimedia::Exceptions::RateLimited => e
           Workflows::Outcome.wait(Time.current + e.retry_after.to_i + rand(RESCHEDULE_JITTER))
+        rescue ::Services::Ai::RateLimited
+          Workflows::Outcome.wait(Time.current + AI_RATE_LIMIT_WAIT + rand(RESCHEDULE_JITTER))
         end
 
         private
