@@ -186,7 +186,7 @@ E2E: `web-app/e2e/tests/books/admin/enrichment-queues.spec.ts` (page loads, Copy
 
 ## Rake task
 
-`bin/rails "enrichment_queue:fill[kind,scope,limit]"` queues `FillJob` for a kind (`books.origin`, `books.categories`, `books.book_facts`, `books.author_facts`), scope `ranked` (default) or `all`, and an optional positive limit (the limit counts the highest-priority candidates whether or not they are already queued, so repeating a fill with the same limit adds nothing). It enqueues and returns; progress is in the worker log. Example: `bin/rails "enrichment_queue:fill[books.origin,ranked]"`. The admin page's Fill does the same.
+`bin/rails "enrichment_queue:fill[kind,scope,limit]"` queues `FillJob` for a kind (`books.origin`, `books.categories`, `books.book_facts`, `books.author_facts`, `books.cover`), scope `ranked` (default) or `all`, and an optional positive limit (the limit counts the highest-priority candidates whether or not they are already queued, so repeating a fill with the same limit adds nothing). It enqueues and returns; progress is in the worker log. Example: `bin/rails "enrichment_queue:fill[books.origin,ranked]"`. The admin page's Fill does the same.
 
 `bin/rails "enrichment_queue:work[kind,limit]"` queues the paid worker (see "The paid worker"). Both arguments are required: the kind (`books.origin`, as for `fill`; any of the four) and a positive whole number of rows. It aborts with usage text on a missing, unknown or non-paid kind or a bad limit. It spends money: each job makes at most one research call (see "The paid worker"). It enqueues `min(limit, claimable)` jobs and prints how many it queued. Example: `bin/rails "enrichment_queue:work[books.origin,100]"`.
 

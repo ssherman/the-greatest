@@ -6699,7 +6699,7 @@ components:
           enum: [book, author]
         raised_by:
           type: string
-          enum: [identifier_collision, external_key_collision, ai, human, bulk_verify, ol_backfill]
+          enum: [identifier_collision, external_key_collision, ai, human, bulk_verify, ol_backfill, agent]
         status:
           type: string
           enum: [pending, merged, not_duplicate]

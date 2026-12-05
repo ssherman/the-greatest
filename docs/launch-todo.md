@@ -478,6 +478,15 @@ In order. Each step says whether it is safe now or what it waits for.
     `applied` is a new cover, `nothing_to_apply` carries the reason. To try books again after a fix,
     `bin/rails "books:covers:resweep[1 2 3]"` (or `[all]`) deletes their sweep rows; nothing else changes.
     Turn it off by unsetting the variable and restarting: jobs already queued clear their marks and stop.
+33. **Covers: work the agent queue. Shane runs with `!`, then pastes the prompt into an agent.** Waits for
+    step 32 to finish the ranked tier (the sweep rows stop arriving). `bin/rails
+    "enrichment_queue:fill[books.cover,ranked]"` queues the ranked books the sweep tried and left with no
+    usable cover (or only a small one), no-cover books first, then by rank, with a Goodreads title-only lead
+    ahead of its rank. Open `/admin/enrichment_queues`, press Copy prompt on "Book cover" and paste it into an
+    agent. It answers with an image URL and the page it found it on, or names another catalogue book as the
+    duplicate (those land as pending pairs with source "Agent" on the duplicates page), or skips with what it
+    searched. Cover rows from the agent have `provider = 'agent'`. Safe to re-run the fill. Later, the same
+    command with `all` queues the unranked books.
 
 ## 5. Cutover, hostname switch, after launch
 
