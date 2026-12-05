@@ -76,6 +76,40 @@ module Services
           assert_equal "bad_type", attach(url: URL).data[:reason]
         end
 
+        test "refuses non-image bodies even when declared as a jpeg" do
+          ["\n\n  <!doctype html><title>Forbidden</title>", "", "Access Denied"].each do |body|
+            Dimensions.expects(:call).never
+            stub_download(body, content_type: "image/jpeg")
+
+            result = attach(url: URL)
+
+            assert_equal [:refused, "bad_type"], [result.data[:outcome], result.data[:reason]]
+          end
+          assert_equal 0, @book.images.count
+        end
+
+        test "an upload failure is failed and leaves the existing cover alone" do
+          old = existing_cover(@book, width: 120)
+          stub_download(bytes(300, 450))
+          ActiveStorage::Blob.stubs(:create_and_upload!).raises(StandardError, "S3 unavailable")
+
+          result = attach(url: URL)
+
+          assert_not result.success?
+          assert_equal :failed, result.data[:outcome]
+          assert_includes result.data[:reason], "S3 unavailable"
+          assert_equal [old.id], @book.images.primary.pluck(:id)
+        end
+
+        test "nothing_to_apply leaves no orphan blob" do
+          existing_cover(@book, width: 300)
+          stub_download(bytes(600, 900))
+
+          assert_no_difference -> { ActiveStorage::Blob.count } do
+            assert_equal :nothing_to_apply, attach(url: URL).data[:outcome]
+          end
+        end
+
         test "keeps a big cover" do
           original = existing_cover(@book, width: 300)
           stub_download(bytes(600, 900))

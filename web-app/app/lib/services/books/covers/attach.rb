@@ -34,8 +34,9 @@ module Services
         def call
           return finish(:nothing_to_apply, "same_url") if @url && primary_image&.metadata&.dig("source_url") == @url
 
-          bytes, declared_type = obtain
-          type = Marcel::MimeType.for(StringIO.new(bytes), declared_type: declared_type)
+          bytes = obtain
+          # Magic bytes only: a declared type would let an error page through.
+          type = Marcel::MimeType.for(StringIO.new(bytes))
           return finish(:refused, "bad_type") unless Image::ALLOWED_CONTENT_TYPES.include?(type)
 
           width, height = Dimensions.call(bytes)
@@ -49,6 +50,8 @@ module Services
           failed("download: #{e.message}")
         rescue ActiveRecord::ActiveRecordError, ActiveStorage::Error => e
           failed("#{e.class}: #{e.message}")
+        rescue UploadError => e
+          failed(e.message)
         ensure
           cleanup
         end
@@ -58,15 +61,32 @@ module Services
         def obtain
           if @url
             @tempfile = Down.download(@url, max_size: Rules::MAX_BYTES)
-            [@tempfile.read, @tempfile.content_type]
+            @tempfile.read
           elsif @io
-            [@io.read, @content_type]
+            @io.read
           else
-            [@from_image.file.download, @from_image.file.blob.content_type]
+            @from_image.file.download
           end
         end
 
+        UploadError = Class.new(StandardError)
+
+        # The file goes to storage before the lock and the transaction: Active
+        # Storage uploads in after_commit, so an upload failure there would
+        # leave a committed primary Image pointing at nothing.
+        def upload_blob(bytes, type, width, height)
+          ActiveStorage::Blob.create_and_upload!(
+            io: StringIO.new(bytes),
+            filename: filename_for(type),
+            content_type: type,
+            metadata: {"width" => width, "height" => height, "identified" => true, "analyzed" => true}
+          )
+        rescue => e
+          raise UploadError, "upload: #{e.class}: #{e.message}"
+        end
+
         def decide_and_attach(bytes, type, width, height)
+          blob = upload_blob(bytes, type, width, height)
           replaced = nil
           outcome = nil
           reason = nil
@@ -89,21 +109,20 @@ module Services
             end
 
             if outcome == :applied
-              @image = create_image(bytes, type, width, height)
+              @image = create_image(blob)
               replaced&.destroy!
             end
           end
+          blob.purge unless outcome == :applied
           finish(outcome, reason, width: width, height: height, replaced_image_id: replaced&.id)
+        rescue
+          blob&.purge
+          raise
         end
 
-        def create_image(bytes, type, width, height)
+        def create_image(blob)
           image = @target.images.build(primary: true, metadata: image_metadata)
-          image.file.attach(
-            io: StringIO.new(bytes),
-            filename: filename_for(type),
-            content_type: type,
-            metadata: {"width" => width, "height" => height, "identified" => true, "analyzed" => true}
-          )
+          image.file.attach(blob)
           image.save!
           image
         end
