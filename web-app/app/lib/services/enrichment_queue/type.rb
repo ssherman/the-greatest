@@ -75,6 +75,10 @@ module Services
           Result.new(success?: true, data: {enrichment: row, outcome: row.outcome}, errors: [])
         end
 
+        # True for a type whose applier may overwrite a stored value; the admin
+        # Changes page and Revert exist for those types.
+        def admin_changes? = false
+
         # Extra ERB locals for the Copy prompt.
         def prompt_locals = {}
 

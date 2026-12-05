@@ -211,14 +211,25 @@ module Services
       assert_includes prompt, "claim_enrichment_items"
     end
 
+    test "the fact check prompt carries the queue, the fact rules and the title rule" do
+      prompt = AgentPrompts.for_enrichment(Services::Books::QueueTypes::FactCheck)
+
+      assert_includes prompt, "claim_enrichment_items"
+      assert_includes prompt, "fact_check"
+      assert_includes prompt, Services::Ai::Tasks::Books::BookFactsTask::FACT_RULES
+      assert_includes prompt, "Never cut a title at a colon"
+      assert_includes prompt, "http or https URLs"
+      assert_includes prompt, "Make every change through submit_enrichment_item"
+    end
+
     test "each enrichment prompt tells the agent when the queue is done and what a 409 means" do
-      [Services::Books::QueueTypes::Origin, Services::Books::QueueTypes::Categories].each do |type|
+      [Services::Books::QueueTypes::Origin, Services::Books::QueueTypes::Categories, Services::Books::QueueTypes::FactCheck].each do |type|
         prompt = AgentPrompts.for_enrichment(type)
 
         assert_includes prompt, "`meta.remaining` is 0", type.kind
         assert_includes prompt, "no longer yours", type.kind
         assert_includes prompt, "Set `recognized` to true only when you are sure which book the item is", type.kind
-        assert_includes prompt, "do not raise your confidence to get an answer through", type.kind
+        assert_includes prompt.downcase, "do not raise your confidence to get an answer through", type.kind
         assert_match(/medium/i, prompt, type.kind)
         refute_includes prompt, "anything lower is recorded and held", type.kind
         assert_includes prompt, "The lease lasts 30 minutes", type.kind
@@ -279,7 +290,7 @@ module Services
         assert_includes prompt, "fix the answer and submit again", type.kind
         assert_includes prompt, "If either call answers 404, the item is gone", type.kind
         assert_includes prompt, "give null rather than a guess", type.kind
-        assert_includes prompt, "do not raise your confidence to get an answer through", type.kind
+        assert_includes prompt.downcase, "do not raise your confidence to get an answer through", type.kind
       end
     end
 
@@ -331,6 +342,14 @@ module Services
       %w[start_list_audit finish_list_audit release_list_audit list_admin_penalties].each { |t| assert_includes prompt, t }
       assert_includes prompt, "There are #{::Services::Lists::Audits::Queue.remaining} lists waiting"
       assert_includes prompt, "authorised to act without asking"
+    end
+
+    test "list audit queue prompt tells the agent to fix credits after a request is added" do
+      prompt = AgentPrompts.for_list_audit
+
+      %w[get_admin_book search_admin_authors create_admin_author add_book_author update_book_author remove_book_author].each do |tool|
+        assert_includes prompt, tool
+      end
     end
 
     test "list audit single-list prompt embeds the list and its penalties" do

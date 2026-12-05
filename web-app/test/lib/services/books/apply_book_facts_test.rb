@@ -67,6 +67,14 @@ module Services
         end
       end
 
+      test "a subtitle the title already ends with is not filled" do
+        @book.update!(title: "Whatever It Takes: Geoffrey Canada's Quest to Change Harlem and America")
+        result = apply(subtitle: {value: "Geoffrey Canada's Quest to Change Harlem and America", confidence: "high"})
+
+        assert_nil @book.reload.subtitle
+        assert_equal "in_title", result.data[:facts]["subtitle"]["reason"]
+      end
+
       test "a human-cleared subtitle is never refilled" do
         human_clear!("subtitle", "")
 

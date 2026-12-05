@@ -95,6 +95,19 @@ module DataImporters
             assert_includes result.data_populated, "description"
           end
 
+          test "a subtitle fill the title already ends with is not written" do
+            book = ::Books::Book.new(title: "Whatever It Takes: Harlem and America")
+            stub_resolve(resolve_response(verdict: "accept", diff: [
+              diff_entry(field: "subtitle", ours: nil, theirs: "Harlem and America", kind: "fill")
+            ]))
+
+            result = @provider.populate(book, query: nil)
+
+            assert result.success?
+            assert_nil book.subtitle
+            refute_includes result.data_populated, "subtitle"
+          end
+
           # ------------------------------------------------------- conflict/enrichment
 
           test "a conflict on a populated field is left alone and reported as skipped" do

@@ -7,15 +7,7 @@
     <%= link_to "All queues", queues_path, class: "btn btn-sm btn-ghost" %>
   </div>
 
-  <div role="tablist" class="tabs tabs-border">
-    <% @statuses.each do |status| %>
-      <%= link_to queue_path(@type, status: status), role: "tab",
-            class: "tab #{"tab-active" if @status == status}", data: {testid: "status-tab-#{status}"} do %>
-        <%= status.humanize %>
-        <span class="badge badge-sm ml-2" data-testid="status-count-<%= status %>"><%= @counts[status] %></span>
-      <% end %>
-    <% end %>
-  </div>
+  <%= render "admin/enrichment_queues_base/status_tabs", type: @type, counts: @counts, active: @status %>
 
   <% if %w[done skipped failed].include?(@status) %>
     <div class="join" data-testid="via-filter">

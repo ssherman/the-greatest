@@ -1081,6 +1081,10 @@ Rails.application.routes.draw do
       resources :enrichment_queues, only: [:index, :show], param: :type do
         member { post :fill }
       end
+      # What the fact check agent wrote or held, and Revert for a written field.
+      resources :fact_check_changes, only: [:index] do
+        member { post :revert }
+      end
 
       # List audits: the queue page and the admin's escape hatch for a stuck lease.
       resources :list_audits, only: [:index] do

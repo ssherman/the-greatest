@@ -1,0 +1,13 @@
+<%# locals: type, counts, active (a status, or "changes") %>
+<div role="tablist" class="tabs tabs-border">
+  <% counts.each do |status, count| %>
+    <%= link_to queue_path(type, status: status), role: "tab",
+          class: "tab #{"tab-active" if active == status}", data: {testid: "status-tab-#{status}"} do %>
+      <%= status.humanize %>
+      <span class="badge badge-sm ml-2" data-testid="status-count-<%= status %>"><%= count %></span>
+    <% end %>
+  <% end %>
+  <% if (changes = changes_path(type)) %>
+    <%= link_to "Changes", changes, role: "tab", class: "tab #{"tab-active" if active == "changes"}", data: {testid: "changes-link"} %>
+  <% end %>
+</div>
