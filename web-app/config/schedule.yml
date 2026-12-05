@@ -9,6 +9,11 @@ books_author_rankings:
   cron: "0 4 * * *"
   description: "Recalculate The Greatest Authors from ranked books"
 
+books_user_list_counts:
+  class: Books::UserListCountsJob
+  cron: "45 3 * * *"
+  description: "Store how many distinct users have each book on a list, so the Amazon refresh takes the most-listed first"
+
 books_monthly_ranking_archive:
   class: Books::ArchiveMonthlyRankingJob
   cron: "15 5 * * *"
