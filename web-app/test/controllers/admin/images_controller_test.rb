@@ -426,10 +426,11 @@ class Admin::BooksImagesControllerTest < ActionDispatch::IntegrationTest
     assert_equal "admin", image.reload.metadata["source"]
   end
 
-  test "editing notes on a book image leaves its source alone" do
+  test "editing notes on a primary book image leaves its source alone" do
     image = book_image(primary: true)
 
-    patch admin_image_path(image), params: {image: {notes: "n"}}
+    # The edit form always sends primary for an image that is already primary.
+    patch admin_image_path(image), params: {image: {notes: "n", primary: "1"}}
 
     assert_equal "amazon", image.reload.metadata["source"]
   end

@@ -52,9 +52,10 @@ class Admin::ImagesController < Admin::BaseController
 
   def update
     if @image.update(image_params.except(:file))
-      # Only a request that asks for primary is a hand-picked cover; editing
-      # the notes of an automatic cover must not protect it.
-      stamp_admin_source(@image) if ActiveModel::Type::Boolean.new.cast(image_params[:primary])
+      # Only making an image primary is a hand-picked cover. The edit form
+      # resends primary for an already-primary image, so editing its notes must
+      # not protect an automatic cover.
+      stamp_admin_source(@image) if @image.saved_change_to_primary?
       respond_to do |format|
         format.turbo_stream do
           render turbo_stream: [
