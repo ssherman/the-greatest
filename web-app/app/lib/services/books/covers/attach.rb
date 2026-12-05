@@ -51,8 +51,8 @@ module Services
           return finish(:refused, reason, width: width, height: height) if reason
 
           decide_and_attach(bytes, type, width, height)
-        rescue Down::Error => e
-          failed("download: #{e.message}")
+        rescue SafeDownload::Error => e
+          failed(e.reason)
         rescue ActiveRecord::ActiveRecordError, ActiveStorage::Error => e
           failed("#{e.class}: #{e.message}")
         rescue UploadError => e
@@ -65,7 +65,7 @@ module Services
 
         def obtain
           if @url
-            @tempfile = Down.download(@url, max_size: Rules::MAX_BYTES)
+            @tempfile = SafeDownload.call(@url)
             @tempfile.read
           elsif @io
             @io.read

@@ -21,7 +21,7 @@ module Services
           file.rewind
           file.define_singleton_method(:content_type) { content_type }
           file.define_singleton_method(:original_filename) { "cover.jpg" }
-          Down.stubs(:download).with(url, max_size: Rules::MAX_BYTES).returns(file)
+          ::Services::Books::Covers::SafeDownload.stubs(:call).with(url).returns(file)
         end
 
         def existing_cover(target, width:, source: "amazon", url: nil)
@@ -112,7 +112,7 @@ module Services
 
         test "a big existing cover wins without a download or an upload" do
           existing_cover(@book, width: 300)
-          Down.expects(:download).never
+          ::Services::Books::Covers::SafeDownload.expects(:call).never
           ActiveStorage::Blob.expects(:create_and_upload!).never
 
           result = attach(url: URL)
@@ -122,7 +122,7 @@ module Services
 
         test "a protected small cover wins without a download or an upload" do
           existing_cover(@book, width: 120, source: "admin")
-          Down.expects(:download).never
+          ::Services::Books::Covers::SafeDownload.expects(:call).never
           ActiveStorage::Blob.expects(:create_and_upload!).never
 
           assert_equal :nothing_to_apply, attach(url: URL).data[:outcome]
@@ -130,7 +130,7 @@ module Services
 
         test "an upgradeable small cover still downloads" do
           existing_cover(@book, width: 120)
-          Down.expects(:download).once.with(URL, max_size: Rules::MAX_BYTES).returns(Tempfile.new("c").tap { |t|
+          ::Services::Books::Covers::SafeDownload.expects(:call).once.with(URL).returns(Tempfile.new("c").tap { |t|
             t.binmode
             t.write(bytes(300, 450))
             t.rewind
@@ -221,16 +221,24 @@ module Services
         end
 
         test "a download error is failed, not raised" do
-          [Down::TooLarge.new("file is too large"), Down::TimeoutError.new("timed out")].each do |error|
-            Down.stubs(:download).raises(error)
+          %w[too_large download_failed].each do |reason|
+            SafeDownload.stubs(:call).raises(SafeDownload::Error.new(reason))
 
             result = attach(url: URL)
 
             assert_not result.success?
             assert_equal :failed, result.data[:outcome]
-            assert_includes result.data[:reason], error.message
+            assert_equal reason, result.data[:reason]
           end
           assert_equal 0, @book.images.count
+        end
+
+        test "an address the downloader refuses is a fixed-reason failure" do
+          SafeDownload.stubs(:call).raises(SafeDownload::Error.new("blocked_address"))
+
+          result = attach(url: URL)
+
+          assert_equal [false, :failed, "blocked_address"], [result.success?, result.data[:outcome], result.data[:reason]]
         end
 
         test "io bytes are attached with extra metadata" do

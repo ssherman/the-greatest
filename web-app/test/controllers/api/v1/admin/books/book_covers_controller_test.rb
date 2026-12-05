@@ -24,7 +24,7 @@ module Api
             file.rewind
             file.define_singleton_method(:content_type) { content_type }
             file.define_singleton_method(:original_filename) { "cover.jpg" }
-            Down.stubs(:download).with(url, max_size: ::Services::Books::Covers::Rules::MAX_BYTES).returns(file)
+            ::Services::Books::Covers::SafeDownload.stubs(:call).with(url).returns(file)
           end
 
           def existing_cover(width:, source: "amazon", url: nil)
@@ -94,11 +94,12 @@ module Api
           end
 
           test "a failed download is a 422" do
-            Down.stubs(:download).raises(Down::TimeoutError, "timed out")
+            ::Services::Books::Covers::SafeDownload.stubs(:call).raises(::Services::Books::Covers::SafeDownload::Error.new("download_failed"))
 
             post_cover({image_url: URL})
 
             assert_api_response_conform(status: 422, api: :admin)
+            assert_match(/download_failed/, json[:detail])
           end
 
           test "an unknown book is 404" do
@@ -107,13 +108,13 @@ module Api
           end
 
           test "an unknown field is a 400" do
-            Down.expects(:download).never
+            ::Services::Books::Covers::SafeDownload.expects(:call).never
             post_cover({image_url: URL, primary: true})
             assert_api_response_conform(status: 400, api: :admin)
           end
 
           test "a non-http URL is a 400" do
-            Down.expects(:download).never
+            ::Services::Books::Covers::SafeDownload.expects(:call).never
             post_cover({image_url: "ftp://example.com/c.jpg"})
             assert_api_response_conform(status: 400, api: :admin)
           end
@@ -133,7 +134,7 @@ module Api
           test "an owner the policy may not let change the book is refused" do
             token = write_token
             ::Books::BookPolicy.any_instance.stubs(:update?).returns(false)
-            Down.expects(:download).never
+            ::Services::Books::Covers::SafeDownload.expects(:call).never
 
             post_cover({image_url: URL}, token: token)
 

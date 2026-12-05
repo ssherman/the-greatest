@@ -250,7 +250,7 @@ class Books::Covers::SweepFetchJobTest < ActiveSupport::TestCase
       metadata: {"width" => 120, "height" => 180, "identified" => true, "analyzed" => true})
     image.save!
     FETCH.stubs(:call).returns(fetched(:found))
-    Down.stubs(:download).raises(Down::TimeoutError.new("timed out"))
+    ::Services::Books::Covers::SafeDownload.stubs(:call).raises(::Services::Books::Covers::SafeDownload::Error.new("download_failed"))
 
     Sidekiq::Testing.fake! do
       Books::Covers::SweepBookJob.jobs.clear

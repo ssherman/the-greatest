@@ -106,7 +106,7 @@ module Books
       cover.rewind
       cover.define_singleton_method(:content_type) { "image/jpeg" }
       cover.define_singleton_method(:original_filename) { "cover.jpg" }
-      Down.stubs(:download).returns(cover)
+      ::Services::Books::Covers::SafeDownload.stubs(:call).returns(cover)
 
       book = DataImporters::Books::Book::Importer.call(title: "Catch-22", author_names: ["Joseph Heller"]).item.reload
 

@@ -26,7 +26,7 @@ module Services
           file.rewind
           file.define_singleton_method(:content_type) { "image/jpeg" }
           file.define_singleton_method(:original_filename) { "cover.jpg" }
-          Down.stubs(:download).with(url, max_size: Services::Books::Covers::Rules::MAX_BYTES).returns(file)
+          ::Services::Books::Covers::SafeDownload.stubs(:call).with(url).returns(file)
         end
 
         def cover(book, width:, source: "amazon")
@@ -229,7 +229,7 @@ module Services
 
         test "apply on a book that gained a good cover is nothing_to_apply" do
           cover(@book, width: 400)
-          Down.expects(:download).never
+          ::Services::Books::Covers::SafeDownload.expects(:call).never
           result = Type.apply(request_for(@book, {"image_url" => URL, "source_page_url" => "https://example.org/p"}))
           assert result.success?
           assert_equal "nothing_to_apply", result.data[:outcome]
@@ -245,10 +245,10 @@ module Services
         end
 
         test "apply fails when the download fails" do
-          Down.stubs(:download).raises(Down::ConnectionError, "boom")
+          ::Services::Books::Covers::SafeDownload.stubs(:call).raises(::Services::Books::Covers::SafeDownload::Error.new("download_failed"))
           result = Type.apply(request_for(@book, {"image_url" => URL, "source_page_url" => "https://example.org/p"}))
           assert_not result.success?
-          assert_match(/boom/, result.errors.first)
+          assert_equal ["download_failed"], result.errors
         end
 
         test "apply flags a duplicate and closes with nothing_to_apply" do

@@ -22,7 +22,7 @@ module Services
             file.rewind
             file.define_singleton_method(:content_type) { "image/jpeg" }
             file.define_singleton_method(:original_filename) { "cover.jpg" }
-            Down.stubs(:download).with(url, max_size: Rules::MAX_BYTES).returns(file)
+            ::Services::Books::Covers::SafeDownload.stubs(:call).with(url).returns(file)
           end
 
           def goodreads_id!(value = GR_ID.to_s)
@@ -82,7 +82,7 @@ module Services
           test "a title-only failure attaches nothing and keeps the page as a lead" do
             goodreads_id!
             page!(title: "A Totally Different Novel")
-            Down.expects(:download).never
+            ::Services::Books::Covers::SafeDownload.expects(:call).never
 
             result = run_book
 
@@ -96,7 +96,7 @@ module Services
           test "an author failure is a page_check_failed with no lead" do
             goodreads_id!
             page!(authors: [{"name" => "Somebody Unrelated", "role" => "Author", "primary" => true}])
-            Down.expects(:download).never
+            ::Services::Books::Covers::SafeDownload.expects(:call).never
 
             run_book
 
@@ -109,7 +109,7 @@ module Services
           test "a title mismatch on a page that is also an omnibus is not a lead" do
             goodreads_id!
             page!(title: "A Totally Different Novel", series: [{"name" => "S", "position" => "1-3"}])
-            Down.expects(:download).never
+            ::Services::Books::Covers::SafeDownload.expects(:call).never
 
             run_book
 
@@ -255,13 +255,13 @@ module Services
           test "a download failure is nothing_to_apply with reason download_failed, never a failed row" do
             goodreads_id!
             page!
-            Down.stubs(:download).raises(Down::TimeoutError.new("timed out"))
+            ::Services::Books::Covers::SafeDownload.stubs(:call).raises(::Services::Books::Covers::SafeDownload::Error.new("download_failed"))
 
             result = run_book
 
             row = sweep_rows.sole
             assert_equal ["nothing_to_apply", "download_failed"], [row.outcome, row.reason]
-            assert_includes row.error, "timed out"
+            assert_equal "download_failed", row.error
             assert_equal URL, row.facts["attempts"].last["url"]
             assert_equal "failed", row.facts["attempts"].last["outcome"]
             assert result.success?
@@ -307,7 +307,7 @@ module Services
             edition_image!(120)
             goodreads_id!
             page!
-            Down.stubs(:download).raises(Down::TimeoutError.new("timed out"))
+            ::Services::Books::Covers::SafeDownload.stubs(:call).raises(::Services::Books::Covers::SafeDownload::Error.new("download_failed"))
 
             run_book
 
@@ -347,7 +347,7 @@ module Services
             edition_image!(120)
             goodreads_id!
             page!
-            Down.stubs(:download).raises(Down::TimeoutError.new("timed out"))
+            ::Services::Books::Covers::SafeDownload.stubs(:call).raises(::Services::Books::Covers::SafeDownload::Error.new("download_failed"))
             EditionCover.expects(:call).never
             prior = {"attempts" => [{"source" => "amazon_edition", "url" => "https://example.com/e.jpg", "outcome" => "applied", "reason" => nil}],
                      "applied" => true, "applied_reason" => "edition"}

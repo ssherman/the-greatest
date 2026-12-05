@@ -185,7 +185,7 @@ module Api
         ["POST", "/api/v1/admin/books/{id}/cover", "403"] => -> { post_cover(token: READ, stub: false) },
         ["POST", "/api/v1/admin/books/{id}/cover", "404"] => -> { post_cover(id: 999_999_999, stub: false) },
         ["POST", "/api/v1/admin/books/{id}/cover", "422"] => -> {
-          Down.stubs(:download).raises(Down::TimeoutError, "timed out")
+          ::Services::Books::Covers::SafeDownload.stubs(:call).raises(::Services::Books::Covers::SafeDownload::Error.new("download_failed"))
           post_cover(stub: false)
         },
         ["POST", "/api/v1/admin/books/{id}/cover", "429"] => -> { with_exhausted_limit { post_cover(stub: false) } },
@@ -837,7 +837,7 @@ module Api
           file.rewind
           file.define_singleton_method(:content_type) { "image/jpeg" }
           file.define_singleton_method(:original_filename) { "c.jpg" }
-          Down.stubs(:download).returns(file)
+          ::Services::Books::Covers::SafeDownload.stubs(:call).returns(file)
         end
         post "/api/v1/admin/books/#{id}/cover", params: {image_url: url}, as: :json, headers: token ? bearer(token) : {}
       end
