@@ -142,7 +142,7 @@ module Services
           ::Books::GoodreadsPage.create!(goodreads_book_id: 42, outcome: :found, fetched_at: Time.current, title: "Coverless (Other)",
             authors: [{"name" => "An Author", "role" => nil}], cover_url: URL, isbn13: "9781234567897")
           lead = {"goodreads_book_id" => 42, "page_title" => "Coverless (Other)", "cover_url" => URL}
-          sweep(@book, facts: {"attempts" => [{"source" => "edition", "outcome" => "refused"}], "lead" => lead, "page_check" => "x"}, reason: "title_lead")
+          sweep(@book, facts: {"attempts" => [{"source" => "edition", "outcome" => "refused"}], "lead" => lead}, reason: "title_lead")
           payload = Type.payload(@book)
           assert_equal @book.id, payload["book_id"]
           assert_equal "Coverless", payload["title"]
@@ -175,6 +175,16 @@ module Services
           page = Type.payload(@book)["goodreads_page"]
           assert_not page.key?("cover_url")
           assert_equal ["author_mismatch", "Other Book"], page.values_at("page_check", "title")
+        end
+
+        test "a rejected page offers no cover even when an edition cover was applied after it" do
+          @book.identifiers.create!(identifier_type: :books_work_goodreads_id, value: "42")
+          ::Books::GoodreadsPage.create!(goodreads_book_id: 42, outcome: :found, fetched_at: Time.current, title: "Other Book", cover_url: URL)
+          @book.enrichments.create!(kind: "books.cover", mode: :sourced, provider: "sweep", outcome: :applied, reason: "edition",
+            facts: {"attempts" => [], "page_check" => "author_mismatch"})
+          page = Type.payload(@book)["goodreads_page"]
+          assert_not page.key?("cover_url")
+          assert_equal "author_mismatch", page["page_check"]
         end
 
         test "the page described is the first numeric Goodreads id's" do

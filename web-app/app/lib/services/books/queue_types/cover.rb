@@ -64,7 +64,7 @@ module Services
              "identifiers" => book.identifiers.order(:id).map { |i| {"type" => i.identifier_type, "value" => i.value} },
              "edition_identifiers" => edition_identifiers(book),
              "url" => "#{::Api::Host.base_url(:books)}#{Rails.application.routes.url_helpers.book_path(book.slug)}",
-             "goodreads_page" => goodreads_page(book, withhold_cover: sweep&.reason == "page_check_failed", page_check: facts["page_check"]),
+             "goodreads_page" => goodreads_page(book, withhold_cover: facts["page_check"].present?, page_check: facts["page_check"]),
              "sweep_reason" => sweep&.reason, "attempts" => facts["attempts"] || [], "lead" => lead_with_page_url(facts["lead"])}
           end
 
