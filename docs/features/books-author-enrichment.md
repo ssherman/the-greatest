@@ -157,7 +157,8 @@ a run records, the author's older pending *unmatched* decisions of the same find
 (`Services::MatchDecisions::Supersede`); a matched decision is never superseded, only review takes
 one out. An OpenAI rate limit during the AI step raises `Services::Ai::RateLimited` and records
 nothing, instead of a fallback. A rule that would otherwise land at `high`
-confidence is downgraded to `medium` -- and so flagged for review -- when a source it depended on
+confidence is downgraded to `medium` -- and so, for a matched decision, flagged for review (a
+no-match decision downgraded this way stays out of the queue) -- when a source it depended on
 (for example the `works` SPARQL query) failed partway through the run. A labels failure is recorded
 in the decision's `sources_failed` too (`wikidata_labels`), but it only ever downgrades a
 confidence the AI itself saw: the labels a rule-decided run fetches are only for the audit-page
@@ -292,8 +293,9 @@ told to prefer the more-catalogued one rather than treat that as a tie.
 **A cluster VIAF no longer serves** (a 404, or a withdrawn/abandoned record) is dropped as a
 candidate rather than ending the run; it is recorded on the candidate and in `sources_failed`,
 which caps what would otherwise be a `high`-confidence verdict (matched or unmatched) at `medium`
--- and so flags the decision `needs_review` -- the same downgrade Wikidata applies when a source
-it depended on fails partway through a run.
+-- and so flags a matched decision `needs_review`; an unmatched decision capped at `medium` is not
+flagged and stays out of the queue -- the same downgrade Wikidata applies when a source it
+depended on fails partway through a run.
 
 Every run, whatever it decides, writes one `MatchDecision` (`finder` =
 `Services::Books::Authors::ResolveViaf`), visible on the audit pages as a **VIAF link** decision,
