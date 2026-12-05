@@ -64,4 +64,30 @@ class BooksCoversRakeTest < ActiveSupport::TestCase
     @junk_task.reenable
     assert_output(nil, /usage/) { assert_raises(SystemExit) { @junk_task.invoke("apply", "nope") } }
   end
+
+  test "sweep_status prints the pacing state and changes nothing" do
+    sweep = Services::Books::Covers::Sweep
+    parked = sweep::Parked.new(redis: Books::OpenLibrary::FakeRedis.new)
+    parked.add(7, [7, 70])
+    in_flight = sweep::InFlight.new(redis: Books::OpenLibrary::FakeRedis.new)
+    in_flight.add([7, 8])
+    budget = sweep::FetchBudget.new(redis: Books::OpenLibrary::FakeRedis.new)
+    budget.take!
+    sweep::Parked.stubs(:new).returns(parked)
+    sweep::InFlight.stubs(:new).returns(in_flight)
+    sweep::FetchBudget.stubs(:new).returns(budget)
+    fetching = sweep::Fetching.new(redis: Books::OpenLibrary::FakeRedis.new)
+    sweep::Fetching.stubs(:new).returns(fetching)
+    config = ActiveSupport::OrderedOptions.new.merge(fetch_interval: 15, daily_fetch_cap: 1_500, block_cooldown: 6.hours.to_i)
+    gate = Books::Goodreads::FetchGate.new(redis: Books::OpenLibrary::FakeRedis.new, config: config)
+    gate.block!
+    Books::Goodreads::FetchGate.stubs(:new).returns(gate)
+    Sidekiq::Queue.stubs(:new).with("book_covers").returns(stub(size: 12))
+    task = Rake::Task["books:covers:sweep_status"]
+    task.reenable
+
+    assert_output(/sweep enabled: (yes|no)\n.*budget today: 1 used.*refusing ordinary turns.*fetching slots: 0 of \d+\nparked: 1\n  book 7 parked at .*in flight: 2\nbook_covers queue: 12/m) { task.invoke }
+
+    assert_equal [7], parked.ids
+  end
 end

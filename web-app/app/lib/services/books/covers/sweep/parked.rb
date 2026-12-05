@@ -35,6 +35,11 @@ module Services
             won.map { |id, entry| [id.to_i, entry["args"]] }
           end
 
+          # The longest-parked books, read-only: [[book_id, parked_at (Time)], ...].
+          def oldest(count)
+            entries.sort_by { |id, entry| [entry["parked_at"], id.to_i] }.first(count).map { |id, entry| [id.to_i, Time.zone.at(entry["parked_at"])] }
+          end
+
           def ids = entries.keys.map(&:to_i)
 
           def size = entries.size

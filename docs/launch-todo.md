@@ -484,6 +484,10 @@ In order. Each step says whether it is safe now or what it waits for.
     polled, and no new books are handed out while 50 are parked. Watch the `books.cover` rows with `provider = 'sweep'` (Admin, the book's enrichments):
     `applied` is a new cover, `nothing_to_apply` carries the reason. To try books again after a fix,
     `bin/rails "books:covers:resweep[1 2 3]"` (or `[all]`) deletes their sweep rows; nothing else changes.
+    `bin/rails books:covers:sweep_status` (read-only) prints whether the sweep is on, today's Goodreads budget
+    used and remaining, fetching slots, the parked count and the 5 oldest, books in flight and the
+    `book_covers` queue size. A Goodreads block (or the day's cap) pauses the sweep by design: the scheduler
+    pops nothing until the gate reopens, so a stall that shows a block there is not a fault.
     Turn it off by unsetting the variable and restarting: jobs already queued clear their marks and stop.
 33. **Covers: work the agent queue. Shane runs with `!`, then pastes the prompt into an agent.** Waits for
     step 32 to finish the ranked tier (the sweep rows stop arriving). `bin/rails

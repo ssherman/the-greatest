@@ -192,6 +192,7 @@ All in `lib/tasks/books/covers.rake`. Where a task takes `dry_run` or `apply`, a
 
 | Task | Does |
 |---|---|
+| `books:covers:sweep_status` | Read-only: sweep on or off, today's Goodreads budget used and remaining, the gate state, fetching slots, the parked count and its 5 oldest, the in-flight count and the `book_covers` queue size. A Goodreads block pauses the sweep by design: the scheduler pops nothing until the gate reopens. |
 | `books:covers:remove_junk[dry_run\|apply,reason]` | Destroys book and edition images (never music or games) that fail the size rules. The dry run prints counts by parent type and by size per type. The optional `reason` is `too_small` (the placeholders) or `bad_shape` (wide or tall images, which may be real covers), so the two can be decided separately. Images with no recorded size are counted and left alone. The worker logs the counts. |
 | `books:covers:promote_edition_covers[dry_run\|apply]` | Copies the best edition image onto books with no usable cover; self-continuing, 500 books at a time. |
 | `books:covers:reparse_goodreads_pages` | Reads `cover_url` from stored found pages; fetches nothing. |

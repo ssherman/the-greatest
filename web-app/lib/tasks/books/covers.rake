@@ -45,6 +45,24 @@ namespace :books do
       puts "queued Books::Covers::ReparseGoodreadsPagesJob on the low queue; it re-enqueues itself 500 pages at a time."
     end
 
+    desc "Read-only: whether the cover sweep is on and where its pacing stands"
+    task sweep_status: :environment do
+      settings = Rails.application.config.x.book_covers
+      sweep = Services::Books::Covers::Sweep
+      budget = sweep::FetchBudget.new
+      parked = sweep::Parked.new
+      reopens_at = Books::Goodreads::FetchGate.new.reopens_at
+
+      puts "sweep enabled: #{settings.sweep_enabled ? "yes" : "no"}"
+      puts "goodreads budget today: #{settings.sweep_daily_goodreads_fetches.to_i - budget.remaining} used, #{budget.remaining} remaining"
+      puts "goodreads gate: #{reopens_at ? "refusing ordinary turns until #{reopens_at} (the sweep waits by design)" : "open"}"
+      puts "fetching slots: #{sweep::Fetching.new.ids.size} of #{settings.sweep_max_waiting_fetches}"
+      puts "parked: #{parked.size}"
+      parked.oldest(5).each { |id, parked_at| puts "  book #{id} parked at #{parked_at.utc.iso8601}" }
+      puts "in flight: #{sweep::InFlight.new.ids.size}"
+      puts "book_covers queue: #{Sidekiq::Queue.new("book_covers").size}"
+    end
+
     desc "Delete the sweep's ledger rows so the cover sweep tries books again: books:covers:resweep[ids|all] (ids space-separated)"
     task :resweep, [:ids] => :environment do |_task, args|
       spec = args[:ids].to_s.strip
