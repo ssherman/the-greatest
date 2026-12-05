@@ -666,6 +666,8 @@ module Services
       rc = ranking_configurations(:books_global)
       rc.stubs(:median_voter_count).returns(120)
       assert_includes AgentPrompts.voter_rule_sentence(rc, "this ranking"), "The median number of voters on this ranking is 120."
+      assert_equal "The median number of voters on this ranking is 120. A voter count above the median costs nothing. At or below it the voter penalty is its maximum times (1 - count / median) squared, and a count of 1 or fewer takes the full penalty.",
+        AgentPrompts.voter_rule_sentence(rc, "this ranking")
       rc.stubs(:median_voter_count).returns(nil)
       assert_includes AgentPrompts.voter_rule_sentence(rc, "this ranking"), "is 50."
       assert_includes AgentPrompts.voter_rule_sentence(nil, "the main ranking"), "The median number of voters on the main ranking is not available."

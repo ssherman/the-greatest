@@ -15,7 +15,9 @@ module Api
     PENALTY_KEYS = %w[enabled value].freeze
 
     # What each setting accepts. The boolean column is NOT NULL, so null is not
-    # a value for it; the two date-penalty limits are nullable integers.
+    # a value for it; the two date-penalty limits and voter_count_full_credit
+    # are nullable integers. voter_count_curve_exponent's column is NOT NULL, so
+    # null is not a value for it either.
     SETTING_TYPES = {
       "exponent" => ->(v) { v.is_a?(Numeric) },
       "bonus_pool_percentage" => ->(v) { v.is_a?(Numeric) },

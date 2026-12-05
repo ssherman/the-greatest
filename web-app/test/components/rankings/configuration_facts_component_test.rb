@@ -89,6 +89,13 @@ module Rankings
       assert_no_text "Typical voters per list"
     end
 
+    test "formats a large median with a delimiter" do
+      render_component(configurations: [@configuration], voter_count_rules: {
+        @configuration => RankingConfiguration::VoterCountRule.new(fixed: false, full_credit: 1500, exponent: nil)
+      })
+      assert_text(page.find("tr", text: "Voters needed for full credit"), "1,500 (median of its lists)")
+    end
+
     test "shows not recorded when a median ranking has no counted lists" do
       render_component(configurations: [@configuration], voter_count_rules: {
         @configuration => RankingConfiguration::VoterCountRule.new(fixed: false, full_credit: nil, exponent: nil)

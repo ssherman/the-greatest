@@ -256,6 +256,15 @@ class My::RankingConfigurationsControllerTest < ActionDispatch::IntegrationTest
     sign_in_as @owner, stub_auth: true
     patch my_ranking_configuration_path(@config), params: {ranking_configuration: valid_attributes(voter_count_full_credit: "1")}
     assert_response :unprocessable_entity
+    assert_nil @config.reload.voter_count_full_credit
+  end
+
+  test "show renders when the ranking has a full-credit number set" do
+    @config.update_columns(voter_count_full_credit: 100)
+    sign_in_as @owner, stub_auth: true
+
+    get my_ranking_configuration_path(@config)
+    assert_response :success
   end
 
   # --- new ---

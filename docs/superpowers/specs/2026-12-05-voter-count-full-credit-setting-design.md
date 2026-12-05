@@ -1,6 +1,6 @@
 # Voter-count full-credit setting on ranking configurations
 
-Date: 2026-12-05. Status: design, awaiting Shane's approval.
+Date: 2026-12-05. Status: approved 2026-12-05.
 
 ## Why
 

@@ -38,8 +38,8 @@ voters at which a list stops paying that penalty; smaller panels pay more the
 smaller they are. Blank means the ranking uses the median voter count of its
 own lists. `voter_count_curve_exponent` (above 0, up to 10, default 1.5) sets how
 quickly the penalty fades as panels grow, and only matters when a full-credit
-number is set. Both appear on the member form and the ranking's show page, and
-the new-ranking form copies them from the official ranking.
+number is set. Both appear on the member form; the show page lists the curve only when a number is set. They matter only while the voter-count penalty is switched on for the ranking. The
+new-ranking form copies them from the official ranking.
 
 A penalty is **on** when a `PenaltyApplication` row exists for it and **off**
 when none does — the weight calculator already skips penalties without a row.

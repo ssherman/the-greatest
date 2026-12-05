@@ -643,11 +643,11 @@ class RankingConfigurationTest < ActiveSupport::TestCase
     config = ranking_configurations(:books_global)
     [0.01, 1, 10].each { |v|
       config.voter_count_curve_exponent = v
-      assert config.valid?
+      assert config.valid?, "#{v.inspect} should be valid"
     }
     [nil, 0, -1, 10.01].each { |v|
       config.voter_count_curve_exponent = v
-      assert_not config.valid?
+      assert_not config.valid?, "#{v.inspect} should be invalid"
     }
   end
 

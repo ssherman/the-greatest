@@ -29,7 +29,8 @@ test.describe("Books admin — ranking configurations", () => {
     await page.getByRole("button", { name: "Update Configuration" }).click();
     await expect(page.getByRole("heading", { name: updated, level: 1 })).toBeVisible();
     await expect(page.getByText("Voters For Full Credit")).toBeVisible();
-    await expect(page.getByText("100", { exact: true })).toBeVisible();
+    const fullCredit = page.locator("div").filter({ has: page.getByText("Voters For Full Credit") }).last();
+    await expect(fullCredit.getByText("100", { exact: true })).toBeVisible();
   });
 
   test("show page displays the refresh/recalculate action buttons", async ({ page }) => {

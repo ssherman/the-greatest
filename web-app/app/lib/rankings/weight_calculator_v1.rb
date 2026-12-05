@@ -10,8 +10,11 @@ module Rankings
     # Books lists with more voters than this pay neither "Unknown Names" nor
     # "Estimated Count". The estimate penalty covers the chance that a count is
     # too high and the voter-count curve charges too little; no error in a
-    # count this large reaches the count where the voter penalty starts. Names matter for trusting a panel,
-    # and a roster of a crowd this size would not change how far we trust it.
+    # count this large reaches the count where the voter penalty starts (true
+    # while the ranking's full-credit number is 1,000 or less, or it uses the
+    # median; a ranking that sets a larger number still gets the waiver). Names
+    # matter for trusting a panel, and a roster of a crowd this size would not
+    # change how far we trust it.
     # Both are recorded under "waived_penalties" so the list page can say so.
     # Spec: docs/superpowers/specs/2026-12-01-crowd-voter-penalty-waiver-design.md
     BOOKS_CROWD_VOTER_THRESHOLD = 1_000

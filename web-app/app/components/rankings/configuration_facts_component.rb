@@ -34,7 +34,7 @@ class Rankings::ConfigurationFactsComponent < ViewComponent::Base
     if rule.fixed?
       number_with_delimiter(rule.full_credit)
     elsif rule.full_credit
-      "#{rule.full_credit} (median of its lists)"
+      "#{number_with_delimiter(rule.full_credit)} (median of its lists)"
     else
       "not recorded"
     end

@@ -1391,6 +1391,14 @@ module Rankings
       end
     end
 
+    test "a fixed full-credit number does not stop the crowd waiver" do
+      ranked = crowd_ranked_list(voters: 5_000)
+      ranked.ranking_configuration.update!(voter_count_full_credit: 100)
+
+      assert_equal 100, WeightCalculatorV1.new(ranked).call
+      assert_equal %w[voter_count_estimated voter_names_unknown], waived_types(ranked)
+    end
+
     test "records no waiver for a penalty that costs nothing on the configuration" do
       ranked = crowd_ranked_list(voters: 5_000, names_value: 0)
 
@@ -1547,6 +1555,13 @@ module Rankings
       [1, 0].each do |voters|
         assert_equal 15, WeightCalculatorV1.new(voter_curve_ranked_list(voters: voters, full_credit: 100)).call
       end
+
+      ranked = voter_curve_ranked_list(voters: 1, full_credit: 100)
+      WeightCalculatorV1.new(ranked).call
+      calculation = voter_calculation(ranked)
+      assert_equal 100, calculation["full_credit_voter_count"]
+      assert_equal "max_value (voter_count <= 1)", calculation["formula"]
+      assert_not calculation.key?("median_voter_count")
     end
 
     test "the exponent changes the fixed curve: higher is gentler" do

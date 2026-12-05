@@ -92,6 +92,13 @@ module Admin
         assert_nil @rc.reload.voter_count_full_credit
       end
 
+      test "update rejects a full-credit number below 2 and stores nothing" do
+        sign_in_as(@admin_user, stub_auth: true)
+        patch admin_books_ranking_configuration_path(@rc), params: {ranking_configuration: {voter_count_full_credit: "1"}}
+        assert_response :unprocessable_entity
+        assert_nil @rc.reload.voter_count_full_credit
+      end
+
       test "permits year and secondary cutoff on update" do
         config = ranking_configurations(:books_year_2025)
         sign_in_as(@admin_user, stub_auth: true)
