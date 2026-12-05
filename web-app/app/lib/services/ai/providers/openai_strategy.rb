@@ -20,6 +20,8 @@ class Services::Ai::Providers::OpenaiStrategy < Services::Ai::Providers::BaseStr
 
   def make_api_call(parameters)
     client.responses.create(parameters)
+  rescue ::OpenAI::Errors::RateLimitError => e
+    raise Services::Ai::RateLimited, e.message
   end
 
   def format_response(response, schema)
