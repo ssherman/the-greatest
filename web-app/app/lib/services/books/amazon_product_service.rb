@@ -166,10 +166,7 @@ module Services
         write_book_identifiers(product)
 
         link = upsert_external_link(parent: edition, product: product)
-        attach_primary_image(
-          parent: edition,
-          image_url: product.dig("images", "primary", "large", "url")
-        )
+        attach_cover(target: edition, source: "amazon_edition", url: product.dig("images", "primary", "large", "url"))
         link
       end
 
@@ -192,11 +189,33 @@ module Services
       # The cover comes from the best-selling physical edition THAT HAS ONE.
       # Ranking without that filter would let a coverless rank-winner leave the
       # book with no cover at all, when a lower-ranked physical edition has one.
+      # When no physical edition has a cover, the first edition with one in
+      # binding order (ebook, then audiobook...) is better than no cover.
       def attach_book_cover
-        entry = best_physical { |candidate| image_url_for(candidate[:product]).present? }
+        entry = best_physical { |candidate| image_url_for(candidate[:product]).present? } || fallback_cover_entry
         return if entry.nil?
 
-        attach_primary_image(parent: book, image_url: image_url_for(entry[:product]))
+        attach_cover(target: book, source: "amazon", url: image_url_for(entry[:product]))
+      end
+
+      def fallback_cover_entry
+        @persisted
+          .select { |entry| image_url_for(entry[:product]).present? }
+          .min_by do |entry|
+            [
+              ::Services::Books::Covers::Rules::BINDING_ORDER.index(entry[:edition].book_binding.to_s) || ::Services::Books::Covers::Rules::BINDING_ORDER.size,
+              entry[:edition].popularity || Float::INFINITY
+            ]
+          end
+      end
+
+      # Every cover goes through the shared rules: a size floor, and a small
+      # cover is upgraded by a bigger one. A refused or kept cover is not an error.
+      def attach_cover(target:, source:, url:)
+        return if url.blank?
+
+        result = ::Services::Books::Covers::Attach.call(target: target, source: source, url: url)
+        @errors << "Image download failed: #{result.data[:reason]}" unless result.success?
       end
 
       def best_physical

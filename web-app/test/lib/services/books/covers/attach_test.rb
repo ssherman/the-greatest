@@ -91,7 +91,7 @@ module Services
         test "an upload failure is failed and leaves the existing cover alone" do
           old = existing_cover(@book, width: 120)
           stub_download(bytes(300, 450))
-          ActiveStorage::Blob.stubs(:create_and_upload!).raises(StandardError, "S3 unavailable")
+          ActiveStorage::Blob.any_instance.stubs(:upload_without_unfurling).raises(StandardError, "S3 unavailable")
 
           result = attach(url: URL)
 
@@ -108,6 +108,57 @@ module Services
           assert_no_difference -> { ActiveStorage::Blob.count } do
             assert_equal :nothing_to_apply, attach(url: URL).data[:outcome]
           end
+        end
+
+        test "a big existing cover wins without a download or an upload" do
+          existing_cover(@book, width: 300)
+          Down.expects(:download).never
+          ActiveStorage::Blob.expects(:create_and_upload!).never
+
+          result = attach(url: URL)
+
+          assert_equal [:nothing_to_apply, "existing_cover_kept"], [result.data[:outcome], result.data[:reason]]
+        end
+
+        test "a protected small cover wins without a download or an upload" do
+          existing_cover(@book, width: 120, source: "admin")
+          Down.expects(:download).never
+          ActiveStorage::Blob.expects(:create_and_upload!).never
+
+          assert_equal :nothing_to_apply, attach(url: URL).data[:outcome]
+        end
+
+        test "an upgradeable small cover still downloads" do
+          existing_cover(@book, width: 120)
+          Down.expects(:download).once.with(URL, max_size: Rules::MAX_BYTES).returns(Tempfile.new("c").tap { |t|
+            t.binmode
+            t.write(bytes(300, 450))
+            t.rewind
+          })
+
+          assert_equal :applied, attach(url: URL).data[:outcome]
+        end
+
+        test "a failed upload leaves no new blob row" do
+          stub_download(bytes(300, 450))
+          ActiveStorage::Blob.any_instance.stubs(:upload_without_unfurling).raises(StandardError, "S3 unavailable")
+
+          result = nil
+          assert_no_difference -> { ActiveStorage::Blob.count } do
+            result = attach(url: URL)
+          end
+
+          assert_equal :failed, result.data[:outcome]
+          assert_includes result.data[:reason], "S3 unavailable"
+        end
+
+        test "an unused blob is purged later so a storage error cannot escape" do
+          existing_cover(@book, width: 120)
+          stub_download(bytes(100, 150))
+          ActiveStorage::Blob.any_instance.expects(:purge).never
+          ActiveStorage::Blob.any_instance.expects(:purge_later).once
+
+          assert_equal :nothing_to_apply, attach(url: URL).data[:outcome]
         end
 
         test "keeps a big cover" do

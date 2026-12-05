@@ -14,6 +14,7 @@ class Admin::ImagesController < Admin::BaseController
     @image = @parent.images.build(image_params)
 
     if @image.save
+      stamp_admin_source(@image)
       respond_to do |format|
         format.turbo_stream do
           render turbo_stream: [
@@ -51,6 +52,9 @@ class Admin::ImagesController < Admin::BaseController
 
   def update
     if @image.update(image_params.except(:file))
+      # Only a request that asks for primary is a hand-picked cover; editing
+      # the notes of an automatic cover must not protect it.
+      stamp_admin_source(@image) if ActiveModel::Type::Boolean.new.cast(image_params[:primary])
       respond_to do |format|
         format.turbo_stream do
           render turbo_stream: [
@@ -113,6 +117,7 @@ class Admin::ImagesController < Admin::BaseController
 
   def set_primary
     @image.update!(primary: true)
+    stamp_admin_source(@image)
 
     respond_to do |format|
       format.turbo_stream do
@@ -136,6 +141,16 @@ class Admin::ImagesController < Admin::BaseController
   end
 
   private
+
+  # A book or edition cover chosen by hand is never replaced by an automatic
+  # source (Services::Books::Covers::Rules::PROTECTED_SOURCES). Other domains
+  # carry no provenance.
+  def stamp_admin_source(image)
+    return unless image.primary?
+    return unless image.parent.is_a?(::Books::Book) || image.parent.is_a?(::Books::Edition)
+
+    image.update!(metadata: (image.metadata || {}).merge("source" => "admin"))
+  end
 
   def domain_auth_parent
     if action_name.in?(%w[update destroy set_primary])

@@ -367,3 +367,83 @@ class Admin::GamesImagesControllerTest < ActionDispatch::IntegrationTest
     end
   end
 end
+
+class Admin::BooksImagesControllerTest < ActionDispatch::IntegrationTest
+  setup do
+    @book = books_books(:war_and_peace)
+    @book.images.destroy_all
+    @edition = books_editions(:wp_maude)
+    @edition.images.destroy_all
+
+    host! Rails.application.config.domains[:books]
+    sign_in_as(users(:admin_user), stub_auth: true)
+  end
+
+  def upload(path)
+    post path, params: {image: {file: fixture_file_upload("test_image.png", "image/png"), primary: true}}
+  end
+
+  def book_image(primary: false)
+    image = @book.images.build(primary: primary, metadata: {"source" => "amazon"})
+    image.file.attach(io: File.open(Rails.root.join("test/fixtures/files/test_image.png")), filename: "t.png", content_type: "image/png")
+    image.save!
+    image
+  end
+
+  test "create on a book stamps source admin" do
+    upload(admin_books_book_images_path(@book))
+
+    assert_equal "admin", @book.images.primary.first.metadata["source"]
+  end
+
+  test "create on an edition stamps source admin" do
+    upload(admin_books_edition_images_path(@edition))
+
+    assert_equal "admin", @edition.images.primary.first.metadata["source"]
+  end
+
+  test "create on a book without primary does not stamp a source" do
+    post admin_books_book_images_path(@book), params: {image: {file: fixture_file_upload("test_image.png", "image/png"), primary: false}}
+
+    assert_response :redirect
+    assert_equal 1, @book.images.count
+    assert_nil Image.find_by(parent: @book).metadata&.dig("source")
+  end
+
+  test "set_primary on a book image stamps source admin" do
+    image = book_image
+
+    post set_primary_admin_image_path(image)
+
+    assert_equal "admin", image.reload.metadata["source"]
+  end
+
+  test "update with primary true on a book image stamps source admin" do
+    image = book_image
+
+    patch admin_image_path(image), params: {image: {primary: true}}
+
+    assert_equal "admin", image.reload.metadata["source"]
+  end
+
+  test "editing notes on a book image leaves its source alone" do
+    image = book_image(primary: true)
+
+    patch admin_image_path(image), params: {image: {notes: "n"}}
+
+    assert_equal "amazon", image.reload.metadata["source"]
+  end
+
+  test "create on a music album does not stamp a source" do
+    host! Rails.application.config.domains[:music]
+    sign_in_as(users(:admin_user), stub_auth: true)
+    album = music_albums(:dark_side_of_the_moon)
+    album.images.destroy_all
+
+    upload(admin_album_images_path(album))
+
+    assert_equal 1, album.images.count
+
+    assert_nil album.images.primary.first.metadata&.dig("source")
+  end
+end

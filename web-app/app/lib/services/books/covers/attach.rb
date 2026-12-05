@@ -32,7 +32,12 @@ module Services
         end
 
         def call
-          return finish(:nothing_to_apply, "same_url") if @url && primary_image&.metadata&.dig("source_url") == @url
+          existing = primary_image
+          return finish(:nothing_to_apply, "same_url") if @url && existing&.metadata&.dig("source_url") == @url
+          # Decided before any download or upload: a cover that cannot be
+          # replaced makes the bytes worthless, and the sweep and every edition
+          # match would otherwise pay a download and a storage round trip for it.
+          return finish(:nothing_to_apply, "existing_cover_kept") if existing && !@override && !Rules.upgradeable?(existing)
 
           bytes = obtain
           # Magic bytes only: a declared type would let an error page through.
@@ -75,12 +80,26 @@ module Services
         # Storage uploads in after_commit, so an upload failure there would
         # leave a committed primary Image pointing at nothing.
         def upload_blob(bytes, type, width, height)
-          ActiveStorage::Blob.create_and_upload!(
-            io: StringIO.new(bytes),
+          io = StringIO.new(bytes)
+          # Upload first, save the row after: a failed upload leaves no row.
+          blob = ActiveStorage::Blob.build_after_unfurling(
+            io: io,
             filename: filename_for(type),
             content_type: type,
             metadata: {"width" => width, "height" => height, "identified" => true, "analyzed" => true}
           )
+          blob.upload_without_unfurling(io)
+          begin
+            blob.save!
+          rescue
+            begin
+              blob.service.delete(blob.key)
+            rescue
+              nil
+            end
+            raise
+          end
+          blob
         rescue => e
           raise UploadError, "upload: #{e.class}: #{e.message}"
         end
@@ -113,10 +132,10 @@ module Services
               replaced&.destroy!
             end
           end
-          blob.purge unless outcome == :applied
+          blob.purge_later unless outcome == :applied
           finish(outcome, reason, width: width, height: height, replaced_image_id: replaced&.id)
         rescue
-          blob&.purge
+          blob&.purge_later
           raise
         end
 
