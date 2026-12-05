@@ -164,6 +164,14 @@ in the decision's `sources_failed` too (`wikidata_labels`), but it only ever dow
 confidence the AI itself saw: the labels a rule-decided run fetches are only for the audit-page
 snapshot, built after the rule has already decided, so they come too late to touch its confidence.
 
+The one-time command `bin/rails books:authors:clear_decision_queue` (dry run; `APPLY=1` applies)
+cleans up decisions recorded under the old rule (`Services::Books::Authors::ClearDecisionQueue`). It
+unflags pending Wikidata and VIAF unmatched decisions that were not a fallback, and fallbacks a
+newer decision of the same finder has superseded. It re-runs, paced at `Backfill::SPACING`, each author
+whose latest pending Wikidata or VIAF decision is a fallback, from the Wikidata step or the VIAF step,
+leaving out authors with a running enrichment. It never touches a matched or reviewed decision, and
+is safe to repeat.
+
 Every run, whatever it decides, writes one `MatchDecision` (`finder` =
 `Services::Books::Authors::ResolveWikidata`) and is visible on the books admin audit pages as a
 **Wikidata link** decision. It is registered as a `DataImporters::FinderRegistry` entry of kind

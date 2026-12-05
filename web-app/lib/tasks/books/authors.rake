@@ -55,5 +55,21 @@ namespace :books do
 
       puts ::Services::Books::Authors::BackfillReport.call(since: since).data[:lines]
     end
+
+    desc "Clear the Wikidata/VIAF review queue of no-match and superseded decisions and re-run failed authors. " \
+      "Dry run unless APPLY=1: bin/rails books:authors:clear_decision_queue APPLY=1"
+    task clear_decision_queue: :environment do
+      apply = ENV["APPLY"] == "1"
+      result = ::Services::Books::Authors::ClearDecisionQueue.call(apply: apply)
+      abort "books:authors:clear_decision_queue: #{result.errors.join("; ")}" unless result.success?
+
+      data = result.data
+      puts "No-match decisions to unflag: #{data[:no_match]}"
+      puts "Superseded fallback decisions to unflag: #{data[:superseded]}"
+      puts "Authors to re-run from the Wikidata step: #{data[:rerun_wikidata]}"
+      puts "Authors to re-run from the VIAF step: #{data[:rerun_viaf]}"
+      puts "Authors left out because a run is already going: #{data[:already_running]}"
+      puts(apply ? "Applied." : "Dry run. Re-run with APPLY=1 to apply.")
+    end
   end
 end
