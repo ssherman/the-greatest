@@ -18,7 +18,7 @@ module Api
         def search(params = {q: "war"}) = get("/api/v1/search/books", params: params, headers: bearer(ApiTokenSecrets::MEMBER))
 
         test "returns the matches in hit order, in the Book shape, with the primary rank" do
-          RankedItem.create!(item: @war, ranking_configuration: ranking_configurations(:books_global), rank: 7, score: 1)
+          RankedItem.create!(item: @war, ranking_configuration: ranking_configurations(:books_global), rank: 7, score: 12.5)
           # A rank on another configuration must not show: `rank` is the primary's.
           RankedItem.create!(item: @crime, ranking_configuration: ranking_configurations(:books_user), rank: 3, score: 1)
           ::Search::Books::Search::BookGeneral.stubs(:call).returns(hits(@mice, @war, @crime))
@@ -28,6 +28,8 @@ module Api
 
           assert_equal [@mice.id, @war.id, @crime.id], json[:data].map { |b| b[:id] }
           assert_equal [nil, 7, nil], json[:data].map { |b| b[:rank] }
+          assert_equal [nil, 12.5, nil], json[:data].map { |b| b[:score] }
+          assert json[:data].all? { |b| b.key?(:score) }
           assert_equal "leo-tolstoy", json[:data][1][:authors].first[:slug]
           assert_equal({page: 1, per_page: 50, total_count: 3, total_pages: 1}, json[:meta])
         end

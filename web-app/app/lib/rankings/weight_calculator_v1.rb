@@ -7,6 +7,22 @@ module Rankings
     # the log curve below lands within a few points of the legacy static ladder
     # (50/40/30/20/10/7/5 at 1/5/10/25/50/75/100 years) when the application is 50.
     BOOKS_FULL_COVERAGE_YEARS = 200
+    # Books lists with more voters than this pay neither "Unknown Names" nor
+    # "Estimated Count". The estimate penalty covers the chance that a count is
+    # too high and the voter-count curve charges too little; no error in a
+    # count this large reaches the median. Names matter for trusting a panel,
+    # and a roster of a crowd this size would not change how far we trust it.
+    # Both are recorded under "waived_penalties" so the list page can say so.
+    # Spec: docs/superpowers/specs/2026-12-01-crowd-voter-penalty-waiver-design.md
+    BOOKS_CROWD_VOTER_THRESHOLD = 1_000
+    # "Voters: are mostly from a single country/location". A books list chosen
+    # by one person pays nothing for it: one person always comes from one
+    # country, and the voter-count curve already charges its maximum at one
+    # voter. Recorded under "waived_penalties" like the crowd waiver. A static
+    # penalty has no stable key but its id; penalties:load_guidance reports
+    # any id whose name stops matching.
+    # Spec: docs/superpowers/specs/2026-12-03-single-voter-location-penalty-waiver-design.md
+    BOOKS_SINGLE_VOTER_LOCATION_PENALTY_ID = 8
 
     private
 
@@ -16,6 +32,7 @@ module Rankings
         "timestamp" => Time.current.iso8601,
         "base_values" => build_base_values,
         "penalties" => [],
+        "waived_penalties" => [],
         "penalty_summary" => {}
       }
 
@@ -63,6 +80,12 @@ module Rankings
         next unless penalty_application
 
         penalty_value = penalty_application.value || 0
+
+        if penalty_value > 0 && single_voter_waiver?(penalty)
+          record_single_voter_waiver(details, penalty, list_penalty, penalty_application, penalty_value)
+          next
+        end
+
         total_penalty += penalty_value
 
         details["penalties"] << {
@@ -166,7 +189,9 @@ module Rankings
 
       if list.voter_names_unknown?
         penalty_value, penalty_info = find_penalty_details_by_dynamic_type(:voter_names_unknown)
-        if penalty_value > 0
+        if penalty_value > 0 && crowd_waiver?
+          record_crowd_waiver(details, penalty_info, "voter_names_unknown", penalty_value)
+        elsif penalty_value > 0
           penalty += penalty_value
           details["penalties"] << penalty_info.merge(
             "source" => "dynamic_attribute",
@@ -192,7 +217,9 @@ module Rankings
 
       if list.voter_count_estimated?
         penalty_value, penalty_info = find_penalty_details_by_dynamic_type(:voter_count_estimated)
-        if penalty_value > 0
+        if penalty_value > 0 && crowd_waiver?
+          record_crowd_waiver(details, penalty_info, "voter_count_estimated", penalty_value)
+        elsif penalty_value > 0
           penalty += penalty_value
           details["penalties"] << penalty_info.merge(
             "source" => "dynamic_attribute",
@@ -204,6 +231,50 @@ module Rankings
       end
 
       penalty
+    end
+
+    # Gated on the list's class like the books temporal curve: music and games
+    # keep charging both penalties.
+    def crowd_waiver?
+      list.class.name.start_with?("Books::") &&
+        list.number_of_voters.present? &&
+        list.number_of_voters > BOOKS_CROWD_VOTER_THRESHOLD
+    end
+
+    def record_crowd_waiver(details, penalty_info, dynamic_type, would_have_cost)
+      details["waived_penalties"] << penalty_info.merge(
+        "dynamic_type" => dynamic_type,
+        "would_have_cost" => would_have_cost,
+        "reason" => "crowd_voter_count",
+        "voter_count" => list.number_of_voters,
+        "threshold" => BOOKS_CROWD_VOTER_THRESHOLD
+      )
+    end
+
+    # Books only, like crowd_waiver?: music and games keep charging it. One
+    # voter is the voter-count curve's own test for its maximum (<= 1). The
+    # waiver rests on that curve charging something, so a configuration that
+    # does not charge it (a member can switch it off) keeps charging 8.
+    def single_voter_waiver?(penalty)
+      penalty.id == BOOKS_SINGLE_VOTER_LOCATION_PENALTY_ID &&
+        list.class.name.start_with?("Books::") &&
+        list.number_of_voters.present? &&
+        list.number_of_voters <= 1 &&
+        find_penalty_details_by_dynamic_type(:number_of_voters).first > 0
+    end
+
+    def record_single_voter_waiver(details, penalty, list_penalty, penalty_application, would_have_cost)
+      details["waived_penalties"] << {
+        "source" => "static",
+        "penalty_id" => penalty.id,
+        "penalty_name" => penalty.name,
+        "penalty_class" => penalty.class.name,
+        "list_penalty_id" => list_penalty.id,
+        "penalty_application_id" => penalty_application.id,
+        "would_have_cost" => would_have_cost,
+        "reason" => "single_voter",
+        "voter_count" => list.number_of_voters
+      }
     end
 
     def calculate_bias_penalties_with_details(details)

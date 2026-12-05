@@ -40,7 +40,7 @@ module Api
         end
 
         test "returns the similar books with their primary rank and more_available" do
-          RankedItem.create!(item: @war, ranking_configuration: ranking_configurations(:books_global), rank: 7, score: 1)
+          RankedItem.create!(item: @war, ranking_configuration: ranking_configurations(:books_global), rank: 7, score: 12.5)
           # A rank on another configuration must not show: `rank` is the primary's.
           RankedItem.create!(item: @got, ranking_configuration: ranking_configurations(:books_user), rank: 3, score: 1)
           ::Search::Books::Search::BookSimilar.stubs(:call).returns(hits(@got, @war))
@@ -50,6 +50,8 @@ module Api
 
           assert_equal [@got.id, @war.id], json[:data].map { |b| b[:id] }
           assert_equal [nil, 7], json[:data].map { |b| b[:rank] }
+          assert_equal [nil, 12.5], json[:data].map { |b| b[:score] }
+          assert json[:data].all? { |b| b.key?(:score) }
           assert_equal "leo-tolstoy", json[:data][1][:authors].first[:slug]
           assert_equal({more_available: false}, json[:meta])
           refute json.key?(:links)

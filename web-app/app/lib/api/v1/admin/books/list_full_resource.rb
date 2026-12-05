@@ -62,6 +62,16 @@ module Api
           attribute :audits do |list|
             params[:audits].map { |audit| ListAuditResource.new(audit).to_h }
           end
+
+          attribute :activate_after_audit do |list|
+            list.activate_after_audit
+          end
+
+          # Only global rankings: a member's own ranking is theirs, not the catalogue's.
+          attribute :rankings do |list|
+            ::RankingConfiguration.global.where(id: list.ranked_lists.select(:ranking_configuration_id)).order(:id)
+              .map { |ranking| {id: ranking.id, name: ranking.name} }
+          end
         end
       end
     end

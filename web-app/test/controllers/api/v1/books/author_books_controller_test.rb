@@ -44,7 +44,9 @@ module Api
 
           assert_equal [@clash, @got, older, undated].map(&:slug), json[:data].map { |b| b[:slug] }
           assert_equal [1, 2, nil, nil], json[:data].map { |b| b[:rank] }
-          assert_equal %i[api_url authors cover_url first_published_year id rank slug subtitle title url],
+          assert_equal [99.0, 98.0, nil, nil], json[:data].map { |b| b[:score] }
+          assert json[:data].all? { |b| b.key?(:score) }
+          assert_equal %i[api_url authors cover_url first_published_year id rank score slug subtitle title url],
             json[:data].first.keys.sort
           assert_equal 4, json[:meta][:total_count]
           assert_equal "https://dev-new.thegreatestbooks.org/api/v1/authors/#{@king.slug}/books?page=1&per_page=50", json[:links][:self]
@@ -80,6 +82,7 @@ module Api
 
           assert_equal [@got.slug], json[:data].map { |b| b[:slug] }
           assert_equal [1], json[:data].map { |b| b[:rank] }
+          assert_equal [99.0], json[:data].map { |b| b[:score] }
           assert_equal 2, json[:meta][:total_count]
           assert_equal "https://dev-new.thegreatestbooks.org/api/v1/ranking_configurations/#{year.id}/authors/#{@king.slug}/books?page=1&per_page=1",
             json[:links][:self]
@@ -90,6 +93,7 @@ module Api
           assert_api_conform(status: 200)
           assert_equal [@clash.slug], json[:data].map { |b| b[:slug] }
           assert_equal [2], json[:data].map { |b| b[:rank] }
+          assert_equal [98.0], json[:data].map { |b| b[:score] }
         end
 
         test "an unknown author is a 404, and so is a provisional one" do
@@ -144,6 +148,7 @@ module Api
           # Unranked order: year, then title (got 1996, clash 1998).
           assert_equal [@got, @clash].map(&:slug), json[:data].map { |b| b[:slug] }
           assert_equal [nil, nil], json[:data].map { |b| b[:rank] }
+          assert_equal [nil, nil], json[:data].map { |b| b[:score] }
         end
 
         test "the bare path ignores a ranking_configuration_id query parameter" do

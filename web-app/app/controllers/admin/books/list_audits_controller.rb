@@ -1,12 +1,14 @@
 class Admin::Books::ListAuditsController < Admin::Books::BaseController
   before_action :require_domain_write!, only: [:release]
 
-  RECENT = 50
+  PER_PAGE = 50
 
   def index
     @counts = ::Services::Lists::Audits::Counts.call
     @agent_prompt = ::Services::AgentPrompts.for_list_audit
-    @audits = books_audits.includes(:list, :user).order(started_at: :desc).limit(RECENT)
+    # The id tiebreak keeps the order total, so audits that share a started_at
+    # neither repeat nor go missing across a page boundary.
+    @pagy, @audits = pagy(books_audits.includes(:list, :user).order(started_at: :desc, id: :desc), limit: PER_PAGE)
   end
 
   def release

@@ -160,6 +160,18 @@ module Api
 
             assert_equal ["finished", "verified"], json[:data].values_at(:status, :verdict)
             assert_includes json[:data][:changes].to_json, "number_of_voters"
+            assert_equal false, json[:activated]
+          end
+
+          test "finish reports activated true for a marked unapproved list" do
+            @first.update_columns(status: List.statuses[:unapproved], activate_after_audit: true)
+            start({list_id: @first.id})
+            audit_id = json[:data][:audit][:id]
+
+            finish(audit_id, {verdict: "verified", note: "Matches the source.", sources: ["https://example.com/list"]})
+            assert_api_response_conform(status: 200, api: :admin)
+            assert_equal true, json[:activated]
+            assert @first.reload.active?
           end
 
           test "finish with rows_match_source clears the flag and conforms" do

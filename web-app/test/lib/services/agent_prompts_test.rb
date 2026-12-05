@@ -395,6 +395,7 @@ module Services
         "A null `number_of_voters` or `num_years_covered` means no penalty from that curve",
         "Keep a recorded `number_of_voters` unless a source contradicts it",
         "Set `voter_count_unknown` to true only when no count was ever recorded",
+        "or when no person chose the list (a ranking computed from library holdings, sales or loans",
         "A page that does not load for you is not evidence",
         "If a page will not load for you, try `fetch_page` before giving up on it.",
         "Never clear or downgrade a recorded fact because you could not reach or confirm its source",
@@ -462,8 +463,13 @@ module Services
           "A row on any other record is wrong even when its title matches the source's wording: relink it",
           "other than the established whole-work record above",
           "named without its later books",
-          "When the source names several books of a series as separate entries, each goes on its own record"
+          "When the source names every book of a work that has an established whole-work record, even as separate entries, they are one row on that record",
+          "at the best position the source gives any of them",
+          "Inferno, Purgatorio and Paradiso → one row on The Divine Comedy",
+          "The Fellowship of the Ring, The Two Towers and The Return of the King → one row on The Lord of the Rings",
+          "When the source names only some of a series' books as separate entries, each goes on its own record"
         ].each { |phrase| assert_includes prompt, phrase }
+        refute_includes prompt, "Inferno, Purgatorio and Paradiso as three entries are three rows on those three books"
       end
     end
 
@@ -506,6 +512,38 @@ module Services
           "or a poet's catch-all record (see Poets)"
         ].each { |phrase| assert_includes prompt, phrase }
         assert_operator prompt.index(own_book), :<, prompt.index(catch_all)
+      end
+    end
+
+    test "list audit prompt counts one edition's panel for a list gathered across years" do
+      [AgentPrompts.for_list_audit, AgentPrompts.for_list_audit(list: lists(:books_list))].each do |prompt|
+        rule = "**Awards and yearly lists gathered across years.**"
+        [
+          rule,
+          "When our list gathers several editions of a recurring award or yearly list",
+          "`number_of_voters` is the size of one edition's panel, never the number of different people who served across all the editions",
+          "take the average across the editions the source covers (only those whose panel it gives",
+          "rounded to the nearest whole number",
+          "when a jury only shortlists and a separate body picks the winner (the Pulitzer Prize Board), count that body's voting members, not the jury",
+          "Every rule in this prompt about the voters a source names applies to one edition",
+          "The average is confirmed, so `voter_count_estimated` is false, when the source states the panel size or names each edition's panel",
+          "panels that vary from year to year do not make it an estimate",
+          "Set it true only when the source never says how many people chose",
+          "None of this applies to a single poll or a list tallied from ballots",
+          "not an estimate (for a list gathered across years, one edition's panel)"
+        ].each { |phrase| assert_includes prompt, phrase }
+        assert_operator prompt.index("How many people picked the books on the list?"), :<, prompt.index(rule)
+        assert_operator prompt.index(rule), :<, prompt.index("**Burden of proof.**")
+      end
+    end
+
+    test "list audit prompt brings a recorded count that adds people across editions down to one edition's panel" do
+      [AgentPrompts.for_list_audit, AgentPrompts.for_list_audit(list: lists(:books_list))].each do |prompt|
+        [
+          "A recorded count that adds people across editions, or counts a jury that only shortlists, is contradicted by the source: replace it with one edition's panel",
+          "If it names every voter instead, the number of names is a confirmed count (for a list gathered across years, one edition's panel).",
+          "a recorded count at or above it stays, except a count that adds people across the editions of a list gathered across years"
+        ].each { |phrase| assert_includes prompt, phrase }
       end
     end
 
@@ -606,6 +644,55 @@ module Services
       assert_match(/searches and pages you checked/, reject)
       assert_no_match(/show the book is real/, prompt)
       assert_match(/URLs the approval rests on/, approve)
+    end
+
+    test "new lists prompt names the ranking, its tools and ends with the Lists to add heading" do
+      rc = ranking_configurations(:books_global)
+      prompt = AgentPrompts.for_new_lists(ranking_configuration: rc)
+      assert_includes prompt, "#{::Api::Host.base_url}/api/mcp/admin"
+      assert_includes prompt, "ranking_configuration_id #{rc.id}"
+      assert_includes prompt, rc.name
+      %w[create_admin_list search_admin_lists start_list_audit finish_list_audit request_book rows_match_source].each { |tool| assert_includes prompt, tool }
+      assert_includes prompt, "The median number of voters on this ranking is"
+      refute_includes prompt, "`year_published` and `items_need_revision: true`"
+      assert_includes prompt, "starts flagged `items_need_revision`"
+      assert_includes prompt, "update_admin_list_item"
+      assert prompt.rstrip.end_with?("## Lists to add")
+    end
+
+    test "the year rules appear only for a year ranking" do
+      rule = "In this year ranking, leave `num_years_covered` blank and `yearly_award` false."
+      assert_includes AgentPrompts.for_new_lists(ranking_configuration: ranking_configurations(:books_year_2025)), rule
+      refute_includes AgentPrompts.for_new_lists(ranking_configuration: ranking_configurations(:books_global)), rule
+    end
+
+    test "the new lists prompt carries the shared series, poets and request rules" do
+      prompt = AgentPrompts.for_new_lists(ranking_configuration: ranking_configurations(:books_global))
+      assert_includes prompt, "Series and multi-volume works"
+      assert_includes prompt, "**Poets.**"
+      assert_includes prompt, AgentPrompts.render_partial("list_request_rules").strip
+      assert_includes prompt, "Wait for each `request_book`"
+    end
+
+    test "no new lists prompt for a member's, an archived, an authors or a games ranking" do
+      archived = ranking_configurations(:books_inherited).tap { |rc| rc.update!(archived: true) }
+      [ranking_configurations(:books_user), archived, ranking_configurations(:books_authors_global), ranking_configurations(:games_global)].each do |rc|
+        assert_nil AgentPrompts.for_new_lists(ranking_configuration: rc)
+      end
+    end
+
+    test "median_voters is nil without a ranking, 50 without counted lists, else the ranking's value" do
+      assert_nil AgentPrompts.median_voters(nil)
+      rc = ranking_configurations(:books_global)
+      rc.stubs(:median_voter_count).returns(nil)
+      assert_equal 50, AgentPrompts.median_voters(rc)
+      rc.stubs(:median_voter_count).returns(120)
+      assert_equal 120, AgentPrompts.median_voters(rc)
+    end
+
+    test "render_partial passes its locals through" do
+      text = AgentPrompts.render_partial("list_research_rules", ranking_label: "X ranking", median_voters: 7)
+      assert_includes text, "The median number of voters on X ranking is 7"
     end
   end
 end

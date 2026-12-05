@@ -22,7 +22,7 @@ module Api
             ::Books::AuthorBooksQuery.call(author: author, ranking_configuration: configuration),
             path: collection_path("authors/#{author.slug}/books")
           ) do |book|
-            BookResource.new(book, params: {rank: book.ranked_position}).to_h
+            BookResource.new(book, params: {rank_and_score: ::Api::RankAndScore.new(rank: book.ranked_position, score: book.ranked_score)}).to_h
           end
         end
       end

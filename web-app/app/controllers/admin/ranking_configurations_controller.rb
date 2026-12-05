@@ -18,6 +18,7 @@ class Admin::RankingConfigurationsController < Admin::BaseController
     @ranking_configuration = ranking_configuration_class
       .includes(:primary_mapped_list, :secondary_mapped_list, penalty_applications: :penalty, ranked_lists: {list: :submitted_by})
       .find(params[:id])
+    @agent_prompt = agent_prompt_for(@ranking_configuration)
   end
 
   def new
@@ -98,6 +99,9 @@ class Admin::RankingConfigurationsController < Admin::BaseController
   end
 
   private
+
+  # The Copy prompt a domain's ranking page offers; nil means no button.
+  def agent_prompt_for(config) = nil
 
   def set_ranking_configuration
     @ranking_configuration = ranking_configuration_class.find(params[:id])

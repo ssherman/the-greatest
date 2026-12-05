@@ -3,6 +3,7 @@
 # Table name: lists
 #
 #  id                    :bigint           not null, primary key
+#  activate_after_audit  :boolean          default(FALSE), not null
 #  activated_at          :datetime
 #  auto_generated_kind   :integer
 #  auto_generated_year   :integer
@@ -96,6 +97,9 @@ class List < ApplicationRecord
   before_validation :parse_items_json_if_string
   before_save :auto_simplify_content, if: :should_simplify_content?
   before_save :stamp_activated_at, if: -> { status_changed? && active? }
+  # The activate-after-audit marker only means something while the list waits unapproved; a hand
+  # status change ends the wait, so a later finish cannot override it. Only clears, never sets.
+  before_save :clear_activate_after_audit, if: -> { status_changed? && !unapproved? }
   before_destroy :prevent_destroy_when_auto_generated
 
   # Validations
@@ -212,6 +216,10 @@ class List < ApplicationRecord
 
   def auto_simplify_content
     self.simplified_content = Services::Html::SimplifierService.call(raw_content)
+  end
+
+  def clear_activate_after_audit
+    self.activate_after_audit = false
   end
 
   def stamp_activated_at

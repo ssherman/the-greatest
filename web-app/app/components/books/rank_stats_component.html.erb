@@ -1,0 +1,23 @@
+<div class="stats stats-vertical sm:stats-horizontal border border-base-300 bg-base-100 mt-4" data-testid="rank-stats">
+  <div class="stat py-3">
+    <div class="stat-title">Rank</div>
+    <div class="stat-value text-2xl tabular-nums">#<%= @ranked_item.rank %></div>
+    <div class="stat-desc">of <%= ranked_count %> books</div>
+  </div>
+  <div class="stat py-3">
+    <div class="stat-title">Score</div>
+    <div class="stat-value text-2xl tabular-nums"><%= score %></div>
+    <div class="stat-desc"><%= link_to "how scores work", books_rankings_path(anchor: "how-scores-work"), class: "link" %></div>
+  </div>
+  <div class="stat py-3">
+    <div class="stat-title">Lists</div>
+    <div class="stat-value text-2xl tabular-nums"><%= @list_count %></div>
+    <div class="stat-desc">
+      <% if @list_count.positive? %>
+        <%= link_to "see the lists", "#lists", class: "link" %>
+      <% else %>
+        none
+      <% end %>
+    </div>
+  </div>
+</div>

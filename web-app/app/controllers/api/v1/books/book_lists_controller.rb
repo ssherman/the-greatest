@@ -33,46 +33,15 @@ module Api
 
         private
 
-        # The book's rows on active books lists, each carrying the list's
-        # weight on the primary configuration (NULL off it) so the database
-        # orders weighted lists first and pagination stays consistent. With
-        # no primary yet every weight is NULL and the order is by list id.
-        #
-        # preload, not includes: where(lists: …) references the lists table
-        # and joins(:list) is already there — either one would promote
-        # includes to an eager-load JOIN, which clashes with the custom
-        # select.
-        #
-        # Under a named configuration (`configuration` given) the join is an
-        # INNER one: only the lists that configuration feeds appear, with its
-        # weights, and a fed list with no weight yet comes last (D-d).
+        # Weighted lists first, then by list name (see Books::BookListingsQuery).
+        # Under a named configuration only the lists it feeds appear; on the
+        # bare route every active list does, weighted on the primary or null.
         def listings_for(book, configuration = nil)
-          relation = ::ListItem.where(listable: book).joins(:list)
-            .where(::Books::ListsQuery.active_list_conditions)
-            .preload(:list)
-
           if configuration
-            return relation
-                .joins("INNER JOIN ranked_lists ON ranked_lists.list_id = lists.id AND ranked_lists.ranking_configuration_id = #{configuration.id.to_i}")
-                .select("list_items.*, ranked_lists.weight AS weight")
-                .order(Arel.sql("ranked_lists.weight DESC NULLS LAST, lists.id ASC"))
+            ::Books::BookListingsQuery.call(book: book, ranking_configuration: configuration, fed_only: true)
+          else
+            ::Books::BookListingsQuery.call(book: book, ranking_configuration: ::Books::RankingConfiguration.default_primary, fed_only: false)
           end
-
-          primary = ::Books::RankingConfiguration.default_primary
-
-          if primary.nil?
-            return relation
-                .select("list_items.*, NULL::integer AS weight")
-                .order(Arel.sql("lists.id ASC"))
-          end
-
-          relation
-            .joins(
-              "LEFT OUTER JOIN ranked_lists ON ranked_lists.list_id = lists.id " \
-              "AND ranked_lists.ranking_configuration_id = #{primary.id.to_i}"
-            )
-            .select("list_items.*, ranked_lists.weight AS weight")
-            .order(Arel.sql("ranked_lists.weight DESC NULLS LAST, lists.id ASC"))
         end
       end
     end

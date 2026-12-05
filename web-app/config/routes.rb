@@ -817,6 +817,7 @@ Rails.application.routes.draw do
             post "categories/:id/merge", to: "categories#merge", constraints: {id: /\d+/}
             delete "categories/:id", to: "categories#destroy", constraints: {id: /\d+/}
             get "lists", to: "lists#index"
+            post "lists", to: "lists#create"
             get "lists/:id", to: "lists#show", constraints: {id: /\d+/}
             patch "lists/:id", to: "lists#update", constraints: {id: /\d+/}
             get "lists/:id/items", to: "list_items#index", constraints: {id: /\d+/}

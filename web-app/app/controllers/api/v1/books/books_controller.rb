@@ -31,7 +31,7 @@ module Api
             query: filters.applied,
             meta: filters.applied.any? ? {filters: filters.applied} : {}
           ) do |ranked_item|
-            BookResource.new(ranked_item.item, params: {rank: ranked_item.rank}).to_h
+            BookResource.new(ranked_item.item, params: {rank_and_score: ::Api::RankAndScore.of(ranked_item)}).to_h
           end
         end
 
@@ -49,10 +49,10 @@ module Api
             .find_by!(slug: params[:slug])
 
           resource = if configuration
-            # That configuration's rank, or nil when it does not rank the book;
-            # never the primary's (params[:rank] present, even when nil).
-            rank = ::RankedItem.where(ranking_configuration_id: configuration.id, item: book).pick(:rank)
-            BookResource.new(book, params: {rank: rank}, with_traits: :full)
+            # That configuration's rank and score, or none when it does not rank
+            # the book; never the primary's (the param is present, even when empty).
+            rank, score = ::RankedItem.where(ranking_configuration_id: configuration.id, item: book).pick(:rank, :score)
+            BookResource.new(book, params: {rank_and_score: ::Api::RankAndScore.new(rank: rank, score: score)}, with_traits: :full)
           else
             BookResource.new(book, with_traits: :full)
           end

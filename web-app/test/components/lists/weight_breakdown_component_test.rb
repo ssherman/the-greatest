@@ -209,4 +209,80 @@ class Lists::WeightBreakdownComponentTest < ViewComponent::TestCase
       assert_equal details.dig("quality_bonus", "penalty_after"), details.dig("final_calculation", "total_penalty_percentage")
     end
   end
+
+  # --- penalties waived for a crowd-sized list -------------------------------
+
+  WAIVED_NAMES = {
+    voter_names_unknown: "Voters: Unknown Names",
+    voter_count_estimated: "Voters: Estimated Count"
+  }.freeze
+
+  def waived(*types)
+    types.map { |type| {"penalty_name" => WAIVED_NAMES.fetch(type), "dynamic_type" => type.to_s, "threshold" => 1000} }
+  end
+
+  test "lists waived penalties under Not charged with the reason" do
+    details = full_details.merge("waived_penalties" => waived(:voter_names_unknown, :voter_count_estimated))
+
+    render_inline(Lists::WeightBreakdownComponent.new(ranked_list: ranked_list_with(details)))
+
+    assert_selector "*", text: "Not charged", visible: :all
+    assert_selector "dt", text: "Voters: Estimated Count", visible: :all
+    assert_selector "dd", exact_text: "0%", visible: :all
+    assert_selector "p", text: "More than 1,000 people voted, so we don't charge for not knowing their names or their exact number.", visible: :all
+  end
+
+  test "the reason names only what was waived" do
+    {voter_names_unknown: "their names.", voter_count_estimated: "their exact number."}.each do |type, ending|
+      details = full_details.merge("waived_penalties" => waived(type))
+
+      render_inline(Lists::WeightBreakdownComponent.new(ranked_list: ranked_list_with(details)))
+
+      assert_selector "p", text: "for not knowing #{ending}", visible: :all
+      assert_no_selector "p", text: "names or their exact number", visible: :all
+    end
+  end
+
+  test "waived penalties do not count as things that lower the weight" do
+    details = full_details.merge("waived_penalties" => waived(:voter_names_unknown, :voter_count_estimated))
+
+    render_inline(Lists::WeightBreakdownComponent.new(ranked_list: ranked_list_with(details)))
+
+    assert_text "3 things lower it"
+  end
+
+  test "a list with only waived penalties still has something to open" do
+    details = full_details.merge("penalties" => [], "waived_penalties" => waived(:voter_names_unknown))
+
+    render_inline(Lists::WeightBreakdownComponent.new(ranked_list: ranked_list_with(details)))
+
+    assert_text "Nothing lowers it"
+    assert_selector "details > summary", text: "See how this was worked out"
+    assert_selector "*", text: "Not charged", visible: :all
+  end
+
+  # --- penalty 8 waived for a one-voter list --------------------------------
+
+  def single_voter_waived
+    [{"penalty_name" => "Voters: are mostly from a single country/location", "source" => "static",
+      "reason" => "single_voter", "voter_count" => 1}]
+  end
+
+  test "a single-voter waiver explains that one person chose the list" do
+    details = full_details.merge("waived_penalties" => single_voter_waived)
+
+    render_inline(Lists::WeightBreakdownComponent.new(ranked_list: ranked_list_with(details)))
+
+    assert_selector "dt", text: "Voters: are mostly from a single country/location", visible: :all
+    assert_selector "p", text: "One person chose this list", visible: :all
+    assert_no_selector "p", text: "people voted", visible: :all
+  end
+
+  test "details without waivers show no Not charged block" do
+    [full_details, full_details.merge("waived_penalties" => [])].each do |details|
+      render_inline(Lists::WeightBreakdownComponent.new(ranked_list: ranked_list_with(details)))
+
+      assert_no_selector "*", text: "Not charged", visible: :all
+    end
+  end
 end

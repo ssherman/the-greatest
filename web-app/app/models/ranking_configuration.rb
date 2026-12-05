@@ -151,6 +151,14 @@ class RankingConfiguration < ApplicationRecord
     raise NotImplementedError, "#{self.class.name} must define #generated_list_class"
   end
 
+  # Whether the year rollup lists this configuration generates carry
+  # high_quality_source, which cuts a list's total penalty by a third. Books
+  # dropped the flag on every list on 2026-12-04, its generated ones included;
+  # the other domains keep it until someone decides otherwise for them.
+  def generated_lists_high_quality?
+    true
+  end
+
   # The RankingArchive subclass that stores frozen copies of this configuration's
   # ranking, or nil where the domain has no archives.
   def ranking_archive_class

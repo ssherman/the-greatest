@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_01_192755) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_04_030231) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -1306,6 +1306,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_192755) do
     t.integer "auto_generated_year"
     t.text "voter_details"
     t.boolean "items_need_revision", default: false, null: false
+    t.boolean "activate_after_audit", default: false, null: false
     t.index ["activated_at"], name: "index_lists_on_activated_at"
     t.index ["submitted_at"], name: "index_lists_on_submitted_at"
     t.index ["submitted_by_id"], name: "index_lists_on_submitted_by_id"

@@ -22,6 +22,8 @@ module Api
 
           def patch_list(body, token: WRITE) = send_raw(:patch, "/api/v1/admin/lists/#{@list.id}", body, token: token)
 
+          def post_list(body, token: WRITE) = send_raw(:post, "/api/v1/admin/lists", body, token: token)
+
           def penalties_path(penalty_id = nil) = ["/api/v1/admin/lists/#{@list.id}/penalties", penalty_id].compact.join("/")
 
           test "update changes the fields, clears with null and lists what changed" do
@@ -214,6 +216,64 @@ module Api
             music = lists(:music_albums_list)
             send_raw(:post, "/api/v1/admin/lists/#{music.id}/penalties", {penalty_id: penalties(:static_penalty).id})
             assert_response :not_found
+          end
+
+          test "create writes an unapproved, marked list on the ranking with its audit open" do
+            rc = ranking_configurations(:books_year_2025)
+            post_list({ranking_configuration_id: rc.id, name: "Best of 2025", url: "https://example.com/b"})
+            assert_api_response_conform(status: 201, api: :admin)
+            list = ::Books::List.find(json[:data][:id])
+            assert_equal ["unapproved", true, true], [list.status, list.activate_after_audit, list.items_need_revision]
+            assert_equal [{id: rc.id, name: rc.name}], json[:data][:rankings]
+            assert_equal true, json[:data][:activate_after_audit]
+            assert json[:data][:open_audit][:id]
+          end
+
+          test "create without name, without ranking_configuration_id, or with a mistyped one is 400 and writes nothing" do
+            id = ranking_configurations(:books_global).id
+            assert_no_difference(["::List.count", "::ListAudit.count"]) do
+              [{ranking_configuration_id: id}, {name: "X"}, {name: "X", ranking_configuration_id: id.to_s},
+                {name: 5, ranking_configuration_id: id}].each do |body|
+                post_list(body)
+                assert_api_response_conform(status: 400, api: :admin)
+              end
+              post_list("[1]")
+              assert_response :bad_request
+            end
+          end
+
+          test "create refuses status, activate_after_audit, items_need_revision and unknown keys with 422 naming the accepted fields" do
+            id = ranking_configurations(:books_global).id
+            assert_no_difference(["::List.count", "::ListAudit.count"]) do
+              [{status: "active"}, {activate_after_audit: false}, {items_need_revision: true}, {bogus: 1}].each do |extra|
+                post_list({name: "X", ranking_configuration_id: id}.merge(extra))
+                assert_api_response_conform(status: 422, api: :admin)
+                assert_includes json[:detail], "ranking_configuration_id"
+              end
+            end
+          end
+
+          test "create refuses a member's, an authors or a games ranking with 422" do
+            assert_no_difference(["::List.count", "::RankedList.count", "::ListAudit.count"]) do
+              %i[books_user books_authors_global games_global].each do |fixture|
+                post_list({name: "X", ranking_configuration_id: ranking_configurations(fixture).id})
+                assert_api_response_conform(status: 422, api: :admin)
+              end
+            end
+          end
+
+          test "create with a failed validation is 422 and writes nothing" do
+            assert_no_difference(["::List.count", "::RankedList.count", "::ListAudit.count"]) do
+              post_list({name: "X", url: "ftp://x", ranking_configuration_id: ranking_configurations(:books_global).id})
+              assert_api_response_conform(status: 422, api: :admin)
+            end
+          end
+
+          test "create with a read-only token is 403" do
+            assert_no_difference("::List.count") do
+              post_list({name: "X", ranking_configuration_id: ranking_configurations(:books_global).id}, token: READ)
+              assert_api_response_conform(status: 403, api: :admin)
+            end
           end
         end
       end

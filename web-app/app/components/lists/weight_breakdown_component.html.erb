@@ -10,7 +10,7 @@
       <p class="text-3xl font-semibold">Weight <%= final_weight %>%</p>
       <p class="text-base text-base-content/80"><%= penalty_count_line %></p>
 
-      <% if penalties.any? %>
+      <% if penalties.any? || waived_penalties.any? %>
         <%# A native disclosure, so opening it costs no JavaScript. The heading stays
             out of the summary: some screen readers expose a summary as a button and
             drop any heading inside it. %>
@@ -61,6 +61,23 @@
                 <dd class="whitespace-nowrap tabular-nums"><%= final_weight %>%</dd>
               </div>
             </dl>
+
+            <% if waived_penalties.any? %>
+              <%# Below the final weight so the rows above still add up to it. Set
+                  apart by a border and spacing, not by colour. %>
+              <div class="mt-4 pt-4 border-t border-base-300 max-w-2xl text-sm">
+                <h3 class="font-semibold">Not charged</h3>
+                <dl class="divide-y divide-base-300">
+                  <% waived_penalties.each do |penalty| %>
+                    <div class="flex justify-between gap-6 py-2">
+                      <dt class="min-w-0 [overflow-wrap:anywhere]"><%= penalty["penalty_name"] %></dt>
+                      <dd class="whitespace-nowrap tabular-nums">0%</dd>
+                    </div>
+                  <% end %>
+                </dl>
+                <p class="mt-2 text-base-content/80 [overflow-wrap:anywhere]"><%= waived_reason %></p>
+              </div>
+            <% end %>
           </div>
         </details>
       <% end %>

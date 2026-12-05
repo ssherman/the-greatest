@@ -34,7 +34,7 @@ module Api
             query: filters.applied,
             meta: filters.applied.any? ? {filters: filters.applied} : {}
           ) do |ranked_item|
-            BookResource.new(ranked_item.item, params: {rank: ranked_item.rank}).to_h
+            BookResource.new(ranked_item.item, params: {rank_and_score: ::Api::RankAndScore.of(ranked_item)}).to_h
           end
         end
       end

@@ -15,6 +15,11 @@ module Services
     # It never touches a table, and it refuses (before any write) production
     # and any account that looks like a real person's: a Stripe or legacy
     # membership, a legacy migration, a duplicated email, or staff in a user slot.
+    # Writes can reach two real catalog rows: when no books list on the primary
+    # ranking yet records a crowd waiver, or a single-voter waiver, it
+    # recalculates one such list's weight (crowd_waiver_list_id,
+    # single_voter_waiver_list_id). Their books' ranks are not recomputed until
+    # the next Refresh Rankings.
     class Prepare
       Result = Struct.new(:success?, :data, :errors, keyword_init: true)
       class SeedError < StandardError; end
@@ -93,7 +98,7 @@ module Services
         preflight(errors)
         return failure(errors) if errors.any?
 
-        Result.new(success?: true, data: write_manifest(accounts, lists, ranking_id), errors: [])
+        Result.new(success?: true, data: write_manifest(accounts, lists, ranking_id, waiver_list_ids), errors: [])
       rescue SeedError, ActiveRecord::RecordInvalid => e
         failure([e.message])
       end
@@ -341,12 +346,66 @@ module Services
         slugs.reject { |slug| model.exists?(slug: slug) }.map { |slug| "#{model.name} #{slug}" }
       end
 
-      def write_manifest(accounts, lists, ranking_id)
+      # Books lists whose weight card shows "Not charged", one per waiver in
+      # Rankings::WeightCalculatorV1. Only lists.spec.ts needs them.
+      def waiver_list_ids
+        {crowd_waiver_list_id: crowd_waiver_list_id, single_voter_waiver_list_id: single_voter_waiver_list_id}
+      end
+
+      # An active list with more than 1,000 voters and an unknown-names or
+      # estimated-count flag.
+      def crowd_waiver_list_id
+        list_ids = ::Books::List.active
+          .where("number_of_voters > ?", ::Rankings::WeightCalculatorV1::BOOKS_CROWD_VOTER_THRESHOLD)
+          .where("voter_names_unknown OR voter_count_estimated")
+          .select(:id)
+        waiver_list_id(list_ids, "crowd waiver")
+      end
+
+      # An active list with one voter that carries the single-country penalty.
+      def single_voter_waiver_list_id
+        location_lists = ListPenalty
+          .where(penalty_id: ::Rankings::WeightCalculatorV1::BOOKS_SINGLE_VOTER_LOCATION_PENALTY_ID)
+          .select(:list_id)
+        list_ids = ::Books::List.active.where("number_of_voters <= 1").where(id: location_lists).select(:id)
+        waiver_list_id(list_ids, "single-voter waiver")
+      end
+
+      # Stored weight details only record a waiver once they were calculated
+      # with it, so when no candidate has one yet, this recalculates the first
+      # candidate's weight: what Refresh Rankings would do, for that one list.
+      # A candidate set filtered by voter count can only hold its own kind of
+      # waiver, so any waived entry will do. Nil when no list qualifies; the
+      # Playwright test that needs it fails with its own message.
+      def waiver_list_id(list_ids, label)
+        configuration = ::Books::RankingConfiguration.default_primary
+        return nil if configuration.nil?
+
+        candidates = configuration.ranked_lists.where(list_id: list_ids).order(:list_id).to_a
+        waived = ->(ranked) { ranked.calculated_weight_details&.dig("waived_penalties").present? }
+
+        if (ranked = candidates.find(&waived))
+          log.call("#{label} list #{ranked.list_id} (weight already records the waiver)")
+          return ranked.list_id
+        end
+
+        ranked = candidates.first
+        return nil if ranked.nil?
+
+        ::Rankings::WeightCalculator.for_ranked_list(ranked).call
+        return nil unless waived.call(ranked)
+
+        log.call("#{label} list #{ranked.list_id} (weight recalculated)")
+        ranked.list_id
+      end
+
+      def write_manifest(accounts, lists, ranking_id, waiver_lists)
         manifest = {
           generated_at: Time.current.iso8601,
           users: accounts.transform_values { |user| {id: user.id, email: user.email} },
           lists: lists,
           read_only_ranking_id: ranking_id,
+          **waiver_lists,
           verified_slugs: required_slugs
         }
         FileUtils.mkdir_p(manifest_path.dirname)

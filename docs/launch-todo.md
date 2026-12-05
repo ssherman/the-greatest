@@ -335,6 +335,47 @@ In order. Each step says whether it is safe now or what it waits for.
        market were not eligible." Re-audit these lists one at a time, with the Copy prompt button on
        each list's admin page: 794, 431, 951, 957, 356, 1150, 187, 111, 533, 577, 578, 253. Then
        Refresh Rankings.
+    2. **Crowd voter-penalty waiver.** After the branch that adds it deploys: run
+       `bin/rails penalties:load_guidance OVERWRITE=1` (empty `mismatched` and `missing`), so the
+       guidance for 12 and 18 says they cost nothing on books above 1,000 voters. Then Refresh
+       Rankings: books lists with more than 1,000 voters stop paying "Unknown Names" and "Estimated
+       Count", and their weight card lists both under "Not charged". The Big Read (list 276) should go
+       from 15 to 25. Nothing to re-audit: the flags stay as audits set them. Design:
+       `docs/superpowers/specs/2026-12-01-crowd-voter-penalty-waiver-design.md`.
+    3. **Single-voter location waiver.** After the branch that adds it deploys: run
+       `bin/rails penalties:load_guidance OVERWRITE=1` (empty `mismatched` and `missing`), so the
+       guidance for 8 says it costs nothing on books at one voter. Then Refresh Rankings: books lists
+       with one voter stop paying "Voters: are mostly from a single country/location", and their
+       weight card lists it under "Not charged". List 29 (*The Novel 100*) stays at 5 instead of
+       dropping to 0, and list 479 (*100 Greatest Books of All Time*) stays at 15. Nothing to
+       re-audit. Design: `docs/superpowers/specs/2026-12-03-single-voter-location-penalty-waiver-design.md`.
+    4. **Award lists count one year's panel.** After the branch that adds it deploys: run
+       `bin/rails penalties:load_guidance OVERWRITE=1` (empty `mismatched` and `missing`), so the
+       guidance for 13 and 18 says a list gathered across years counts one edition's panel and calls
+       it confirmed. Then Refresh Rankings. The seven lists corrected by hand on 2026-12-03 (8, 16, 19,
+       24, 31, 545, 1063) need that refresh whether or not this branch has deployed. Nothing to
+       re-audit. List 32 (Pulitzer Biography, 20 = five jurors plus the latest Board) was left alone;
+       counting the Board only, it would be about 14 or 15, and a re-audit with the new prompt
+       (Copy audit prompt on its admin page) should bring it there. Design:
+       `docs/superpowers/specs/2026-12-03-list-audit-award-panel-voter-count-design.md`.
+    5. **Penalty 10 covers anyone who is not a book person.** After the branch that adds it deploys:
+       run `bin/rails penalties:load_guidance OVERWRITE=1` (empty `mismatched` and `missing`), so
+       audits charge 10 on lists chosen mostly by celebrities, public figures, visual artists or an
+       outlet's general staff, and 44 on panels of roughly half book people. The same load teaches 14
+       that a list no person chose (a ranking computed from library holdings, sales or loans) is
+       "Unknown Count". Penalty 10 was attached by hand on 2026-12-04 to lists 143, 148, 150, 228, 288
+       and 342 (and 7 to 143), and list 381 (*The Complete 500: OCLC*) got Unknown Count back; those
+       need a Refresh Rankings whether or not this branch has deployed. The branch also changes the
+       audit prompt's series rule: a source naming every book of a work with an established whole-work
+       record (all three Lord of the Rings volumes) gets one row on that record. It needs no load; it
+       takes effect on deploy. Design:
+       `docs/superpowers/specs/2026-12-04-penalty-10-book-people-design.md`.
+    6. **Penalty 10 at half or more.** After the branch that adds it deploys: run
+       `bin/rails penalties:load_guidance OVERWRITE=1` (empty `mismatched` and `missing`), so audits
+       charge 10 when half or more of a panel are not book people, 44 from about a third up to half,
+       and neither below a third. List 863 (*Five Books to Read on a Desert Island*, 8 of 14 not book
+       people) was moved from 44 to 10 by hand on 2026-12-04 under this rule. Design: the addendum in
+       `docs/superpowers/specs/2026-12-04-penalty-10-book-people-design.md`.
 13. **Duplicates.** Safe now; ongoing. Work the pending pairs in the admin Duplicates queue. A merge is
     recorded as a redirect, so the sync never brings the merged book back.
 14. **User-added books checks.** Safe now. Details: `docs/features/user-added-books.md`.

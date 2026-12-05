@@ -40,7 +40,7 @@ module Api
           query = (filters.order == :random) ? filters.applied.merge(order: "random", seed: filters.seed) : filters.applied
 
           render json: {
-            data: result.books.map { |book| BookResource.new(book, params: {rank: book.ranked_position}).to_h },
+            data: result.books.map { |book| BookResource.new(book, params: {rank_and_score: ::Api::RankAndScore.new(rank: book.ranked_position, score: book.ranked_score)}).to_h },
             meta: meta,
             links: page.links("#{::Api::Host.base_url}#{PATH}", query: query)
           }

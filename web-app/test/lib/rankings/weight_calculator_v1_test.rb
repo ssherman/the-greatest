@@ -1340,5 +1340,179 @@ module Rankings
       assert_in_delta 40 * ((1.0 - 10.0 / calc["max_year_range"])**2), entry["value"], 1e-9
       assert_equal (100 - entry["value"]).round, ranked.reload.weight
     end
+
+    # --- crowd waiver ----------------------------------------------------------
+
+    def crowd_ranked_list(voters:, names_unknown: true, estimated: true, names_value: 5, estimated_value: 5,
+      list_class: Books::List, config_class: Books::RankingConfiguration, high_quality_source: false)
+      config = config_class.create!(name: "Crowd #{SecureRandom.hex(4)}", global: true, min_list_weight: 1)
+      {voter_names_unknown: names_value, voter_count_estimated: estimated_value}.each do |type, value|
+        penalty = Global::Penalty.create!(name: "#{type} #{SecureRandom.hex(4)}", dynamic_type: type)
+        PenaltyApplication.create!(penalty: penalty, ranking_configuration: config, value: value)
+      end
+      list = list_class.create!(name: "Crowd #{SecureRandom.hex(4)}", status: :approved, number_of_voters: voters,
+        voter_names_unknown: names_unknown, voter_count_estimated: estimated, high_quality_source: high_quality_source)
+      RankedList.create!(list: list, ranking_configuration: config)
+    end
+
+    def waived_types(ranked_list)
+      ranked_list.reload.calculated_weight_details["waived_penalties"].map { |entry| entry["dynamic_type"] }.sort
+    end
+
+    test "a books list above the crowd threshold pays neither unknown names nor estimated count" do
+      ranked = crowd_ranked_list(voters: 1_001)
+
+      assert_equal 100, WeightCalculatorV1.new(ranked).call
+      details = ranked.reload.calculated_weight_details
+      assert_empty details["penalties"].select { |p| %w[voter_names_unknown voter_count_estimated].include?(p["dynamic_type"]) }
+      assert_equal %w[voter_count_estimated voter_names_unknown], waived_types(ranked)
+      entry = details["waived_penalties"].first
+      assert_equal [5, "crowd_voter_count", 1_001, 1_000], entry.values_at("would_have_cost", "reason", "voter_count", "threshold")
+      assert entry["penalty_id"].present?
+      assert_equal 0, details.dig("penalty_summary", "total_attribute_penalties")
+    end
+
+    test "waives each flag on its own" do
+      names_only = crowd_ranked_list(voters: 750_000, estimated: false)
+      count_only = crowd_ranked_list(voters: 750_000, names_unknown: false)
+
+      assert_equal 100, WeightCalculatorV1.new(names_only).call
+      assert_equal 100, WeightCalculatorV1.new(count_only).call
+      assert_equal %w[voter_names_unknown], waived_types(names_only)
+      assert_equal %w[voter_count_estimated], waived_types(count_only)
+    end
+
+    test "charges both at exactly the threshold and when the count is unknown" do
+      [1_000, nil].each do |voters|
+        ranked = crowd_ranked_list(voters: voters)
+
+        assert_equal 90, WeightCalculatorV1.new(ranked).call, "voters #{voters.inspect}"
+        assert_equal [], ranked.reload.calculated_weight_details["waived_penalties"], "voters #{voters.inspect}"
+      end
+    end
+
+    test "records no waiver for a penalty that costs nothing on the configuration" do
+      ranked = crowd_ranked_list(voters: 5_000, names_value: 0)
+
+      assert_equal 100, WeightCalculatorV1.new(ranked).call
+      assert_equal %w[voter_count_estimated], waived_types(ranked)
+    end
+
+    test "keeps charging music lists above the threshold" do
+      ranked = crowd_ranked_list(voters: 5_000, list_class: Music::Albums::List, config_class: Music::Albums::RankingConfiguration)
+
+      assert_equal 90, WeightCalculatorV1.new(ranked).call
+      assert_equal [], ranked.reload.calculated_weight_details["waived_penalties"]
+    end
+
+    test "the quality bonus sees only what is still charged" do
+      ranked = crowd_ranked_list(voters: 5_000, high_quality_source: true)
+
+      assert_equal 100, WeightCalculatorV1.new(ranked).call
+      assert_equal 0, ranked.reload.calculated_weight_details.dig("quality_bonus", "penalty_before")
+    end
+
+    # --- single-voter location waiver ------------------------------------------
+
+    # The configuration charges `voter_count_value` for one voter through the
+    # voter-count curve (nil leaves the curve off it). With one list per
+    # configuration, the median is that list's own count, so two voters cost
+    # nothing on the curve.
+    def single_voter_ranked_list(voters:, value: 5, voter_count_value: 10, list_class: Books::List,
+      config_class: Books::RankingConfiguration, high_quality_source: false, other_value: nil)
+      config = config_class.create!(name: "Single #{SecureRandom.hex(4)}", global: true, min_list_weight: 1)
+      unless voter_count_value.nil?
+        curve = Global::Penalty.create!(name: "Voter count #{SecureRandom.hex(4)}", dynamic_type: :number_of_voters)
+        PenaltyApplication.create!(penalty: curve, ranking_configuration: config, value: voter_count_value)
+      end
+      # find_or_create: several tests call this twice, and id 8 can exist only once.
+      location = Global::Penalty.find_or_create_by!(id: WeightCalculatorV1::BOOKS_SINGLE_VOTER_LOCATION_PENALTY_ID) do |penalty|
+        penalty.name = "Voters: are mostly from a single country/location"
+      end
+      PenaltyApplication.create!(penalty: location, ranking_configuration: config, value: value) unless value.nil?
+      list = list_class.create!(name: "Single #{SecureRandom.hex(4)}", status: :approved,
+        number_of_voters: voters, high_quality_source: high_quality_source)
+      ListPenalty.create!(list: list, penalty: location)
+      if other_value
+        other = Global::Penalty.create!(name: "Other static #{SecureRandom.hex(4)}")
+        PenaltyApplication.create!(penalty: other, ranking_configuration: config, value: other_value)
+        ListPenalty.create!(list: list, penalty: other)
+      end
+      RankedList.create!(list: list, ranking_configuration: config)
+    end
+
+    def charged_ids(ranked_list)
+      ranked_list.reload.calculated_weight_details["penalties"].map { |p| p["penalty_id"] }
+    end
+
+    test "a books list with one voter is not charged the single-country penalty" do
+      ranked = single_voter_ranked_list(voters: 1, value: 20)
+
+      assert_equal 90, WeightCalculatorV1.new(ranked).call
+      details = ranked.reload.calculated_weight_details
+      location_id = WeightCalculatorV1::BOOKS_SINGLE_VOTER_LOCATION_PENALTY_ID
+      refute_includes charged_ids(ranked), location_id
+      assert_equal 1, details["waived_penalties"].size
+      entry = details["waived_penalties"].first
+      assert_equal ["static", 20, "single_voter", 1], entry.values_at("source", "would_have_cost", "reason", "voter_count")
+      assert_equal location_id, entry["penalty_id"]
+      assert entry["list_penalty_id"].present?
+      assert_equal 0, details.dig("penalty_summary", "total_static_penalties")
+    end
+
+    test "charges the single-country penalty at two voters and when the count is unknown" do
+      [2, nil].each do |voters|
+        ranked = single_voter_ranked_list(voters: voters)
+
+        assert_equal 95, WeightCalculatorV1.new(ranked).call, "voters #{voters.inspect}"
+        assert_equal [], ranked.reload.calculated_weight_details["waived_penalties"], "voters #{voters.inspect}"
+      end
+    end
+
+    # The waiver rests on the voter-count curve already charging its maximum.
+    # A configuration that does not charge it (a member can switch it off)
+    # keeps charging 8.
+    test "charges the single-country penalty when the configuration charges no voter count" do
+      [0, nil].each do |voter_count_value|
+        ranked = single_voter_ranked_list(voters: 1, voter_count_value: voter_count_value)
+
+        assert_equal 95, WeightCalculatorV1.new(ranked).call, "voter count #{voter_count_value.inspect}"
+        assert_equal [], ranked.reload.calculated_weight_details["waived_penalties"], "voter count #{voter_count_value.inspect}"
+        assert_includes charged_ids(ranked), WeightCalculatorV1::BOOKS_SINGLE_VOTER_LOCATION_PENALTY_ID
+      end
+    end
+
+    test "records no waiver when the single-country penalty costs nothing on the configuration" do
+      [0, nil].each do |value|
+        ranked = single_voter_ranked_list(voters: 1, value: value)
+
+        assert_equal 90, WeightCalculatorV1.new(ranked).call, "value #{value.inspect}"
+        assert_equal [], ranked.reload.calculated_weight_details["waived_penalties"], "value #{value.inspect}"
+      end
+    end
+
+    test "still charges other static penalties on a one-voter list" do
+      ranked = single_voter_ranked_list(voters: 1, other_value: 10)
+
+      assert_equal 80, WeightCalculatorV1.new(ranked).call
+      refute_includes charged_ids(ranked), WeightCalculatorV1::BOOKS_SINGLE_VOTER_LOCATION_PENALTY_ID
+      assert_equal 1, ranked.calculated_weight_details["penalties"].count { |p| p["source"] == "static" }
+      assert_equal 1, ranked.calculated_weight_details["waived_penalties"].size
+    end
+
+    test "keeps charging the single-country penalty on a one-voter music list" do
+      ranked = single_voter_ranked_list(voters: 1, list_class: Music::Albums::List,
+        config_class: Music::Albums::RankingConfiguration)
+
+      assert_equal 85, WeightCalculatorV1.new(ranked).call
+      assert_equal [], ranked.reload.calculated_weight_details["waived_penalties"]
+    end
+
+    test "the quality bonus does not see the waived single-country penalty" do
+      ranked = single_voter_ranked_list(voters: 1, high_quality_source: true)
+
+      WeightCalculatorV1.new(ranked).call
+      assert_equal 10, ranked.reload.calculated_weight_details.dig("quality_bonus", "penalty_before")
+    end
   end
 end

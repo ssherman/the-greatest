@@ -4291,6 +4291,56 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+    post:
+      operationId: createAdminList
+      security: [{bearerAuth: ["books:admin:write"]}]
+      summary: Create a books list
+      description: |
+        Creates a books list from a required `name` and a required `ranking_configuration_id` (a JSON integer naming a global books ranking), with any of the other editable fields. The list is created unapproved, on that ranking, with an audit already open for the token's owner. The list starts flagged `items_need_revision`, and only a verified `finish_list_audit` with `rows_match_source: true` clears it. It is not counted or shown until that finish, with no book request pending, makes it active. Malformed JSON, a missing `name` or `ranking_configuration_id`, or a value of the wrong JSON type is 400. An unknown key (`status`, `activate_after_audit` and `items_need_revision` are not accepted), a ranking that is missing, a member's, archived or not a books ranking, or a failed validation is 422 and writes nothing. Returns the new list in the shape of get_admin_list. Requires `books:admin:write`, and the token's owner must be allowed to create lists.
+      x-mcp:
+        description: >-
+          Creates books list `name` on ranking `ranking_configuration_id`, which takes a global ranking's integer id from
+          the admin's prompt. The list is created unapproved, with its audit already open for you; its `open_audit.id` is
+          the audit finish_list_audit takes. The list starts flagged items_need_revision, and only a verified
+          finish_list_audit with rows_match_source: true clears it. It is not counted or shown until that finish, with
+          no book request pending, makes it active. Search with search_admin_lists first: a list from the
+          same source may already exist. Use it only when the admin asked for a list to be added.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminListCreateRequest"
+      responses:
+        "201":
+          description: The list was created.
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+            X-RateLimit-Daily-Limit:
+              $ref: "#/components/headers/X-RateLimit-Daily-Limit"
+            X-RateLimit-Daily-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Daily-Remaining"
+            X-RateLimit-Daily-Reset:
+              $ref: "#/components/headers/X-RateLimit-Daily-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminListDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /api/v1/admin/lists/{id}:
     x-domain: books
     get:
@@ -4613,7 +4663,7 @@ paths:
       security: [{bearerAuth: ["books:admin:write"]}]
       summary: Finish a list audit
       description: |
-        Closes the audit the token's owner holds with a `verdict`, a required `note` and `sources` (an array of http(s) URLs). `verified` means the list was researched and now matches what its source supports, and needs at least one source; `unverifiable` means not enough could be found to judge. The server computes `changes`, the fields that differ between the list when the audit began and now. A finished audit takes the list out of the queue for good. An audit that is not in progress or is held by someone else is 409; a bad verdict, blank note or bad sources is 422, and so is a source on one of our own sites (thegreatestbooks.org, thegreatestmusic.org, thegreatest.games, any subdomain, or an archived copy of one). `rows_match_source: true` clears the list's `items_need_revision` flag when every row now matches the source; it needs a `verified` verdict and no pending book requests for the list (422 otherwise), and it is the only way an API client clears the flag. Requires `books:admin:write`.
+        Closes the audit the token's owner holds with a `verdict`, a required `note` and `sources` (an array of http(s) URLs). `verified` means the list was researched and now matches what its source supports, and needs at least one source; `unverifiable` means not enough could be found to judge. The server computes `changes`, the fields that differ between the list when the audit began and now. A finished audit takes the list out of the queue for good. An audit that is not in progress or is held by someone else is 409; a bad verdict, blank note or bad sources is 422, and so is a source on one of our own sites (thegreatestbooks.org, thegreatestmusic.org, thegreatest.games, any subdomain, or an archived copy of one). `rows_match_source: true` clears the list's `items_need_revision` flag when every row now matches the source; it needs a `verified` verdict and no pending book requests for the list (422 otherwise), and it is the only way an API client clears the flag. A verified finish with every row in place and no request pending activates a list that `create_admin_list` made; anything else leaves it unapproved. Requires `books:admin:write`.
       x-mcp:
         description: >-
           Finishes audit `id`, which you must hold. `verdict` is `verified` (you researched the list and it now matches what its
@@ -4624,6 +4674,7 @@ paths:
           A finished list is not offered again. Pass `rows_match_source: true` when every row of the list now matches its source:
           it clears the list's `items_need_revision` flag and is the only way you can clear it. It needs a `verified` verdict and
           no pending book requests for the list (422 otherwise); never pass it while anything is left unfixed.
+          A verified finish with every row in place and no request pending activates a list that `create_admin_list` made; anything else leaves it unapproved.
           An audit that is not in progress or is not yours is a 409. The list's weight does not change until an admin refreshes the ranking configuration.
       parameters:
         - $ref: "#/components/parameters/id"
@@ -4652,7 +4703,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AdminListAuditResult"
+                $ref: "#/components/schemas/AdminListAuditFinished"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -6151,7 +6202,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/AdminList"
         - type: object
-          required: [description, voter_details, source_country_origin, url, number_of_voters, num_years_covered, yearly_award, high_quality_source, category_specific, location_specific, creator_specific, voter_count_estimated, voter_count_unknown, voter_names_unknown, estimated_quality, auto_generated, has_raw_content, penalties, weight_details, weight_computed_at, open_audit, audits]
+          required: [description, voter_details, source_country_origin, url, number_of_voters, num_years_covered, yearly_award, high_quality_source, category_specific, location_specific, creator_specific, voter_count_estimated, voter_count_unknown, voter_names_unknown, estimated_quality, auto_generated, has_raw_content, penalties, weight_details, weight_computed_at, open_audit, audits, activate_after_audit, rankings]
           properties:
             description: {type: [string, "null"]}
             voter_details: {type: [string, "null"], description: "Who voted: names, roles, how the panel was chosen and where the roster comes from. Shown publicly on the list page."}
@@ -6192,6 +6243,40 @@ components:
               description: The last five finished or released audits, newest first.
               items:
                 $ref: "#/components/schemas/AdminListAudit"
+            activate_after_audit: {type: boolean, description: "True while a list that create_admin_list made waits, unapproved, for a verified finish_list_audit with every row in place to make it active. Cleared when the list is activated or its status is changed by hand."}
+            rankings:
+              type: array
+              description: The global rankings this list is on, by id.
+              items:
+                type: object
+                required: [id, name]
+                properties:
+                  id: {type: integer}
+                  name: {type: string}
+    AdminListCreateRequest:
+      type: object
+      required: [ranking_configuration_id, name]
+      additionalProperties: false
+      properties:
+        ranking_configuration_id: {type: integer, minimum: 1, description: "The global books ranking the list joins, from the admin's prompt."}
+        name: {type: string}
+        description: {type: [string, "null"]}
+        voter_details: {type: [string, "null"], description: "Who voted: names, roles, how the panel was chosen, where the roster comes from. Max 20,000 characters."}
+        source: {type: [string, "null"]}
+        source_country_origin: {type: [string, "null"]}
+        url: {type: [string, "null"]}
+        year_published: {type: [integer, "null"], minimum: -3000, maximum: 3000}
+        number_of_voters: {type: [integer, "null"], minimum: 0}
+        num_years_covered: {type: [integer, "null"], minimum: 0, description: "At least 1 when set; 0 is refused with 422."}
+        estimated_quality: {type: [integer, "null"], minimum: 0, description: "null stores 0."}
+        yearly_award: {type: boolean}
+        high_quality_source: {type: boolean}
+        category_specific: {type: boolean}
+        location_specific: {type: boolean}
+        creator_specific: {type: boolean}
+        voter_count_estimated: {type: boolean}
+        voter_count_unknown: {type: boolean}
+        voter_names_unknown: {type: boolean}
     AdminListUpdateRequest:
       type: object
       additionalProperties: false
@@ -6308,6 +6393,15 @@ components:
       properties:
         data:
           $ref: "#/components/schemas/AdminListAudit"
+    AdminListAuditFinished:
+      type: object
+      required: [data, activated]
+      properties:
+        data:
+          $ref: "#/components/schemas/AdminListAudit"
+        activated:
+          type: boolean
+          description: "True when this finish made the list active: it was created by create_admin_list, still unapproved, verified, with every row in place and no book request pending."
     AdminListUpdated:
       type: object
       required: [data, changed]

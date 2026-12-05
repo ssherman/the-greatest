@@ -48,16 +48,16 @@ module Api
         .group(:user_list_id).count
     end
 
-    # {book_id => rank} on the primary configuration in one query; {} when
-    # there is no primary or the page is empty. The key is always passed to
-    # BookResource (nil for an unranked book) so it never falls back to the
-    # per-row primary_ranked_item lookup.
-    def ranks_for(book_ids)
+    # {book_id => Api::RankAndScore} on the primary configuration in one query; {} when
+    # there is no primary or the page is empty. Callers fetch with RankAndScore.none, so an
+    # unranked book never falls back to the per-row primary_ranked_item lookup.
+    def rankings_for(book_ids)
       primary = ::Books::RankingConfiguration.default_primary
       return {} if primary.nil? || book_ids.empty?
 
       ::RankedItem.where(ranking_configuration_id: primary.id, item_type: "Books::Book", item_id: book_ids)
-        .pluck(:item_id, :rank).to_h
+        .pluck(:item_id, :rank, :score)
+        .to_h { |id, rank, score| [id, ::Api::RankAndScore.new(rank: rank, score: score)] }
     end
 
     def iso_date(value) = value&.iso8601
