@@ -1,19 +1,26 @@
 namespace :books do
   namespace :covers do
-    desc "Remove book and edition images that fail the cover size rules: books:covers:remove_junk[dry_run|apply]"
-    task :remove_junk, [:mode] => :environment do |_task, args|
+    desc "Remove book and edition images that fail the cover size rules: books:covers:remove_junk[dry_run|apply] with an optional second argument too_small or bad_shape"
+    task :remove_junk, [:mode, :only_reason] => :environment do |_task, args|
+      only_reason = args[:only_reason].presence
+      if only_reason && Services::Books::Covers::RemoveJunk::REASONS.exclude?(only_reason)
+        abort "usage: books:covers:remove_junk[dry_run|apply,too_small|bad_shape] (unknown reason #{only_reason.inspect})"
+      end
+
       case args[:mode]
       when "dry_run"
-        result = Services::Books::Covers::RemoveJunk.call
-        puts "dry run (nothing destroyed):"
-        puts "  by size: #{result.data[:by_size]}"
+        result = Services::Books::Covers::RemoveJunk.call(only_reason: only_reason)
+        puts "dry run (nothing destroyed)#{" for #{only_reason} only" if only_reason}:"
+        puts "  by parent type: #{result.data[:by_parent_type]}"
+        result.data[:by_size_by_parent_type].each { |type, sizes| puts "  by size, #{type}: #{sizes}" }
+        puts "  by size (all): #{result.data[:by_size]}"
         puts "  by month: #{result.data[:by_month]}"
         puts "  unknown dimensions (left alone): #{result.data[:unknown_dimensions]}"
       when "apply"
-        Books::Covers::RemoveJunkJob.perform_async
-        puts "queued Books::Covers::RemoveJunkJob on the low queue. The counts are logged by the worker when it finishes."
+        Books::Covers::RemoveJunkJob.perform_async(nil, only_reason)
+        puts "queued Books::Covers::RemoveJunkJob#{" (#{only_reason} only)" if only_reason} on the low queue. The counts are logged by the worker when it finishes."
       else
-        abort "usage: books:covers:remove_junk[dry_run|apply]"
+        abort "usage: books:covers:remove_junk[dry_run|apply,too_small|bad_shape]"
       end
     end
 

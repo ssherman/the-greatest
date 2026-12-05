@@ -454,11 +454,17 @@ In order. Each step says whether it is safe now or what it waits for.
     the partner tag (a non-empty `tag=` value: `https://www.amazon.com/dp/<ASIN>?tag=<tag>`; an empty or
     missing tag earns nothing), and that a book card shows the "Buy:" line.
 29. **Covers: remove the junk images. Shane runs with `!`.** Safe now, after the covers PR deploys.
-    `bin/rails "books:covers:remove_junk[dry_run]"` prints counts by size and by month and destroys
-    nothing; expect about 311 at 60x40 and about 15 at 110x1 (images with no recorded size are counted and
-    left alone). Then `bin/rails "books:covers:remove_junk[apply]"` queues a job on `low` that destroys them.
-    Safe to re-run. Run it before step 30, so those books have no cover when the promotion looks.
-30. **Covers: promote unused edition covers. Shane runs with `!`.** Waits for step 29's job to finish (the worker logs a
+    It judges book AND edition images (never music or games). `bin/rails "books:covers:remove_junk[dry_run]"`
+    destroys nothing and prints counts by parent type, by size per parent type and by month. Expect, on
+    production-sized data: book images about 312 at 60x40 and about 14 at 110x1; edition images about
+    1,504 at 60x40 and about 25 at 110x1; plus a few wide shapes such as 490x203 and 500x243 (11 each).
+    The 60x40 and 110x1 ones are placeholders. Look at the other bad-shape sizes before applying: they may
+    be real landscape covers. Remove the placeholders first with
+    `bin/rails "books:covers:remove_junk[dry_run,too_small]"`, then `"books:covers:remove_junk[apply,too_small]"`
+    (queues a job on `low`), and decide the wide shapes separately with `[dry_run,bad_shape]` and
+    `[apply,bad_shape]`. Images with no recorded size are counted and left alone. Safe to re-run. Run it
+    before step 30, so those books have no cover when the promotion looks.
+30. **Covers: promote unused edition covers. Shane runs with `!`.** Waits for step 29's job (every run you queued) to finish (the worker logs a
     `Books cover junk removal: destroyed=...` line when it does). `bin/rails
     "books:covers:promote_edition_covers[dry_run]"` prints how many books have no usable cover and an
     edition image; expect about 192 of them ranked. Then `[apply]` queues a self-continuing job on `low`

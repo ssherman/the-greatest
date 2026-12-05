@@ -44,6 +44,43 @@ module Services
           assert Image.exists?(@unknown_image.id)
         end
 
+        test "images of other record types survive an apply even when they fail the floor" do
+          album = music_albums(:dark_side_of_the_moon)
+          game = games_games(:breath_of_the_wild)
+          music_image = add_image(album, 60, 40, ".gif", primary: false)
+          game_image = add_image(game, 110, 1, ".png", primary: false)
+
+          result = RemoveJunk.call(apply: true)
+
+          assert_equal 2, result.data[:destroyed]
+          assert Image.exists?(music_image.id)
+          assert Image.exists?(game_image.id)
+        end
+
+        test "the result breaks the junk down by parent type" do
+          result = RemoveJunk.call
+
+          assert_equal({"Books::Book" => 1, "Books::Edition" => 1}, result.data[:by_parent_type])
+          assert_equal({"Books::Book" => {"60x40" => 1}, "Books::Edition" => {"110x1" => 1}}, result.data[:by_size_by_parent_type])
+        end
+
+        test "only_reason too_small leaves the bad shapes alone, and bad_shape leaves the small ones" do
+          wide = add_image(@book, 490, 203, ".png", primary: false)
+
+          small = RemoveJunk.call(apply: true, only_reason: "too_small")
+          assert_equal 2, small.data[:destroyed]
+          assert Image.exists?(wide.id)
+
+          shape = RemoveJunk.call(apply: true, only_reason: "bad_shape")
+          assert_equal 1, shape.data[:destroyed]
+          assert_not Image.exists?(wide.id)
+          assert Image.exists?(@good_image.id)
+        end
+
+        test "an unknown only_reason is refused" do
+          assert_raises(ArgumentError) { RemoveJunk.call(only_reason: "nope") }
+        end
+
         test "limit caps how many are destroyed" do
           result = RemoveJunk.call(apply: true, limit: 1)
 

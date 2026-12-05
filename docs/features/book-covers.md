@@ -6,7 +6,7 @@ being replaced by a bad one. Books only. Spec: `docs/superpowers/specs/2026-12-0
 steps: `docs/launch-todo.md` section 4, steps 29 to 33.
 
 Covers had no quality bar before this: any image from any importer became the primary image, so the
-catalogue held about 311 placeholder GIFs at 60x40 and about 15 slivers at 110x1.
+catalogue held about 312 book placeholders at 60x40 and about 14 slivers at 110x1 (edition images hold about 1,504 and 25 more).
 
 ## One rule path
 
@@ -192,7 +192,7 @@ All in `lib/tasks/books/covers.rake`. Where a task takes `dry_run` or `apply`, a
 
 | Task | Does |
 |---|---|
-| `books:covers:remove_junk[dry_run\|apply]` | Destroys book and edition images that fail the size rules. Images with no recorded size are counted and left alone. The worker logs the counts. |
+| `books:covers:remove_junk[dry_run\|apply,reason]` | Destroys book and edition images (never music or games) that fail the size rules. The dry run prints counts by parent type and by size per type. The optional `reason` is `too_small` (the placeholders) or `bad_shape` (wide or tall images, which may be real covers), so the two can be decided separately. Images with no recorded size are counted and left alone. The worker logs the counts. |
 | `books:covers:promote_edition_covers[dry_run\|apply]` | Copies the best edition image onto books with no usable cover; self-continuing, 500 books at a time. |
 | `books:covers:reparse_goodreads_pages` | Reads `cover_url` from stored found pages; fetches nothing. |
 | `books:covers:resweep[ids\|all]` | Deletes the sweep's ledger rows (ids space-separated) so the sweep tries those books again. |

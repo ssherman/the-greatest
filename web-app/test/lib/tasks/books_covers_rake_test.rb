@@ -41,4 +41,27 @@ class BooksCoversRakeTest < ActiveSupport::TestCase
     assert_output(nil, /usage/) { assert_raises(SystemExit) { @task.invoke("abc") } }
     assert_equal 2, sweep_rows.count
   end
+
+  test "remove_junk dry run prints the breakdown by parent type and takes a reason" do
+    @junk_task = Rake::Task["books:covers:remove_junk"]
+    @junk_task.reenable
+    Services::Books::Covers::RemoveJunk.expects(:call).with(only_reason: "too_small").returns(
+      Services::Books::Covers::RemoveJunk::Result.new(success?: true, errors: [], data: {
+        by_size: {"60x40" => 2}, by_month: {}, by_parent_type: {"Books::Book" => 2},
+        by_size_by_parent_type: {"Books::Book" => {"60x40" => 2}}, unknown_dimensions: 0, destroyed: 0
+      })
+    )
+
+    assert_output(/too_small only.*by parent type: \{"Books::Book" => 2\}.*by size, Books::Book/m) { @junk_task.invoke("dry_run", "too_small") }
+  end
+
+  test "remove_junk apply queues the job with the reason, and an unknown reason aborts" do
+    @junk_task = Rake::Task["books:covers:remove_junk"]
+    @junk_task.reenable
+    Books::Covers::RemoveJunkJob.expects(:perform_async).with(nil, "bad_shape")
+    assert_output(/queued/) { @junk_task.invoke("apply", "bad_shape") }
+
+    @junk_task.reenable
+    assert_output(nil, /usage/) { assert_raises(SystemExit) { @junk_task.invoke("apply", "nope") } }
+  end
 end
