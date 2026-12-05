@@ -4,7 +4,7 @@ A queue that lets an AI agent do enrichment research itself. The agent connects 
 
 Why it exists: the paid research path (`gpt-6-astra` with `web_search`) is capped per day, and the origin and categories backfill is paced at one book every 8 seconds (about 15 days for the catalog, `docs/launch-todo.md` section 4, step 10). An agent on a subscription Shane already pays for has its own web search, works in parallel and costs nothing per call. The paid path stays; the two share the data and the ledger and see each other's work (see "The queue and the paced backfill").
 
-The table, the services and the base admin controller know nothing about books; the API controllers, routes and navigation entry are per domain, and today only books has them. A type is one class; books supplies four (`books.origin`, `books.categories`, `books.book_facts`, `books.author_facts`). Spec: `docs/superpowers/specs/2026-11-17-agent-enrichment-queue-design.md`. Plans: `docs/superpowers/plans/2026-11-17-agent-enrichment-queue-increment-1.md` (the table, the engine, origin and categories) and `docs/superpowers/plans/2026-11-18-agent-enrichment-queue-increment-2.md` (book facts, author facts, the web-search switch, the paid worker).
+The table, the services and the base admin controller know nothing about books; the API controllers, routes and navigation entry are per domain, and today only books has them. A type is one class; books supplies five (`books.origin`, `books.categories`, `books.book_facts`, `books.author_facts`, `books.cover`). Spec: `docs/superpowers/specs/2026-11-17-agent-enrichment-queue-design.md`. Plans: `docs/superpowers/plans/2026-11-17-agent-enrichment-queue-increment-1.md` (the table, the engine, origin and categories) and `docs/superpowers/plans/2026-11-18-agent-enrichment-queue-increment-2.md` (book facts, author facts, the web-search switch, the paid worker).
 
 ## The table
 
@@ -105,7 +105,7 @@ The two pipelines see each other through the data, not through shared state:
 - An applied agent row carries the current `prompt_version`, so the backfill skips the book and a book that owed research no longer does.
 - **In queue mode a deferred row is done for the backfill whatever the cap.** The backfill never researches in queue mode (`ResearchBudget.permitted?` is false), so a row marked `deferred_research` no longer makes a book a candidate again, even when `categorize_backfill_research_daily_cap` is above 0. The queue owns that research. Outside queue mode the old rule holds: a deferred book is done only while the cap is 0.
 
-## The four types
+## The five types
 
 All live in `Services::Books::QueueTypes`. Origin, categories and book facts share `BookScope`: candidates are titled books with no running import or categorize run, left-joined to the default primary ranking; `ranked` keeps only ranked books; priority is the rank, 1,000,000 when unranked. Author facts uses `AuthorScope`, the same idea over authors. Every type has `priority_for(record)`, the priority one record would get, used when a row is inserted outside a fill.
 
@@ -166,7 +166,7 @@ Five admin API operations in `config/api/v1/admin_openapi.yaml`, each also an MC
 
 ## The Copy prompts
 
-A type's prompt is `config/mcp/<domain>/prompts/enrichment/<slug>.md.erb` (`origin.md.erb`, `categories.md.erb`, `book_facts.md.erb` and `author_facts.md.erb` for books), rendered by `Services::AgentPrompts.for_enrichment` with the MCP URL, the queue type and the pending count. A type with no file gets no button. Each prompt holds the loop (get the queue once, claim, research, submit or skip, claim again until a claim is empty with `remaining` 0, sub-agents each run the same loop), the 409 and 422 handling, the confidence guidance, and what to report at the end.
+A type's prompt is `config/mcp/<domain>/prompts/enrichment/<slug>.md.erb` (`origin.md.erb`, `categories.md.erb`, `book_facts.md.erb`, `author_facts.md.erb` and `cover.md.erb` for books), rendered by `Services::AgentPrompts.for_enrichment` with the MCP URL, the queue type and the pending count. A type with no file gets no button. Each prompt holds the loop (get the queue once, claim, research, submit or skip, claim again until a claim is empty with `remaining` 0, sub-agents each run the same loop), the 409 and 422 handling, the confidence guidance, and what to report at the end.
 
 The judgment rules are not copied into the prompt file. Each type exposes its task's rules through `prompt_locals` (`RULES` for origin and categories; `FACT_RULES` and `DESCRIPTION_RULES` for the two fact types), and both the task's system message and the prompt file read them, so the paid model and the agent follow one text. The rules are in the pasted prompt, not in server instructions, so the owner can trim or edit the prompt per run.
 
@@ -188,7 +188,7 @@ E2E: `web-app/e2e/tests/books/admin/enrichment-queues.spec.ts` (page loads, Copy
 
 `bin/rails "enrichment_queue:fill[kind,scope,limit]"` queues `FillJob` for a kind (`books.origin`, `books.categories`, `books.book_facts`, `books.author_facts`, `books.cover`), scope `ranked` (default) or `all`, and an optional positive limit (the limit counts the highest-priority candidates whether or not they are already queued, so repeating a fill with the same limit adds nothing). It enqueues and returns; progress is in the worker log. Example: `bin/rails "enrichment_queue:fill[books.origin,ranked]"`. The admin page's Fill does the same.
 
-`bin/rails "enrichment_queue:work[kind,limit]"` queues the paid worker (see "The paid worker"). Both arguments are required: the kind (`books.origin`, as for `fill`; any of the four) and a positive whole number of rows. It aborts with usage text on a missing, unknown or non-paid kind or a bad limit. It spends money: each job makes at most one research call (see "The paid worker"). It enqueues `min(limit, claimable)` jobs and prints how many it queued. Example: `bin/rails "enrichment_queue:work[books.origin,100]"`.
+`bin/rails "enrichment_queue:work[kind,limit]"` queues the paid worker (see "The paid worker"). Both arguments are required: the kind (`books.origin`, as for `fill`; any of the four paid ones: `books.cover` has no paid worker) and a positive whole number of rows. It aborts with usage text on a missing, unknown or non-paid kind or a bad limit. It spends money: each job makes at most one research call (see "The paid worker"). It enqueues `min(limit, claimable)` jobs and prints how many it queued. Example: `bin/rails "enrichment_queue:work[books.origin,100]"`.
 
 ## The web-search switch
 
@@ -239,6 +239,10 @@ The same queue can be worked through the paid path as a second worker for rows s
 6. A type in another domain also needs that domain's API controllers (`EnrichmentQueueSupport::DOMAIN` is `"books"`), routes, an admin page subclass of `Admin::EnrichmentQueuesBaseController` and a navigation entry.
 
 Namespace warning: put books types in `Services::Books::QueueTypes`, not `Services::Books::EnrichmentQueue`. Inside `module Services::Books`, a bare `EnrichmentQueue::` would resolve to the wrong constant (and `Books::` inside `module Services` is `Services::Books::`). Root-anchor models and jobs: `::EnrichmentRequest`, `::EnrichmentQueue::ApplyJob`, `::Books::Book`.
+
+### `books.cover`
+
+Books the cover sweep tried and could not finish: no usable cover, or a small one a better image could replace. The agent looks for the cover on the web and answers with an image URL and the page it found it on, or names another catalogue book as the duplicate. It is worked by agents only (no paid worker). Candidates, priority, payload, answer and apply are in `docs/features/book-covers.md` ("The agent queue"). `VERSION = 1`.
 
 ## Not built yet
 
