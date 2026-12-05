@@ -107,6 +107,12 @@ Do not merge to `main` (a merge deploys) while the sync runs.
 7. **`bin/rails books:titles:repair_notes`.** `DRY_RUN=1` first to see the list. The sync never
    rewrites the title of a book we already have, but the books it adds arrive with legacy's titles,
    series notes included. Idempotent: a second run reports 0.
+   Then clear duplicated subtitles, which the sync also brings (it copies legacy `sub_title` into
+   `subtitle`): `bin/rails books:titles:clear_duplicate_subtitles` is a dry run that prints up to 50
+   id, title and subtitle lines and the count (about 2,570 in development on 2026-12-01). Read the
+   sample, then run it with `APPLY=1`, which queues `Books::ClearDuplicateSubtitlesJob`; watch the
+   worker log for its "cleared N books" line. A second run clears nothing. Titles never change, and a
+   subtitle a person set or cleared is skipped. The first run waits for the deploy that adds this task and the subtitle fill guard.
 8. **Alternate titles.** `bin/rails "books:alternate_titles:review[all]"` (one AI call per book with
    undecided titles, on the `low` queue; wait for it), then `bin/rails books:alternate_titles:undo_findings`
    (a dry run: read the counts and samples), then `bin/rails "books:alternate_titles:undo_findings[apply]"`.
@@ -272,7 +278,7 @@ In order. Each step says whether it is safe now or what it waits for.
        before the backfill: once the backfill has planned a run for a book, a fill skips it until the
        run finishes. Fill again after the re-import pass of step 3, which creates and deletes books.
     2. **Optional, spends money: the paid worker** for rows you would rather pay for than give to an
-       agent. `bin/rails "enrichment_queue:work[books.origin,100]"` (any of the four kinds; the limit is
+       agent. `bin/rails "enrichment_queue:work[books.origin,100]"` (any of the four paid kinds, not `books.fact_check`; the limit is
        required). It reaches only pending rows and rows whose claim expired; to send it a row an agent
        skipped, press Re-queue on that row first.
     3. **Read what the agents did**: `bin/rails "books:origin:report[agent]"`,
@@ -295,6 +301,13 @@ In order. Each step says whether it is safe now or what it waits for.
        `APPLY=1`. If a run removed links it should not have, `bin/rails "books:categories:restore_removals[<label>]"`
        prints the count and `APPLY=1` restores them. Then rankings (section 3, step 12): origins change
        the western-canon penalty.
+    7. **Work the fact check queue** once the hourly fill has run (minute 15 of each hour; or Fill
+       `books.fact_check` on `/admin/enrichment_queues`). Copy prompt on its row and give it to an agent on
+       the admin MCP server, until a claim returns no items. It overwrites stored years, languages, titles
+       and subtitles, so read the Changes page afterwards and Revert anything wrong. Books whose book-facts
+       research is still queued stay out of this queue until the book facts queue (sub-step 1) is worked.
+       After working it, use Refresh Rankings on the books primary ranking configuration, since corrected
+       years move year penalties and dynamic year lists.
 11. **Publisher intake. Shane runs with `!`.** Safe now. Penguin Random House is enabled; its first run
     starts at the 06:20 UTC daily job (or `bin/rails "books:publisher_intake:run[penguin_random_house_us]"`
     on the worker). It is about 10,000 reads, roughly five days at the default cap. Watch it on

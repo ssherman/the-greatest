@@ -56,6 +56,35 @@ module Services
         assert_equal ["admin_ui", 1], [row.reload.cleared_via, @book.cleared_fields.count]
       end
 
+      test "a changed non-blank book field is recorded as set by a person" do
+        result = call({first_published_year: 1967})
+
+        assert result.success?
+        row = @book.human_set_fields.find_by!(field_name: "first_published_year")
+        assert_equal [@user.id, "api"], [row.set_by_id, row.set_via]
+      end
+
+      test "saving an unchanged field records nothing" do
+        call({first_published_year: @book.first_published_year, title: @book.title})
+
+        assert_equal 0, @book.human_set_fields.count
+      end
+
+      test "clearing a field removes its set row and records the clear" do
+        @book.human_set_fields.create!(field_name: "first_published_year", set_via: :admin_ui)
+
+        call({first_published_year: nil})
+
+        assert_equal 0, @book.human_set_fields.count
+        assert @book.cleared_fields.exists?(field_name: "first_published_year")
+      end
+
+      test "a field outside the settable list records no set row" do
+        call({sort_title: "Zed"})
+
+        assert_equal 0, @book.human_set_fields.count
+      end
+
       test "a non-clearable field blanked writes no row" do
         call({"sort_title" => nil})
 

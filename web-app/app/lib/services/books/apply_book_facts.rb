@@ -142,6 +142,11 @@ module Services
       end
 
       def apply_subtitle
+        value = fact(:subtitle)[:value]
+        if !blank_fact_value?(value) && Titles::Compare.subtitle_in_title?(book.title, value)
+          return record(:subtitle, fact(:subtitle), applied: false, reason: "in_title")
+        end
+
         fill_scalar(:subtitle, column: :subtitle, cast: ->(v) { v.to_s.strip })
       end
 

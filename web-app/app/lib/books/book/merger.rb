@@ -684,6 +684,7 @@ module Books
         absorb_alternate_titles
         reconcile_provisional
         merge_cleared_fields
+        merge_human_set_fields
       end
 
       # A human's clear is a promise that the field stays blank. The source's row
@@ -693,6 +694,12 @@ module Books
       # the source is destroyed, so no row outlives its record.
       def merge_cleared_fields
         @stats[:cleared_fields] = ::ClearedField.carry_over(source: source_book, target: target_book)
+      end
+
+      # A person's set row follows only when the survivor ends with the same value,
+      # so this runs last in reconcile_scalars, against final values.
+      def merge_human_set_fields
+        @stats[:human_set_fields] = ::HumanSetField.carry_over(source: source_book, target: target_book)
       end
 
       # The merged book is provisional only if both halves were. Folding a real book
@@ -732,10 +739,14 @@ module Books
         key.present? && key == ::Services::Books::Verification::Check.title_key(source_book.title)
       end
 
+      # The survivor takes the source's earlier year, unless a person decided the
+      # survivor's year: a cleared row (left blank on purpose) or a human_set row
+      # (set on purpose) both win over the source.
       def reconcile_first_published_year
         source_year = source_book.first_published_year
         return if source_year.blank?
         return if target_book.cleared_fields.exists?(field_name: "first_published_year")
+        return if target_book.human_set_fields.exists?(field_name: "first_published_year")
 
         target_year = target_book.first_published_year
         return if target_year.present? && target_year <= source_year

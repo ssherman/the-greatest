@@ -1,0 +1,23 @@
+# No fixtures: a polymorphic placeholder row will not load. Tests create rows.
+# == Schema Information
+#
+# Table name: human_set_fields
+#
+#  id            :bigint           not null, primary key
+#  field_name    :string           not null
+#  set_via       :integer          not null
+#  settable_type :string           not null
+#  created_at    :datetime         not null
+#  updated_at    :datetime         not null
+#  set_by_id     :bigint
+#  settable_id   :bigint           not null
+#
+# Indexes
+#
+#  index_human_set_fields_on_set_by_id                (set_by_id)
+#  index_human_set_fields_on_settable_and_field_name  (settable_type,settable_id,field_name) UNIQUE
+#
+# Foreign Keys
+#
+#  fk_rails_...  (set_by_id => users.id) ON DELETE => nullify
+#

@@ -10,5 +10,18 @@ namespace :books do
       end
       puts "#{dry_run ? "would change" : "changed"} #{result.data[:changed]} books"
     end
+
+    desc "One-off: clear subtitles the title already ends with (Services::Books::Titles::ClearDuplicateSubtitles). " \
+      "Without APPLY it lists up to 50 and saves nothing; APPLY=1 enqueues Books::ClearDuplicateSubtitlesJob."
+    task clear_duplicate_subtitles: :environment do
+      if ENV["APPLY"].present?
+        Books::ClearDuplicateSubtitlesJob.perform_async
+        puts "queued Books::ClearDuplicateSubtitlesJob"
+      else
+        result = Services::Books::Titles::ClearDuplicateSubtitles.call(dry_run: true)
+        result.data[:changes].first(50).each { |c| puts "#{c[:id]}\t#{c[:title]}\t#{c[:subtitle]}" }
+        puts "would clear #{result.data[:changed]} books (#{result.data[:skipped_protected]} protected, skipped)"
+      end
+    end
   end
 end

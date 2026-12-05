@@ -247,6 +247,7 @@ module DataImporters
                 )
               else
                 next unless book[entry.field].blank?
+                next if entry.field == "subtitle" && ::Services::Books::Titles::Compare.subtitle_in_title?(book.title, entry.theirs)
 
                 book[entry.field] = entry.theirs
               end

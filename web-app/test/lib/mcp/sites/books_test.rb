@@ -121,7 +121,7 @@ module Mcp
 
         assert_includes text, "## The enrichment queues"
         assert_includes text, "You decide each item yourself; do not ask before submitting or skipping."
-        assert_includes text, "Submitting never overwrites a value the catalogue holds."
+        assert_includes text, "Most queues only fill blanks and never overwrite a value the catalogue holds; the fact_check queue may replace a stored value, as its Copy prompt explains."
         assert_includes text, "send their `lease_token` back"
       end
 
