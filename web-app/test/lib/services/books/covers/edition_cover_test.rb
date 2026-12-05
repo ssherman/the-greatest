@@ -107,6 +107,29 @@ module Services
           assert_equal 1, result.data[:attempts].size
         end
 
+        test "a coverless book walks on past an applied small image to a larger one" do
+          add_image(edition(:hardcover), 120, 180)
+          add_image(edition(:paperback), 400, 600)
+
+          result = EditionCover.call(book: @book)
+
+          assert_equal :applied, result.data[:outcome]
+          assert_equal [:applied, :applied], result.data[:attempts].map { |a| a[:outcome] }
+          assert_equal [400], @book.images.map { |i| i.file.blob.metadata["width"] }
+          assert_equal @book.images.primary.first, result.data[:image]
+        end
+
+        test "a walk that applies a small image and then finds nothing better is still applied" do
+          add_image(edition(:hardcover), 120, 180)
+          add_image(edition(:paperback), 90, 135)
+
+          result = EditionCover.call(book: @book)
+
+          assert_equal :applied, result.data[:outcome]
+          assert_equal [:applied, :nothing_to_apply], result.data[:attempts].map { |a| a[:outcome] }
+          assert_equal [120], @book.images.map { |i| i.file.blob.metadata["width"] }
+        end
+
         test "a book with no edition images has nothing to apply" do
           edition(:paperback)
 

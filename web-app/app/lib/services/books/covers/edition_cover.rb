@@ -6,10 +6,9 @@ module Services
       # Copies one of a book's own edition images onto the book as its cover, for
       # a book that has none worth keeping. Editions are tried in binding order
       # (hardcover first), lowest popularity first within a binding, nil last,
-      # stopping at the first image that is applied, or once the book's cover is
-      # one that cannot be upgraded. A small cover that a later edition's image
-      # does not beat (a 120px hardcover image) keeps the walk going, so a
-      # larger paperback image further down is still tried.
+      # for as long as the book has no cover or one that can still be upgraded
+      # (a 120px hardcover image does not stop the walk before a 400px paperback
+      # one), whatever each attempt returned. Reports :applied if any attempt did.
       class EditionCover
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
 
@@ -29,12 +28,14 @@ module Services
           candidates.each do |edition, edition_image|
             result = Attach.call(target: @book, source: "edition", from_image: edition_image, metadata: {"source_edition_id" => edition.id})
             attempts << {edition_id: edition.id, binding: edition.book_binding, outcome: result.data[:outcome], reason: result.data[:reason]}
-            outcome = result.data[:outcome]
-            if outcome == :applied
+            if result.data[:outcome] == :applied
               image = result.data[:image]
-              break
+              outcome = :applied
+            elsif outcome != :applied
+              outcome = result.data[:outcome]
             end
-            break if outcome == :nothing_to_apply && !Rules.upgradeable?(current_cover)
+            cover = current_cover
+            break unless cover.nil? || Rules.upgradeable?(cover)
           end
 
           Result.new(success?: true, errors: [], data: {outcome: outcome, attempts: attempts, image: image})

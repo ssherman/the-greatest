@@ -25,7 +25,11 @@ module Services
           def call
             edition = EditionCover.call(book: @book)
             @attempts = edition.data[:attempts].map { |attempt| JSON.parse(attempt.to_json) }
-            return finish(:applied, "edition") if edition.data[:outcome] == :applied
+            @applied = "edition" if edition.data[:outcome] == :applied
+            # Done once the cover is one nobody should replace; a small one (a
+            # 120px edition image) sends the book on to Goodreads.
+            cover = @book.images.primary.order(:id).last
+            return finish(:nothing_to_apply, "existing_cover_kept") if cover && !Rules.upgradeable?(cover)
 
             goodreads_id = goodreads_book_id
             return finish(:nothing_to_apply, "no_goodreads_id") unless goodreads_id
@@ -42,7 +46,9 @@ module Services
           def from_page(page, goodreads_id)
             verdict = GoodreadsEnrichment::PageCheck.call(book: @book, page: page)
             unless verdict.ok
-              return finish(:nothing_to_apply, "page_check_failed", goodreads_book_id: goodreads_id) unless verdict.reason == "title_mismatch"
+              # A lead is a page that fails on its title and on nothing else.
+              others = (verdict.reason == "title_mismatch") ? GoodreadsEnrichment::PageCheck.call(book: @book, page: page, skip_title: true) : verdict
+              return finish(:nothing_to_apply, "page_check_failed", goodreads_book_id: goodreads_id, check: others.reason || verdict.reason) unless others.ok
 
               lead = {"goodreads_book_id" => goodreads_id, "page_title" => page.title, "cover_url" => page.cover_url}
               return finish(:nothing_to_apply, "title_lead", goodreads_book_id: goodreads_id, lead: lead)
@@ -50,11 +56,14 @@ module Services
 
             result = Attach.call(target: @book, source: "goodreads", url: page.cover_url)
             outcome, reason = result.data.values_at(:outcome, :reason)
-            @attempts << {"source" => "goodreads", "outcome" => outcome.to_s, "reason" => reason}
+            @attempts << {"source" => "goodreads", "url" => page.cover_url, "outcome" => outcome.to_s, "reason" => reason}
             case outcome
-            when :applied then finish(:applied, "goodreads", goodreads_book_id: goodreads_id)
+            when :applied
+              @applied = "goodreads"
+              finish(:applied, "goodreads", goodreads_book_id: goodreads_id)
             when :refused then finish(:nothing_to_apply, "all_refused", goodreads_book_id: goodreads_id)
-            when :failed then finish(:failed, "download_failed", goodreads_book_id: goodreads_id, error: reason)
+            # A failed download is a retry later, not a failure of the book.
+            when :failed then finish(:nothing_to_apply, "download_failed", goodreads_book_id: goodreads_id, error: reason)
             else finish(:nothing_to_apply, reason || "existing_cover_kept", goodreads_book_id: goodreads_id)
             end
           end
@@ -90,18 +99,22 @@ module Services
           # holds slugs and junk in that field, which are not ids.
           def goodreads_book_id
             @book.identifiers.where(identifier_type: Candidates::GOODREADS_ID).order(:id).pluck(:value)
-              .filter_map { |value| Integer(value, exception: false) if value.match?(/\A\d{1,15}\z/) }.first
+              .filter_map { |value| Integer(value, 10, exception: false) if value.match?(/\A\d{1,15}\z/) }.first
           end
 
           def needs_fetch(goodreads_id)
             Result.new(success?: true, errors: [], data: {status: :needs_fetch, goodreads_book_id: goodreads_id, enrichment: nil})
           end
 
-          def finish(outcome, reason, goodreads_book_id: nil, lead: nil, error: nil)
+          # One row per finished book. A cover applied by an earlier step stays the
+          # book's result when a later step finds nothing better.
+          def finish(outcome, reason, goodreads_book_id: nil, lead: nil, error: nil, check: nil)
+            outcome, reason = :applied, @applied if @applied && outcome != :applied
             facts = {"attempts" => @attempts}
             facts["lead"] = lead if lead
+            facts["page_check"] = check if check
             row = Ledger.record(book: @book, mode: :sourced, provider: "sweep", outcome: outcome, reason: reason, facts: facts, error: error)
-            Result.new(success?: outcome != :failed, errors: Array(error), data: {status: :done, goodreads_book_id: goodreads_book_id, enrichment: row})
+            Result.new(success?: true, errors: [], data: {status: :done, goodreads_book_id: goodreads_book_id, enrichment: row})
           end
         end
       end

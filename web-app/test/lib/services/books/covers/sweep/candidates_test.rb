@@ -26,8 +26,8 @@ module Services
             image
           end
 
-          def sweep_row!(book, provider: "sweep", at: Time.current)
-            Ledger.record(book: book, mode: :sourced, provider: provider, outcome: :nothing_to_apply, reason: "x").tap do |row|
+          def sweep_row!(book, provider: "sweep", at: Time.current, reason: "x")
+            Ledger.record(book: book, mode: :sourced, provider: provider, outcome: :nothing_to_apply, reason: reason).tap do |row|
               row.update_columns(created_at: at, updated_at: at)
             end
           end
@@ -115,6 +115,30 @@ module Services
 
             assert_not_includes ids, b.id
             assert_not Candidates.eligible?(b)
+          end
+
+          test "a book whose latest sweep row is download_failed is a candidate again after 7 days" do
+            b = book("Download Failed")
+            rank!(b, 3)
+            sweep_row!(b, reason: "download_failed")
+
+            travel(6.days) do
+              assert_not_includes ids, b.id
+              assert_not Candidates.eligible?(b)
+            end
+            travel(8.days) do
+              assert_includes ids, b.id
+              assert Candidates.eligible?(b)
+            end
+          end
+
+          test "only the latest sweep row counts for the download_failed retry" do
+            b = book("Failed Then Done")
+            rank!(b, 3)
+            sweep_row!(b, reason: "download_failed", at: 20.days.ago)
+            sweep_row!(b, reason: "goodreads_no_cover", at: 10.days.ago)
+
+            assert_not_includes ids, b.id
           end
 
           test "a ledger row from the agent provider is not a sweep row" do

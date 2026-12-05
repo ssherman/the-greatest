@@ -10,13 +10,16 @@ module Services
         # readers list them. A book the sweep already tried (a provider "sweep"
         # books.cover row) is left alone until something it could use is newer
         # than that row: an edition image, its Goodreads page, or its Goodreads
-        # id identifier.
+        # id identifier. A row that ended on a failed download is retried after a week.
         class Candidates
           extend QueueTypes::BookScope
 
           GOODREADS_ID = "books_work_goodreads_id"
           # Digits only, and short enough for bigint: production holds ids that
           # are slugs or junk, and a blind cast failed there.
+          # A book whose last sweep ended on a failed download is tried again
+          # after this long.
+          RETRY_DOWNLOAD_AFTER = 7.days
           ID_PATTERN = "^[0-9]{1,15}$"
 
           class << self
@@ -41,15 +44,16 @@ module Services
                 .joins(ranked_join_sql)
                 .where("ranked_items.rank IS NOT NULL OR books_books.user_list_users_count >= ?", min_users)
                 .joins(sweep_join_sql)
-                .where("sweep.at IS NULL OR sweep.at < GREATEST(#{newest_edition_image_sql}, #{newest_page_sql}, #{newest_identifier_sql})")
+                .where("sweep.at IS NULL OR sweep.at < GREATEST(#{newest_edition_image_sql}, #{newest_page_sql}, #{newest_identifier_sql}) " \
+                  "OR (sweep.reason = 'download_failed' AND sweep.at < ?)", RETRY_DOWNLOAD_AFTER.ago)
             end
 
             def min_users = Rails.application.config.x.book_covers.sweep_min_user_list_users
 
             def sweep_join_sql
-              "LEFT JOIN LATERAL (SELECT max(e.created_at) AS at FROM enrichments e " \
+              "LEFT JOIN LATERAL (SELECT e.created_at AS at, e.reason FROM enrichments e " \
                 "WHERE e.enrichable_type = 'Books::Book' AND e.enrichable_id = books_books.id " \
-                "AND e.kind = '#{Ledger::KIND}' AND e.provider = 'sweep') sweep ON TRUE"
+                "AND e.kind = '#{Ledger::KIND}' AND e.provider = 'sweep' ORDER BY e.created_at DESC, e.id DESC LIMIT 1) sweep ON TRUE"
             end
 
             def newest_edition_image_sql

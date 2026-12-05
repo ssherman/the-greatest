@@ -30,9 +30,9 @@ module Services
           end
 
           def page!(id = GR_ID, title: "Catch-22", cover_url: URL, outcome: :found, html: true, source: :fetched,
-            version: ::Books::Goodreads::BookPage::VERSION, authors: [{"name" => "Joseph Heller", "role" => "Author", "primary" => true}])
+            version: ::Books::Goodreads::BookPage::VERSION, series: [], authors: [{"name" => "Joseph Heller", "role" => "Author", "primary" => true}])
             record = ::Books::GoodreadsPage.create!(goodreads_book_id: id, outcome: outcome, fetched_at: Time.current, source: source,
-              parser_version: version, title: title, authors: authors, cover_url: cover_url)
+              parser_version: version, title: title, authors: authors, cover_url: cover_url, series: series)
             record.html.attach(io: StringIO.new(Zlib.gzip("<html></html>")), filename: "p.html.gz", content_type: "application/gzip", identify: false) if html
             record
           end
@@ -76,6 +76,7 @@ module Services
             assert_equal ["applied", "goodreads"], [sweep_rows.sole.outcome, sweep_rows.sole.reason]
             cover = @book.images.primary.first
             assert_equal ["goodreads", URL], [cover.metadata["source"], cover.metadata["source_url"]]
+            assert_equal [{"source" => "goodreads", "url" => URL, "outcome" => "applied", "reason" => nil}], sweep_rows.sole.facts["attempts"]
           end
 
           test "a title-only failure attaches nothing and keeps the page as a lead" do
@@ -101,6 +102,30 @@ module Services
 
             row = sweep_rows.sole
             assert_equal ["nothing_to_apply", "page_check_failed"], [row.outcome, row.reason]
+            assert_equal "author_mismatch", row.facts["page_check"]
+            assert_not row.facts.key?("lead")
+          end
+
+          test "a title mismatch on a page that is also an omnibus is not a lead" do
+            goodreads_id!
+            page!(title: "A Totally Different Novel", series: [{"name" => "S", "position" => "1-3"}])
+            Down.expects(:download).never
+
+            run_book
+
+            row = sweep_rows.sole
+            assert_equal ["page_check_failed", "set"], [row.reason, row.facts["page_check"]]
+            assert_not row.facts.key?("lead")
+          end
+
+          test "a title mismatch with a set word in the title is not a lead" do
+            goodreads_id!
+            page!(title: "Another Story Box Set")
+
+            run_book
+
+            row = sweep_rows.sole
+            assert_equal "page_check_failed", row.reason
             assert_not row.facts.key?("lead")
           end
 
@@ -118,6 +143,14 @@ module Services
 
             assert_equal :done, result.data[:status]
             assert_equal "no_goodreads_id", sweep_rows.sole.reason
+          end
+
+          test "a zero-padded id is read as decimal" do
+            goodreads_id!("0012")
+            page!(12)
+            stub_download(bytes(300, 450))
+
+            assert_equal 12, run_book.data[:goodreads_book_id]
           end
 
           test "a numeric id is used even when a junk id comes first" do
@@ -219,7 +252,7 @@ module Services
             assert_equal 0, @book.images.count
           end
 
-          test "a download failure is a failed row carrying the error" do
+          test "a download failure is nothing_to_apply with reason download_failed, never a failed row" do
             goodreads_id!
             page!
             Down.stubs(:download).raises(Down::TimeoutError.new("timed out"))
@@ -227,9 +260,47 @@ module Services
             result = run_book
 
             row = sweep_rows.sole
-            assert_equal ["failed", "download_failed"], [row.outcome, row.reason]
+            assert_equal ["nothing_to_apply", "download_failed"], [row.outcome, row.reason]
             assert_includes row.error, "timed out"
-            assert_not result.success?
+            assert_equal URL, row.facts["attempts"].last["url"]
+            assert_equal "failed", row.facts["attempts"].last["outcome"]
+            assert result.success?
+          end
+
+          test "a small edition cover does not stop the run: a larger Goodreads cover replaces it" do
+            edition_image!(120)
+            goodreads_id!
+            page!
+            stub_download(bytes(400, 600))
+
+            result = run_book
+
+            assert_equal :done, result.data[:status]
+            row = sweep_rows.sole
+            assert_equal ["applied", "goodreads"], [row.outcome, row.reason]
+            assert_equal ["edition", "goodreads"], row.facts["attempts"].map { |a| a["source"] || "edition" }
+            assert_equal [["goodreads", 400]], @book.images.map { |i| [i.metadata["source"], i.file.blob.metadata["width"]] }
+          end
+
+          test "a small edition cover with no held page needs a fetch, writes no row and keeps the cover" do
+            edition_image!(120)
+            goodreads_id!
+
+            result = run_book
+
+            assert_equal :needs_fetch, result.data[:status]
+            assert_equal 0, sweep_rows.count
+            assert_equal [["edition", 120]], @book.images.map { |i| [i.metadata["source"], i.file.blob.metadata["width"]] }
+          end
+
+          test "a small edition cover that Goodreads cannot improve still ends applied" do
+            edition_image!(120)
+            goodreads_id!
+            page!(cover_url: nil)
+
+            run_book
+
+            assert_equal ["applied", "edition"], [sweep_rows.sole.outcome, sweep_rows.sole.reason]
           end
 
           test "each finished book gets exactly one sweep row" do
