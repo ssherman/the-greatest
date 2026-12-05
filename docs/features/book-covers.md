@@ -19,6 +19,7 @@ Postgres advisory lock whether they become the primary image. It returns `applie
 - **Type is sniffed from the bytes** (Marcel, magic bytes only, no declared type), and must be one of
   `Image::ALLOWED_CONTENT_TYPES`. A CDN that labels a JPEG `application/octet-stream` is accepted; an
   error page labelled `image/jpeg` is refused (`bad_type`). Downloads are capped at 10 MB.
+- **Downloads are guarded** (`Services::Books::Covers::SafeDownload`, the one downloader for every URL source): http/https on ports 80 and 443 only, no userinfo, and every resolved address must be public (loopback, private, link-local, CGNAT and other reserved ranges are refused, IPv4-mapped and NAT64 forms included). The connection goes to the validated address, redirects are followed by hand (at most 3) with every hop re-checked, and the body is streamed under the cap with timeouts (5 s open, 10 s read, 30 s overall). Callers only see `blocked_address`, `too_large` or `download_failed`; the detail is logged server-side without the URL.
 - **The size floor** (`Services::Books::Covers::Rules`): both sides at least 80px (`too_small`) and
   height/width between 0.5 and 3.0 (`bad_shape`).
 - **Upgradeable** means the primary image is under 200px wide, was not set by hand, and has a recorded
@@ -97,14 +98,16 @@ Outcomes are only `applied` and `nothing_to_apply`. The row's `facts` hold the a
 
 - `Books::Covers::SweepSchedulerJob` runs every minute (`config/schedule.yml`) and is the only pump.
   It refreshes the in-flight mark of every parked book, pops parked books oldest first into
-  `SweepFetchJob` while fetch slots and budget are free, and tops `book_covers` up with
+  `SweepFetchJob` while fetch slots and budget are free and the Goodreads gate is not refusing
+  ordinary turns (a block, or the daily cap reached: it pops nothing until the gate reopens), and tops `book_covers` up with
   `sweep_batch_size` (50) candidates when the queue is below `sweep_low_water` (10) and fewer than
   `sweep_max_parked` (50) books are parked.
 - `SweepBookJob` (queue `book_covers`) runs `RunBook`. A book that needs a fetch is **parked**, with the
   edition walk's result, not scheduled; nothing polls.
 - `SweepFetchJob` (queue `goodreads_fetch`) takes a turn in the shared Goodreads gate and fetches the
   page, nothing else: no image is downloaded on that capsule, so a slow image host cannot hold the
-  single Goodreads slot that imports and readers share. A page that answered goes back to
+  single Goodreads slot that imports and readers share. A refused turn parks the book (it is
+  never scheduled for the reopen time), so a long block costs nothing and nothing wakes together. A page that answered goes back to
   `SweepBookJob` with `fetched: true`. No answer (fetcher down, Goodreads unavailable) is tried an hour
   later, up to `sweep_fetch_attempts` (3), then the marks are cleared with no row and the book is picked
   again later.

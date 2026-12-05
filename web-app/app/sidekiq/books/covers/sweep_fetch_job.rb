@@ -8,6 +8,9 @@
 # - The sweep's daily budget (FetchBudget) counts reservations: one is taken
 #   when the gate grants a turn (a wait or a fetch), none for a refusal or for a
 #   job coming back with a turn it already holds (due).
+# - A refused turn (a block, or the day's cap spent) parks the book too, and the
+#   scheduler pops nothing while the gate refuses ordinary turns, so waiting
+#   costs nothing however long the block lasts.
 # - At most sweep_max_waiting_fetches books hold a reservation at once
 #   (Fetching). A job that finds them full, or the day's budget spent, parks
 #   itself (Parked) without reserving and returns; SweepSchedulerJob pops
@@ -36,7 +39,6 @@ class Books::Covers::SweepFetchJob
 
   ANSWERED = %i[found not_found unparseable].freeze
   UNANSWERED_RETRY = 1.hour
-  NO_REOPEN_RETRY = 1.hour
 
   def perform(book_id, goodreads_book_id, due = false, attempt = 1, prior = nil)
     book = ::Books::Book.find_by(id: book_id)
@@ -49,8 +51,10 @@ class Books::Covers::SweepFetchJob
 
     turn = ::Books::Goodreads::GateTurn.call(gate: gate, due: due)
     if turn.action == :refused
+      # Parked, not scheduled: the scheduler stops popping while the gate
+      # refuses, so a long block costs nothing and nothing wakes together.
       fetching.release(book_id)
-      return later(gate.reopens_at || NO_REOPEN_RETRY.from_now, false, attempt)
+      return park(attempt)
     end
     budget.take! unless due
     return later(turn.wait.seconds.from_now, true, attempt) if turn.action == :wait

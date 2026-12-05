@@ -95,14 +95,14 @@ class Books::Covers::SweepFetchJobTest < ActiveSupport::TestCase
     assert_equal cap, @budget.remaining
   end
 
-  test "a refused reservation takes no budget, releases its slot and waits for the gate to reopen" do
+  test "a refused reservation takes no budget, releases its slot and parks the book without scheduling it" do
     @gate.block!
     FETCH.expects(:call).never
 
-    _, fetches = perform
+    _, fetches = perform(false, 2, PRIOR)
 
-    assert_equal [[@book.id, GR_ID, false, 1, nil]], fetches.map { |job| job["args"] }
-    assert_equal @gate.reopens_at.to_f, fetches.first["at"]
+    assert_empty fetches
+    assert_equal [[@book.id, [@book.id, GR_ID, false, 2, PRIOR]]], @parked.pop_oldest(5)
     assert_equal cap, @budget.remaining
     assert_empty @fetching.ids
     assert_equal [@book.id], @in_flight.ids

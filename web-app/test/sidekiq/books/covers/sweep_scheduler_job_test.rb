@@ -18,6 +18,9 @@ class Books::Covers::SweepSchedulerJobTest < ActiveSupport::TestCase
     Sweep::Parked.stubs(:new).returns(@parked)
     Sweep::Fetching.stubs(:new).returns(@fetching)
     Sweep::FetchBudget.stubs(:new).returns(@budget)
+    gate_config = ActiveSupport::OrderedOptions.new.merge(fetch_interval: 15, daily_fetch_cap: 1_500, block_cooldown: 6.hours.to_i)
+    @gate = Books::Goodreads::FetchGate.new(redis: Books::OpenLibrary::FakeRedis.new, config: gate_config)
+    Books::Goodreads::FetchGate.stubs(:new).returns(@gate)
     Sweep::Candidates.stubs(:ids).returns([])
     Sidekiq::Queue.stubs(:new).with("book_covers").returns(stub(size: 0))
   end
@@ -112,6 +115,25 @@ class Books::Covers::SweepSchedulerJobTest < ActiveSupport::TestCase
     @settings.sweep_max_waiting_fetches.times { |i| @fetching.claim(100 + i) }
 
     assert_empty run_pump
+  end
+
+  test "pops nothing while the gate is blocked, and pops again once it is clear" do
+    park(11)
+    @gate.block!
+
+    assert_empty run_pump
+    assert_equal [11], @parked.ids
+
+    travel 7.hours
+    assert_equal [[11, 110, false, 1, nil]], run_pump
+  end
+
+  test "pops nothing while the gate's ordinary line is spent for the day" do
+    park(11)
+    @gate.stubs(:reopens_at).returns(Time.current + 3.hours)
+
+    assert_empty run_pump
+    assert_equal [11], @parked.ids
   end
 
   test "re-marks every parked id in flight with a fresh ttl" do
