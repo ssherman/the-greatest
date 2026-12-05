@@ -129,28 +129,34 @@ Shane chose A.
 A books service (name is the builder's; `Services::Books::Covers::Attach` below) that every automatic
 path uses to put a cover on a `Books::Book` or a `Books::Edition`:
 
-- Input: the target, an image source (a URL to download, or an existing `Image` to copy from an
-  edition), and a `source` name (`amazon`, `amazon_edition`, `goodreads`, `legacy`, `agent`,
-  `admin_mcp`).
-- Downloads with `Down` (10 MB cap, as `attach_primary_image` does), checks the content type against
-  `Image::ALLOWED_CONTENT_TYPES`, and reads width and height from the file before saving.
+- Input: the target, an image source in one of three forms (a URL to download; raw bytes with a
+  content type, which is what `Books::MigrateCoverImageJob` reads from the legacy R2 bucket; or an
+  existing `Image` to copy from an edition), and a `source` name (`amazon`, `amazon_edition`,
+  `edition`, `goodreads`, `legacy_migration` as the job stamps today, `agent`, `admin_mcp`).
+- Downloads with `Down` when given a URL (10 MB cap, as `attach_primary_image` does), checks the
+  content type against `Image::ALLOWED_CONTENT_TYPES`, and reads width and height from the file before
+  saving.
 - **Refuses** an image narrower than 80px or shorter than 80px, or with a height/width ratio outside
   0.5-3.0. This catches the 60×40 GIF, the 110×1 JPEGs and the 100×500 strips. Refusal is an outcome,
   not an error.
 - Writes width and height into the blob's metadata, so the page can read them without a later
   analysis pass.
 - **Replacement rule.** A target with no primary image gets the new one. A target whose primary image
-  is under 200px wide (an *upgradeable* cover) gets the new one only if the new one is wider, and the
-  old image is destroyed. A primary image at or above 200px is never replaced by an automatic source.
-  A primary image whose `metadata["source"]` is `admin` or `admin_mcp` is never replaced by an
+  is under 200px wide (an *upgradeable* cover) gets the new one only if the new one is wider; the old,
+  smaller image is destroyed. A primary image at or above 200px is never replaced by an automatic
+  source. A primary image whose `metadata["source"]` is `admin` or `admin_mcp` is never replaced by an
   automatic source, whatever its size. A primary image with no recorded width (legacy rows not yet
-  analyzed) counts as not upgradeable.
+  analyzed) counts as not upgradeable. The one explicit override is the admin tool (section 8).
 - Records `source` and the origin URL in `Image#metadata`.
 - Serialises per target the way `Books::MigrateCoverImageJob` does (transaction-scoped advisory lock
   keyed on the target, re-check under the lock), so two paths cannot both attach.
-- For a book, writes an `Enrichment` ledger row of kind `books.cover` with the outcome (`applied`,
-  `nothing_to_apply` when a cover already wins, `skipped` with reason `too_small`/`bad_shape`/
-  `bad_type`, `failed` on download errors) and facts `{source, url, width, height, replaced_image_id}`.
+- Returns the outcome (`applied`, `nothing_to_apply` when the existing cover wins, `refused` with
+  reason `too_small`/`bad_shape`/`bad_type`, `failed` on a download error) with
+  `{source, url, width, height, replaced_image_id}`. **It writes no ledger row itself.** Only the sweep
+  (section 6), the agent queue (section 7) and the admin tool (section 8) write `books.cover` ledger
+  rows. Amazon, the Goodreads step and the legacy job leave their trace in `Image#metadata["source"]`
+  and their own logs; at 2,000+ Amazon runs a day, a row per run would be ~160k rows per refresh
+  cycle that nothing reads.
 
 Callers:
 
@@ -160,9 +166,11 @@ Callers:
   placeholder GIF stops arriving from legacy.
 - The Goodreads workflow step (section 4), the sweep (section 6), the agent queue (section 7) and the
   admin tool (section 8).
-- The admin image upload form stamps `metadata["source"] = "admin"` on book covers, so automatic
-  sources never overwrite a human's choice. It does not go through the floor: an admin may upload
-  what they like.
+- `Admin::ImagesController` stamps `metadata["source"] = "admin"` on a book or edition image when an
+  admin uploads it (`create`) and when an admin makes an existing image primary (`set_primary`,
+  `update` with `primary`), so automatic sources never overwrite a human's choice. It does not go
+  through the floor: an admin may upload what they like. Covers admins chose before this ships carry
+  no source; there are few, and they are accepted as unprotected.
 
 ### 2. Clean out the junk
 
@@ -178,7 +186,9 @@ Runs in production after the deploy that ships section 1, so new junk cannot arr
 - **Edition cover fallback.** `attach_book_cover` keeps preferring the best-selling physical edition
   that has a cover. When none has one, it takes a cover from this run's other editions in this order:
   ebook, `other`, `leather_bound`, `library_binding`, audiobook (square art last). Through section 1,
-  so a small or junk image is refused.
+  so a small or junk image is refused. This only sees the editions Amazon returns in that run, and the
+  refresh interval is 90 days, so it is for future runs. The 192 ranked books that already hold such
+  an edition cover are covered at once by the one-off promotion in section 6 (rollout step 1).
 - **Sweep order.** `Books::AmazonRefreshDueQuery#unranked_due` orders unranked books by how many
   distinct users have the book on any user list, most first, then by id. Ranked books keep strict
   priority.
@@ -210,14 +220,30 @@ A paced Sidekiq job pair (scheduler plus per-book worker, like the Amazon refres
 behind an ENV switch (`BOOKS_COVER_SWEEP_ENABLED`), with its numbers in Rails config.
 
 **Which books.** Titled, non-provisional books with no usable cover (no primary image, or an
-upgradeable one per section 1) that Amazon has already tried (`amazon_enriched_at` set) and that the
-sweep has not tried since their last change. "Tried" is the latest `books.cover` ledger row with mode
-`sourced`. A book Amazon has not reached yet waits for Amazon: the Amazon cover is free of Goodreads
-budget and usually larger.
+upgradeable one per section 1) that Amazon has already tried (`amazon_enriched_at` set). A book
+Amazon has not reached yet waits for Amazon: the Amazon cover is free of Goodreads budget and usually
+larger.
+
+**Each book is swept once.** The sweep's mark is its own ledger row: kind `books.cover`, mode
+`sourced`, provider `sweep`. A book with such a row is not swept again unless one of its inputs is
+newer than its latest sweep row:
+
+- an edition image created after it;
+- the book's Goodreads page row updated after it (a reparse filled `cover_url`, or a refresh fetch);
+- the book's `books_work_goodreads_id` identifier created after it.
+
+Nothing else re-opens a book: a new Amazon run attaches its own cover directly and needs no sweep.
+`books:covers:resweep[ids|all]` re-opens books by hand. This keeps the shared Goodreads budget from
+being spent twice on one book (anti-goal 2) and makes "never redo a book" checkable from the ledger.
 
 **Order.** Ranked books by rank, then unranked books by `user_list_users_count` descending. Unranked
-books on no user list are out of scope for the sweep (they can be reached later by raising a
-config value, which defaults to a minimum of 1 user).
+books on no user list are out of scope for the sweep. A config minimum, default 1 user, sets that
+line; lowering it to 0 takes them in later.
+
+**One-off edition promotion.** `books:covers:promote_edition_covers[dry_run|apply]` runs step 1
+below alone (no network) over every book with no usable cover, writing no sweep row (so the full sweep
+still visits the book later if it stays coverless). It ships in rollout step 1 and covers the ~192
+ranked books whose unused edition covers were measured above, ahead of the sweep.
 
 **Per book, cheapest first, stopping at the first cover attached:**
 
@@ -227,10 +253,29 @@ config value, which defaults to a minimum of 1 user).
 3. A Goodreads fetch for a book with a Goodreads id whose page row is legacy or missing (refresh fetch
    through `GoodreadsPages::FetchPage`), within the sweep's daily fetch cap, then step 2.
 
-Each book ends with one `books.cover` ledger row (mode `sourced`): `applied`, or `nothing_to_apply`
-with a reason naming the last source tried (`no_goodreads_id`, `goodreads_no_cover`,
-`goodreads_not_found`, `all_refused`). A Goodreads block or fetcher outage ends the run for that book
-without a ledger row, so it is tried again.
+**The Goodreads page must pass the page check first (Shane, 2026-12-05).** Most of these ids came
+from the legacy site (260 of 349 on coverless ranked books, 17,943 of 19,225 on the coverless
+user-list books), and the Goodreads workflow step already treats a known id as unreliable. Before
+using a page's `cover_url`, the sweep runs `Services::Books::GoodreadsEnrichment::PageCheck`, the
+same check the Goodreads step runs: authors agree, the title agrees with the book's title or one of
+its alternate titles, and the page is not a derivative, study aid or set.
+
+- Passes: the cover goes through section 1 with source `goodreads`.
+- Fails on anything **except** the title (`author_mismatch`, `derivative`, `study_aid`, `set`): the
+  cover is not used and is not offered to agents.
+- Fails **only** on the title (`title_mismatch`, typically a translated title such as *Will O' The
+  Wisp* against *Het Dwaallicht*): the cover is not attached. The sweep row records it as a lead
+  (`{goodreads_book_id, page_title, cover_url}` in its facts), and the agent queue hands that lead to
+  the agent (section 7), who confirms or rejects it by looking at it, without a web search.
+
+Each book ends with exactly one sweep row: `applied`, or `nothing_to_apply` with a reason naming the
+last source tried (`no_goodreads_id`, `goodreads_no_cover`, `page_check_failed`, `title_lead`,
+`all_refused`). Its facts list every
+attempt in order (source, URL, section 1 outcome and refusal reason), so the row explains the whole
+run. A refresh fetch of a found legacy page that now says not-found leaves the page row found
+(`GoodreadsPages::FetchPage` keeps a verified answer), so it is recorded as `goodreads_no_cover`;
+`FetchPage` is not changed. A Goodreads block or fetcher outage ends the run for that book without a
+row, so it is tried again.
 
 **Budget.** The sweep's Goodreads fetches run on the `goodreads_fetch` capsule and take turns at the
 same `FetchGate`, under a daily sub-cap of their own (config, default 1,000), so imports keep at least
@@ -243,17 +288,28 @@ A new `Services::EnrichmentQueue::Type` for books, registered beside origin, cat
 author facts, worked with the existing tools (`claim_enrichment_items`, `submit_enrichment_item`,
 `skip_enrichment_item`). No new MCP tool is needed for the queue.
 
-- **Candidates:** books the sweep has finished with (latest `books.cover` row is `sourced` and not
-  `applied`) that still have no usable cover. Scope `ranked` or `all`.
-- **Priority:** rank for ranked books, then `UNRANKED_PRIORITY` plus a term that puts more users first.
+- **Candidates:** books with a sweep row (section 6) that still have no usable cover, whatever that
+  row's outcome: a book the sweep left with a small cover is treated the same as one whose small cover
+  was already there. Scope `ranked` or `all`. The queue's own request rows stop a book being offered
+  twice.
+- **Priority:** books with no cover before books with an upgradeable one, within the scope. Within
+  each: rank for ranked books, then `UNRANKED_PRIORITY` plus a term that puts more users first. Agents
+  spend their searches on a missing cover before an upgrade.
 - **Payload:** book id, title, subtitle, authors, first published year, language and country if known,
   every work and edition identifier, the Goodreads page row's facts if any, the public book URL, and
-  what was already tried (the ledger rows).
+  what was already tried (the ledger rows). When the sweep left a title-only lead (section 6), the
+  payload carries it as `lead` (`goodreads_book_id`, `page_title`, `cover_url`), and the prompt tells
+  the agent to judge the lead first: if the image is this book's cover, submit `lead.cover_url` with
+  the Goodreads page as the source; if not, search as usual. Books with a lead sort ahead of books
+  without one at the same priority, since they are cheap to finish.
 - **Answer:** `{image_url, source_page_url}`; or `{duplicate_of_book_id}` when the agent finds the book
   is the same work as another catalogue book. `sources` carries the page(s) the agent relied on.
 - **Apply:** `image_url` goes through section 1 with source `agent` (the floor and replacement rule
   apply; a refused image fails the row with the reason so it can be re-queued). `duplicate_of_book_id`
-  calls `Services::DuplicateCandidates::Flag` (source `agent`) and closes the row with no cover.
+  calls `Services::DuplicateCandidates::Flag` and closes the row with no cover. `DuplicateCandidate`'s
+  `source` enum has no agent value today (`identifier_collision, external_key_collision, ai, human,
+  bulk_verify, ol_backfill`); add `agent`, with its label and filter, so these pairs can be told
+  apart from the AI finder's. The ledger row is the queue's usual one (mode `agent`).
 - **Prompt** (`config/mcp/books/prompts/enrichment/cover.md.erb`): the cover must show this book (title
   and author legible on the image, or the page it came from names this exact book). Any edition of
   the work is acceptable, original-language editions included. Never a box set, omnibus, study guide,
@@ -266,8 +322,10 @@ author facts, worked with the existing tools (`claim_enrichment_items`, `submit_
 
 `set_book_cover(book_id, image_url, source_page_url)` on the admin MCP server, for "fix this book's
 cover" outside the queue. Goes through section 1 with source `admin_mcp`; because it is an explicit
-admin action it replaces any existing cover, not only an upgradeable one, and records the replaced
-image id in the ledger. The floor still applies.
+admin action it replaces any existing cover, not only an upgradeable one. The replaced image is
+**kept** as a non-primary image (not destroyed), so a wrong replacement is undone in admin with "set
+primary". It writes a `books.cover` ledger row (mode `agent`, provider `admin_mcp`) with the replaced
+image id. The floor still applies.
 
 ### 9. The book page
 
@@ -289,13 +347,33 @@ ranked tier, then work it with an agent; later fill with `all`.
 
 ## Rollout order
 
-1. Section 1, section 2 and section 3's edition fallback: stops new junk, removes the old, and covers
-   the 192 ranked books on the next Amazon refresh of each.
+1. Section 1, section 2, section 3's edition fallback and the one-off edition promotion (section 6):
+   stops new junk, removes the old, and covers the ~192 ranked books that hold an unused edition cover.
 2. Section 5 and section 3's sweep order: the user-list books reach Amazon in the right order.
 3. Section 4: Goodreads covers on new books and stored pages.
 4. Section 6: the sweep.
 5. Sections 7 and 8: agents for the rest.
 6. Section 9 can ship with step 1; it only reads recorded widths.
+
+## Calls made while writing this (not individually confirmed by Shane)
+
+- Open Library covers are out; the admin `set_book_cover` tool (section 8) is in.
+- An agent that finds a duplicate flags it (new `agent` source on `DuplicateCandidate`); nobody merges
+  here.
+- Cards, lists and shelves keep today's cover rendering; only the book page changes.
+- Only the sweep, the agent queue and the admin tool write `books.cover` ledger rows; Amazon, the
+  Goodreads step and the legacy job record the source on the image only.
+- Each book is swept once, re-opened only by a newer edition image, Goodreads page row or Goodreads
+  id, or by hand.
+- Agents get coverless books before upgradeable ones, and books with a Goodreads lead first within a
+  priority.
+- An automatic upgrade destroys the smaller image; an admin tool replacement keeps the old one as
+  non-primary.
+- `set_primary` in admin also protects a cover from automatic replacement; covers admins chose before
+  this ships are not protected.
+- The sweep keeps at most 1,000 Goodreads fetches a day (config), leaving at least 500 for imports.
+- A one-off `promote_edition_covers` rake covers the ~192 ranked books right away, before the sweep
+  exists.
 
 ## Left to the builder
 
