@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
 # Runs every minute and is the only pump of the cover sweep. Does nothing unless
-# BOOKS_COVER_SWEEP_ENABLED is set. Each run:
+# BOOKS_COVER_SWEEP_ENABLED is set.
+# Takes a short lock first (SchedulerLock): a run that cannot take it does
+# nothing, so overlapping runs never pop the same books. Each run:
 #
 # 1. Refreshes the in-flight mark of every parked book (books waiting for a
 #    Goodreads fetch slot or the day's budget; see Parked) so none lapses.
@@ -18,6 +20,12 @@ class Books::Covers::SweepSchedulerJob
     settings = Rails.application.config.x.book_covers
     return unless settings.sweep_enabled
 
+    sweep::SchedulerLock.new.synchronize { run(settings) }
+  end
+
+  private
+
+  def run(settings)
     in_flight = sweep::InFlight.new
     parked = sweep::Parked.new
     in_flight.add(parked.ids)
@@ -32,8 +40,6 @@ class Books::Covers::SweepSchedulerJob
     in_flight.add(ids)
     ids.each { |id| Books::Covers::SweepBookJob.perform_async(id) }
   end
-
-  private
 
   def pop_parked(parked, settings)
     return if sweep::FetchBudget.new.spent?

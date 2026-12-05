@@ -56,6 +56,21 @@ module Books
         fields.flatten.count { |field| !hash.delete(field.to_s).nil? }
       end
 
+      # redis-rb: "OK" when set, nil when nx found the key present. ex is seconds.
+      def set(key, value, nx: false, ex: nil)
+        drop_if_expired(key)
+        return nil if nx && @data.key?(key)
+
+        @data[key] = value.to_s
+        @expires_at[key] = Time.current + ex if ex
+        "OK"
+      end
+
+      def get(key)
+        drop_if_expired(key)
+        @data[key]
+      end
+
       def expire(key, seconds)
         drop_if_expired(key)
         return false unless @data.key?(key)

@@ -29,8 +29,10 @@ module Services
             oldest = entries.sort_by { |id, entry| [entry["parked_at"], id.to_i] }.first(count)
             return [] if oldest.empty?
 
-            with_redis { |redis| redis.hdel(KEY, *oldest.map(&:first)) }
-            oldest.map { |id, entry| [id.to_i, entry["args"]] }
+            # One hdel per id: only the caller whose hdel removed the field owns
+            # the book, so overlapping pops never hand out the same one twice.
+            won = with_redis { |redis| oldest.select { |id, _| redis.hdel(KEY, id).to_i == 1 } }
+            won.map { |id, entry| [id.to_i, entry["args"]] }
           end
 
           def ids = entries.keys.map(&:to_i)

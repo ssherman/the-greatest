@@ -31,6 +31,18 @@ module Services
             assert_equal [3], @parked.ids
           end
 
+          test "a pop only returns the ids it actually removed, so racing pops are disjoint" do
+            redis = ::Books::OpenLibrary::FakeRedis.new
+            parked = Parked.new(redis: redis)
+            parked.add(1, [1])
+            parked.add(2, [2])
+            # Another popper removes book 1 between our read and our hdel.
+            redis.stubs(:hdel).with(Parked::KEY, "1").returns(0)
+            redis.stubs(:hdel).with(Parked::KEY, "2").returns(1)
+
+            assert_equal [2], parked.pop_oldest(2).map(&:first)
+          end
+
           test "pop_oldest of nothing or from an empty hash is empty" do
             assert_empty @parked.pop_oldest(3)
             @parked.add(1, [1])

@@ -97,6 +97,8 @@ Outcomes are only `applied` and `nothing_to_apply`. The row's `facts` hold the a
 **Pacing.** Three jobs, on the `book_covers` and `goodreads_fetch` queues:
 
 - `Books::Covers::SweepSchedulerJob` runs every minute (`config/schedule.yml`) and is the only pump.
+  A short Redis lock (`Sweep::SchedulerLock`, 50 s) keeps two runs from overlapping, and a pop removes
+  each parked entry with its own `HDEL` and keeps only the ones it won, so no book is handed out twice.
   It refreshes the in-flight mark of every parked book, pops parked books oldest first into
   `SweepFetchJob` while fetch slots and budget are free and the Goodreads gate is not refusing
   ordinary turns (a block, or the daily cap reached: it pops nothing until the gate reopens), and tops `book_covers` up with

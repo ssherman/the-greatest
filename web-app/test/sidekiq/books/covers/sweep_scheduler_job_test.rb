@@ -15,6 +15,8 @@ class Books::Covers::SweepSchedulerJobTest < ActiveSupport::TestCase
     @parked = Sweep::Parked.new(redis: Books::OpenLibrary::FakeRedis.new)
     @fetching = Sweep::Fetching.new(redis: Books::OpenLibrary::FakeRedis.new)
     @budget = Sweep::FetchBudget.new(redis: Books::OpenLibrary::FakeRedis.new)
+    @lock = Sweep::SchedulerLock.new(redis: Books::OpenLibrary::FakeRedis.new)
+    Sweep::SchedulerLock.stubs(:new).returns(@lock)
     Sweep::Parked.stubs(:new).returns(@parked)
     Sweep::Fetching.stubs(:new).returns(@fetching)
     Sweep::FetchBudget.stubs(:new).returns(@budget)
@@ -115,6 +117,16 @@ class Books::Covers::SweepSchedulerJobTest < ActiveSupport::TestCase
     @settings.sweep_max_waiting_fetches.times { |i| @fetching.claim(100 + i) }
 
     assert_empty run_pump
+  end
+
+  test "a run that cannot take the scheduler lock does nothing" do
+    park(11)
+    @lock.synchronize do
+      assert_empty run_pump
+      assert_equal [11], @parked.ids
+    end
+
+    assert_equal [[11, 110, false, 1, nil]], run_pump
   end
 
   test "pops nothing while the gate is blocked, and pops again once it is clear" do
