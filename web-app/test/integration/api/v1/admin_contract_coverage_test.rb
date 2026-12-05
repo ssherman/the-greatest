@@ -178,6 +178,17 @@ module Api
         ["POST", "/api/v1/admin/books/{id}/identifiers", "403"] => -> { post "/api/v1/admin/books/#{books_books(:war_and_peace).id}/identifiers", params: {identifier_type: "books_work_asin", value: "B0"}, as: :json, headers: bearer(READ) },
         ["POST", "/api/v1/admin/books/{id}/identifiers", "404"] => -> { post "/api/v1/admin/books/999999999/identifiers", params: {identifier_type: "books_work_asin", value: "B0"}, as: :json, headers: bearer(MERGE) },
         ["POST", "/api/v1/admin/books/{id}/identifiers", "429"] => -> { with_exhausted_limit { post "/api/v1/admin/books/#{books_books(:war_and_peace).id}/identifiers", params: {identifier_type: "books_work_asin", value: "B0"}, as: :json, headers: bearer(MERGE) } },
+        ["POST", "/api/v1/admin/books/{id}/cover", "200"] => -> { 2.times { post_cover } },
+        ["POST", "/api/v1/admin/books/{id}/cover", "201"] => -> { post_cover(url: "https://example.com/other-cover.jpg") },
+        ["POST", "/api/v1/admin/books/{id}/cover", "400"] => -> { post_cover(url: "ftp://example.com/c.jpg", stub: false) },
+        ["POST", "/api/v1/admin/books/{id}/cover", "401"] => -> { post_cover(token: nil, stub: false) },
+        ["POST", "/api/v1/admin/books/{id}/cover", "403"] => -> { post_cover(token: READ, stub: false) },
+        ["POST", "/api/v1/admin/books/{id}/cover", "404"] => -> { post_cover(id: 999_999_999, stub: false) },
+        ["POST", "/api/v1/admin/books/{id}/cover", "422"] => -> {
+          Down.stubs(:download).raises(Down::TimeoutError, "timed out")
+          post_cover(stub: false)
+        },
+        ["POST", "/api/v1/admin/books/{id}/cover", "429"] => -> { with_exhausted_limit { post_cover(stub: false) } },
         ["POST", "/api/v1/admin/authors/{id}/identifiers", "200"] => -> { 2.times { post "/api/v1/admin/authors/#{books_authors(:tolstoy).id}/identifiers", params: {identifier_type: "books_author_isni", value: "0000000081226987"}, as: :json, headers: bearer(MERGE) } },
         ["POST", "/api/v1/admin/authors/{id}/identifiers", "201"] => -> { post "/api/v1/admin/authors/#{books_authors(:tolstoy).id}/identifiers", params: {identifier_type: "books_author_isni", value: "0000000120960218"}, as: :json, headers: bearer(MERGE) },
         ["POST", "/api/v1/admin/authors/{id}/identifiers", "400"] => -> { post "/api/v1/admin/authors/#{books_authors(:tolstoy).id}/identifiers", params: {identifier_type: "books_author_viaf", value: "abc"}, as: :json, headers: bearer(MERGE) },
@@ -815,6 +826,20 @@ module Api
           candidates: [{"external_source" => "wikidata", "external_key" => "Q7243"}],
           selected_index: (outcome == :matched) ? 1 : nil
         )
+      end
+
+      # POST the book cover; stub: true serves a real 300x450 JPEG for the URL instead of the network.
+      def post_cover(url: "https://example.com/c.jpg", id: books_books(:war_and_peace).id, token: MERGE, stub: true)
+        if stub
+          file = Tempfile.new("cover")
+          file.binmode
+          file.write(Vips::Image.black(300, 450).write_to_buffer(".jpg"))
+          file.rewind
+          file.define_singleton_method(:content_type) { "image/jpeg" }
+          file.define_singleton_method(:original_filename) { "c.jpg" }
+          Down.stubs(:download).returns(file)
+        end
+        post "/api/v1/admin/books/#{id}/cover", params: {image_url: url}, as: :json, headers: token ? bearer(token) : {}
       end
 
       setup do

@@ -207,6 +207,7 @@ module Services
           assert Image.exists?(old.id)
           assert_not old.reload.primary
           assert_equal 1, @book.images.primary.count
+          assert_equal old.id, result.data[:replaced_image_id]
         end
 
         test "the same url twice is nothing_to_apply" do

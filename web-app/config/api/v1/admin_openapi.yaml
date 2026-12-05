@@ -2166,6 +2166,81 @@ paths:
           $ref: "#/components/responses/Unprocessable"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /api/v1/admin/books/{id}/cover:
+    x-domain: books
+    post:
+      operationId: setBookCover
+      security: [{bearerAuth: ["books:admin:write"]}]
+      summary: Set a book's cover from an image URL
+      description: |
+        Downloads the image at `image_url` (at most 10 MB; JPEG, PNG, WebP or GIF, judged by its content, not its declared type) and makes it the book's primary cover, replacing any existing cover. The replaced image is kept as a non-primary image an admin can restore. An image under 80 pixels on a side, or with a height/width ratio outside 0.5 to 3.0, is refused, as is a download that fails or is not an image: those are 422 with the reason, and nothing changes. `source_page_url` is the page the image came from, stored as provenance. The cover is stored with source `admin_mcp`, which later automatic enrichment never replaces. Sending the URL the book's cover already came from is 200 with that image and changes nothing. Unknown fields and URLs that are not absolute http or https are 400. Every attempt that reaches the download writes an enrichment ledger row (`books.cover`, provider `admin_mcp`). Requires `books:admin:write`, and the token's owner must be allowed to change the book.
+      x-mcp:
+        description: >-
+          Sets the cover of the book `id` from the image URL `image_url`, replacing any cover it has and keeping the old one as a
+          non-primary image an admin can restore. Images under 80px or of the wrong shape (height/width outside 0.5 to 3.0) are
+          refused with a 422 naming the reason, and so is a download that fails or is not an image. Use it for one book a person
+          asked about; for bulk cover work use the books.cover queue (list_enrichment_queues, claim_enrichment_items). Pass the page
+          the image came from as `source_page_url`. Sending the URL the book already uses returns that image with status 200.
+          The cover is stored as an admin choice, so automatic enrichment never overwrites it.
+      parameters:
+        - $ref: "#/components/parameters/id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BookCoverRequest"
+      responses:
+        "200":
+          description: The book's cover already came from this URL; nothing changed.
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+            X-RateLimit-Daily-Limit:
+              $ref: "#/components/headers/X-RateLimit-Daily-Limit"
+            X-RateLimit-Daily-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Daily-Remaining"
+            X-RateLimit-Daily-Reset:
+              $ref: "#/components/headers/X-RateLimit-Daily-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminBookCoverWrite"
+        "201":
+          description: The cover was set.
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+            X-RateLimit-Daily-Limit:
+              $ref: "#/components/headers/X-RateLimit-Daily-Limit"
+            X-RateLimit-Daily-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Daily-Remaining"
+            X-RateLimit-Daily-Reset:
+              $ref: "#/components/headers/X-RateLimit-Daily-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminBookCoverWrite"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /api/v1/admin/books/{id}/identifiers/{identifier_id}:
     x-domain: books
     delete:
@@ -7654,6 +7729,38 @@ components:
           minLength: 1
           maxLength: 255
           description: The identifier, normalised before it is stored (see the operation).
+    BookCoverRequest:
+      type: object
+      required: [image_url]
+      additionalProperties: false
+      properties:
+        image_url:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: An absolute http or https URL of the image.
+        source_page_url:
+          type: string
+          maxLength: 2000
+          description: The absolute http or https URL of the page the image came from, kept as provenance.
+    AdminBookCoverWrite:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [book_id, image_id, width, height, source, replaced_image_id]
+          properties:
+            book_id: {type: integer}
+            image_id: {type: integer, description: The book's primary image after the call.}
+            width: {type: [integer, "null"], description: Pixel width of the image.}
+            height: {type: [integer, "null"], description: Pixel height of the image.}
+            source:
+              type: [string, "null"]
+              description: Where the cover came from; `admin_mcp` for a cover this call set.
+            replaced_image_id:
+              type: [integer, "null"]
+              description: The image this call demoted to non-primary, or null when none was replaced (always null on a 200).
     AuthorIdentifierRequest:
       type: object
       required: [identifier_type, value]

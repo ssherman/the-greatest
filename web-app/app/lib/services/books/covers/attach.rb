@@ -107,6 +107,7 @@ module Services
         def decide_and_attach(bytes, type, width, height)
           blob = upload_blob(bytes, type, width, height)
           replaced = nil
+          demoted = nil
           outcome = nil
           reason = nil
           @target.class.transaction do
@@ -118,6 +119,7 @@ module Services
               outcome = :nothing_to_apply
               reason = "same_url"
             elsif @override
+              demoted = existing
               outcome = :applied
             elsif Rules.upgradeable?(existing) && width > Rules.width_of(existing)
               outcome = :applied
@@ -133,7 +135,7 @@ module Services
             end
           end
           blob.purge_later unless outcome == :applied
-          finish(outcome, reason, width: width, height: height, replaced_image_id: replaced&.id)
+          finish(outcome, reason, width: width, height: height, replaced_image_id: (replaced || demoted)&.id)
         rescue
           blob&.purge_later
           raise

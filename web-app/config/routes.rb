@@ -805,6 +805,7 @@ Rails.application.routes.draw do
             post "descriptions/:id/prefer", to: "descriptions#prefer", constraints: {id: /\d+/}
             delete "descriptions/:id", to: "descriptions#destroy", constraints: {id: /\d+/}
             post "books/:id/identifiers", to: "identifiers#book_create", constraints: {id: /\d+/}
+            post "books/:id/cover", to: "book_covers#create", constraints: {id: /\d+/}
             post "authors/:id/identifiers", to: "identifiers#author_create", constraints: {id: /\d+/}
             delete "books/:id/identifiers/:identifier_id", to: "identifiers#book_destroy", constraints: {id: /\d+/, identifier_id: /\d+/}
             delete "authors/:id/identifiers/:identifier_id", to: "identifiers#author_destroy", constraints: {id: /\d+/, identifier_id: /\d+/}
