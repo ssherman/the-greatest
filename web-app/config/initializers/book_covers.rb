@@ -1,0 +1,13 @@
+# frozen_string_literal: true
+
+# Tunables for the book cover sweep. Rails config, not an admin UI. Spec:
+# docs/superpowers/specs/2026-12-02-book-cover-enrichment-design.md.
+Rails.application.configure do
+  config.x.book_covers.sweep_enabled = %w[1 true].include?(ENV["BOOKS_COVER_SWEEP_ENABLED"])
+  config.x.book_covers.sweep_batch_size = 50
+  config.x.book_covers.sweep_low_water = 10
+  config.x.book_covers.sweep_daily_goodreads_fetches = ENV.fetch("BOOKS_COVER_SWEEP_GOODREADS_DAILY", "1000").to_i
+  # An unranked book is swept only once this many readers have it on a list.
+  config.x.book_covers.sweep_min_user_list_users = 1
+  config.x.book_covers.in_flight_ttl = 1.day
+end

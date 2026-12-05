@@ -84,6 +84,29 @@ module Services
           assert_equal 1, @book.images.count
         end
 
+        test "keeps walking past an image that does not beat a small cover until one does" do
+          add_image(@book, 100, 150)
+          add_image(edition(:hardcover), 90, 135)
+          add_image(edition(:paperback), 400, 600)
+
+          result = EditionCover.call(book: @book)
+
+          assert_equal :applied, result.data[:outcome]
+          assert_equal [:nothing_to_apply, :applied], result.data[:attempts].map { |a| a[:outcome] }
+          assert_equal 400, @book.images.primary.first.file.blob.metadata["width"]
+        end
+
+        test "stops at the first nothing_to_apply once the cover is no longer upgradeable" do
+          add_image(@book, 300, 450)
+          add_image(edition(:hardcover), 400, 600)
+          add_image(edition(:paperback), 400, 600)
+
+          result = EditionCover.call(book: @book)
+
+          assert_equal :nothing_to_apply, result.data[:outcome]
+          assert_equal 1, result.data[:attempts].size
+        end
+
         test "a book with no edition images has nothing to apply" do
           edition(:paperback)
 

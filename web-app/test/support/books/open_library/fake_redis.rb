@@ -40,6 +40,12 @@ module Books
         hash[field] = value.to_s
       end
 
+      def hdel(key, *fields)
+        drop_if_expired(key)
+        hash = @data[key] || {}
+        fields.flatten.count { |field| !hash.delete(field.to_s).nil? }
+      end
+
       def expire(key, seconds)
         drop_if_expired(key)
         return false unless @data.key?(key)
