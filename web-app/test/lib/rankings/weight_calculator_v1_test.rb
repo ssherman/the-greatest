@@ -1514,5 +1514,104 @@ module Rankings
       WeightCalculatorV1.new(ranked).call
       assert_equal 10, ranked.reload.calculated_weight_details.dig("quality_bonus", "penalty_before")
     end
+
+    # --- fixed voter-count full-credit number ----------------------------------
+
+    # A clean music configuration (no fixture penalties) charging the voter-count curve at 85.
+    def voter_curve_ranked_list(voters:, full_credit: nil, exponent: 1.5)
+      config = Music::Albums::RankingConfiguration.create!(name: "Curve #{SecureRandom.hex(4)}", global: true,
+        min_list_weight: 1, voter_count_full_credit: full_credit, voter_count_curve_exponent: exponent)
+      penalty = Global::Penalty.create!(name: "Voter count #{SecureRandom.hex(4)}", dynamic_type: :number_of_voters)
+      PenaltyApplication.create!(penalty: penalty, ranking_configuration: config, value: 85)
+      list = Music::Albums::List.create!(name: "Curve #{SecureRandom.hex(4)}", status: :approved, number_of_voters: voters)
+      RankedList.create!(list: list, ranking_configuration: config)
+    end
+
+    def voter_calculation(ranked_list)
+      ranked_list.reload.calculated_weight_details["penalties"].find { |p| p["source"] == "dynamic_voter_count" }&.fetch("calculation")
+    end
+
+    test "a fixed full-credit number charges the log curve below it" do
+      # 85 * (1 - ln(10)/ln(100))^1.5 = 30.05; 85 * (1 - ln(50)/ln(100))^1.5 = 4.96
+      assert_equal 70, WeightCalculatorV1.new(voter_curve_ranked_list(voters: 10, full_credit: 100)).call
+      assert_equal 95, WeightCalculatorV1.new(voter_curve_ranked_list(voters: 50, full_credit: 100)).call
+    end
+
+    test "a list at or above the full-credit number pays nothing" do
+      [100, 101, 750_000].each do |voters|
+        assert_equal 100, WeightCalculatorV1.new(voter_curve_ranked_list(voters: voters, full_credit: 100)).call
+      end
+    end
+
+    test "one voter or none pays the maximum on a fixed ranking" do
+      [1, 0].each do |voters|
+        assert_equal 15, WeightCalculatorV1.new(voter_curve_ranked_list(voters: voters, full_credit: 100)).call
+      end
+    end
+
+    test "the exponent changes the fixed curve: higher is gentler" do
+      # k = 2.0 at 10 voters: 85 * 0.25 = 21.25
+      assert_equal 79, WeightCalculatorV1.new(voter_curve_ranked_list(voters: 10, full_credit: 100, exponent: 2.0)).call
+    end
+
+    test "a full-credit number of 2 charges one voter the maximum and two voters nothing" do
+      assert_equal 15, WeightCalculatorV1.new(voter_curve_ranked_list(voters: 1, full_credit: 2)).call
+      assert_equal 100, WeightCalculatorV1.new(voter_curve_ranked_list(voters: 2, full_credit: 2)).call
+    end
+
+    test "a nil voter count pays nothing on a fixed ranking" do
+      assert_equal 100, WeightCalculatorV1.new(voter_curve_ranked_list(voters: nil, full_credit: 100)).call
+    end
+
+    test "a fixed ranking never computes the median" do
+      ranked = voter_curve_ranked_list(voters: 10, full_credit: 100)
+      RankingConfiguration.any_instance.expects(:median_voter_count).never
+      WeightCalculatorV1.new(ranked).call
+    end
+
+    test "fixed-mode details record the number, the exponent and the formula" do
+      ranked = voter_curve_ranked_list(voters: 10, full_credit: 100)
+      WeightCalculatorV1.new(ranked).call
+      calc = voter_calculation(ranked)
+      assert_equal 10, calc["voter_count"]
+      assert_equal 100, calc["full_credit_voter_count"]
+      assert_equal 1.5, calc["exponent"]
+      assert_in_delta 0.5, calc["log_ratio"], 0.0001
+      assert_equal "max_value * ((1.0 - ln(voter_count) / ln(full_credit_voter_count)) ** exponent)", calc["formula"]
+      assert_not calc.key?("median_voter_count")
+    end
+
+    test "the exponent is ignored while no full-credit number is set" do
+      ranked = voter_curve_ranked_list(voters: 10, full_credit: nil, exponent: 9.0)
+      other = Music::Albums::List.create!(name: "Big #{SecureRandom.hex(4)}", status: :approved, number_of_voters: 40)
+      RankedList.create!(list: other, ranking_configuration: ranked.ranking_configuration)
+      # median of [10, 40] = 25.0; 85 * (1 - 10/25)^2 = 30.6
+      assert_equal 69, WeightCalculatorV1.new(ranked).call
+      calc = voter_calculation(ranked)
+      assert_equal 25.0, calc["median_voter_count"]
+      assert_equal 2.0, calc["exponent"]
+    end
+
+    test "clearing the full-credit number returns the median rule's weight and details" do
+      ranked = voter_curve_ranked_list(voters: 10)
+      other = Music::Albums::List.create!(name: "Big #{SecureRandom.hex(4)}", status: :approved, number_of_voters: 40)
+      RankedList.create!(list: other, ranking_configuration: ranked.ranking_configuration)
+      before_weight = WeightCalculatorV1.new(ranked).call
+      before_calc = voter_calculation(ranked)
+
+      ranked.ranking_configuration.update!(voter_count_full_credit: 100)
+      assert_equal 70, WeightCalculatorV1.new(ranked.reload).call
+
+      ranked.ranking_configuration.update!(voter_count_full_credit: nil)
+      assert_equal before_weight, WeightCalculatorV1.new(ranked.reload).call
+      assert_equal before_calc, voter_calculation(ranked)
+    end
+
+    test "the one-voter waiver still applies on a fixed books ranking" do
+      ranked = single_voter_ranked_list(voters: 1)
+      ranked.ranking_configuration.update!(voter_count_full_credit: 100)
+      WeightCalculatorV1.new(ranked.reload).call
+      assert_equal ["single_voter"], ranked.reload.calculated_weight_details["waived_penalties"].map { |w| w["reason"] }
+    end
   end
 end
