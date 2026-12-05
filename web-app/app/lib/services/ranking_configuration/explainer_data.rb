@@ -34,7 +34,7 @@ module Services
       Data = Struct.new(
         :configurations, :primary_configuration, :media_nouns,
         :active_lists_count, :ranked_items_count, :median_list_count,
-        :median_list_counts, :median_voter_counts,
+        :median_list_counts, :voter_count_rules,
         :penalty_groups, :automatic_adjustments, :worked_example, :score_curve,
         keyword_init: true
       )
@@ -75,7 +75,7 @@ module Services
           ranked_items_count: ranked_items_count,
           median_list_count: median_list_count,
           median_list_counts: median_list_counts,
-          median_voter_counts: median_voter_counts,
+          voter_count_rules: voter_count_rules,
           penalty_groups: penalty_groups,
           automatic_adjustments: automatic_adjustments,
           worked_example: worked_example,
@@ -110,8 +110,8 @@ module Services
         end
       end
 
-      def median_voter_counts
-        configurations.index_with(&:median_voter_count)
+      def voter_count_rules
+        configurations.index_with(&:voter_count_rule)
       end
 
       def list_type_for(configuration)

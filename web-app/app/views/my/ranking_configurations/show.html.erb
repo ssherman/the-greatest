@@ -57,6 +57,13 @@
             <% end %>
           </dd>
         </div>
+        <div>
+          <dt class="text-base-content/70">Voters needed for full credit</dt>
+          <dd><%= @ranking_configuration.voter_count_full_credit || "median of its lists" %></dd>
+        </div>
+        <% if @ranking_configuration.voter_count_full_credit %>
+          <div><dt class="text-base-content/70">Voter-count curve</dt><dd><%= @ranking_configuration.voter_count_curve_exponent.to_f %></dd></div>
+        <% end %>
         <div><dt class="text-base-content/70">Penalties on</dt><dd><%= @penalties_on %> of <%= @penalties_total %></dd></div>
       </dl>
     </div>

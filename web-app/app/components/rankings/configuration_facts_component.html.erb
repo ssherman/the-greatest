@@ -46,9 +46,9 @@
         <% end %>
       </tr>
       <tr>
-        <th scope="row">Typical voters per list</th>
+        <th scope="row">Voters needed for full credit</th>
         <% configurations.each do |configuration| %>
-          <td><%= typical_voter_count(configuration) || "not recorded" %></td>
+          <td><%= voters_for_full_credit(configuration) %></td>
         <% end %>
       </tr>
       <tr>

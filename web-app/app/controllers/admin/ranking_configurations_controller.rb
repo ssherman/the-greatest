@@ -151,6 +151,8 @@ class Admin::RankingConfigurationsController < Admin::BaseController
       :exponent,
       :bonus_pool_percentage,
       :min_list_weight,
+      :voter_count_full_credit,
+      :voter_count_curve_exponent,
       :list_limit,
       :apply_list_dates_penalty,
       :max_list_dates_penalty_age,

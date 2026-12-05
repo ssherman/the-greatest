@@ -27,6 +27,8 @@
 #  secondary_mapped_list_cutoff_limit :integer
 #  type                               :string           not null
 #  user_shared                        :boolean          default(FALSE), not null
+#  voter_count_curve_exponent         :decimal(10, 2)   default(1.5), not null
+#  voter_count_full_credit            :integer
 #  year                               :integer
 #  created_at                         :datetime         not null
 #  updated_at                         :datetime         not null
@@ -618,8 +620,60 @@ class RankingConfigurationTest < ActiveSupport::TestCase
     assert config.valid?
   end
 
-  test "RANKING_SETTINGS names the six user-tunable attributes" do
+  test "RANKING_SETTINGS names the eight user-tunable attributes" do
     assert_equal %w[exponent bonus_pool_percentage min_list_weight apply_list_dates_penalty
-      max_list_dates_penalty_age max_list_dates_penalty_percentage], RankingConfiguration::RANKING_SETTINGS
+      max_list_dates_penalty_age max_list_dates_penalty_percentage
+      voter_count_full_credit voter_count_curve_exponent], RankingConfiguration::RANKING_SETTINGS
+  end
+
+  test "voter_count_full_credit is optional and must be an integer from 2 to 1,000,000" do
+    config = ranking_configurations(:books_global)
+    [nil, 2, 100, 1_000_000].each { |v|
+      config.voter_count_full_credit = v
+      assert config.valid?, "#{v.inspect} should be valid"
+    }
+    [1, 0, -5, 1_000_001, 2.5].each { |v|
+      config.voter_count_full_credit = v
+      assert_not config.valid?, "#{v.inspect} should be invalid"
+    }
+  end
+
+  test "voter_count_curve_exponent defaults to 1.5 and must be above 0 and at most 10" do
+    assert_equal 1.5, Books::RankingConfiguration.new.voter_count_curve_exponent.to_f
+    config = ranking_configurations(:books_global)
+    [0.01, 1, 10].each { |v|
+      config.voter_count_curve_exponent = v
+      assert config.valid?, "#{v.inspect} should be valid"
+    }
+    [nil, 0, -1, 10.01].each { |v|
+      config.voter_count_curve_exponent = v
+      assert_not config.valid?, "#{v.inspect} should be invalid"
+    }
+  end
+
+  test "voter_count_rule is the median rule when no number is set" do
+    config = ranking_configurations(:books_global)
+    config.stubs(:median_voter_count).returns(16.0)
+    rule = config.voter_count_rule
+    assert_not rule.fixed?
+    assert_equal 16.0, rule.full_credit
+    assert_nil rule.exponent
+  end
+
+  test "voter_count_rule carries nil when a median ranking has no counted lists" do
+    config = ranking_configurations(:books_global)
+    config.stubs(:median_voter_count).returns(nil)
+    assert_nil config.voter_count_rule.full_credit
+  end
+
+  test "voter_count_rule is the fixed rule when a number is set, without computing the median" do
+    config = ranking_configurations(:books_global)
+    config.assign_attributes(voter_count_full_credit: 100, voter_count_curve_exponent: 1.5)
+    config.expects(:median_voter_count).never
+    rule = config.voter_count_rule
+    assert rule.fixed?
+    assert_equal 100, rule.full_credit
+    assert_equal 1.5, rule.exponent
+    assert_kind_of Float, rule.exponent
   end
 end
