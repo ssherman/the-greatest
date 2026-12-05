@@ -226,6 +226,38 @@ class My::RankingConfigurationsControllerTest < ActionDispatch::IntegrationTest
     assert @controller.view_assigns["at_limit"]
   end
 
+  test "update stores the voter-count settings and marks the ranking for refresh" do
+    sign_in_as @owner, stub_auth: true
+    @config.update_columns(needs_refresh: false)
+    patch my_ranking_configuration_path(@config), params: {ranking_configuration: valid_attributes(voter_count_full_credit: "100", voter_count_curve_exponent: "2.0")}
+    @config.reload
+    assert_equal 100, @config.voter_count_full_credit
+    assert_equal 2.0, @config.voter_count_curve_exponent.to_f
+    assert @config.needs_refresh?
+  end
+
+  test "a blank full-credit number stores nil" do
+    sign_in_as @owner, stub_auth: true
+    @config.update_columns(voter_count_full_credit: 100)
+    patch my_ranking_configuration_path(@config), params: {ranking_configuration: valid_attributes(voter_count_full_credit: "")}
+    assert_nil @config.reload.voter_count_full_credit
+  end
+
+  test "new from the official ranking pre-fills its voter-count settings" do
+    @primary.update_columns(voter_count_full_credit: 100, voter_count_curve_exponent: 2.0)
+    sign_in_as @owner, stub_auth: true
+    get new_my_ranking_configuration_path
+    form = @controller.view_assigns["ranking_configuration"]
+    assert_equal 100, form.voter_count_full_credit
+    assert_equal 2.0, form.voter_count_curve_exponent.to_f
+  end
+
+  test "an out-of-range full-credit number re-renders the form" do
+    sign_in_as @owner, stub_auth: true
+    patch my_ranking_configuration_path(@config), params: {ranking_configuration: valid_attributes(voter_count_full_credit: "1")}
+    assert_response :unprocessable_entity
+  end
+
   # --- new ---
 
   test "new pre-fills settings and penalties from the official configuration" do

@@ -47,6 +47,8 @@ Uses configurable parameters from `RankingConfiguration`:
 - `apply_list_dates_penalty` - Whether to apply date-based penalties (default: true)
 - `max_list_dates_penalty_age` - Maximum age for penalties (default: 50 years)
 - `max_list_dates_penalty_percentage` - Maximum penalty percentage (default: 80%)
+- `voter_count_full_credit` - Voter count at which the voter-count penalty reaches zero (default: blank, meaning the median of the ranking's lists)
+- `voter_count_curve_exponent` - How quickly that penalty fades as panels grow (default: 1.5)
 
 ### ItemRankings::List
 
@@ -311,6 +313,8 @@ end
 - `apply_list_dates_penalty`: true (enable date penalties)
 - `max_list_dates_penalty_age`: 50 years
 - `max_list_dates_penalty_percentage`: 80%
+- `voter_count_full_credit`: blank (median of the ranking's lists)
+- `voter_count_curve_exponent`: 1.5
 
 ## Admin Interface
 

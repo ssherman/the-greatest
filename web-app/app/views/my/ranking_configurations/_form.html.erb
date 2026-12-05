@@ -104,6 +104,32 @@
       </fieldset>
 
       <fieldset class="fieldset">
+        <%= form.label :voter_count_full_credit, "Voters needed for full credit", class: "fieldset-legend" %>
+        <%= form.number_field :voter_count_full_credit, min: 2, max: 1_000_000, step: 1,
+              class: field_class.call(:voter_count_full_credit, "input"),
+              aria: {describedby: "ranking-voter-credit-help ranking-voter-credit-errors"} %>
+        <p id="ranking-voter-credit-help" class="text-sm text-base-content/70">
+          A list with this many voters or more pays no voter-count penalty; smaller panels pay more the smaller they are. Leave blank to use the median voter count of the lists in this ranking.
+        </p>
+        <div id="ranking-voter-credit-errors" class="space-y-1 text-sm text-error">
+          <% errors.full_messages_for(:voter_count_full_credit).each do |message| %><p role="alert"><%= message %></p><% end %>
+        </div>
+      </fieldset>
+
+      <fieldset class="fieldset">
+        <%= form.label :voter_count_curve_exponent, "Voter-count curve (exponent)", class: "fieldset-legend" %>
+        <%= form.number_field :voter_count_curve_exponent, min: 0.01, max: 10, step: 0.01, required: true,
+              class: field_class.call(:voter_count_curve_exponent, "input"),
+              aria: {describedby: "ranking-voter-curve-help ranking-voter-curve-errors"} %>
+        <p id="ranking-voter-curve-help" class="text-sm text-base-content/70">
+          How quickly the penalty fades as panels grow. Higher values go easier on mid-sized panels. Only used when a number is set above.
+        </p>
+        <div id="ranking-voter-curve-errors" class="space-y-1 text-sm text-error">
+          <% errors.full_messages_for(:voter_count_curve_exponent).each do |message| %><p role="alert"><%= message %></p><% end %>
+        </div>
+      </fieldset>
+
+      <fieldset class="fieldset">
         <label class="label cursor-pointer justify-start gap-3">
           <%= form.check_box :apply_list_dates_penalty, class: "checkbox", aria: {describedby: "ranking-recency-help"} %>
           <span>Recency adjustment</span>
