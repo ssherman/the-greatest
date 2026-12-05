@@ -9,7 +9,7 @@
     <%= image_tag helpers.rails_public_blob_url(image.file),
         alt: "Cover of #{@book.title}",
         loading: "eager", fetchpriority: "high", decoding: "async",
-        style: "max-width: #{width}px",
+        style: "max-width: min(#{width}px, 100%)",
         class: "h-auto rounded shadow-md" %>
   </div>
 <% else %>
