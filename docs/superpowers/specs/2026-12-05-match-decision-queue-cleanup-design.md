@@ -46,8 +46,8 @@ ranked authors included. Nobody needs to go hunting for the right person on an u
 
 ## Anti-goals (a failure even if it works)
 
-- Unflagging a **matched** Wikidata or VIAF decision that has not been superseded. Those wrote facts
-  on the author, and they are the reason the queue exists.
+- Unflagging a **matched** Wikidata or VIAF decision by any path other than review. Those wrote
+  facts on the author, and they are the reason the queue exists.
 - Setting `reviewed_at`, `reviewed_by` or a `verdict` on anything cleared. "Reviewed" must keep
   meaning a person or agent looked.
 - Starting thousands of workflow runs at once.
@@ -72,9 +72,14 @@ Shane picked A on 2026-12-05.
 (which flags a matched decision after the fact) is unchanged.
 
 **Supersede (goal 2).** When either resolver records a decision, it sets `needs_review: false` on
-that author's older decisions **of the same finder** that are still pending (`needs_review` true,
-`reviewed_at` nil). Reviewed decisions are never touched. This also clears an old fallback the
-moment its author's re-run records a real answer.
+that author's older **unmatched** decisions **of the same finder** that are still pending
+(`needs_review` true, `reviewed_at` nil). Reviewed decisions are never touched. This also clears an
+old fallback the moment its author's re-run records a real answer.
+
+A pending **matched** decision is never superseded (tightened while planning, 2026-12-05). On dev,
+15 pending AI-picked links had a newer `certain` decision for the same pick, but the newer one rests
+on the identifier the unsure pick wrote: a re-run's held-id stage reads it back as certain. Clearing
+the old one would hide a pick no one checked. A matched decision leaves the queue only by review.
 
 **Rate limit waits (goal 3).** `Services::Ai::Tasks::BaseTask` rescues every error into
 `Services::Ai::Result.new(error: e.message)`, so the error's class is lost. Carry it through
@@ -90,7 +95,8 @@ explicit flag. Scoped to the `ResolveWikidata` and `ResolveViaf` finders and to 
 It:
 
 1. unflags pending unmatched decisions not decided by `fallback`;
-2. unflags pending decisions that have a newer decision of the same finder for the same author;
+2. unflags pending unmatched (fallback) decisions that have a newer decision of the same finder for
+   the same author;
 3. starts a paced author workflow run for each author whose **latest** decision of a finder is a
    fallback: from the Wikidata step for a Wikidata fallback (VIAF was skipped after it, so the
    chain must run on), and from the VIAF step for a VIAF fallback; `refresh: true`,
@@ -102,8 +108,9 @@ steps 1–2 find nothing, and `AuthorEnrichment.start` returns an author's activ
 planning a second.
 
 **Agent prompt (goal 5).** `config/mcp/books/prompts/match_decisions.md.erb`: the "unmatched" bullet
-for Wikidata/VIAF now only meets failures, so reword it to say that; the counts in it change by
-themselves.
+for Wikidata/VIAF now only meets failures. It tells the agent to skip them: the author's next run
+supersedes them, and reviewing one would take it out of the one-time command's re-run selection
+(pending fallbacks only). The counts in the prompt change by themselves.
 
 **Docs.** `docs/features/books-author-enrichment.md` and `docs/features/import-finder.md` state the new
 flag and supersede rules for the two resolvers. Add the one-time command to `docs/launch-todo.md`,
