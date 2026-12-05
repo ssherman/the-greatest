@@ -40,6 +40,16 @@ module Books
         hash[field] = value.to_s
       end
 
+      # redis-rb returns true when the field was new, false when it already existed.
+      def hsetnx(key, field, value)
+        drop_if_expired(key)
+        hash = (@data[key] ||= {})
+        return false if hash.key?(field.to_s)
+
+        hash[field.to_s] = value.to_s
+        true
+      end
+
       def hdel(key, *fields)
         drop_if_expired(key)
         hash = @data[key] || {}

@@ -9,5 +9,11 @@ Rails.application.configure do
   config.x.book_covers.sweep_daily_goodreads_fetches = ENV.fetch("BOOKS_COVER_SWEEP_GOODREADS_DAILY", "1000").to_i
   # An unranked book is swept only once this many readers have it on a list.
   config.x.book_covers.sweep_min_user_list_users = 1
+  # At most this many sweep books hold a reservation in the Goodreads line at once, so
+  # the sweep cannot take every ordinary turn the gate allows in a day.
+  config.x.book_covers.sweep_max_waiting_fetches = 3
+  # A fetch that gets no answer (fetcher down, Goodreads unavailable) is tried again
+  # an hour later, this many times in all.
+  config.x.book_covers.sweep_fetch_attempts = 3
   config.x.book_covers.in_flight_ttl = 1.day
 end

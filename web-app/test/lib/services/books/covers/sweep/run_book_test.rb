@@ -324,6 +324,41 @@ module Services
             assert_equal "goodreads_no_cover", sweep_rows.sole.reason
           end
 
+          test "needs_fetch carries what the edition walk did, as plain JSON" do
+            edition_image!(120)
+            goodreads_id!
+
+            prior = run_book.data[:prior]
+
+            assert_equal [true, "edition"], [prior["applied"], prior["applied_reason"]]
+            assert_equal 1, prior["attempts"].size
+            assert_equal prior, JSON.parse(prior.to_json)
+          end
+
+          test "needs_fetch with no edition apply carries applied false" do
+            goodreads_id!
+
+            prior = run_book.data[:prior]
+
+            assert_equal [false, nil, []], [prior["applied"], prior["applied_reason"], prior["attempts"]]
+          end
+
+          test "a prior skips the edition walk and seeds the row with its attempts and apply" do
+            edition_image!(120)
+            goodreads_id!
+            page!
+            Down.stubs(:download).raises(Down::TimeoutError.new("timed out"))
+            EditionCover.expects(:call).never
+            prior = {"attempts" => [{"source" => "amazon_edition", "url" => "https://example.com/e.jpg", "outcome" => "applied", "reason" => nil}],
+                     "applied" => true, "applied_reason" => "edition"}
+
+            run_book(fetched: true, prior: prior)
+
+            row = sweep_rows.sole
+            assert_equal ["applied", "download_failed"], [row.outcome, row.reason]
+            assert_equal ["amazon_edition", "goodreads"], row.facts["attempts"].map { |a| a["source"] }
+          end
+
           test "each finished book gets exactly one sweep row" do
             goodreads_id!
             page!

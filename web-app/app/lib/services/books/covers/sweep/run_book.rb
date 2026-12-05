@@ -8,7 +8,10 @@ module Services
         # in the ledger: its own edition images first, then the cover on its
         # Goodreads page. Performs no Goodreads fetch. A book whose page is not
         # held yet comes back as :needs_fetch (no row written) for the caller to
-        # fetch and run again with fetched: true.
+        # fetch and run again with fetched: true. The :needs_fetch answer carries
+        # prior (what the edition walk did, as plain JSON); the second run takes it
+        # back as prior: and skips the walk, so the row still records an edition
+        # cover applied before the fetch.
         class RunBook
           Result = Struct.new(:success?, :data, :errors, keyword_init: true)
 
@@ -16,16 +19,15 @@ module Services
             new(**).call
           end
 
-          def initialize(book:, fetched: false)
+          def initialize(book:, fetched: false, prior: nil)
             @book = book
             @fetched = fetched
+            @prior = prior
             @attempts = []
           end
 
           def call
-            edition = EditionCover.call(book: @book)
-            @attempts = edition.data[:attempts].map { |attempt| JSON.parse(attempt.to_json) }
-            @applied = "edition" if edition.data[:outcome] == :applied
+            @prior ? seed_from_prior : walk_editions
             # Done once the cover is one nobody should replace; a small one (a
             # 120px edition image) sends the book on to Goodreads.
             cover = @book.images.primary.order(:id).last
@@ -42,6 +44,17 @@ module Services
           end
 
           private
+
+          def walk_editions
+            edition = EditionCover.call(book: @book)
+            @attempts = edition.data[:attempts].map { |attempt| JSON.parse(attempt.to_json) }
+            @applied = "edition" if edition.data[:outcome] == :applied
+          end
+
+          def seed_from_prior
+            @attempts = Array(@prior["attempts"])
+            @applied = @prior["applied_reason"] if @prior["applied"]
+          end
 
           def from_page(page, goodreads_id)
             verdict = GoodreadsEnrichment::PageCheck.call(book: @book, page: page)
@@ -103,7 +116,8 @@ module Services
           end
 
           def needs_fetch(goodreads_id)
-            Result.new(success?: true, errors: [], data: {status: :needs_fetch, goodreads_book_id: goodreads_id, enrichment: nil})
+            Result.new(success?: true, errors: [], data: {status: :needs_fetch, goodreads_book_id: goodreads_id, enrichment: nil,
+                                                          prior: {"attempts" => @attempts, "applied" => !@applied.nil?, "applied_reason" => @applied}})
           end
 
           # One row per finished book. A cover applied by an earlier step stays the

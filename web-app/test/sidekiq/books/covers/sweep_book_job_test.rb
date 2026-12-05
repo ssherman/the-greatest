@@ -6,15 +6,24 @@ class Books::Covers::SweepBookJobTest < ActiveSupport::TestCase
   Sweep = Services::Books::Covers::Sweep
 
   setup do
+    @settings = Rails.application.config.x.book_covers
+    @original = @settings.sweep_enabled
+    @settings.sweep_enabled = true
     @book = Books::Book.create!(title: "Catch-22")
+    @fetching = Sweep::Fetching.new(redis: Books::OpenLibrary::FakeRedis.new)
+    Sweep::Fetching.stubs(:new).returns(@fetching)
     @in_flight = Sweep::InFlight.new(redis: Books::OpenLibrary::FakeRedis.new)
     Sweep::InFlight.stubs(:new).returns(@in_flight)
     @in_flight.add([@book.id])
     Sweep::Candidates.stubs(:eligible?).returns(true)
   end
 
-  def result(status, goodreads_book_id: nil)
-    Sweep::RunBook::Result.new(success?: true, errors: [], data: {status: status, goodreads_book_id: goodreads_book_id, enrichment: nil})
+  teardown { @settings.sweep_enabled = @original }
+
+  PRIOR = {"attempts" => [{"source" => "edition", "outcome" => "applied"}], "applied" => true, "applied_reason" => "edition"}.freeze
+
+  def result(status, goodreads_book_id: nil, prior: nil)
+    Sweep::RunBook::Result.new(success?: true, errors: [], data: {status: status, goodreads_book_id: goodreads_book_id, enrichment: nil, prior: prior})
   end
 
   def perform(*args)
@@ -30,21 +39,21 @@ class Books::Covers::SweepBookJobTest < ActiveSupport::TestCase
   end
 
   test "a finished book clears its mark" do
-    Sweep::RunBook.expects(:call).with(book: @book, fetched: false).returns(result(:done))
+    Sweep::RunBook.expects(:call).with(book: @book, fetched: false, prior: nil).returns(result(:done))
 
     assert_empty perform(@book.id)
     assert_empty @in_flight.ids
   end
 
   test "a book needing a page queues the fetch and stays in flight" do
-    Sweep::RunBook.stubs(:call).returns(result(:needs_fetch, goodreads_book_id: 168668))
+    Sweep::RunBook.stubs(:call).returns(result(:needs_fetch, goodreads_book_id: 168668, prior: PRIOR))
 
-    assert_equal [[@book.id, 168668]], perform(@book.id)
+    assert_equal [[@book.id, 168668, false, 1, PRIOR]], perform(@book.id)
     assert_equal [@book.id], @in_flight.ids
   end
 
   test "after a fetch it runs with fetched: true and clears the mark" do
-    Sweep::RunBook.expects(:call).with(book: @book, fetched: true).returns(result(:done))
+    Sweep::RunBook.expects(:call).with(book: @book, fetched: true, prior: nil).returns(result(:done))
 
     assert_empty perform(@book.id, true)
     assert_empty @in_flight.ids
@@ -72,5 +81,21 @@ class Books::Covers::SweepBookJobTest < ActiveSupport::TestCase
 
     assert_empty perform(@book.id)
     assert_empty @in_flight.ids
+  end
+
+  test "the prior from the fetch job goes back into the run" do
+    Sweep::RunBook.expects(:call).with(book: @book, fetched: true, prior: PRIOR).returns(result(:done))
+
+    perform(@book.id, true, PRIOR)
+  end
+
+  test "while the sweep is off it clears both marks and does nothing" do
+    @settings.sweep_enabled = false
+    @fetching.claim(@book.id)
+    Sweep::RunBook.expects(:call).never
+
+    assert_empty perform(@book.id)
+    assert_empty @in_flight.ids
+    assert_empty @fetching.ids
   end
 end

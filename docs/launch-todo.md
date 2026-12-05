@@ -476,7 +476,7 @@ In order. Each step says whether it is safe now or what it waits for.
     about 400. Watch the `books.cover` rows with `provider = 'sweep'` (Admin, the book's enrichments):
     `applied` is a new cover, `nothing_to_apply` carries the reason. To try books again after a fix,
     `bin/rails "books:covers:resweep[1 2 3]"` (or `[all]`) deletes their sweep rows; nothing else changes.
-    Turn it off by unsetting the variable.
+    Turn it off by unsetting the variable and restarting: jobs already queued clear their marks and stop.
 
 ## 5. Cutover, hostname switch, after launch
 
