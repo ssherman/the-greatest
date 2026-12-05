@@ -30,7 +30,8 @@ module Services
 
           facts = parsed.facts
           @page.update!(parser_version: ::Books::Goodreads::BookPage::VERSION, description: facts.description,
-            genres: facts.genres, page_count: facts.page_count, format: facts.format, best_book_id: facts.best_book_id)
+            genres: facts.genres, page_count: facts.page_count, format: facts.format, best_book_id: facts.best_book_id,
+            cover_url: facts.cover_url)
           @page
         end
       end

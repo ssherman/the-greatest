@@ -462,6 +462,11 @@ In order. Each step says whether it is safe now or what it waits for.
     edition image; expect about 192 of them ranked. Then `[apply]` queues a self-continuing job on `low`
     (500 books at a time, hardcover first) that copies the best edition image onto each book. Safe to
     re-run: a book that already has a good cover is skipped.
+31. **Covers: read the cover from stored Goodreads pages. Shane runs with `!`.** Waits for the covers PR
+    deploying; run it before the cover sweep is turned on. `bin/rails books:covers:reparse_goodreads_pages`
+    queues a self-continuing job on `low` (500 pages at a time) that re-reads each stored found page's HTML
+    under parser version 3 and fills `cover_url`. It fetches nothing. Safe to re-run: a page already at
+    version 3 is skipped.
 
 ## 5. Cutover, hostname switch, after launch
 

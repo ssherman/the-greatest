@@ -7,6 +7,7 @@ require "test_helper"
 #  id                        :bigint           not null, primary key
 #  asin                      :string
 #  authors                   :jsonb            not null
+#  cover_url                 :string
 #  description               :text
 #  fetched_at                :datetime         not null
 #  format                    :string

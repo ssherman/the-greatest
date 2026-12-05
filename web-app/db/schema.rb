@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_05_160650) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_05_161455) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -469,6 +469,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_05_160650) do
     t.string "format"
     t.bigint "best_book_id"
     t.jsonb "genres", default: [], null: false
+    t.string "cover_url"
     t.index ["goodreads_book_id"], name: "index_books_goodreads_pages_on_goodreads_book_id", unique: true
   end
 

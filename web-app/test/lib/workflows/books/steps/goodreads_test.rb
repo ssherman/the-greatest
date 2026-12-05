@@ -53,7 +53,7 @@ module Workflows
           ::Books::GoodreadsSearch.create!(query: query, outcome: :found, fetched_at: fetched_at, rows: rows)
         end
 
-        def page(id, best: nil, version: 2, html: true, title: "Catch-22", outcome: :found, authors: [{"name" => "Joseph Heller", "role" => "Author", "primary" => true}])
+        def page(id, best: nil, version: ::Books::Goodreads::BookPage::VERSION, html: true, title: "Catch-22", outcome: :found, authors: [{"name" => "Joseph Heller", "role" => "Author", "primary" => true}])
           record = ::Books::GoodreadsPage.create!(goodreads_book_id: id, outcome: outcome, fetched_at: Time.current, source: :fetched,
             parser_version: version, best_book_id: best, title: title, authors: authors)
           record.html.attach(io: StringIO.new(Zlib.gzip("<html></html>")), filename: "p.html.gz", content_type: "application/gzip", identify: false) if html
@@ -165,7 +165,7 @@ module Workflows
           old = page(MAIN, best: MAIN, version: 1)
           search_row(row(MAIN, title: "Catch-22"))
           pick(MAIN)
-          ::Services::Books::GoodreadsPages::Reparse.expects(:call).with(page: old).returns(old.tap { it.parser_version = 2 })
+          ::Services::Books::GoodreadsPages::Reparse.expects(:call).with(page: old).returns(old.tap { it.parser_version = ::Books::Goodreads::BookPage::VERSION })
           ::Services::Books::GoodreadsPages::FetchPage.expects(:call).never
           ::Services::Books::GoodreadsEnrichment::Apply.stubs(:call).returns(stub)
 

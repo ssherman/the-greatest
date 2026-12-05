@@ -31,5 +31,11 @@ namespace :books do
         abort "usage: books:covers:promote_edition_covers[dry_run|apply]"
       end
     end
+
+    desc "Read the cover URL from stored Goodreads pages (queues a self-continuing job on low)"
+    task reparse_goodreads_pages: :environment do
+      Books::Covers::ReparseGoodreadsPagesJob.perform_async
+      puts "queued Books::Covers::ReparseGoodreadsPagesJob on the low queue; it re-enqueues itself 500 pages at a time."
+    end
   end
 end
