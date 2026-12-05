@@ -156,7 +156,8 @@ match" is not flagged: it wrote nothing, so there is nothing to confirm (Shane, 
 a run records, the author's older pending *unmatched* decisions of the same finder leave the queue
 (`Services::MatchDecisions::Supersede`); a matched decision is never superseded, only review takes
 one out. An OpenAI rate limit during the AI step raises `Services::Ai::RateLimited` and records
-nothing, instead of a fallback. A rule that would otherwise land at `high`
+nothing, instead of a fallback; the workflow step then waits 60 s plus jitter and does not use an
+attempt. A rule that would otherwise land at `high`
 confidence is downgraded to `medium` -- and so, for a matched decision, flagged for review (a
 no-match decision downgraded this way stays out of the queue) -- when a source it depended on
 (for example the `works` SPARQL query) failed partway through the run. A labels failure is recorded
@@ -167,9 +168,11 @@ snapshot, built after the rule has already decided, so they come too late to tou
 The one-time command `bin/rails books:authors:clear_decision_queue` (dry run; `APPLY=1` applies)
 cleans up decisions recorded under the old rule (`Services::Books::Authors::ClearDecisionQueue`). It
 unflags pending Wikidata and VIAF unmatched decisions that were not a fallback, and fallbacks a
-newer decision of the same finder has superseded. It re-runs, paced at `Backfill::SPACING`, each author
-whose latest pending Wikidata or VIAF decision is a fallback, from the Wikidata step or the VIAF step,
-leaving out authors with a running enrichment. It never touches a matched or reviewed decision, and
+newer decision of the same finder has superseded. It re-runs each author whose latest decision of a
+finder is a still-pending fallback (an old pending fallback under a newer decision does not count),
+from the Wikidata step, or from the VIAF step when only VIAF's latest decision is a fallback, leaving
+out authors with a running enrichment. Wikidata re-runs are paced at `Backfill::SPACING`; VIAF re-runs
+start at once and wait their turn on the VIAF line. It never touches a matched or reviewed decision, and
 is safe to repeat.
 
 Every run, whatever it decides, writes one `MatchDecision` (`finder` =
@@ -305,6 +308,12 @@ which caps what would otherwise be a `high`-confidence verdict (matched or unmat
 flagged and stays out of the queue -- the same downgrade Wikidata applies when a source it
 depended on fails partway through a run.
 
+A VIAF decision is flagged `needs_review` by the same rule as Wikidata's: an AI fallback, or a match
+at `medium` or `low` confidence. A no-match is otherwise not flagged. After a run records,
+`Services::MatchDecisions::Supersede` takes the author's older pending unmatched VIAF decisions out
+of the queue. An OpenAI rate limit raises `Services::Ai::RateLimited` and records nothing; the VIAF
+step then waits 60 s plus jitter, keeps its place and does not release the AI step.
+
 Every run, whatever it decides, writes one `MatchDecision` (`finder` =
 `Services::Books::Authors::ResolveViaf`), visible on the audit pages as a **VIAF link** decision,
 registered the same way as the Wikidata link (`DataImporters::FinderRegistry`, kind
@@ -330,8 +339,8 @@ gender, alternate names or countries are written for that run -- and the decisio
 does not need review**, the workflow's `wikidata_via_viaf` step runs -- a forced (`refresh`)
 Wikidata run, because the earlier Wikidata miss already counts as processed, and it is a step with
 no VIAF successor, so a second miss cannot send the author back to VIAF. An id the author already held, one another
-author holds, or one that conflicts sends nothing. A VIAF match `needs_review` (the AI decided a match at
-medium or low confidence; an unsure no-match is not flagged, a real AI failure is) also sends nothing: a Wikidata run at that
+author holds, or one that conflicts sends nothing. A VIAF match `needs_review` (a match at `medium` or
+`low` confidence, whether chosen by the AI or capped by a failed cluster) also sends nothing: a Wikidata run at that
 id's held-id stage would treat the stamped id as independent evidence and record a `certain`
 match, turning an uncertain VIAF pick into a certain Wikidata one. The stamped id stays as VIAF's
 own, flagged fact.
