@@ -1,6 +1,6 @@
 # Match decision queue cleanup
 
-Date: 2026-12-05. Status: approved approach (A), short design.
+Date: 2026-12-05. Status: approved by Shane 2026-12-05 (approach A, short design).
 
 ## Why
 
@@ -112,7 +112,8 @@ since it is a manual step after the merge.
 ## Left to the builder
 
 - The exact shape of the rate-limit signal on `Services::Ai::Result`, and the wait length
-  (OpenAI's 429 may not carry a usable `Retry-After`; a fixed wait with jitter is fine). A quota 429
-  waits indefinitely under this rule, which is acceptable: the steps resume once it clears.
+  (OpenAI's 429 may not carry a usable `Retry-After`; a fixed wait with jitter is fine). Shane
+  confirmed on 2026-12-05 that these 429s are rate limits, not billing: the API account is funded
+  for months, so a wait that never clears is not a case to design for.
 - The rake task's name and output format.
 - Whether the supersede update lives in each resolver or in one small shared service.
