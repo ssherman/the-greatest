@@ -20,7 +20,7 @@ module Services
 
           def initialize(reason)
             @reason = reason
-            super(reason)
+            super
           end
         end
 
