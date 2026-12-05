@@ -210,6 +210,12 @@ module Services
       assert_includes prompt, "fix the answer and submit again"
       assert_includes prompt, "If either call answers 404, the item is gone"
       assert_includes prompt, "judge it first"
+      assert_includes prompt, "lead.goodreads_page_url"
+      assert_includes prompt, "Look at every image before you submit it"
+      assert_includes prompt, "at least 80 px on each side"
+      assert_includes prompt, "between 0.5 and 3.0"
+      assert_includes prompt, "applied in the background"
+      refute_includes prompt, "comes back as an error"
     end
 
     test "the categories enrichment prompt carries the task's rules" do

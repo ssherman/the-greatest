@@ -152,8 +152,38 @@ module Services
           assert_equal ["Coverless (Other)", URL, "9781234567897"], payload["goodreads_page"].values_at("title", "cover_url", "isbn13")
           assert_match %r{\Ahttps://.+/book/#{@book.slug}\z}, payload["url"]
           assert_equal [{"source" => "edition", "outcome" => "refused"}], payload["attempts"]
-          assert_equal lead, payload["lead"]
+          assert_equal lead.merge("goodreads_page_url" => "https://www.goodreads.com/book/show/42"), payload["lead"]
           assert_equal "title_lead", payload["sweep_reason"]
+        end
+
+        test "payload carries edition identifiers, language and countries" do
+          @book.update!(original_language: languages(:russian))
+          @book.countries << ::Books::Country.find_by!(name: "French")
+          edition = @book.editions.create!(title: "Coverless", book_binding: :paperback)
+          edition.identifiers.create!(identifier_type: :books_edition_isbn13, value: "9781234567897")
+          payload = Type.payload(@book)
+          assert_equal languages(:russian).name, payload["original_language"]
+          assert_equal ["French"], payload["countries"]
+          assert_equal [{"edition_id" => edition.id, "binding" => "paperback", "type" => "books_edition_isbn13", "value" => "9781234567897"}],
+            payload["edition_identifiers"]
+        end
+
+        test "a page the sweep's check rejected offers no cover" do
+          @book.identifiers.create!(identifier_type: :books_work_goodreads_id, value: "42")
+          ::Books::GoodreadsPage.create!(goodreads_book_id: 42, outcome: :found, fetched_at: Time.current, title: "Other Book", cover_url: URL)
+          sweep(@book, facts: {"attempts" => [], "page_check" => "author_mismatch"}, reason: "page_check_failed")
+          page = Type.payload(@book)["goodreads_page"]
+          assert_not page.key?("cover_url")
+          assert_equal ["author_mismatch", "Other Book"], page.values_at("page_check", "title")
+        end
+
+        test "the page described is the first numeric Goodreads id's" do
+          @book.identifiers.create!(identifier_type: :books_work_goodreads_id, value: "some-slug")
+          @book.identifiers.create!(identifier_type: :books_work_goodreads_id, value: "42")
+          @book.identifiers.create!(identifier_type: :books_work_goodreads_id, value: "43")
+          ::Books::GoodreadsPage.create!(goodreads_book_id: 42, outcome: :found, fetched_at: 2.days.ago, title: "First")
+          ::Books::GoodreadsPage.create!(goodreads_book_id: 43, outcome: :found, fetched_at: 1.day.ago, title: "Second")
+          assert_equal "First", Type.payload(@book)["goodreads_page"]["title"]
         end
 
         test "payload has no lead or page when there are none" do

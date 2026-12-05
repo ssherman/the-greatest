@@ -60,10 +60,12 @@ module Services
             {"book_id" => book.id, "title" => book.title, "subtitle" => book.subtitle,
              "authors" => book.book_authors.includes(:author).order(:position, :id).map { |ba| ba.author.name },
              "first_published_year" => book.first_published_year,
+             "original_language" => book.original_language&.name, "countries" => book.countries.order(:id).pluck(:name),
              "identifiers" => book.identifiers.order(:id).map { |i| {"type" => i.identifier_type, "value" => i.value} },
+             "edition_identifiers" => edition_identifiers(book),
              "url" => "#{::Api::Host.base_url(:books)}#{Rails.application.routes.url_helpers.book_path(book.slug)}",
-             "goodreads_page" => goodreads_page(book), "sweep_reason" => sweep&.reason,
-             "attempts" => facts["attempts"] || [], "lead" => facts["lead"]}
+             "goodreads_page" => goodreads_page(book, withhold_cover: sweep&.reason == "page_check_failed", page_check: facts["page_check"]),
+             "sweep_reason" => sweep&.reason, "attempts" => facts["attempts"] || [], "lead" => lead_with_page_url(facts["lead"])}
           end
 
           def reference
@@ -113,14 +115,36 @@ module Services
 
           def latest_lead(book) = (latest_sweep(book)&.facts || {})["lead"].is_a?(Hash)
 
-          def goodreads_page(book)
-            ids = book.identifiers.where(identifier_type: :books_work_goodreads_id).order(:id).pluck(:value)
-              .filter_map { |value| Integer(value, 10, exception: false) if value.match?(/\A\d{1,15}\z/) }
-            page = ::Books::GoodreadsPage.outcome_found.where(goodreads_book_id: ids).order(:fetched_at).last
+          # The page the sweep judged: the book's first numeric Goodreads id (as
+          # Sweep::RunBook picks it). When the sweep's page check rejected it, its
+          # cover is withheld: that page describes another book.
+          def goodreads_page(book, withhold_cover:, page_check:)
+            id = book.identifiers.where(identifier_type: :books_work_goodreads_id).order(:id).pluck(:value)
+              .filter_map { |value| Integer(value, 10, exception: false) if value.match?(/\A\d{1,15}\z/) }.first
+            page = id && ::Books::GoodreadsPage.outcome_found.find_by(goodreads_book_id: id)
             return nil unless page
 
-            page.attributes.slice("goodreads_book_id", "title", "authors", "format", "isbn10", "isbn13", "asin",
-              "original_publication_year", "cover_url")
+            facts = page.attributes.slice("goodreads_book_id", "title", "authors", "format", "isbn10", "isbn13", "asin",
+              "original_publication_year", "cover_url").merge("url" => goodreads_url(id))
+            return facts unless withhold_cover
+
+            facts.except("cover_url").merge("page_check" => page_check)
+          end
+
+          def goodreads_url(id) = "https://www.goodreads.com/book/show/#{id}"
+
+          def lead_with_page_url(lead)
+            return nil unless lead.is_a?(Hash)
+
+            lead.merge("goodreads_page_url" => goodreads_url(lead["goodreads_book_id"]))
+          end
+
+          def edition_identifiers(book)
+            book.editions.includes(:identifiers).order(:id).flat_map do |edition|
+              edition.identifiers.sort_by(&:id).map do |i|
+                {"edition_id" => edition.id, "binding" => edition.book_binding, "type" => i.identifier_type, "value" => i.value}
+              end
+            end
           end
 
           def apply_image(request, book, answer)
