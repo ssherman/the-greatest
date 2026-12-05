@@ -363,6 +363,19 @@ In order. Each step says whether it is safe now or what it waits for.
        and neither below a third. List 863 (*Five Books to Read on a Desert Island*, 8 of 14 not book
        people) was moved from 44 to 10 by hand on 2026-12-04 under this rule. Design: the addendum in
        `docs/superpowers/specs/2026-12-04-penalty-10-book-people-design.md`.
+    7. **Voter-count full-credit number.** After the branch that adds it deploys (the migration adds
+       two columns and changes no weight): run `bin/rails penalties:load_guidance OVERWRITE=1` (empty
+       `mismatched` and `missing`). In the admin, edit penalty 13's public description by hand to
+       "Applied automatically when few people voted. The fewer the voters, the larger the reduction. A
+       poll of five is far easier to skew than a poll of five hundred." Do not use
+       `penalties:backfill`: it rewrites every listed penalty's description and would undo anything
+       edited in the admin since it last ran. Then, on the books primary ranking configuration, set
+       "Voters For Full Credit" to 100 and leave "Voter Count Curve Exponent" at 1.5 (or the value Shane
+       settles on), save, and Refresh Rankings. Check: list 28 stays at 100 and, at 1.5, list 196 goes
+       95 to 90, list 588 90 to 72, list 561 85 to 63. The books year configurations, music and games
+       stay on the median unless a number is set on them. Repeatable: it is a saved setting and a
+       refresh recomputes every weight from it. Design:
+       `docs/superpowers/specs/2026-12-05-voter-count-full-credit-setting-design.md`.
 13. **Duplicates.** Safe now; ongoing. Work the pending pairs in the admin Duplicates queue. A merge is
     recorded as a redirect, so the sync never brings the merged book back.
 14. **User-added books checks.** Safe now. Details: `docs/features/user-added-books.md`.

@@ -40,7 +40,7 @@ module Penalties
              description: "We could not find out who voted. Named voters can be held to their choices; anonymous ones cannot."},
       13 => {name: "Voters: Voter Count",
              category: :voter_participation,
-             description: "Applied automatically when fewer people voted than on a typical list. The fewer the voters, the larger the reduction. A poll of five is far easier to skew than a poll of five hundred."},
+             description: "Applied automatically when few people voted. The fewer the voters, the larger the reduction. A poll of five is far easier to skew than a poll of five hundred."},
       14 => {name: "Voters: Unknown Count",
              category: :voter_participation,
              description: "The list does not say how many people voted, so we cannot tell whether it reflects a crowd or one person's opinion."},

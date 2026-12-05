@@ -6,11 +6,11 @@ module Rankings
       @configuration = ranking_configurations(:books_global)
     end
 
-    def render_component(configurations:, median_list_counts: nil, median_voter_counts: nil)
+    def render_component(configurations:, median_list_counts: nil, voter_count_rules: nil)
       render_inline(ConfigurationFactsComponent.new(
         configurations: configurations,
         median_list_counts: median_list_counts || configurations.index_with { 50 },
-        median_voter_counts: median_voter_counts || configurations.index_with { 24 }
+        voter_count_rules: voter_count_rules || configurations.index_with { RankingConfiguration::VoterCountRule.new(fixed: false, full_credit: 24, exponent: nil) }
       ))
     end
 
@@ -69,23 +69,31 @@ module Rankings
       assert_text(length_row, "275")
     end
 
-    test "renders each configuration's own typical voter count, without querying" do
-      # median_voter_counts is passed in already computed -- the component
-      # must render it rather than calling configuration.median_voter_count
-      # itself, which is what made this a query-issuing component before.
-      @configuration.expects(:median_voter_count).never
+    test "shows the fixed full-credit number, or the median labelled as one, without querying" do
+      books = ranking_configurations(:books_global)
+      albums = ranking_configurations(:music_albums_global)
+      [books, albums].each { |c|
+        c.expects(:median_voter_count).never
+        c.expects(:voter_count_rule).never
+      }
+      rule = RankingConfiguration::VoterCountRule
 
-      render_component(configurations: [@configuration], median_voter_counts: {@configuration => 24})
+      render_component(configurations: [books, albums], voter_count_rules: {
+        books => rule.new(fixed: true, full_credit: 100, exponent: 1.5),
+        albums => rule.new(fixed: false, full_credit: 20.0, exponent: nil)
+      })
 
-      voters_row = page.find("tr", text: "Typical voters per list")
-      assert_text(voters_row, "24")
+      row = page.find("tr", text: "Voters needed for full credit")
+      assert_text(row, "100")
+      assert_text(row, "20.0 (median of its lists)")
+      assert_no_text "Typical voters per list"
     end
 
-    test "renders 'not recorded' when the voter count is nil" do
-      render_component(configurations: [@configuration], median_voter_counts: {@configuration => nil})
-
-      voters_row = page.find("tr", text: "Typical voters per list")
-      assert_text(voters_row, "not recorded")
+    test "shows not recorded when a median ranking has no counted lists" do
+      render_component(configurations: [@configuration], voter_count_rules: {
+        @configuration => RankingConfiguration::VoterCountRule.new(fixed: false, full_credit: nil, exponent: nil)
+      })
+      assert_text(page.find("tr", text: "Voters needed for full credit"), "not recorded")
     end
   end
 end
