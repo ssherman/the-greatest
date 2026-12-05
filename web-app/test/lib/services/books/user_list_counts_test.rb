@@ -41,16 +41,32 @@ module Services
         assert_operator result.data[:updated], :>=, 1
       end
 
-      test "a music album item never touches a book" do
-        album = music_albums(:dark_side_of_the_moon)
-        album.id.then do |id|
-          ::Books::Book.where(id: id).update_all(user_list_users_count: 0)
-        end
-        UserListItem.create!(user_list: user_lists(:regular_user_music_albums_listened), listable: album)
+      # insert_all bypasses the listable-type compatibility validation on purpose:
+      # the row's listable_id collides with the book's id, and only the
+      # listable_type filter in the SQL keeps it from counting.
+      def add_colliding_album_item
+        UserListItem.insert_all([{
+          user_list_id: user_lists(:regular_user_music_albums_listened).id,
+          listable_type: "Music::Album", listable_id: @book.id, position: 1,
+          created_at: Time.current, updated_at: Time.current
+        }])
+      end
+
+      test "a music album item with a book's id never raises that book's count" do
+        add_colliding_album_item
 
         UserListCounts.call
 
-        assert_equal 0, ::Books::Book.where(id: album.id).pick(:user_list_users_count).to_i
+        assert_equal 0, @book.reload.user_list_users_count
+      end
+
+      test "a music album item does not keep a book's stale count alive" do
+        add_colliding_album_item
+        @book.update_column(:user_list_users_count, 3)
+
+        UserListCounts.call
+
+        assert_equal 0, @book.reload.user_list_users_count
       end
 
       test "a second call with nothing changed updates nothing" do
