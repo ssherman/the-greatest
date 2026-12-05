@@ -185,7 +185,9 @@ Not every registry entry is an import finder. An **external-link entry** (`kind:
 puts a *linking* service's decisions on the same audit pages without any of a finder's other
 machinery -- no `ImportQuery`, no merge action, and no Re-check -- because it is not answering "is
 this already in our catalog" but "which outside record describes this one." Its `MatchDecision`
-rows still show up under **Match Decisions**, filterable by entity like any other. The first is
+rows still show up under **Match Decisions**, filterable by entity like any other. Those two
+services flag only matched-but-unsure decisions and real AI failures, and a newer decision takes the
+author's older pending unmatched ones out of the queue; a matched decision is never superseded. The first is
 `Services::Books::Authors::ResolveWikidata` (registered under the label "Wikidata link"), which
 links a `Books::Author` to a Wikidata person, and `Services::Books::Authors::ResolveViaf` ("VIAF
 link"); see `docs/features/books-author-enrichment.md`. An entry naming a `reject_service` --

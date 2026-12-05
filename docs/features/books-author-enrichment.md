@@ -151,7 +151,12 @@ conflict: nothing from that run is applied (see "held-QID conflict" below), and 
 flagged for review.
 
 **`needs_review`** is set when the decision was decided by the AI fallback (the AI call itself
-failed) or its confidence is `medium` or `low`. A rule that would otherwise land at `high`
+failed) or when it is a *matched* decision whose confidence is `medium` or `low`. An unsure "no
+match" is not flagged: it wrote nothing, so there is nothing to confirm (Shane, 2026-12-05). After
+a run records, the author's older pending *unmatched* decisions of the same finder leave the queue
+(`Services::MatchDecisions::Supersede`); a matched decision is never superseded, only review takes
+one out. An OpenAI rate limit during the AI step raises `Services::Ai::RateLimited` and records
+nothing, instead of a fallback. A rule that would otherwise land at `high`
 confidence is downgraded to `medium` -- and so flagged for review -- when a source it depended on
 (for example the `works` SPARQL query) failed partway through the run. A labels failure is recorded
 in the decision's `sources_failed` too (`wikidata_labels`), but it only ever downgrades a
@@ -315,8 +320,8 @@ gender, alternate names or countries are written for that run -- and the decisio
 does not need review**, the workflow's `wikidata_via_viaf` step runs -- a forced (`refresh`)
 Wikidata run, because the earlier Wikidata miss already counts as processed, and it is a step with
 no VIAF successor, so a second miss cannot send the author back to VIAF. An id the author already held, one another
-author holds, or one that conflicts sends nothing. A VIAF match `needs_review` (the AI decided at
-medium or low confidence, or the AI step itself failed) also sends nothing: a Wikidata run at that
+author holds, or one that conflicts sends nothing. A VIAF match `needs_review` (the AI decided a match at
+medium or low confidence; an unsure no-match is not flagged, a real AI failure is) also sends nothing: a Wikidata run at that
 id's held-id stage would treat the stamped id as independent evidence and record a `certain`
 match, turning an uncertain VIAF pick into a certain Wikidata one. The stamped id stays as VIAF's
 own, flagged fact.

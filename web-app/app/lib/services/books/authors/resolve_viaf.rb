@@ -132,12 +132,15 @@ module Services
             parent: author, source_name: "VIAF", entity_noun: "author",
             query_line: @profile.line, candidate_lines: shown.map { |candidate| describe(candidate) }, guidance: GUIDANCE
           ).call
+          raise ::Services::Ai::RateLimited, result.error if result.rate_limited?
           return ai_failed(result.error, result.ai_chat) unless result.success?
 
           index = result.data[:selected_index]
           chosen = index.positive? ? shown[index - 1] : nil
           Verdict.new(outcome: chosen ? :matched : :unmatched, candidate: chosen, decided_by: :ai,
             confidence: result.data[:confidence].to_sym, reason: result.data[:reasoning].to_s, ai_chat: result.ai_chat)
+        rescue ::Services::Ai::RateLimited
+          raise
         rescue => e
           ai_failed("#{e.class}: #{e.message}", nil)
         end
@@ -346,8 +349,9 @@ module Services
             reason: verdict.reason,
             ai_chat: verdict.ai_chat,
             sources_failed: @sources_failed,
-            needs_review: verdict.decided_by == :fallback || %i[medium low].include?(confidence)
+            needs_review: verdict.decided_by == :fallback || (verdict.outcome == :matched && %i[medium low].include?(confidence))
           )
+          ::Services::MatchDecisions::Supersede.call(decision: decision)
           Result.new(
             success?: true,
             data: {outcome: verdict.outcome, person: verdict.candidate&.person, decision: decision, reason: verdict.reason},
