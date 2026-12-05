@@ -109,7 +109,8 @@ module Services
           # One row per finished book. A cover applied by an earlier step stays the
           # book's result when a later step finds nothing better.
           def finish(outcome, reason, goodreads_book_id: nil, lead: nil, error: nil, check: nil)
-            outcome, reason = :applied, @applied if @applied && outcome != :applied
+            # A failed download keeps its reason, so Candidates' retry still reopens the book.
+            outcome, reason = :applied, (reason == "download_failed") ? reason : @applied if @applied && outcome != :applied
             facts = {"attempts" => @attempts}
             facts["lead"] = lead if lead
             facts["page_check"] = check if check

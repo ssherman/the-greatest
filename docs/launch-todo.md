@@ -202,7 +202,8 @@ In order. Each step says whether it is safe now or what it waits for.
   `books:categorize:backfill`. Two at once halves each.
 - **Goodreads fetches** (`GOODREADS_DAILY_FETCH_CAP`, default 1,500 a day): the enrichment of the
   rebuild's fixed books (300 in flight on 2026-11-26), the re-import's new books once their enrichment is
-  on, and readers' Goodreads links (100 a day reserved).
+  on, readers' Goodreads links (100 a day reserved), and the cover sweep (its own 1,000 a day,
+  `BOOKS_COVER_SWEEP_GOODREADS_DAILY`, counted inside this cap).
 - **Sidekiq threads** (`SIDEKIQ_CONCURRENCY` 25): a re-import `match[all]` fills them waiting on the AI.
 - **AI spend**: re-import match, decide, author check and sample; `alternate_titles:review`; the
   categorize backfill; `enrichment_queue:work` (paid research, about 15 cents a row).
@@ -467,6 +468,15 @@ In order. Each step says whether it is safe now or what it waits for.
     queues a self-continuing job on `low` (500 pages at a time) that re-reads each stored found page's HTML
     under parser version 3 and fills `cover_url`. It fetches nothing. Safe to re-run: a page already at
     version 3 is skipped.
+32. **Covers: turn on the sweep. Shane sets the variable and restarts.** Waits for step 31 to finish
+    (check the `low` queue is empty). Set `BOOKS_COVER_SWEEP_ENABLED=1`. A scheduler job then tops the
+    `book_covers` queue up every minute with titled, reviewed books that have no usable cover, ranked ones
+    first, and takes each one's cover from its own edition images or its Goodreads page. It fetches at most
+    1,000 Goodreads pages a UTC day (`BOOKS_COVER_SWEEP_GOODREADS_DAILY`); the ranked tier needs at most
+    about 400. Watch the `books.cover` rows with `provider = 'sweep'` (Admin, the book's enrichments):
+    `applied` is a new cover, `nothing_to_apply` carries the reason. To try books again after a fix,
+    `bin/rails "books:covers:resweep[1 2 3]"` (or `[all]`) deletes their sweep rows; nothing else changes.
+    Turn it off by unsetting the variable.
 
 ## 5. Cutover, hostname switch, after launch
 

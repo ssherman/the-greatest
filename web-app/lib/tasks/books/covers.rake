@@ -37,5 +37,20 @@ namespace :books do
       Books::Covers::ReparseGoodreadsPagesJob.perform_async
       puts "queued Books::Covers::ReparseGoodreadsPagesJob on the low queue; it re-enqueues itself 500 pages at a time."
     end
+
+    desc "Delete the sweep's ledger rows so the cover sweep tries books again: books:covers:resweep[ids|all] (ids space-separated)"
+    task :resweep, [:ids] => :environment do |_task, args|
+      spec = args[:ids].to_s.strip
+      abort "usage: books:covers:resweep[ids|all]" if spec.empty?
+
+      rows = Enrichment.where(enrichable_type: "Books::Book", kind: Services::Books::Covers::Ledger::KIND, provider: "sweep")
+      unless spec == "all"
+        ids = spec.split
+        abort "usage: books:covers:resweep[ids|all] (ids are numbers)" unless ids.all? { |id| id.match?(/\A\d+\z/) }
+        rows = rows.where(enrichable_id: ids.map(&:to_i))
+      end
+      puts "deleting #{rows.count} sweep rows for #{rows.distinct.count(:enrichable_id)} books"
+      rows.delete_all
+    end
   end
 end

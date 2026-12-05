@@ -132,6 +132,17 @@ module Services
             end
           end
 
+          test "an applied row with reason download_failed re-opens the book after 7 days" do
+            b = book("Applied Then Failed")
+            rank!(b, 3)
+            Ledger.record(book: b, mode: :sourced, provider: "sweep", outcome: :applied, reason: "download_failed").tap do |row|
+              row.update_columns(created_at: 8.days.ago, updated_at: 8.days.ago)
+            end
+
+            assert_includes ids, b.id
+            assert Candidates.eligible?(b)
+          end
+
           test "only the latest sweep row counts for the download_failed retry" do
             b = book("Failed Then Done")
             rank!(b, 3)

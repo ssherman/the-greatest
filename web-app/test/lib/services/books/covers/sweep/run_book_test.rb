@@ -303,6 +303,27 @@ module Services
             assert_equal ["applied", "edition"], [sweep_rows.sole.outcome, sweep_rows.sole.reason]
           end
 
+          test "a small edition cover applied and then a failed Goodreads download ends applied with reason download_failed" do
+            edition_image!(120)
+            goodreads_id!
+            page!
+            Down.stubs(:download).raises(Down::TimeoutError.new("timed out"))
+
+            run_book
+
+            row = sweep_rows.sole
+            assert_equal ["applied", "download_failed"], [row.outcome, row.reason]
+          end
+
+          test "with fetched: true it never answers needs_fetch" do
+            goodreads_id!
+
+            result = run_book(fetched: true)
+
+            assert_equal :done, result.data[:status]
+            assert_equal "goodreads_no_cover", sweep_rows.sole.reason
+          end
+
           test "each finished book gets exactly one sweep row" do
             goodreads_id!
             page!
