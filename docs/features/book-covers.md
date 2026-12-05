@@ -75,7 +75,7 @@ identifier. A row whose reason is `download_failed` is retried after 7 days.
 **Per book** (`Sweep::RunBook`, ending in exactly one `sweep` ledger row):
 
 1. Walk the book's own edition images (`Services::Books::Covers::EditionCover`): binding order,
-   hardcover first, least popular first within a binding, for as long as the cover is absent or still
+   hardcover first, best-selling first within a binding (lowest Amazon sales rank, `popularity`; unranked editions last), for as long as the cover is absent or still
    upgradeable. A 120px hardcover image does not stop the walk before a 400px paperback one.
 2. A cover that is no longer upgradeable ends the run (`existing_cover_kept`). A small cover goes on to
    Goodreads.
