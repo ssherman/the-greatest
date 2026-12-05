@@ -8,19 +8,45 @@ class Books::Covers::SweepSchedulerJobTest < ActiveSupport::TestCase
   setup do
     @settings = Rails.application.config.x.book_covers
     @original = @settings.sweep_enabled
+    @original_max_parked = @settings.sweep_max_parked
     @settings.sweep_enabled = true
     @in_flight = Sweep::InFlight.new(redis: Books::OpenLibrary::FakeRedis.new)
     Sweep::InFlight.stubs(:new).returns(@in_flight)
+    @parked = Sweep::Parked.new(redis: Books::OpenLibrary::FakeRedis.new)
+    @fetching = Sweep::Fetching.new(redis: Books::OpenLibrary::FakeRedis.new)
+    @budget = Sweep::FetchBudget.new(redis: Books::OpenLibrary::FakeRedis.new)
+    Sweep::Parked.stubs(:new).returns(@parked)
+    Sweep::Fetching.stubs(:new).returns(@fetching)
+    Sweep::FetchBudget.stubs(:new).returns(@budget)
+    Sweep::Candidates.stubs(:ids).returns([])
     Sidekiq::Queue.stubs(:new).with("book_covers").returns(stub(size: 0))
   end
 
-  teardown { @settings.sweep_enabled = @original }
+  teardown do
+    @settings.sweep_enabled = @original
+    @settings.sweep_max_parked = @original_max_parked
+  end
 
   def run_scheduler
     Sidekiq::Testing.fake! do
       Books::Covers::SweepBookJob.jobs.clear
       Books::Covers::SweepSchedulerJob.new.perform
       Books::Covers::SweepBookJob.jobs.map { |job| job["args"] }
+    end
+  end
+
+  def run_pump
+    Sidekiq::Testing.fake! do
+      Books::Covers::SweepFetchJob.jobs.clear
+      Books::Covers::SweepSchedulerJob.new.perform
+      Books::Covers::SweepFetchJob.jobs.map { |job| job["args"] }
+    end
+  end
+
+  def park(*ids)
+    ids.each do |id|
+      @parked.add(id, [id, id * 10, false, 1, nil])
+      @in_flight.add([id])
     end
   end
 
@@ -57,5 +83,60 @@ class Books::Covers::SweepSchedulerJobTest < ActiveSupport::TestCase
     Sweep::Candidates.stubs(:ids).returns([])
 
     assert_empty run_scheduler
+  end
+
+  test "pops only as many parked books as there are free fetching slots, oldest first" do
+    freeze_time
+    ids = [11, 12, 13]
+    ids.each do |id|
+      park(id)
+      travel 1.second
+    end
+    @fetching.claim(1)
+    @fetching.claim(2)
+
+    assert_equal [[11, 110, false, 1, nil]], run_pump
+    assert_equal [12, 13], @parked.ids.sort
+  end
+
+  test "pops none while the day's budget is spent" do
+    park(11)
+    @settings.sweep_daily_goodreads_fetches.times { @budget.take! }
+
+    assert_empty run_pump
+    assert_equal [11], @parked.ids
+  end
+
+  test "pops none while every slot is taken" do
+    park(11)
+    @settings.sweep_max_waiting_fetches.times { |i| @fetching.claim(100 + i) }
+
+    assert_empty run_pump
+  end
+
+  test "re-marks every parked id in flight with a fresh ttl" do
+    park(11, 12)
+    @settings.sweep_max_waiting_fetches.times { |i| @fetching.claim(100 + i) }
+    travel(23.hours) { run_pump }
+
+    travel 2.hours
+    assert_equal [11, 12], @in_flight.ids.sort
+  end
+
+  test "stops topping up new books at sweep_max_parked" do
+    @settings.sweep_max_parked = 2
+    park(11, 12)
+    @settings.sweep_max_waiting_fetches.times { |i| @fetching.claim(100 + i) } # nothing pops
+    Sweep::Candidates.expects(:ids).never
+
+    assert_empty run_scheduler
+  end
+
+  test "tops up while below the parked limit, excluding in-flight and parked ids" do
+    park(11)
+    @in_flight.add([4])
+    Sweep::Candidates.expects(:ids).with { |limit:, exclude:| limit == @settings.sweep_batch_size && exclude.sort == [4, 11] }.returns([5])
+
+    assert_equal [[5]], run_scheduler
   end
 end

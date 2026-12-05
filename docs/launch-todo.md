@@ -473,7 +473,8 @@ In order. Each step says whether it is safe now or what it waits for.
     `book_covers` queue up every minute with titled, reviewed books that have no usable cover, ranked ones
     first, and takes each one's cover from its own edition images or its Goodreads page. It fetches at most
     1,000 Goodreads pages a UTC day (`BOOKS_COVER_SWEEP_GOODREADS_DAILY`); the ranked tier needs at most
-    about 400. Watch the `books.cover` rows with `provider = 'sweep'` (Admin, the book's enrichments):
+    about 400. Books waiting for a fetch slot (three at a time) or for the next day's budget are parked, not
+    polled, and no new books are handed out while 50 are parked. Watch the `books.cover` rows with `provider = 'sweep'` (Admin, the book's enrichments):
     `applied` is a new cover, `nothing_to_apply` carries the reason. To try books again after a fix,
     `bin/rails "books:covers:resweep[1 2 3]"` (or `[all]`) deletes their sweep rows; nothing else changes.
     Turn it off by unsetting the variable and restarting: jobs already queued clear their marks and stop.

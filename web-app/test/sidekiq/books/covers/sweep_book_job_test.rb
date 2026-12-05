@@ -11,6 +11,8 @@ class Books::Covers::SweepBookJobTest < ActiveSupport::TestCase
     @settings.sweep_enabled = true
     @book = Books::Book.create!(title: "Catch-22")
     @fetching = Sweep::Fetching.new(redis: Books::OpenLibrary::FakeRedis.new)
+    @parked = Sweep::Parked.new(redis: Books::OpenLibrary::FakeRedis.new)
+    Sweep::Parked.stubs(:new).returns(@parked)
     Sweep::Fetching.stubs(:new).returns(@fetching)
     @in_flight = Sweep::InFlight.new(redis: Books::OpenLibrary::FakeRedis.new)
     Sweep::InFlight.stubs(:new).returns(@in_flight)
@@ -45,10 +47,11 @@ class Books::Covers::SweepBookJobTest < ActiveSupport::TestCase
     assert_empty @in_flight.ids
   end
 
-  test "a book needing a page queues the fetch and stays in flight" do
+  test "a book needing a page is parked with the fetch job's args, not enqueued" do
     Sweep::RunBook.stubs(:call).returns(result(:needs_fetch, goodreads_book_id: 168668, prior: PRIOR))
 
-    assert_equal [[@book.id, 168668, false, 1, PRIOR]], perform(@book.id)
+    assert_empty perform(@book.id)
+    assert_equal [[@book.id, [@book.id, 168668, false, 1, PRIOR]]], @parked.pop_oldest(5)
     assert_equal [@book.id], @in_flight.ids
   end
 
@@ -97,5 +100,16 @@ class Books::Covers::SweepBookJobTest < ActiveSupport::TestCase
     assert_empty perform(@book.id)
     assert_empty @in_flight.ids
     assert_empty @fetching.ids
+  end
+
+  test "retries exhausted clear the slot, the mark and the parked entry" do
+    @fetching.claim(@book.id)
+    @parked.add(@book.id, [@book.id, 1])
+
+    Books::Covers::SweepBookJob.sidekiq_retries_exhausted_block.call({"args" => [@book.id]}, RuntimeError.new)
+
+    assert_empty @in_flight.ids
+    assert_empty @fetching.ids
+    assert_empty @parked.ids
   end
 end

@@ -18,6 +18,8 @@ class Books::Covers::SweepFetchJobTest < ActiveSupport::TestCase
     @in_flight = Sweep::InFlight.new(redis: Books::OpenLibrary::FakeRedis.new)
     @budget = Sweep::FetchBudget.new(redis: Books::OpenLibrary::FakeRedis.new)
     @fetching = Sweep::Fetching.new(redis: Books::OpenLibrary::FakeRedis.new)
+    @parked = Sweep::Parked.new(redis: Books::OpenLibrary::FakeRedis.new)
+    Sweep::Parked.stubs(:new).returns(@parked)
     config = ActiveSupport::OrderedOptions.new.merge(fetch_interval: 15, daily_fetch_cap: 1_500, block_cooldown: 6.hours.to_i)
     @gate = Books::Goodreads::FetchGate.new(redis: Books::OpenLibrary::FakeRedis.new, config: config)
     Sweep::InFlight.stubs(:new).returns(@in_flight)
@@ -118,22 +120,24 @@ class Books::Covers::SweepFetchJobTest < ActiveSupport::TestCase
     assert_equal [@book.id], @fetching.ids
   end
 
-  test "a full set of waiting fetches reschedules in 30 seconds without reserving or taking budget" do
+  test "a full set of waiting fetches parks the job without reserving, taking budget or rescheduling" do
     @fetching.claim(1)
     @fetching.claim(2)
     @fetching.claim(3)
     @gate.expects(:reserve).never
     FETCH.expects(:call).never
 
-    _, fetches = perform(false, 2, PRIOR)
+    books, fetches = perform(false, 2, PRIOR)
 
-    assert_equal [[@book.id, GR_ID, false, 2, PRIOR]], fetches.map { |job| job["args"] }
-    assert_equal 30.seconds.from_now.to_f, fetches.first["at"]
+    assert_empty books
+    assert_empty fetches
+    assert_equal [[@book.id, [@book.id, GR_ID, false, 2, PRIOR]]], @parked.pop_oldest(5)
     assert_equal cap, @budget.remaining
     assert_equal [1, 2, 3], @fetching.ids.sort
+    assert_equal [@book.id], @in_flight.ids
   end
 
-  test "a spent day waits for the next UTC midnight and keeps the mark" do
+  test "a spent day parks the job: no reservation, no reschedule" do
     cap.times { @budget.take! }
     FETCH.expects(:call).never
     @gate.expects(:reserve).never
@@ -141,15 +145,27 @@ class Books::Covers::SweepFetchJobTest < ActiveSupport::TestCase
     books, fetches = perform
 
     assert_empty books
-    assert_equal [[@book.id, GR_ID, false, 1, nil]], fetches.map { |job| job["args"] }
-    assert_equal Time.current.utc.tomorrow.beginning_of_day.to_f, fetches.first["at"]
+    assert_empty fetches
+    assert_equal [@book.id], @parked.ids
     assert_equal [@book.id], @in_flight.ids
     assert_empty @fetching.ids
+  end
+
+  test "retries exhausted clear the slot, the mark and the parked entry" do
+    @fetching.claim(@book.id)
+    @parked.add(@book.id, [@book.id, GR_ID])
+
+    Books::Covers::SweepFetchJob.sidekiq_retries_exhausted_block.call({"args" => [@book.id, GR_ID]}, RuntimeError.new)
+
+    assert_empty @in_flight.ids
+    assert_empty @fetching.ids
+    assert_empty @parked.ids
   end
 
   test "a rescheduled job's mark outlives the old ttl" do
     travel 23.hours
     @gate.reserve
+    Sweep::Parked.stubs(:new).returns(@parked)
 
     perform
     travel 2.hours
@@ -240,7 +256,7 @@ class Books::Covers::SweepFetchJobTest < ActiveSupport::TestCase
       Books::Covers::SweepBookJob.jobs.clear
       Books::Covers::SweepFetchJob.jobs.clear
       Books::Covers::SweepBookJob.new.perform(@book.id)
-      fetch_args = Books::Covers::SweepFetchJob.jobs.sole["args"]
+      fetch_args = @parked.pop_oldest(1).sole.last # the scheduler would pop it
       create_page! # what the fetch stores
       Books::Covers::SweepFetchJob.new.perform(*fetch_args)
       book_args = Books::Covers::SweepBookJob.jobs.sole["args"]

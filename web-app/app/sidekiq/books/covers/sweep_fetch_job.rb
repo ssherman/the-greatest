@@ -9,8 +9,9 @@
 #   when the gate grants a turn (a wait or a fetch), none for a refusal or for a
 #   job coming back with a turn it already holds (due).
 # - At most sweep_max_waiting_fetches books hold a reservation at once
-#   (Fetching); a job that finds them full tries again in 30 seconds without
-#   reserving.
+#   (Fetching). A job that finds them full, or the day's budget spent, parks
+#   itself (Parked) without reserving and returns; SweepSchedulerJob pops
+#   parked books as slots and budget free up. Waiting never polls.
 # - Every reschedule re-marks the book in flight, so the mark cannot lapse
 #   while a job for it is scheduled.
 #
@@ -25,8 +26,15 @@ class Books::Covers::SweepFetchJob
 
   sidekiq_options queue: :goodreads_fetch, retry: 3
 
+  # A job that runs out of retries must not leave its book holding a slot, a mark or a parked entry.
+  sidekiq_retries_exhausted do |job, _exception|
+    book_id = job["args"].first
+    ::Services::Books::Covers::Sweep::InFlight.new.remove(book_id)
+    ::Services::Books::Covers::Sweep::Fetching.new.release(book_id)
+    ::Services::Books::Covers::Sweep::Parked.new.remove(book_id)
+  end
+
   ANSWERED = %i[found not_found unparseable].freeze
-  FULL_RETRY = 30.seconds
   UNANSWERED_RETRY = 1.hour
   NO_REOPEN_RETRY = 1.hour
 
@@ -36,8 +44,7 @@ class Books::Covers::SweepFetchJob
 
     @args = [book_id, goodreads_book_id, prior]
     unless due
-      return later(next_midnight, false, attempt) if budget.spent?
-      return later(FULL_RETRY.from_now, false, attempt) unless fetching.claim(book_id)
+      return park(attempt) if budget.spent? || !fetching.claim(book_id)
     end
 
     turn = ::Books::Goodreads::GateTurn.call(gate: gate, due: due)
@@ -67,6 +74,13 @@ class Books::Covers::SweepFetchJob
     end
   end
 
+  # Waits for the scheduler to pop it. The mark is refreshed there too.
+  def park(attempt)
+    book_id, goodreads_book_id, prior = @args
+    in_flight.add([book_id])
+    parked.add(book_id, [book_id, goodreads_book_id, false, attempt, prior])
+  end
+
   # Re-marks the book in flight, then schedules this job again.
   def later(time, due, attempt)
     book_id, goodreads_book_id, prior = @args
@@ -77,9 +91,8 @@ class Books::Covers::SweepFetchJob
   def clear(book_id)
     in_flight.remove(book_id)
     fetching.release(book_id)
+    parked.remove(book_id)
   end
-
-  def next_midnight = Time.current.utc.tomorrow.beginning_of_day
 
   def sweep = ::Services::Books::Covers::Sweep
 
@@ -90,4 +103,6 @@ class Books::Covers::SweepFetchJob
   def in_flight = (@in_flight ||= sweep::InFlight.new)
 
   def fetching = (@fetching ||= sweep::Fetching.new)
+
+  def parked = (@parked ||= sweep::Parked.new)
 end

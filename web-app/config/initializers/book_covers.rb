@@ -12,6 +12,9 @@ Rails.application.configure do
   # At most this many sweep books hold a reservation in the Goodreads line at once, so
   # the sweep cannot take every ordinary turn the gate allows in a day.
   config.x.book_covers.sweep_max_waiting_fetches = 3
+  # Books waiting for a fetch slot or the day's budget are parked, not scheduled; no new
+  # books are handed out while this many are parked.
+  config.x.book_covers.sweep_max_parked = 50
   # A fetch that gets no answer (fetcher down, Goodreads unavailable) is tried again
   # an hour later, this many times in all.
   config.x.book_covers.sweep_fetch_attempts = 3

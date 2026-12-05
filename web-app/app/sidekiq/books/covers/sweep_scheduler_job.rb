@@ -1,22 +1,45 @@
 # frozen_string_literal: true
 
-# Runs every minute. Tops the book_covers queue up with the next books the cover
-# sweep should try, but only once the queue has drained below the low-water mark.
-# Each book is marked in flight until its job finishes, so a book is never handed
-# out twice. Does nothing unless BOOKS_COVER_SWEEP_ENABLED is set.
+# Runs every minute and is the only pump of the cover sweep. Does nothing unless
+# BOOKS_COVER_SWEEP_ENABLED is set. Each run:
+#
+# 1. Refreshes the in-flight mark of every parked book (books waiting for a
+#    Goodreads fetch slot or the day's budget; see Parked) so none lapses.
+# 2. Pops parked books, oldest first, into SweepFetchJob while fetching slots are
+#    free and the day's budget is not spent. The job claims its slot itself.
+# 3. Tops the book_covers queue up with the next books to try, only while it is
+#    below the low-water mark and fewer than sweep_max_parked books are parked.
+#    Books in flight or parked are never handed out again.
 class Books::Covers::SweepSchedulerJob
   include Sidekiq::Job
 
   def perform
     settings = Rails.application.config.x.book_covers
     return unless settings.sweep_enabled
-    return if Sidekiq::Queue.new("book_covers").size >= settings.sweep_low_water
 
-    in_flight = ::Services::Books::Covers::Sweep::InFlight.new
-    ids = ::Services::Books::Covers::Sweep::Candidates.ids(limit: settings.sweep_batch_size, exclude: in_flight.ids)
+    in_flight = sweep::InFlight.new
+    parked = sweep::Parked.new
+    in_flight.add(parked.ids)
+    pop_parked(parked, settings)
+
+    return if Sidekiq::Queue.new("book_covers").size >= settings.sweep_low_water
+    return if parked.size >= settings.sweep_max_parked
+
+    ids = sweep::Candidates.ids(limit: settings.sweep_batch_size, exclude: (in_flight.ids | parked.ids))
     return if ids.empty?
 
     in_flight.add(ids)
     ids.each { |id| Books::Covers::SweepBookJob.perform_async(id) }
   end
+
+  private
+
+  def pop_parked(parked, settings)
+    return if sweep::FetchBudget.new.spent?
+
+    free = settings.sweep_max_waiting_fetches - sweep::Fetching.new.ids.size
+    parked.pop_oldest(free).each { |_id, args| Books::Covers::SweepFetchJob.perform_async(*args) }
+  end
+
+  def sweep = ::Services::Books::Covers::Sweep
 end
