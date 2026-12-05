@@ -620,9 +620,10 @@ class RankingConfigurationTest < ActiveSupport::TestCase
     assert config.valid?
   end
 
-  test "RANKING_SETTINGS names the six user-tunable attributes" do
+  test "RANKING_SETTINGS names the eight user-tunable attributes" do
     assert_equal %w[exponent bonus_pool_percentage min_list_weight apply_list_dates_penalty
-      max_list_dates_penalty_age max_list_dates_penalty_percentage], RankingConfiguration::RANKING_SETTINGS
+      max_list_dates_penalty_age max_list_dates_penalty_percentage
+      voter_count_full_credit voter_count_curve_exponent], RankingConfiguration::RANKING_SETTINGS
   end
 
   test "voter_count_full_credit is optional and must be an integer from 2 to 1,000,000" do

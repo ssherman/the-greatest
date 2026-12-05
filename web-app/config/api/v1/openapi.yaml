@@ -2013,7 +2013,8 @@ paths:
           Creates one of the member's own book rankings and starts calculating it (the first calculation is
           automatic and free, so a first ranking needs no refresh call). `name` is required. `start` is "official" (copy the official ranking, default) or
           "scratch". `settings` (exponent, bonus_pool_percentage, min_list_weight, apply_list_dates_penalty,
-          max_list_dates_penalty_age, max_list_dates_penalty_percentage) and `penalties` are changes on top of the
+          max_list_dates_penalty_age, max_list_dates_penalty_percentage, voter_count_full_credit,
+          voter_count_curve_exponent) and `penalties` are changes on top of the
           starting point: send only what differs. `penalties` maps a penalty id (from list_penalties) to
           {enabled, value 0 to 100}. `exclude_list_ids` drops lists from an official copy; `list_ids` picks the lists
           of a scratch ranking. To leave out a kind of list: find its penalty id with list_penalties, page list_lists
@@ -3320,7 +3321,7 @@ components:
           $ref: "#/components/schemas/UserList"
     MyRankingSettings:
       type: object
-      required: [exponent, bonus_pool_percentage, min_list_weight, apply_list_dates_penalty, max_list_dates_penalty_age, max_list_dates_penalty_percentage]
+      required: [exponent, bonus_pool_percentage, min_list_weight, apply_list_dates_penalty, max_list_dates_penalty_age, max_list_dates_penalty_percentage, voter_count_full_credit, voter_count_curve_exponent]
       properties:
         exponent: {type: number, description: "How steeply a list's weight falls with its position; above 0, at most 10."}
         bonus_pool_percentage: {type: number, description: "0 to 100."}
@@ -3328,6 +3329,8 @@ components:
         apply_list_dates_penalty: {type: [boolean, "null"]}
         max_list_dates_penalty_age: {type: [integer, "null"], description: "1 to 200."}
         max_list_dates_penalty_percentage: {type: [integer, "null"], description: "1 to 100."}
+        voter_count_full_credit: {type: [integer, "null"], description: "Voters at which the voter-count penalty reaches 0; 2 to 1,000,000. Null uses the median voter count of the ranking's lists."}
+        voter_count_curve_exponent: {type: number, description: "Shape of the voter-count curve when voter_count_full_credit is set; above 0, at most 10. Higher is gentler on mid-sized panels."}
     MyRankingPenalty:
       type: object
       required: [id, name, category, enabled, value]
@@ -3401,6 +3404,8 @@ components:
         apply_list_dates_penalty: {type: boolean}
         max_list_dates_penalty_age: {type: [integer, "null"]}
         max_list_dates_penalty_percentage: {type: [integer, "null"]}
+        voter_count_full_credit: {type: [integer, "null"]}
+        voter_count_curve_exponent: {type: number}
     MyRankingPenaltyChange:
       type: object
       additionalProperties: false

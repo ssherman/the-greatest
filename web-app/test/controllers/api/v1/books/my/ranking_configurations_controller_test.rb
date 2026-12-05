@@ -353,6 +353,37 @@ module Api
             assert_api_response_conform(status: 403)
             assert_equal ::My::RankingConfigurationsController::MEMBERS_ONLY_CREATE_ALERT, json[:detail]
           end
+
+          test "voter-count settings round-trip through create, show and update" do
+            post "/api/v1/my/ranking_configurations", params: {name: "Fixed", start: "scratch", settings: {voter_count_full_credit: 100, voter_count_curve_exponent: 2.0}}, as: :json, headers: @headers
+            assert_response :created
+            assert_equal 100, json[:data][:settings][:voter_count_full_credit]
+            assert_equal 2.0, json[:data][:settings][:voter_count_curve_exponent]
+
+            patch "/api/v1/my/ranking_configurations/#{json[:data][:id]}", params: {settings: {voter_count_full_credit: nil}}, as: :json, headers: @headers
+            assert_response :success
+            assert_nil json[:data][:settings][:voter_count_full_credit]
+          end
+
+          test "voter-count settings refuse the wrong type with a 400 and an out-of-range value with a 422" do
+            [{voter_count_full_credit: "100"}, {voter_count_full_credit: 2.5}, {voter_count_curve_exponent: nil}, {voter_count_curve_exponent: "2"}].each do |settings|
+              post "/api/v1/my/ranking_configurations", params: {name: "Bad", settings: settings}, as: :json, headers: @headers
+              assert_response :bad_request
+              assert_match(/settings\.#{settings.keys.first}/, json[:detail])
+            end
+            [{voter_count_full_credit: 1}, {voter_count_curve_exponent: 0}].each do |settings|
+              post "/api/v1/my/ranking_configurations", params: {name: "Bad", settings: settings}, as: :json, headers: @headers
+              assert_response :unprocessable_entity
+            end
+          end
+
+          test "a ranking started from the official one copies its voter-count settings" do
+            ::Books::RankingConfiguration.default_primary.update_columns(voter_count_full_credit: 100, voter_count_curve_exponent: 2.0)
+            post "/api/v1/my/ranking_configurations", params: {name: "Copy"}, as: :json, headers: @headers
+            assert_response :created
+            assert_equal 100, json[:data][:settings][:voter_count_full_credit]
+            assert_equal 2.0, json[:data][:settings][:voter_count_curve_exponent]
+          end
         end
       end
     end

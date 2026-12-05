@@ -80,6 +80,7 @@ class RankingConfiguration < ApplicationRecord
   RANKING_SETTINGS = %w[
     exponent bonus_pool_percentage min_list_weight apply_list_dates_penalty
     max_list_dates_penalty_age max_list_dates_penalty_percentage
+    voter_count_full_credit voter_count_curve_exponent
   ].freeze
 
   enum :refresh_status, {idle: 0, queued: 1, running: 2, failed: 3}, prefix: :refresh
