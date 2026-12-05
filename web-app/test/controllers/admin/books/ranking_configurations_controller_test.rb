@@ -77,6 +77,21 @@ module Admin
         end
       end
 
+      test "update stores the voter-count full-credit number and curve exponent" do
+        sign_in_as(@admin_user, stub_auth: true)
+        patch admin_books_ranking_configuration_path(@rc), params: {ranking_configuration: {voter_count_full_credit: "100", voter_count_curve_exponent: "2.0"}}
+        @rc.reload
+        assert_equal 100, @rc.voter_count_full_credit
+        assert_equal 2.0, @rc.voter_count_curve_exponent.to_f
+      end
+
+      test "update with a blank full-credit number stores nil" do
+        sign_in_as(@admin_user, stub_auth: true)
+        @rc.update_columns(voter_count_full_credit: 100)
+        patch admin_books_ranking_configuration_path(@rc), params: {ranking_configuration: {voter_count_full_credit: ""}}
+        assert_nil @rc.reload.voter_count_full_credit
+      end
+
       test "permits year and secondary cutoff on update" do
         config = ranking_configurations(:books_year_2025)
         sign_in_as(@admin_user, stub_auth: true)

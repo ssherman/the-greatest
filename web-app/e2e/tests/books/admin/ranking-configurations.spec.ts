@@ -25,8 +25,11 @@ test.describe("Books admin — ranking configurations", () => {
     await expect(page).toHaveURL(/\/edit/);
     const updated = `E2E Updated RC ${Date.now()}`;
     await page.locator('input[name="ranking_configuration[name]"]').fill(updated);
+    await page.locator('input[name="ranking_configuration[voter_count_full_credit]"]').fill("100");
     await page.getByRole("button", { name: "Update Configuration" }).click();
     await expect(page.getByRole("heading", { name: updated, level: 1 })).toBeVisible();
+    await expect(page.getByText("Voters For Full Credit")).toBeVisible();
+    await expect(page.getByText("100", { exact: true })).toBeVisible();
   });
 
   test("show page displays the refresh/recalculate action buttons", async ({ page }) => {

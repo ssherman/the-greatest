@@ -63,6 +63,14 @@ module Actions
         assert_not_equal @main.bonus_pool_percentage, created.bonus_pool_percentage
       end
 
+      test "copies the voter-count settings from the previous year" do
+        @year_2025.update_columns(voter_count_full_credit: 60, voter_count_curve_exponent: 2.0)
+        created = run_action(@main).data[:ranking_configuration]
+
+        assert_equal 60, created.voter_count_full_credit
+        assert_equal 2.0, created.voter_count_curve_exponent.to_f
+      end
+
       test "forces the date penalty off and clears its bounds" do
         created = run_action(@main).data[:ranking_configuration]
 

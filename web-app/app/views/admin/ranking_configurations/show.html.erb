@@ -207,6 +207,20 @@
 
             <div>
               <label class="label">
+                <span class="font-semibold">Voters For Full Credit</span>
+              </label>
+              <p class="text-lg font-mono"><%= @ranking_configuration.voter_count_full_credit || "Median" %></p>
+            </div>
+
+            <div>
+              <label class="label">
+                <span class="font-semibold">Voter Count Curve Exponent</span>
+              </label>
+              <p class="text-lg font-mono"><%= @ranking_configuration.voter_count_curve_exponent %></p>
+            </div>
+
+            <div>
+              <label class="label">
                 <span class="font-semibold">List Limit</span>
               </label>
               <p class="text-lg font-mono">
