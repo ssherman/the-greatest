@@ -100,6 +100,14 @@ module Books
     end
 
     test "a new book is matched on Goodreads, filled from the page, and written by sourced book AI" do
+      cover = Tempfile.new("cover")
+      cover.binmode
+      cover.write(Vips::Image.black(300, 450).write_to_buffer(".jpg"))
+      cover.rewind
+      cover.define_singleton_method(:content_type) { "image/jpeg" }
+      cover.define_singleton_method(:original_filename) { "cover.jpg" }
+      Down.stubs(:download).returns(cover)
+
       book = DataImporters::Books::Book::Importer.call(title: "Catch-22", author_names: ["Joseph Heller"]).item.reload
 
       assert_equal [1961, "453", "168668"],
@@ -110,6 +118,7 @@ module Books
       assert_equal %w[sourced], book.enrichments.where(kind: "books.book_facts").map(&:mode)
       assert_equal 0, book.enrichments.research.count
       assert book.descriptions.exists?(source: :ai_generated)
+      assert_equal "goodreads", book.images.primary.last&.metadata&.dig("source")
 
       run = WorkflowRun.where(enrichable: book).order(:id).first
       goodreads, amazon = run.step(:goodreads), run.step(:amazon)
