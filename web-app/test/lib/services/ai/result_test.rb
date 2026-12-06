@@ -154,4 +154,10 @@ class Services::Ai::ResultTest < ActiveSupport::TestCase
     assert_equal 123, result.ai_chat.id
     assert_equal "gpt-4", result.ai_chat.model
   end
+
+  test "rate_limited defaults to false and is part of equality" do
+    assert_equal false, Services::Ai::Result.new(success: false, error: "x").rate_limited?
+    assert_not_equal Services::Ai::Result.new(success: false, error: "x"),
+      Services::Ai::Result.new(success: false, error: "x", rate_limited: true)
+  end
 end

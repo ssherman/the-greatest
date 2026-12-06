@@ -187,8 +187,10 @@ machinery -- no `ImportQuery`, no merge action, and no Re-check -- because it is
 this already in our catalog" but "which outside record describes this one." Its `MatchDecision`
 rows still show up under **Match Decisions**, filterable by entity like any other. The first is
 `Services::Books::Authors::ResolveWikidata` (registered under the label "Wikidata link"), which
-links a `Books::Author` to a Wikidata person, and `Services::Books::Authors::ResolveViaf` ("VIAF
-link"); see `docs/features/books-author-enrichment.md`. An entry naming a `reject_service` --
+links a `Books::Author` to a Wikidata person, and the second `Services::Books::Authors::ResolveViaf` ("VIAF
+link"). Those two services flag only matched-but-unsure decisions and real AI failures, and a newer
+decision takes the author's older pending unmatched ones out of the queue; a matched decision is
+never superseded. See `docs/features/books-author-enrichment.md`. An entry naming a `reject_service` --
 both author link entries do, `Services::Books::Authors::RejectExternalLink` -- gets Reject link
 on its decisions.
 

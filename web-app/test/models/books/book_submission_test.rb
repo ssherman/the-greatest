@@ -23,7 +23,7 @@ require "test_helper"
 #  list_position         :integer
 #  lookup                :jsonb
 #  next_attempt_at       :datetime
-#  origin                :integer          default(0), not null
+#  origin                :integer          default("reader"), not null
 #  processing_started_at :datetime
 #  raw_input             :text
 #  resolved_author_names :jsonb

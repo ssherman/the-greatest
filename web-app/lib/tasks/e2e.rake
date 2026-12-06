@@ -13,6 +13,9 @@ REJECT_LINK_URL = "https://en.wikipedia.org/wiki/Wikipedia:Sandbox"
 PROVISIONAL_BOOK_TITLE = "E2E Provisional Seed"
 PROVISIONAL_AUTHOR_NAME = "E2E Provisional Seed Author"
 
+# The book e2e:fact_check_seed owns, found by title.
+FACT_CHECK_BOOK_TITLE = "E2E Fact Check Book"
+
 # The seed edition, book and author e2e:goodreads_import_seed owns. The id is
 # far above any real Goodreads id in the dev data.
 GOODREADS_SEED_ID = 999_000_001
@@ -252,6 +255,37 @@ namespace :e2e do
     book&.destroy!
     author&.destroy!
     puts "removed #{[book, author].compact.size} row(s)"
+  end
+
+  desc "Seed a book with one written fact-check line for e2e/tests/books/admin/fact-check-changes.spec.ts"
+  task fact_check_seed: :environment do
+    book = Books::Book.find_or_initialize_by(title: FACT_CHECK_BOOK_TITLE)
+    book.update!(first_published_year: 1967)
+    book.human_set_fields.delete_all
+    book.enrichments.where(kind: "books.fact_check").destroy_all
+    book.enrichment_requests.where(kind: "books.fact_check").delete_all
+    request = book.enrichment_requests.create!(kind: "books.fact_check", reason: "missing", status: :done)
+    row = book.enrichments.create!(
+      kind: "books.fact_check", mode: :agent, provider: "agent", outcome: :applied, recognized: true,
+      facts: {"first_published_year" => {"old" => 1971, "value" => 1967, "verdict" => "corrected", "confidence" => "high",
+                                         "sources" => ["https://example.org/first-edition"], "applied" => true, "reason" => "corrected"},
+              "subtitle" => {"old" => nil, "value" => "A Held Subtitle", "verdict" => "corrected", "confidence" => "medium",
+                             "sources" => ["https://example.org/held"], "applied" => false, "reason" => "held"},
+              "queue_request_id" => {"value" => request.id, "applied" => false, "reason" => "input"}}
+    )
+    puts({book_id: book.id, enrichment_id: row.id, request_id: request.id}.to_json)
+  end
+
+  desc "Print the year of the book e2e:fact_check_seed made"
+  task fact_check_state: :environment do
+    puts({first_published_year: Books::Book.find_by!(title: FACT_CHECK_BOOK_TITLE).first_published_year}.to_json)
+  end
+
+  desc "Remove the book e2e:fact_check_seed created"
+  task fact_check_cleanup: :environment do
+    book = Books::Book.find_by(title: FACT_CHECK_BOOK_TITLE)
+    book&.destroy!
+    puts "removed #{book ? 1 : 0} book(s)"
   end
 
   desc "Remove the lists e2e/tests/books/admin/list-wizard.spec.ts created (name prefix only)"

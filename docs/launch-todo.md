@@ -107,6 +107,12 @@ Do not merge to `main` (a merge deploys) while the sync runs.
 7. **`bin/rails books:titles:repair_notes`.** `DRY_RUN=1` first to see the list. The sync never
    rewrites the title of a book we already have, but the books it adds arrive with legacy's titles,
    series notes included. Idempotent: a second run reports 0.
+   Then clear duplicated subtitles, which the sync also brings (it copies legacy `sub_title` into
+   `subtitle`): `bin/rails books:titles:clear_duplicate_subtitles` is a dry run that prints up to 50
+   id, title and subtitle lines and the count (about 2,570 in development on 2026-12-01). Read the
+   sample, then run it with `APPLY=1`, which queues `Books::ClearDuplicateSubtitlesJob`; watch the
+   worker log for its "cleared N books" line. A second run clears nothing. Titles never change, and a
+   subtitle a person set or cleared is skipped. The first run waits for the deploy that adds this task and the subtitle fill guard.
 8. **Alternate titles.** `bin/rails "books:alternate_titles:review[all]"` (one AI call per book with
    undecided titles, on the `low` queue; wait for it), then `bin/rails books:alternate_titles:undo_findings`
    (a dry run: read the counts and samples), then `bin/rails "books:alternate_titles:undo_findings[apply]"`.
@@ -198,8 +204,8 @@ In order. Each step says whether it is safe now or what it waits for.
 - **Open Library's one `/resolve` slot**: `books:verify`, a re-import pass's `match`, member Goodreads
   imports and `goodreads_replay:finish_legacy`, and the list wizard. A caller that cannot get the slot
   within its budget decides without Open Library, so its results get worse, not just slower.
-- **The Wikimedia pace** (one request a second): `books:authors:enrich` and
-  `books:categorize:backfill`. Two at once halves each.
+- **The Wikimedia pace** (one request a second): `books:authors:enrich`,
+  `books:authors:clear_decision_queue` and `books:categorize:backfill`. Two at once halves each.
 - **Goodreads fetches** (`GOODREADS_DAILY_FETCH_CAP`, default 1,500 a day): the enrichment of the
   rebuild's fixed books (300 in flight on 2026-11-26), the re-import's new books once their enrichment is
   on, readers' Goodreads links (100 a day reserved), and the cover sweep (its own 1,000 a day,
@@ -273,7 +279,7 @@ In order. Each step says whether it is safe now or what it waits for.
        before the backfill: once the backfill has planned a run for a book, a fill skips it until the
        run finishes. Fill again after the re-import pass of step 3, which creates and deletes books.
     2. **Optional, spends money: the paid worker** for rows you would rather pay for than give to an
-       agent. `bin/rails "enrichment_queue:work[books.origin,100]"` (any of the four kinds; the limit is
+       agent. `bin/rails "enrichment_queue:work[books.origin,100]"` (any of the four paid kinds, not `books.fact_check`; the limit is
        required). It reaches only pending rows and rows whose claim expired; to send it a row an agent
        skipped, press Re-queue on that row first.
     3. **Read what the agents did**: `bin/rails "books:origin:report[agent]"`,
@@ -296,6 +302,13 @@ In order. Each step says whether it is safe now or what it waits for.
        `APPLY=1`. If a run removed links it should not have, `bin/rails "books:categories:restore_removals[<label>]"`
        prints the count and `APPLY=1` restores them. Then rankings (section 3, step 12): origins change
        the western-canon penalty.
+    7. **Work the fact check queue** once the hourly fill has run (minute 15 of each hour; or Fill
+       `books.fact_check` on `/admin/enrichment_queues`). Copy prompt on its row and give it to an agent on
+       the admin MCP server, until a claim returns no items. It overwrites stored years, languages, titles
+       and subtitles, so read the Changes page afterwards and Revert anything wrong. Books whose book-facts
+       research is still queued stay out of this queue until the book facts queue (sub-step 1) is worked.
+       After working it, use Refresh Rankings on the books primary ranking configuration, since corrected
+       years move year penalties and dynamic year lists.
 11. **Publisher intake. Shane runs with `!`.** Safe now. Penguin Random House is enabled; its first run
     starts at the 06:20 UTC daily job (or `bin/rails "books:publisher_intake:run[penguin_random_house_us]"`
     on the worker). It is about 10,000 reads, roughly five days at the default cap. Watch it on
@@ -364,6 +377,19 @@ In order. Each step says whether it is safe now or what it waits for.
        and neither below a third. List 863 (*Five Books to Read on a Desert Island*, 8 of 14 not book
        people) was moved from 44 to 10 by hand on 2026-12-04 under this rule. Design: the addendum in
        `docs/superpowers/specs/2026-12-04-penalty-10-book-people-design.md`.
+    7. **Voter-count full-credit number.** After the branch that adds it deploys (the migration adds
+       two columns and changes no weight): run `bin/rails penalties:load_guidance OVERWRITE=1` (empty
+       `mismatched` and `missing`). In the admin, edit penalty 13's public description by hand to
+       "Applied automatically when few people voted. The fewer the voters, the larger the reduction. A
+       poll of five is far easier to skew than a poll of five hundred." Do not use
+       `penalties:backfill`: it rewrites every listed penalty's description and would undo anything
+       edited in the admin since it last ran. Then, on the books primary ranking configuration, set
+       "Voters For Full Credit" to 100 and leave "Voter Count Curve Exponent" at 1.5 (or the value Shane
+       settles on), save, and Refresh Rankings. Check: list 28 stays at 100 and, at 1.5, list 196 goes
+       95 to 90, list 588 90 to 72, list 561 85 to 63. The books year configurations, music and games
+       stay on the median unless a number is set on them. Repeatable: it is a saved setting and a
+       refresh recomputes every weight from it. Design:
+       `docs/superpowers/specs/2026-12-05-voter-count-full-credit-setting-design.md`.
 13. **Duplicates.** Safe now; ongoing. Work the pending pairs in the admin Duplicates queue. A merge is
     recorded as a redirect, so the sync never brings the merged book back.
 14. **User-added books checks.** Safe now. Details: `docs/features/user-added-books.md`.
@@ -453,7 +479,15 @@ In order. Each step says whether it is safe now or what it waits for.
     page and confirm the box shows both the Bookshop.org and Amazon buttons, that the Amazon href carries
     the partner tag (a non-empty `tag=` value: `https://www.amazon.com/dp/<ASIN>?tag=<tag>`; an empty or
     missing tag earns nothing), and that a book card shows the "Buy:" line.
-29. **Covers: remove the junk images. Shane runs with `!`.** Safe now, after the covers PR deploys.
+29. **Clear the match decision queue (once, after the queue-cleanup PR deploys).** Shane runs with `!`.
+    `bin/rails books:authors:clear_decision_queue` is a dry run: check the counts, then run it with
+    `APPLY=1`. It unflags old no-match and superseded Wikidata/VIAF decisions and re-runs the authors whose
+    latest decision is a still-pending AI fallback. Wikidata re-runs start one every 2 s, sharing the
+    Wikimedia pace with `books:authors:enrich` and `books:categorize:backfill`; VIAF re-runs start at once
+    and wait their turn on the VIAF line. Safe to repeat. `bin/rails workflows:stuck` will not list author
+    runs waiting on an OpenAI rate limit (their wake time keeps moving forward), so watch the count of
+    waiting author steps instead.
+30. **Covers: remove the junk images. Shane runs with `!`.** Safe now, after the covers PR deploys.
     It judges book AND edition images (never music or games). `bin/rails "books:covers:remove_junk[dry_run]"`
     destroys nothing and prints counts by parent type, by size per parent type and by month. Expect, on
     production-sized data: book images about 312 at 60x40 and about 14 at 110x1; edition images about
@@ -463,19 +497,19 @@ In order. Each step says whether it is safe now or what it waits for.
     `bin/rails "books:covers:remove_junk[dry_run,too_small]"`, then `"books:covers:remove_junk[apply,too_small]"`
     (queues a job on `low`), and decide the wide shapes separately with `[dry_run,bad_shape]` and
     `[apply,bad_shape]`. Images with no recorded size are counted and left alone. Safe to re-run. Run it
-    before step 30, so those books have no cover when the promotion looks.
-30. **Covers: promote unused edition covers. Shane runs with `!`.** Waits for step 29's job (every run you queued) to finish (the worker logs a
+    before step 31, so those books have no cover when the promotion looks.
+31. **Covers: promote unused edition covers. Shane runs with `!`.** Waits for step 30's job (every run you queued) to finish (the worker logs a
     `Books cover junk removal: destroyed=...` line when it does). `bin/rails
     "books:covers:promote_edition_covers[dry_run]"` prints how many books have no usable cover and an
     edition image; expect about 192 of them ranked. Then `[apply]` queues a self-continuing job on `low`
     (500 books at a time, hardcover first) that copies the best edition image onto each book. Safe to
     re-run: a book that already has a good cover is skipped.
-31. **Covers: read the cover from stored Goodreads pages. Shane runs with `!`.** Waits for the covers PR
+32. **Covers: read the cover from stored Goodreads pages. Shane runs with `!`.** Waits for the covers PR
     to deploy; run it before the cover sweep is turned on. `bin/rails books:covers:reparse_goodreads_pages`
     queues a self-continuing job on `low` (500 pages at a time) that re-reads each stored found page's HTML
     under parser version 3 and fills `cover_url`. It fetches nothing. Safe to re-run: a page already at
     version 3 is skipped.
-32. **Covers: turn on the sweep. Shane sets the variable and restarts.** Waits for step 31 to finish
+33. **Covers: turn on the sweep. Shane sets the variable and restarts.** Waits for step 32 to finish
     (check the `low` queue is empty). Set `BOOKS_COVER_SWEEP_ENABLED=1`. A scheduler job then tops the
     `book_covers` queue up every minute with titled, reviewed books that have no usable cover, ranked ones
     first, and takes each one's cover from its own edition images or its Goodreads page. It fetches at most
@@ -489,8 +523,8 @@ In order. Each step says whether it is safe now or what it waits for.
     `book_covers` queue size. A Goodreads block (or the day's cap) pauses the sweep by design: the scheduler
     pops nothing until the gate reopens, so a stall that shows a block there is not a fault.
     Turn it off by unsetting the variable and restarting: jobs already queued clear their marks and stop.
-33. **Covers: work the agent queue. Shane runs with `!`, then pastes the prompt into an agent.** Waits for
-    step 32 to finish the ranked tier (the sweep rows stop arriving). `bin/rails
+34. **Covers: work the agent queue. Shane runs with `!`, then pastes the prompt into an agent.** Waits for
+    step 33 to finish the ranked tier (the sweep rows stop arriving). `bin/rails
     "enrichment_queue:fill[books.cover,ranked]"` queues the ranked books the sweep tried and left with no
     usable cover (or only a small one), no-cover books first, then by rank, with a Goodreads title-only lead
     ahead of its rank. Open `/admin/enrichment_queues`, press Copy prompt on "Book cover" and paste it into an

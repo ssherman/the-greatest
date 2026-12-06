@@ -7,7 +7,8 @@ class BooksAuthorsRakeTest < ActiveSupport::TestCase
   setup do
     # Load only this one rake file (see penalties_rake_test.rb for why not
     # Rails.application.load_tasks).
-    unless Rake::Task.task_defined?("books:authors:enrich") && Rake::Task.task_defined?("books:authors:enrich_report")
+    unless Rake::Task.task_defined?("books:authors:enrich") && Rake::Task.task_defined?("books:authors:enrich_report") &&
+        Rake::Task.task_defined?("books:authors:clear_decision_queue")
       Rake::Task.define_task(:environment) {} unless Rake::Task.task_defined?(:environment)
       silence_warnings { load Rails.root.join("lib/tasks/books/authors.rake").to_s }
     end
@@ -102,6 +103,26 @@ class BooksAuthorsRakeTest < ActiveSupport::TestCase
       .returns(::Services::Books::Authors::MergeUnknown::Result.new(success?: false, data: nil, errors: ["no author named \"Unknown\""]))
 
     assert_raises(SystemExit) { capture_io { task.invoke } }
+  end
+
+  test "clear_decision_queue is a dry run unless APPLY=1, and prints every count" do
+    data = {no_match: 11378, superseded: 4, rerun_wikidata: 1402, rerun_viaf: 9, already_running: 0}
+    ok = ::Services::Books::Authors::ClearDecisionQueue::Result.new(success?: true, errors: [], data: data)
+    ::Services::Books::Authors::ClearDecisionQueue.expects(:call).with(apply: false).returns(ok)
+    task = Rake::Task["books:authors:clear_decision_queue"]
+    task.reenable
+    out, _err = with_env("APPLY" => nil) { capture_io { task.invoke } }
+    ["11378", "1402", "APPLY=1"].each { |text| assert_includes out, text }
+  end
+
+  test "clear_decision_queue applies with APPLY=1" do
+    ok = ::Services::Books::Authors::ClearDecisionQueue::Result.new(success?: true, errors: [],
+      data: {no_match: 0, superseded: 0, rerun_wikidata: 0, rerun_viaf: 0, already_running: 0})
+    ::Services::Books::Authors::ClearDecisionQueue.expects(:call).with(apply: true).returns(ok)
+    task = Rake::Task["books:authors:clear_decision_queue"]
+    task.reenable
+    out, _err = with_env("APPLY" => "1") { capture_io { task.invoke } }
+    assert_includes out, "Applied."
   end
 
   def with_env(vars)

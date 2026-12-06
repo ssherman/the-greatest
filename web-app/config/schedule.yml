@@ -46,6 +46,12 @@ recommendations_load_books:
   args: ["books"]
   description: "Load the latest collaborative-filtering model the home server published"
 
+books_fact_check_fill:
+  class: EnrichmentQueue::FillJob
+  cron: "15 * * * *"
+  args: ["books.fact_check", "all", null]
+  description: "Queue books for the fact check: books from submissions once their facts are settled, and books whose year or language a confident answer contradicted"
+
 workflow_recovery:
   class: WorkflowRecoveryJob
   cron: "0 * * * * *"

@@ -14,6 +14,17 @@ class Services::Ai::Providers::OpenaiStrategyTest < ActiveSupport::TestCase
     @mock_client.stubs(:responses).returns(@mock_responses)
   end
 
+  test "an OpenAI rate limit is raised as Services::Ai::RateLimited with the same message" do
+    error = OpenAI::Errors::RateLimitError.new(url: URI("https://api.openai.com/v1/responses"), status: 429,
+      headers: {}, body: nil, request: nil, response: nil)
+    @mock_responses.stubs(:create).raises(error)
+
+    raised = assert_raises(Services::Ai::RateLimited) do
+      @strategy.send_message!(ai_chat: @ai_chat, content: @content, response_format: @response_format, schema: nil)
+    end
+    assert_equal error.message, raised.message
+  end
+
   test "should have correct capabilities" do
     expected_capabilities = %i[json_mode json_schema function_calls]
     assert_equal expected_capabilities, @strategy.capabilities

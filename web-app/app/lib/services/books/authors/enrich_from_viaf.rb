@@ -43,12 +43,13 @@ module Services
           when :unmatched then finish(:unmatched, write(outcome: :unrecognized, reason: "no_match", recognized: false))
           else finish(:failed, write(outcome: :failed, reason: "resolve_failed", error: resolved[:reason]))
           end
-        rescue ::Viaf::Exceptions::RateLimited
+        rescue ::Viaf::Exceptions::RateLimited, ::Services::Ai::RateLimited
           # A busy pace or a pause (Paused is a RateLimited) is a request to
           # wait, not a failure, and neither is a Viaf::Exceptions::Error:
           # without this clause the catch-all below would swallow it. An id
           # put back this run is taken back off, so the rescheduled run
-          # restores it again and records it.
+          # restores it again and records it. An OpenAI rate limit
+          # (Services::Ai::RateLimited) takes the same path.
           take_back_restore(ResolveViaf::VIAF)
           raise
         rescue ::Viaf::Exceptions::Error => e

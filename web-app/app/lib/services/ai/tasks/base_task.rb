@@ -41,7 +41,8 @@ module Services
           # in send_message! or later), or still be nil (create_chat! itself
           # raised) -- either way, pass along whatever there is so a failed
           # run's ledger row is not stripped of a chat that does exist.
-          Services::Ai::Result.new(success: false, error: e.message, ai_chat: @chat)
+          Services::Ai::Result.new(success: false, error: e.message, ai_chat: @chat,
+            rate_limited: e.is_a?(Services::Ai::RateLimited))
         end
 
         private

@@ -246,6 +246,48 @@ module Services
           assert_equal ["fallback", true], [result.data[:decision].decided_by, result.data[:decision].needs_review]
         end
 
+        test "an unsure AI answer of no match is not flagged for review" do
+          client = FakeViafClient.new(suggestions: {"Stacy Willingham" => [viaf_suggestion("5391", "S. Willingham")]}, people: {"5391" => willingham})
+          ai_selects(0, confidence: "low")
+
+          decision = resolve(client).data[:decision]
+
+          assert_equal ["unmatched", "low", false], [decision.outcome, decision.confidence, decision.needs_review]
+        end
+
+        test "a rate-limited AI call raises and records nothing" do
+          client = FakeViafClient.new(suggestions: {"Stacy Willingham" => [viaf_suggestion("5391", "S. Willingham")]}, people: {"5391" => willingham})
+          task = mock("task")
+          task.stubs(:call).returns(Services::Ai::Result.new(success: false, error: "status=429", rate_limited: true))
+          Services::Ai::Tasks::Matching::SelectExternalRecordTask.stubs(:new).returns(task)
+
+          assert_no_difference -> { ::MatchDecision.count } do
+            assert_raises(Services::Ai::RateLimited) { resolve(client) }
+          end
+        end
+
+        test "a new decision unflags the author's older pending fallback" do
+          client = FakeViafClient.new(suggestions: {"Stacy Willingham" => [viaf_suggestion("5391", "S. Willingham")]}, people: {"5391" => willingham})
+          old = ::MatchDecision.create!(finder: ResolveViaf.name, subject: @author, outcome: :unmatched, confidence: :low,
+            decided_by: :fallback, needs_review: true, verify: false, query: {}, candidates: [])
+          ai_selects(1)
+
+          resolve(client)
+
+          assert_equal false, old.reload.needs_review
+        end
+
+        test "a new decision leaves the author's older pending matched decision in the queue" do
+          client = FakeViafClient.new(suggestions: {"Stacy Willingham" => [viaf_suggestion("5391", "S. Willingham")]}, people: {"5391" => willingham})
+          old = ::MatchDecision.create!(finder: ResolveViaf.name, subject: @author, outcome: :matched, confidence: :medium,
+            decided_by: :ai, needs_review: true, verify: false, query: {}, candidates: [])
+          ai_selects(1)
+
+          resolve(client)
+
+          assert old.reload.needs_review
+        end
+
         test "a rate limit propagates and records no decision" do
           client = FakeViafClient.new(suggestions: {"Stacy Willingham" => ::Viaf::Exceptions::RateLimited.new("wait", retry_after: 60)})
 

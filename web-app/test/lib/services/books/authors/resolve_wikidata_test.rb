@@ -339,6 +339,48 @@ module Services
           assert_equal [:unmatched, "ai"], [result.data[:outcome], result.data[:decision].decided_by]
         end
 
+        test "an unsure AI answer of no match is not flagged for review" do
+          client = FakeWikidataClient.new(searches: {"Leo Tolstoy" => ["Q7243"]}, entities: {"Q7243" => wikidata_entity("Q7243", **TOLSTOY)})
+          ai_selects(0, confidence: "low")
+
+          decision = resolve(client).data[:decision]
+
+          assert_equal ["unmatched", "low", false], [decision.outcome, decision.confidence, decision.needs_review]
+        end
+
+        test "a rate-limited AI call raises and records nothing" do
+          client = FakeWikidataClient.new(searches: {"Leo Tolstoy" => ["Q7243"]}, entities: {"Q7243" => wikidata_entity("Q7243", **TOLSTOY)})
+          task = mock("task")
+          task.stubs(:call).returns(Services::Ai::Result.new(success: false, error: "status=429", rate_limited: true))
+          Services::Ai::Tasks::Matching::SelectExternalRecordTask.stubs(:new).returns(task)
+
+          assert_no_difference -> { ::MatchDecision.count } do
+            assert_raises(Services::Ai::RateLimited) { resolve(client) }
+          end
+        end
+
+        test "a new decision unflags the author's older pending fallback" do
+          client = FakeWikidataClient.new(searches: {"Leo Tolstoy" => ["Q7243"]}, entities: {"Q7243" => wikidata_entity("Q7243", **TOLSTOY)})
+          old = ::MatchDecision.create!(finder: ResolveWikidata.name, subject: @author, outcome: :unmatched, confidence: :low,
+            decided_by: :fallback, needs_review: true, verify: false, query: {}, candidates: [])
+          ai_selects(1)
+
+          resolve(client)
+
+          assert_equal false, old.reload.needs_review
+        end
+
+        test "a new decision leaves the author's older pending matched decision in the queue" do
+          client = FakeWikidataClient.new(searches: {"Leo Tolstoy" => ["Q7243"]}, entities: {"Q7243" => wikidata_entity("Q7243", **TOLSTOY)})
+          old = ::MatchDecision.create!(finder: ResolveWikidata.name, subject: @author, outcome: :matched, confidence: :medium,
+            decided_by: :ai, needs_review: true, verify: false, query: {}, candidates: [])
+          ai_selects(1)
+
+          resolve(client)
+
+          assert old.reload.needs_review
+        end
+
         test "an AI failure records a fallback decision for review and reports failed" do
           client = FakeWikidataClient.new(searches: {"Leo Tolstoy" => ["Q7243"]}, entities: {"Q7243" => wikidata_entity("Q7243", **TOLSTOY)})
           task = mock("task")

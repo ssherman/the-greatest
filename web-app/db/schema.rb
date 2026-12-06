@@ -1161,6 +1161,18 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_05_161455) do
     t.index ["slug"], name: "index_games_series_on_slug", unique: true
   end
 
+  create_table "human_set_fields", force: :cascade do |t|
+    t.string "settable_type", null: false
+    t.bigint "settable_id", null: false
+    t.string "field_name", null: false
+    t.bigint "set_by_id"
+    t.integer "set_via", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["set_by_id"], name: "index_human_set_fields_on_set_by_id"
+    t.index ["settable_type", "settable_id", "field_name"], name: "index_human_set_fields_on_settable_and_field_name", unique: true
+  end
+
   create_table "identifiers", force: :cascade do |t|
     t.string "identifiable_type", null: false
     t.bigint "identifiable_id", null: false
@@ -1767,6 +1779,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_05_161455) do
     t.datetime "refresh_requested_at"
     t.datetime "last_refreshed_at"
     t.text "last_refresh_error"
+    t.integer "voter_count_full_credit"
+    t.decimal "voter_count_curve_exponent", precision: 10, scale: 2, default: "1.5", null: false
     t.index ["inherited_from_id"], name: "index_ranking_configurations_on_inherited_from_id"
     t.index ["primary_mapped_list_id"], name: "index_ranking_configurations_on_primary_mapped_list_id"
     t.index ["secondary_mapped_list_id"], name: "index_ranking_configurations_on_secondary_mapped_list_id"
@@ -2112,6 +2126,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_05_161455) do
   add_foreign_key "games_game_platforms", "games_platforms", column: "platform_id"
   add_foreign_key "games_games", "games_games", column: "parent_game_id"
   add_foreign_key "games_games", "games_series", column: "series_id"
+  add_foreign_key "human_set_fields", "users", column: "set_by_id", on_delete: :nullify
   add_foreign_key "list_audits", "lists"
   add_foreign_key "list_audits", "users", on_delete: :nullify
   add_foreign_key "list_items", "lists"

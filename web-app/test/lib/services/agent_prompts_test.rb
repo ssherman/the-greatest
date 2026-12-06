@@ -66,6 +66,13 @@ module Services
       assert_includes prompt, "review_match_decision"
     end
 
+    test "match decisions tells the agent to skip unmatched link decisions, which only fallbacks reach" do
+      prompt = AgentPrompts.call(domain: :books, queue: :match_decisions)
+
+      assert_includes prompt, "Skip them"
+      refute_includes prompt, "look for the right entity"
+    end
+
     test "match decisions counts only decisions needing review with verify hidden" do
       finder = "DataImporters::Books::Author::Finder"
       count = -> { AgentPrompts.call(domain: :books, queue: :match_decisions)[/(\d+) pending author match decisions/, 1].to_i }
@@ -225,14 +232,25 @@ module Services
       assert_includes prompt, "claim_enrichment_items"
     end
 
+    test "the fact check prompt carries the queue, the fact rules and the title rule" do
+      prompt = AgentPrompts.for_enrichment(Services::Books::QueueTypes::FactCheck)
+
+      assert_includes prompt, "claim_enrichment_items"
+      assert_includes prompt, "fact_check"
+      assert_includes prompt, Services::Ai::Tasks::Books::BookFactsTask::FACT_RULES
+      assert_includes prompt, "Never cut a title at a colon"
+      assert_includes prompt, "http or https URLs"
+      assert_includes prompt, "Make every change through submit_enrichment_item"
+    end
+
     test "each enrichment prompt tells the agent when the queue is done and what a 409 means" do
-      [Services::Books::QueueTypes::Origin, Services::Books::QueueTypes::Categories].each do |type|
+      [Services::Books::QueueTypes::Origin, Services::Books::QueueTypes::Categories, Services::Books::QueueTypes::FactCheck].each do |type|
         prompt = AgentPrompts.for_enrichment(type)
 
         assert_includes prompt, "`meta.remaining` is 0", type.kind
         assert_includes prompt, "no longer yours", type.kind
         assert_includes prompt, "Set `recognized` to true only when you are sure which book the item is", type.kind
-        assert_includes prompt, "do not raise your confidence to get an answer through", type.kind
+        assert_includes prompt.downcase, "do not raise your confidence to get an answer through", type.kind
         assert_match(/medium/i, prompt, type.kind)
         refute_includes prompt, "anything lower is recorded and held", type.kind
         assert_includes prompt, "The lease lasts 30 minutes", type.kind
@@ -293,7 +311,7 @@ module Services
         assert_includes prompt, "fix the answer and submit again", type.kind
         assert_includes prompt, "If either call answers 404, the item is gone", type.kind
         assert_includes prompt, "give null rather than a guess", type.kind
-        assert_includes prompt, "do not raise your confidence to get an answer through", type.kind
+        assert_includes prompt.downcase, "do not raise your confidence to get an answer through", type.kind
       end
     end
 
@@ -345,6 +363,14 @@ module Services
       %w[start_list_audit finish_list_audit release_list_audit list_admin_penalties].each { |t| assert_includes prompt, t }
       assert_includes prompt, "There are #{::Services::Lists::Audits::Queue.remaining} lists waiting"
       assert_includes prompt, "authorised to act without asking"
+    end
+
+    test "list audit queue prompt tells the agent to fix credits after a request is added" do
+      prompt = AgentPrompts.for_list_audit
+
+      %w[get_admin_book search_admin_authors create_admin_author add_book_author update_book_author remove_book_author].each do |tool|
+        assert_includes prompt, tool
+      end
     end
 
     test "list audit single-list prompt embeds the list and its penalties" do
@@ -683,18 +709,44 @@ module Services
       end
     end
 
-    test "median_voters is nil without a ranking, 50 without counted lists, else the ranking's value" do
-      assert_nil AgentPrompts.median_voters(nil)
+    test "voter_rule_sentence states the median rule, with 50 when the ranking has no counted lists" do
       rc = ranking_configurations(:books_global)
-      rc.stubs(:median_voter_count).returns(nil)
-      assert_equal 50, AgentPrompts.median_voters(rc)
       rc.stubs(:median_voter_count).returns(120)
-      assert_equal 120, AgentPrompts.median_voters(rc)
+      assert_includes AgentPrompts.voter_rule_sentence(rc, "this ranking"), "The median number of voters on this ranking is 120."
+      assert_equal "The median number of voters on this ranking is 120. A voter count above the median costs nothing. At or below it the voter penalty is its maximum times (1 - count / median) squared, and a count of 1 or fewer takes the full penalty.",
+        AgentPrompts.voter_rule_sentence(rc, "this ranking")
+      rc.stubs(:median_voter_count).returns(nil)
+      assert_includes AgentPrompts.voter_rule_sentence(rc, "this ranking"), "is 50."
+      assert_includes AgentPrompts.voter_rule_sentence(nil, "the main ranking"), "The median number of voters on the main ranking is not available."
+    end
+
+    test "voter_rule_sentence states the fixed rule when the ranking sets a number" do
+      rc = ranking_configurations(:books_global)
+      rc.assign_attributes(voter_count_full_credit: 100, voter_count_curve_exponent: 1.5)
+      assert_equal "On this ranking a list needs 100 voters to pay no voter penalty. Below that the penalty is its maximum " \
+        "times (1 - ln(count) / ln(100)) to the power 1.5, and a count of 1 or fewer takes the full penalty.",
+        AgentPrompts.voter_rule_sentence(rc, "this ranking")
     end
 
     test "render_partial passes its locals through" do
-      text = AgentPrompts.render_partial("list_research_rules", ranking_label: "X ranking", median_voters: 7)
-      assert_includes text, "The median number of voters on X ranking is 7"
+      text = AgentPrompts.render_partial("list_research_rules", ranking_label: "X ranking", voter_rule_sentence: "SENTENCE-7")
+      assert_includes text, "- SENTENCE-7"
+    end
+
+    test "the list prompts carry the fixed rule and drop the moving-median line when the ranking sets a number" do
+      rc = ranking_configurations(:books_global)
+      rc.update!(voter_count_full_credit: 100)
+      prompt = AgentPrompts.for_new_lists(ranking_configuration: rc)
+      assert_includes prompt, "On this ranking a list needs 100 voters to pay no voter penalty."
+      refute_includes prompt, "median voter count moves"
+      refute_includes prompt, "The median number of voters"
+      assert_includes AgentPrompts.for_list_audit, "On the main ranking a list needs 100 voters to pay no voter penalty."
+    end
+
+    test "the new lists prompt keeps the moving-median line on a median ranking" do
+      prompt = AgentPrompts.for_new_lists(ranking_configuration: ranking_configurations(:books_global))
+      assert_includes prompt, "The median number of voters on this ranking is"
+      assert_includes prompt, "median voter count moves as lists are added"
     end
   end
 end

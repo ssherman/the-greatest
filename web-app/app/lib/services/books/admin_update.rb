@@ -9,7 +9,9 @@ module Services
     # Everything runs in one transaction. Besides saving, it keeps the
     # cleared_fields rows honest: a clearable field that went from present to
     # blank gets a row (enrichment then leaves it blank); a field that is present
-    # again loses its row. explicit_nulls names clearable fields the caller asked
+    # again loses its row. A settable field a person changed to a value gets a
+    # human_set_fields row (the fact-check queue will not overwrite it); one
+    # changed to blank loses it. explicit_nulls names clearable fields the caller asked
     # to blank even though they already were, so they get a row too.
     #
     # attrs is partial on purpose: keys not in it, alternate titles included,
@@ -51,6 +53,19 @@ module Services
               end
             elsif !blank_now
               record.cleared_fields.where(field_name: field).delete_all
+            end
+          end
+          settable = ::HumanSetField::SETTABLE.fetch(record.class.name, []) & attrs.keys
+          settable.each do |field|
+            next if before[field] == record.public_send(field)
+
+            if ::ClearedField.blank_value?(record.public_send(field))
+              record.human_set_fields.where(field_name: field).delete_all
+            else
+              row = record.human_set_fields.find_or_initialize_by(field_name: field)
+              row.set_by = user
+              row.set_via = via
+              row.save!
             end
           end
           changed = before.keys.reject { |key| before[key] == record.public_send(key) }

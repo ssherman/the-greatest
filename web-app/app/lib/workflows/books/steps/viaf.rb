@@ -25,6 +25,9 @@ module Workflows
         # releases the step now, as a pause does.
         CHAIN_PATIENCE = 600
 
+        # Seconds to wait when the OpenAI call was rate limited (no retry_after).
+        AI_RATE_LIMIT_WAIT = 60
+
         def call(step:, run:, target:)
           refresh = run.options.fetch("refresh", false)
           # In-line is the step's own result once it has one. Before that, a run
@@ -51,6 +54,11 @@ module Workflows
           else
             take_turn(not_before: e.retry_after, paused: paused)
           end
+        rescue ::Services::Ai::RateLimited
+          # OpenAI, not VIAF: the line is no use, so the step keeps its place and
+          # tries again shortly. A wait that does not release the AI step.
+          Workflows::Outcome.wait(Time.current + AI_RATE_LIMIT_WAIT + rand(RESCHEDULE_JITTER),
+            release: false, result: {"in_line" => in_line})
         end
 
         private

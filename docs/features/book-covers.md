@@ -3,7 +3,7 @@
 How a book gets a cover image, which sources are tried in which order, and what stops a good cover
 being replaced by a bad one. Books only. Spec: `docs/superpowers/specs/2026-12-02-book-cover-enrichment-design.md`
 (where the two disagree, this page and the code win; several decisions changed during the build). Launch
-steps: `docs/launch-todo.md` section 4, steps 29 to 33.
+steps: `docs/launch-todo.md` section 4, steps 30 to 34.
 
 Covers had no quality bar before this: any image from any importer became the primary image, so the
 catalogue held about 312 book placeholders at 60x40 and about 14 slivers at 110x1 (edition images hold about 1,504 and 25 more).
@@ -198,8 +198,8 @@ All in `lib/tasks/books/covers.rake`. Where a task takes `dry_run` or `apply`, a
 | `books:covers:reparse_goodreads_pages` | Reads `cover_url` from stored found pages; fetches nothing. |
 | `books:covers:resweep[ids\|all]` | Deletes the sweep's ledger rows (ids space-separated) so the sweep tries those books again. |
 
-Launch order (`docs/launch-todo.md` section 4): step 29 remove junk, 30 promote edition covers (after
-29's job has finished), 31 reparse stored pages, 32 turn the sweep on, 33 fill the agent queue
+Launch order (`docs/launch-todo.md` section 4): step 30 remove junk, 31 promote edition covers (after
+30's job has finished), 32 reparse stored pages, 33 turn the sweep on, 34 fill the agent queue
 (`enrichment_queue:fill[books.cover,ranked]`) once the ranked tier of the sweep has finished.
 
 ## Known gaps
