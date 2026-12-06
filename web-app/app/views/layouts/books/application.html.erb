@@ -69,10 +69,13 @@
             padding-top on the body. z-30 sits under .drawer-side's z-40 so the
             open drawer and its dimmed overlay cover the header. %>
         <nav class="navbar bg-base-300 sticky top-0 z-30" aria-label="Main">
-          <%# Below lg there is no navbar-center, and daisyUI's fixed 50/50 split
-              let the brand spill under the search icon. Start takes what end
-              leaves instead. %>
-          <div class="navbar-start max-lg:w-auto max-lg:flex-1 max-lg:min-w-0">
+          <%# daisyUI splits start and end 50/50 and never shrinks the centre, so a
+              centre wider than the gap slides under the logo. Below lg there is
+              no centre and start takes what end leaves. From lg, start and end
+              take their content width and the centre gets the rest, so the links
+              cannot reach the logo -- signed in as a member they once overlapped
+              it from 1024 to 1223px. %>
+          <div class="navbar-start max-lg:w-auto max-lg:flex-1 max-lg:min-w-0 lg:w-auto lg:shrink-0">
             <label for="books-nav-drawer"
                    id="books-nav-drawer-button"
                    class="btn btn-ghost btn-square drawer-button lg:hidden"
@@ -91,28 +94,31 @@
               <span class="max-[374px]:sr-only"><%= domain_name %></span>
             <% end %>
           </div>
-          <div class="navbar-center hidden lg:flex">
+          <%# No overflow clipping here: it would cut off the Lists dropdown. %>
+          <div class="navbar-center hidden lg:flex lg:flex-1 lg:justify-center">
             <ul class="menu menu-horizontal px-1">
               <%= render "books/shared/nav_links", variant: :horizontal %>
             </ul>
           </div>
-          <div class="navbar-end max-lg:w-auto max-lg:shrink-0">
-            <%# Mobile: icon link to the search page %>
-            <%= link_to books_search_path, class: "btn btn-ghost btn-square md:hidden", aria: { label: "Search" } do %>
+          <div class="navbar-end max-lg:w-auto max-lg:shrink-0 lg:w-auto lg:shrink-0">
+            <%# Icon link to the search page on phones, and from lg to xl where the
+                full input would crowd the links. %>
+            <%= link_to books_search_path, class: "btn btn-ghost btn-square md:max-lg:hidden xl:hidden", aria: { label: "Search" } do %>
               <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
               </svg>
             <% end %>
 
-            <%# Desktop: full search input. The value is echoed back only on the
-                search page itself -- /lists takes its own `q` for list search, and
-                without this guard that query would surface in the global box. %>
-            <div class="mr-4 hidden md:block">
+            <%# Full search input, md to lg and from xl. The value is echoed back
+                only on the search page itself -- /lists takes its own `q` for list
+                search, and without this guard that query would surface in the
+                global box. %>
+            <div class="mr-4 hidden md:max-lg:block xl:block">
               <%= form_with url: books_search_path, method: :get, data: { turbo: false }, class: "flex" do |f| %>
                 <%= f.search_field :q,
                     value: (params[:q] if request.path == books_search_path),
                     placeholder: "Search books...",
-                    class: "input w-64 lg:w-44 xl:w-64",
+                    class: "input w-64",
                     autocomplete: "off",
                     "aria-label": "Search books" %>
                 <button type="submit" class="btn btn-square btn-ghost" aria-label="Search">
@@ -123,7 +129,12 @@
               <% end %>
             </div>
 
-            <button class="btn btn-primary" onclick="login_modal.showModal()" id="navbar_login_button">Login</button>
+            <%= render "books/shared/account_menu" %>
+
+            <%# data-signed-in-display="hidden": signed in, authentication_controller
+                hides this rather than turning it into Logout, which lives in the
+                account menu. %>
+            <button class="btn btn-primary" onclick="login_modal.showModal()" id="navbar_login_button" data-signed-in-display="hidden">Login</button>
           </div>
         </nav>
 

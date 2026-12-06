@@ -17,12 +17,26 @@ module Books
       assert_select "#books-nav-drawer-panel a[href=?]", "/authors", count: 1
     end
 
-    test "the My Books menu links to recommendations in both nav variants" do
+    # Signed-in items live in the account menu so the centre links are the same
+    # six for everyone; a centre that grew on sign-in is what overlapped the logo.
+    test "the account menu holds My Books, Members and Logout; the centre holds neither" do
       get "/"
 
       assert_response :success
-      assert_select ".navbar-center #navbar_my_books a[href='/recommendations']", count: 1
+      assert_select ".navbar-end #navbar_my_books #books-account-menu a[href='/recommendations']", count: 1
       assert_select "#books-nav-drawer-panel #navbar_my_books a[href='/recommendations']", count: 1
+      assert_select "#books-account-menu #navbar_members a[href='/members']", count: 1
+      assert_select "#books-account-menu [data-auth-sign-out]", count: 1
+      assert_select ".navbar-center #navbar_my_books", count: 0
+      assert_select ".navbar-center #navbar_members", count: 0
+    end
+
+    test "the account button opens the menu popover and the login button opts in to hiding" do
+      get "/"
+
+      assert_select "#books-account-menu-button[popovertarget=?]", "books-account-menu"
+      assert_select "#books-account-menu[popover]"
+      assert_select "#navbar_login_button[data-signed-in-display=?]", "hidden"
     end
 
     test "the drawer panel is a sibling of the drawer content, not inside it" do

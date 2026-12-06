@@ -254,7 +254,9 @@ test.describe('Books header fits without overlapping', () => {
     });
   }
 
-  for (const width of [1024, 1280]) {
+  // From lg to xl the search is an icon, not a form, so measure against the
+  // first visible thing on the right rather than the form.
+  for (const width of [1024, 1136, 1224, 1280]) {
     test(`the brand, menu and search clear each other at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
       await page.goto('/');
@@ -262,7 +264,7 @@ test.describe('Books header fits without overlapping', () => {
       const menuItems = page.locator('nav.navbar .navbar-center > ul > li');
       expect(await right(brand(page))).toBeLessThanOrEqual(await left(menuItems.first()));
       expect(await right(menuItems.last())).toBeLessThanOrEqual(
-        await left(page.locator('nav.navbar .navbar-end form'))
+        await left(page.locator('nav.navbar .navbar-end > :visible').first())
       );
     });
   }

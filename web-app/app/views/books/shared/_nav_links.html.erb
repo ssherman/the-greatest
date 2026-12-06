@@ -45,25 +45,10 @@
 <li><%= books_nav_link "Authors", books_authors_path, variant %></li>
 <li><%= books_nav_link "Categories", books_categories_path, variant %></li>
 <li><%= books_nav_link "News", news_path, variant %></li>
-<%# Revealed client-side by user_list_state_controller when signed in. Keeping
-    the wrapper in cacheable HTML lets both responsive copies hydrate safely. %>
-<% if variant == :horizontal %>
-  <li id="navbar_my_books" class="hidden">
-    <details>
-      <summary>My Books</summary>
-      <ul class="bg-base-100 rounded-box z-[1] w-max max-w-[calc(100vw-2rem)] p-2 shadow">
-        <li><%= link_to "Profile", books_my_profile_path %></li>
-        <li><%= link_to "Lists", my_lists_path %></li>
-        <li><%= link_to "Reading Goals", books_my_reading_goals_path %></li>
-        <li><%= link_to "Import from Goodreads", books_my_goodreads_imports_path %></li>
-        <li><%= link_to "My Rankings", my_ranking_configurations_path %></li>
-        <li><%= link_to "Reviews", my_reviews_path %></li>
-        <li><%= link_to "Saved Searches", saved_searches_path %></li>
-        <li><%= link_to "Recommendations", recommendations_path %></li>
-      </ul>
-    </details>
-  </li>
-<% else %>
+<%# My Books and Members render only in the drawer. The desktop bar keeps them
+    in the account menu (books/shared/_account_menu) instead: they widened this
+    list on sign-in until it slid under the logo at 1024-1223px. %>
+<% if variant == :vertical %>
   <%# An empty <li> is daisyUI's menu divider. This one follows My Books in and
       out of `hidden` with no JavaScript of its own, so signed-out visitors don't
       get two dividers in a row. %>
@@ -82,7 +67,7 @@
     </ul>
   </li>
   <li aria-hidden="true"></li>
+  <%# Revealed client-side by membership_state_controller when the visitor is a member. %>
+  <li id="navbar_members" class="hidden"><%= books_nav_link "Members", "/members", variant %></li>
 <% end %>
-<%# Revealed client-side by membership_state_controller when the visitor is a member. %>
-<li id="navbar_members" class="hidden"><%= books_nav_link "Members", "/members", variant %></li>
 <li><%= books_nav_link "Support", membership_path, variant %></li>
