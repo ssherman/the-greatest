@@ -25,9 +25,13 @@ module Services
       end
 
       test "an already needs_human correction is a conflict" do
-        result = Skip.call(correction: corrections(:war_and_peace_needs_human), user: @admin, reason: "x", lease_token: "tok")
+        held = corrections(:war_and_peace_needs_human)
+        held.update!(lease_token: "tok", lease_expires_at: 10.minutes.from_now)
+
+        result = Skip.call(correction: held, user: @admin, reason: "x", lease_token: "tok")
 
         assert_equal :conflict, result.errors.first[:code]
+        assert_equal "No tool can change a cover.", held.reload.resolution_notes
       end
 
       test "a blank reason is invalid" do

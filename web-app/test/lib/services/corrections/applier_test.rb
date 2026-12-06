@@ -151,6 +151,36 @@ module Services
         assert_predicate @correction.reload, :pending?
       end
 
+      test "leading-zero, hex and out-of-range integers are invalid" do
+        ["010", "0x7E3", "99999999999", 99_999_999_999, "1e3"].each do |bad|
+          result = Applier.call(correction: @correction, accepted: {"first_published_year" => bad}, admin: @admin)
+
+          assert_equal :invalid, result.errors.first[:code], bad.inspect
+          assert_equal 1869, @book.reload.first_published_year
+        end
+      end
+
+      test "a JSON integer is written" do
+        result = Applier.call(correction: @correction, accepted: {"first_published_year" => 1867}, admin: @admin)
+
+        assert_predicate result, :success?
+        assert_equal 1867, @book.reload.first_published_year
+      end
+
+      test "a blank string clears an integer field" do
+        result = Applier.call(correction: @correction, accepted: {"first_published_year" => ""}, admin: @admin)
+
+        assert_predicate result, :success?
+        assert_nil @book.reload.first_published_year
+      end
+
+      test "symbol keys validate and apply like string keys" do
+        result = Applier.call(correction: @correction, accepted: {first_published_year: 1867}, admin: @admin)
+
+        assert_predicate result, :success?
+        assert_equal 1867, @book.reload.first_published_year
+      end
+
       test "a non-hash accepted is invalid" do
         result = Applier.call(correction: @correction, accepted: ["title"], admin: @admin)
 

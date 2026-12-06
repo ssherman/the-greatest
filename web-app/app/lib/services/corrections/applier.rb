@@ -12,6 +12,7 @@ module Services
     # Books::Book here resolves to Services::Books::Book and raises NameError.
     class Applier
       Lease = ::Services::WorkQueue::Lease
+      INTEGER_RANGE = (-2_147_483_648..2_147_483_647)
 
       # Named so Admin::CorrectionsController's reject/resolve guards can say the
       # same thing this service says. All three write paths refuse a non-pending
@@ -31,7 +32,7 @@ module Services
 
       def initialize(correction:, accepted:, admin:, note:, via:, lease_token:)
         @correction = correction
-        @accepted = accepted.nil? ? {} : accepted
+        @accepted = normalise(accepted)
         @admin = admin
         @note = note
         @via = Lease.via!(via)
@@ -82,6 +83,12 @@ module Services
       # A key that is not one of this correction's field rows, or a value of the
       # wrong shape, is refused before any write. Without this a typo is silently
       # ignored, and a wrong-typed integer would cast to nil and clear the column.
+      def normalise(accepted)
+        return {} if accepted.nil?
+
+        accepted.is_a?(Hash) ? accepted.stringify_keys : accepted
+      end
+
       def accepted_failure
         return Lease.failure(:invalid, "accepted must be an object") unless @accepted.is_a?(Hash)
 
@@ -107,7 +114,12 @@ module Services
           return false unless value.is_a?(String) || value.is_a?(Integer)
           return false if value.is_a?(String) && !Lease.clean?(value)
 
-          value.to_s.strip.empty? || ValueCaster.call(value, type: :integer).is_a?(Integer)
+          text = value.to_s.strip
+          return true if text.empty?
+          # Plain decimal, no leading zeros: Integer("010") is 8 and Integer("0x7E3") is 2019.
+          # Bounded to a 4-byte column so an out-of-range value is refused here
+          # instead of raising at save!.
+          text.match?(/\A-?(0|[1-9]\d*)\z/) && INTEGER_RANGE.cover?(text.to_i)
         when :string_array
           value.is_a?(Array) && value.all? { it.is_a?(String) && Lease.clean?(it) }
         else
