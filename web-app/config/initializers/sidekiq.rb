@@ -53,6 +53,13 @@ Sidekiq.configure_server do |config|
     cap.queues = %w[amazon_refresh]
   end
 
+  # Cover sweep jobs (edition walk, Goodreads cover download), one at a time, so the
+  # sweep's downloads never take threads from members' jobs and stay off goodreads_fetch.
+  config.capsule("book_covers") do |cap|
+    cap.concurrency = 1
+    cap.queues = %w[book_covers]
+  end
+
   # Load cron jobs
   schedule_file = "config/schedule.yml"
 

@@ -10,6 +10,13 @@ The enrichment flow is the same for both domains: search Amazon, ask an AI task
 which results genuinely match the item, then create `ExternalLink` records for
 the matches.
 
+Book covers (the book's and each edition's) are the exception: `Services::Books::AmazonProductService`
+passes them through `Services::Books::Covers::Attach`, the shared cover rules (80px floor, a small cover
+is upgraded by a bigger one, a cover an admin chose is never replaced; see `docs/features/book-covers.md`).
+A book with no physical edition that has an image falls back to the first edition with one in binding
+order (ebook, then audiobook). A refused or kept cover is not an error. Music and games attach
+their images as before.
+
 ## Architecture
 
 ```

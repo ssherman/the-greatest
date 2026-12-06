@@ -20,8 +20,8 @@ module Services
       end
 
       test "every registered type answers the whole interface" do
-        assert_operator Registry.types.size, :>=, 4
-        assert_empty %w[books.author_facts books.book_facts books.categories books.origin books.fact_check] - Registry.types.map(&:kind)
+        assert_operator Registry.types.size, :>=, 6
+        assert_empty %w[books.author_facts books.book_facts books.categories books.origin books.fact_check books.cover] - Registry.types.map(&:kind)
         Registry.types.each do |type|
           assert_match ::Enrichment::KIND_FORMAT, type.kind
           assert_kind_of Integer, type.version

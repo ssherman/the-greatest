@@ -37,7 +37,7 @@ module Services
 
           page = result.data[:page]
           assert_equal :found, result.data[:outcome]
-          assert_equal ["fetched", "found", 200, 2, FETCHED_AT], [page.source, page.outcome, page.http_status, page.parser_version, page.fetched_at]
+          assert_equal ["fetched", "found", 200, ::Books::Goodreads::BookPage::VERSION, FETCHED_AT], [page.source, page.outcome, page.http_status, page.parser_version, page.fetched_at]
           assert_equal ["Batman, Volume 8: Superheavy", "9781401259693"], [page.title, page.isbn13]
           assert_equal [{"goodreads_series_id" => 130291, "title" => "Batman (2011)", "position" => nil}], page.series
           assert_equal({"name" => "Scott Snyder", "role" => "Writer", "primary" => true}, page.authors.first)
@@ -87,12 +87,13 @@ module Services
           assert_equal [:found, "War and Peace"], [result.data[:outcome], books_goodreads_pages(:war_and_peace_page).reload.title]
         end
 
-        test "a found page stores the enrichment columns under parser version 2" do
+        test "a found page stores the enrichment columns and the cover URL under the current parser version" do
           result = FetchPage.call(goodreads_book_id: 147719920,
             client: client_returning(fetched(page_html("catch_22_stray_edition_147719920.html.gz"))))
 
           page = result.data[:page]
-          assert_equal [2, "Paperback", 168668, nil], [page.parser_version, page.format, page.best_book_id, page.page_count]
+          assert_equal [::Books::Goodreads::BookPage::VERSION, "Paperback", 168668, nil], [page.parser_version, page.format, page.best_book_id, page.page_count]
+          assert_match %r{\Ahttps://.+/books/}, page.cover_url
           assert_includes page.genres, "Satire"
           assert_predicate page.description, :present?
         end
@@ -109,7 +110,8 @@ module Services
           assert_equal [:found, legacy.id], [result.data[:outcome], page.id]
           assert_equal ["legacy", "found", "Legacy Title", [{"name" => "Legacy Author", "role" => "Author", "primary" => true}]],
             [page.source, page.outcome, page.title, page.authors]
-          assert_equal 2, page.parser_version
+          assert_equal ::Books::Goodreads::BookPage::VERSION, page.parser_version
+          assert_match %r{\Ahttps://.+/books/}, page.cover_url
           assert_predicate page.genres, :any?
           assert_equal html, Zlib.gunzip(page.html.download).force_encoding(Encoding::UTF_8)
         end

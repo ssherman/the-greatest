@@ -9,6 +9,11 @@ books_author_rankings:
   cron: "0 4 * * *"
   description: "Recalculate The Greatest Authors from ranked books"
 
+books_user_list_counts:
+  class: Books::UserListCountsJob
+  cron: "45 3 * * *"
+  description: "Store how many distinct users have each book on a list, so the Amazon refresh takes the most-listed first"
+
 books_monthly_ranking_archive:
   class: Books::ArchiveMonthlyRankingJob
   cron: "15 5 * * *"
@@ -91,6 +96,11 @@ books_amazon_refresh_scheduler:
   class: Books::AmazonRefreshSchedulerJob
   cron: "* * * * *"
   description: "Top up the amazon_refresh queue with books whose Amazon data is due, ranked books first (does nothing unless BOOKS_AMAZON_REFRESH_ENABLED is set)"
+
+books_cover_sweep_scheduler:
+  class: Books::Covers::SweepSchedulerJob
+  cron: "* * * * *"
+  description: "Top up the book_covers queue with the next books the cover sweep should try (does nothing unless BOOKS_COVER_SWEEP_ENABLED is set)"
 
 books_bookshop_check_scheduler:
   class: Books::BookshopCheckSchedulerJob

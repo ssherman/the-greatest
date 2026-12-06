@@ -76,6 +76,21 @@ module Books
       assert_equal [@unranked.id, @ranked_first.id].sort, ids.drop(1)
     end
 
+    test "unranked due books come back most-listed first, then by id" do
+      ids = [@ranked_first, @ranked_second, @unranked].map(&:id)
+      ::Books::Book.find(@ranked_second.id).update_column(:user_list_users_count, 5)
+      ::Books::Book.find(@unranked.id).update_column(:user_list_users_count, 9)
+      assert_equal [@unranked.id, @ranked_second.id, @ranked_first.id], query
+      ::Books::Book.where(id: ids).update_all(user_list_users_count: 0)
+      assert_equal ids.sort, query
+    end
+
+    test "ranked due books still come before more-listed unranked ones" do
+      rank!(@ranked_first, 1)
+      @unranked.update_column(:user_list_users_count, 100)
+      assert_equal @ranked_first.id, query.first
+    end
+
     private
 
     def with_cutoff(value)

@@ -106,5 +106,6 @@ class DuplicateCandidateTest < ActiveSupport::TestCase
   test "source_label keeps the OL initialism and humanizes the rest" do
     assert_equal "OL backfill", DuplicateCandidate.new(source: :ol_backfill).source_label
     assert_equal "Bulk verify", DuplicateCandidate.new(source: :bulk_verify).source_label
+    assert_equal "Agent", DuplicateCandidate.new(source: :agent).source_label
   end
 end
