@@ -264,7 +264,7 @@ export default class extends Controller {
   // label says. E2E waits on the attribute.
   //
   // A layout that keeps Logout somewhere else opts out of the label swap with
-  // data-signed-in-display="hidden" (books: Logout is in the account menu): the
+  // data-auth-hide-when-signed-in (books: Logout is in the account menu): the
   // button stays Login and is simply hidden while signed in. Any
   // [data-auth-sign-out] element signs out. Its handler is assigned with
   // onclick, not addEventListener, because this runs on every render and once
@@ -281,7 +281,7 @@ export default class extends Controller {
 
     const navbarButton = document.getElementById('navbar_login_button')
     if (navbarButton) {
-      if (navbarButton.dataset.signedInDisplay === 'hidden') {
+      if (navbarButton.hasAttribute('data-auth-hide-when-signed-in')) {
         navbarButton.textContent = 'Login'
         navbarButton.onclick = () => this.openModal()
         navbarButton.className = signedIn ? 'btn btn-primary hidden' : 'btn btn-primary'

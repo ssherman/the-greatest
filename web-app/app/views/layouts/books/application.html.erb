@@ -131,10 +131,10 @@
 
             <%= render "books/shared/account_menu" %>
 
-            <%# data-signed-in-display="hidden": signed in, authentication_controller
+            <%# data-auth-hide-when-signed-in: signed in, authentication_controller
                 hides this rather than turning it into Logout, which lives in the
                 account menu. %>
-            <button class="btn btn-primary" onclick="login_modal.showModal()" id="navbar_login_button" data-signed-in-display="hidden">Login</button>
+            <button class="btn btn-primary" onclick="login_modal.showModal()" id="navbar_login_button" data-auth-hide-when-signed-in>Login</button>
           </div>
         </nav>
 

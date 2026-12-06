@@ -36,7 +36,7 @@ module Books
 
       assert_select "#books-account-menu-button[popovertarget=?]", "books-account-menu"
       assert_select "#books-account-menu[popover]"
-      assert_select "#navbar_login_button[data-signed-in-display=?]", "hidden"
+      assert_select "#navbar_login_button[data-auth-hide-when-signed-in]"
     end
 
     test "the drawer panel is a sibling of the drawer content, not inside it" do
