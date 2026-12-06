@@ -25,10 +25,19 @@ module Services
 
           result = Reparse.call(page: page).reload
 
-          assert_equal [2, "Paperback", 168668, nil], [result.parser_version, result.format, result.best_book_id, result.page_count]
+          assert_equal [::Books::Goodreads::BookPage::VERSION, "Paperback", 168668, nil], [result.parser_version, result.format, result.best_book_id, result.page_count]
           assert_includes result.genres, "Satire"
           assert_predicate result.description, :present?
           assert_equal "Catch-22", result.title
+        end
+
+        test "a version 2 row with HTML gains the cover URL and the current version" do
+          page = page_at_version(2, html: stray_html)
+
+          result = Reparse.call(page: page).reload
+
+          assert_equal ::Books::Goodreads::BookPage::VERSION, result.parser_version
+          assert_match %r{\Ahttps://.+/books/}, result.cover_url
         end
 
         test "a row with no HTML is returned unchanged" do

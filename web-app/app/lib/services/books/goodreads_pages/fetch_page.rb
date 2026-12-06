@@ -114,7 +114,7 @@ module Services
 
         def enrichment(facts)
           {description: facts&.description, genres: Array(facts&.genres), page_count: facts&.page_count,
-           format: facts&.format, best_book_id: facts&.best_book_id}
+           format: facts&.format, best_book_id: facts&.best_book_id, cover_url: facts&.cover_url}
         end
 
         def attach_html(page, fetched)

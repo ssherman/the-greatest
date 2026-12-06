@@ -91,7 +91,7 @@ or hidden row is skipped without a request.
 Both run from `config/schedule.yml` every minute, do nothing unless their switch is on, and only top
 up a queue once it has drained below `scheduler_low_water` (10), adding `scheduler_batch_size` (50)
 books. Ranked books (in the default primary books ranking configuration) come first, best rank first;
-unranked books only fill what ranked ones leave of the batch.
+unranked books only fill what ranked ones leave of the batch; the Amazon refresh takes them most-listed first (`books_books.user_list_users_count`, the number of distinct readers with the book on a list, refreshed daily by `Books::UserListCountsJob`, then by id), the Bookshop.org check by row id.
 
 | | Amazon refresh | Bookshop.org check |
 |---|---|---|

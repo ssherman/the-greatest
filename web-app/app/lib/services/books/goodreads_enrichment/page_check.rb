@@ -19,19 +19,22 @@ module Services
         STUDY_AID_GENRE = /study (guide|aid)s?|summar(y|ies)/i
         POSITION_RANGE = /\d\s*[-–]\s*\d/
 
-        def self.call(book:, page:)
-          new(book: book, page: page).call
+        # skip_title: run every check but the title one, to tell a page that
+        # fails only on its title from one that fails for another reason too.
+        def self.call(book:, page:, skip_title: false)
+          new(book: book, page: page, skip_title: skip_title).call
         end
 
-        def initialize(book:, page:)
+        def initialize(book:, page:, skip_title: false)
           @book = book
           @page = page
+          @skip_title = skip_title
         end
 
         def call
           title = @page.title.to_s
           return reject(:author_mismatch) unless CandidateFilter.authors_agree?(@book, author_names)
-          return reject(:title_mismatch) unless title_agrees?(title)
+          return reject(:title_mismatch) unless @skip_title || title_agrees?(title)
           return reject(:derivative) unless CandidateFilter.derivative_free?(@book, title)
           return reject(:study_aid) if Array(@page.genres).any? { |genre| genre.to_s.match?(STUDY_AID_GENRE) }
           return reject(:set) unless CandidateFilter.set_free?(@book, title)

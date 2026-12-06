@@ -17,27 +17,18 @@ class Books::MigrateCoverImageJob
     )
     bytes = response.body.read
 
-    # Serialize concurrent workers for the same book (e.g. a migration re-run
-    # enqueued before the first fan-out drains) so they cannot both pass the
-    # primary-image guard and create duplicate Images. The transaction-scoped
-    # advisory lock releases on commit and only same-book jobs contend; the
-    # re-check under the lock skips work the job we waited on already did.
-    Books::Book.transaction do
-      Books::Book.connection.execute(
-        "SELECT pg_advisory_xact_lock(#{ADVISORY_LOCK_NAMESPACE}, #{book.id})"
-      )
-      next if book.images.where(primary: true).exists?
-
-      image = book.images.build(
-        primary: true,
-        metadata: {source: "legacy_migration", legacy_blob_key: key}
-      )
-      image.file.attach(
-        io: StringIO.new(bytes),
-        filename: filename,
-        content_type: content_type
-      )
-      image.save!
-    end
+    # Attach decides under a per-book advisory lock, so concurrent workers for
+    # the same book (a migration re-run enqueued before the first fan-out
+    # drains) cannot both create a primary Image. Junk bytes are refused there.
+    result = Services::Books::Covers::Attach.call(
+      target: book,
+      source: "legacy_migration",
+      io: StringIO.new(bytes),
+      content_type: content_type,
+      filename: filename,
+      metadata: {"legacy_blob_key" => key}
+    )
+    # Raise so Sidekiq retries a storage failure; a refusal is final.
+    raise "cover attach failed for book #{book.id}: #{result.errors.join(", ")}" unless result.success?
   end
 end
