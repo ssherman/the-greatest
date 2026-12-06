@@ -4,35 +4,37 @@ require "test_helper"
 #
 # Table name: books_books
 #
-#  id                   :bigint           not null, primary key
-#  alternate_titles     :string           default([]), not null, is an Array
-#  amazon_enriched_at   :datetime
-#  book_kind            :integer          default("standalone"), not null
-#  book_length          :integer
-#  description          :text
-#  first_published_year :integer
-#  page_range           :string
-#  provisional          :boolean          default(FALSE), not null
-#  slug                 :string           not null
-#  sort_title           :string
-#  subtitle             :string
-#  title                :string           not null
-#  word_count           :integer
-#  created_at           :datetime         not null
-#  updated_at           :datetime         not null
-#  default_edition_id   :bigint
-#  original_language_id :bigint
+#  id                    :bigint           not null, primary key
+#  alternate_titles      :string           default([]), not null, is an Array
+#  amazon_enriched_at    :datetime
+#  book_kind             :integer          default("standalone"), not null
+#  book_length           :integer
+#  description           :text
+#  first_published_year  :integer
+#  page_range            :string
+#  provisional           :boolean          default(FALSE), not null
+#  slug                  :string           not null
+#  sort_title            :string
+#  subtitle              :string
+#  title                 :string           not null
+#  user_list_users_count :integer          default(0), not null
+#  word_count            :integer
+#  created_at            :datetime         not null
+#  updated_at            :datetime         not null
+#  default_edition_id    :bigint
+#  original_language_id  :bigint
 #
 # Indexes
 #
-#  index_books_books_on_alternate_titles      (alternate_titles) USING gin
-#  index_books_books_on_book_kind             (book_kind)
-#  index_books_books_on_default_edition_id    (default_edition_id)
-#  index_books_books_on_first_published_year  (first_published_year)
-#  index_books_books_on_lower_title           (lower((title)::text))
-#  index_books_books_on_original_language_id  (original_language_id)
-#  index_books_books_on_provisional           (provisional) WHERE provisional
-#  index_books_books_on_slug                  (slug) UNIQUE
+#  index_books_books_on_alternate_titles       (alternate_titles) USING gin
+#  index_books_books_on_book_kind              (book_kind)
+#  index_books_books_on_default_edition_id     (default_edition_id)
+#  index_books_books_on_first_published_year   (first_published_year)
+#  index_books_books_on_lower_title            (lower((title)::text))
+#  index_books_books_on_original_language_id   (original_language_id)
+#  index_books_books_on_provisional            (provisional) WHERE provisional
+#  index_books_books_on_slug                   (slug) UNIQUE
+#  index_books_books_on_user_list_users_count  (user_list_users_count)
 #
 # Foreign Keys
 #

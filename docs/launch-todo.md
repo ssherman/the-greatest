@@ -208,7 +208,8 @@ In order. Each step says whether it is safe now or what it waits for.
   `books:authors:clear_decision_queue` and `books:categorize:backfill`. Two at once halves each.
 - **Goodreads fetches** (`GOODREADS_DAILY_FETCH_CAP`, default 1,500 a day): the enrichment of the
   rebuild's fixed books (300 in flight on 2026-11-26), the re-import's new books once their enrichment is
-  on, and readers' Goodreads links (100 a day reserved).
+  on, readers' Goodreads links (100 a day reserved), and the cover sweep (its own 1,000 a day,
+  `BOOKS_COVER_SWEEP_GOODREADS_DAILY`, counted inside this cap).
 - **Sidekiq threads** (`SIDEKIQ_CONCURRENCY` 25): a re-import `match[all]` fills them waiting on the AI.
 - **AI spend**: re-import match, decide, author check and sample; `alternate_titles:review`; the
   categorize backfill; `enrichment_queue:work` (paid research, about 15 cents a row).
@@ -486,6 +487,51 @@ In order. Each step says whether it is safe now or what it waits for.
     and wait their turn on the VIAF line. Safe to repeat. `bin/rails workflows:stuck` will not list author
     runs waiting on an OpenAI rate limit (their wake time keeps moving forward), so watch the count of
     waiting author steps instead.
+30. **Covers: remove the junk images. Shane runs with `!`.** Safe now, after the covers PR deploys.
+    It judges book AND edition images (never music or games). `bin/rails "books:covers:remove_junk[dry_run]"`
+    destroys nothing and prints counts by parent type, by size per parent type and by month. Expect, on
+    production-sized data: book images about 312 at 60x40 and about 14 at 110x1; edition images about
+    1,504 at 60x40 and about 25 at 110x1; plus a few wide shapes such as 490x203 and 500x243 (11 each).
+    The 60x40 and 110x1 ones are placeholders. Look at the other bad-shape sizes before applying: they may
+    be real landscape covers. Remove the placeholders first with
+    `bin/rails "books:covers:remove_junk[dry_run,too_small]"`, then `"books:covers:remove_junk[apply,too_small]"`
+    (queues a job on `low`), and decide the wide shapes separately with `[dry_run,bad_shape]` and
+    `[apply,bad_shape]`. Images with no recorded size are counted and left alone. Safe to re-run. Run it
+    before step 31, so those books have no cover when the promotion looks.
+31. **Covers: promote unused edition covers. Shane runs with `!`.** Waits for step 30's job (every run you queued) to finish (the worker logs a
+    `Books cover junk removal: destroyed=...` line when it does). `bin/rails
+    "books:covers:promote_edition_covers[dry_run]"` prints how many books have no usable cover and an
+    edition image; expect about 192 of them ranked. Then `[apply]` queues a self-continuing job on `low`
+    (500 books at a time, hardcover first) that copies the best edition image onto each book. Safe to
+    re-run: a book that already has a good cover is skipped.
+32. **Covers: read the cover from stored Goodreads pages. Shane runs with `!`.** Waits for the covers PR
+    to deploy; run it before the cover sweep is turned on. `bin/rails books:covers:reparse_goodreads_pages`
+    queues a self-continuing job on `low` (500 pages at a time) that re-reads each stored found page's HTML
+    under parser version 3 and fills `cover_url`. It fetches nothing. Safe to re-run: a page already at
+    version 3 is skipped.
+33. **Covers: turn on the sweep. Shane sets the variable and restarts.** Waits for step 32 to finish
+    (check the `low` queue is empty). Set `BOOKS_COVER_SWEEP_ENABLED=1`. A scheduler job then tops the
+    `book_covers` queue up every minute with titled, reviewed books that have no usable cover, ranked ones
+    first, and takes each one's cover from its own edition images or its Goodreads page. It fetches at most
+    1,000 Goodreads pages a UTC day (`BOOKS_COVER_SWEEP_GOODREADS_DAILY`); the ranked tier needs at most
+    about 400. Books waiting for a fetch slot (three at a time) or for the next day's budget are parked, not
+    polled, and no new books are handed out while 50 are parked. Watch the `books.cover` rows with `provider = 'sweep'` (Admin, the book's enrichments):
+    `applied` is a new cover, `nothing_to_apply` carries the reason. To try books again after a fix,
+    `bin/rails "books:covers:resweep[1 2 3]"` (or `[all]`) deletes their sweep rows; nothing else changes.
+    `bin/rails books:covers:sweep_status` (read-only) prints whether the sweep is on, today's Goodreads budget
+    used and remaining, fetching slots, the parked count and the 5 oldest, books in flight and the
+    `book_covers` queue size. A Goodreads block (or the day's cap) pauses the sweep by design: the scheduler
+    pops nothing until the gate reopens, so a stall that shows a block there is not a fault.
+    Turn it off by unsetting the variable and restarting: jobs already queued clear their marks and stop.
+34. **Covers: work the agent queue. Shane runs with `!`, then pastes the prompt into an agent.** Waits for
+    step 33 to finish the ranked tier (the sweep rows stop arriving). `bin/rails
+    "enrichment_queue:fill[books.cover,ranked]"` queues the ranked books the sweep tried and left with no
+    usable cover (or only a small one), no-cover books first, then by rank, with a Goodreads title-only lead
+    ahead of its rank. Open `/admin/enrichment_queues`, press Copy prompt on "Book cover" and paste it into an
+    agent. It answers with an image URL and the page it found it on, or names another catalogue book as the
+    duplicate (those land as pending pairs with source "Agent" on the duplicates page), or skips with what it
+    searched. Cover rows from the agent have `provider = 'agent'`. Safe to re-run the fill. Later, the same
+    command with `all` queues the unranked books.
 
 ## 5. Cutover, hostname switch, after launch
 

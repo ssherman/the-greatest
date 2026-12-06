@@ -19,7 +19,10 @@ module Books
     # - Goodreads' own error page ("page unavailable") came as a 503 and was
     #   gone on retry: it says nothing about the book.
     class BookPage
-      VERSION = 2
+      VERSION = 3
+      # Hosts that serve a book's own cover. Goodreads' logo and its "nophoto"
+      # placeholder sit on other hosts or paths and never qualify.
+      COVER_HOSTS = %w[m.media-amazon.com images-na.ssl-images-amazon.com i.gr-assets.com].freeze
       # Roles that make a contributor a creator. Translators, illustrators,
       # editors and writers of an introduction or preface never are.
       CREATOR_ROLES = %w[Author Writer].freeze
@@ -41,7 +44,7 @@ module Books
       Series = Data.define(:goodreads_series_id, :title, :position)
       Facts = Data.define(:goodreads_book_id, :title, :series, :contributors,
         :original_publication_year, :isbn13, :isbn10, :asin,
-        :description, :genres, :page_count, :format, :best_book_id)
+        :description, :genres, :page_count, :format, :best_book_id, :cover_url)
       # outcome: :found (facts set), :not_found, :blocked, :unparseable, or
       # :unavailable (Goodreads' error page or a 5xx: try again later).
       Parsed = Data.define(:outcome, :facts) do
@@ -112,7 +115,8 @@ module Books
           genres: Array(book["bookGenres"]).filter_map { |entry| entry.to_h.dig("genre", "name").presence },
           page_count: details["numPages"].to_i.positive? ? details["numPages"].to_i : nil,
           format: details["format"].presence,
-          best_book_id: best_book_id(apollo, book)
+          best_book_id: best_book_id(apollo, book),
+          cover_url: cover_url
         )
       rescue JSON::ParserError
         nil
@@ -166,7 +170,8 @@ module Books
           isbn13: isbn13,
           isbn10: isbn10,
           asin: nil,
-          description: nil, genres: [], page_count: nil, format: nil, best_book_id: nil
+          description: nil, genres: [], page_count: nil, format: nil, best_book_id: nil,
+          cover_url: cover_url
         )
       end
 
@@ -202,6 +207,18 @@ module Books
           next
         end
         {}
+      end
+
+      # The page's og:image, kept only when it is a book's own cover.
+      def cover_url
+        url = doc.at_css('meta[property="og:image"]')&.[]("content").to_s.strip
+        uri = URI.parse(url)
+        return nil unless uri.is_a?(URI::HTTPS) && COVER_HOSTS.include?(uri.host)
+        return nil unless uri.path.include?("/books/") && !url.include?("nophoto")
+
+        url
+      rescue URI::InvalidURIError
+        nil
       end
 
       def normalize_name(name)
