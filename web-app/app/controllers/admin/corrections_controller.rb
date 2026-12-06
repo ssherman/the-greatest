@@ -62,7 +62,7 @@ class Admin::CorrectionsController < Admin::BaseController
       redirect_to correction_path_for(@correction), notice: "Correction applied."
     else
       redirect_to correction_path_for(@correction),
-        alert: "Could not apply: #{result.errors.to_sentence}"
+        alert: "Could not apply: #{result.errors.map { it[:detail] }.to_sentence}"
     end
   end
 
