@@ -22,11 +22,10 @@ async function setFavorite(page: Page, on: boolean): Promise<void> {
 }
 
 test.describe('Books reader profile', () => {
-  test('opens from the My Books menu with the heading, stat row and Favorites card', async ({ page }) => {
+  test('opens from the account menu with the heading, stat row and Favorites card', async ({ page }) => {
     await page.goto('/');
-    const myBooks = page.locator('.navbar-center #navbar_my_books');
-    await myBooks.locator('summary').click();
-    await myBooks.getByRole('link', { name: 'Profile', exact: true }).click();
+    await page.locator('#books-account-menu-button').click();
+    await page.locator('#books-account-menu').getByRole('link', { name: 'Profile', exact: true }).click();
 
     await expect(page).toHaveURL(/\/my\/profile$/);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();

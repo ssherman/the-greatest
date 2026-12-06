@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { credentials, signIn } from '../../../support/sign-in';
-import { expectSignedIn, expectSignedOut } from '../../../support/sign-in-state';
+import { expectSignedIn, expectSignedOut, signOutFromBooksAccountMenu } from '../../../support/sign-in-state';
 import { ageCache, cachedEntry, countStateRequests, settle } from '../../../support/state-requests';
 
 // A signed-in page load makes at most one Rails state request, and usually none:
@@ -78,7 +78,8 @@ test.describe('Per-user state requests (books)', () => {
 
     const requests = countStateRequests(page);
     await page.goto('/rankings');
-    await expect(page.locator('#navbar_members:visible')).not.toHaveCount(0);
+    // On desktop Members sits inside the closed account menu, so check the reveal.
+    await expect(page.locator('nav.navbar #navbar_members')).not.toHaveClass(/\bhidden\b/);
     await settle(page);
     expect(requests.get('/membership_state')).toBe(0);
     expect(requests.get()).toBe(0);
@@ -167,7 +168,7 @@ test.describe('Per-user state requests (books)', () => {
     const firstListIds = (first!.lists as { id: number }[]).map((l) => l.id);
     expect(firstListIds.length).toBeGreaterThan(0);
 
-    await page.locator('#navbar_login_button').click();
+    await signOutFromBooksAccountMenu(page);
     await expectSignedOut(page);
 
     await signIn(page, credentials('MEMBER'));

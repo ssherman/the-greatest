@@ -262,10 +262,31 @@ export default class extends Controller {
   // here and nowhere else, so it says "the click is wired": until connect()
   // runs, the layout's inline onclick opens the login modal whatever the
   // label says. E2E waits on the attribute.
+  //
+  // A layout that keeps Logout somewhere else opts out of the label swap with
+  // data-signed-in-display="hidden" (books: Logout is in the account menu): the
+  // button stays Login and is simply hidden while signed in. Any
+  // [data-auth-sign-out] element signs out. Its handler is assigned with
+  // onclick, not addEventListener, because this runs on every render and once
+  // per controller instance, and listeners would stack. It closes an enclosing
+  // popover first: sign-out only hides the menu's wrapper, which leaves the
+  // popover in its open state, ready to reappear when the wrapper is shown again.
   updateNavbarButton(signedIn) {
+    document.querySelectorAll('[data-auth-sign-out]').forEach((element) => {
+      element.onclick = (event) => {
+        event.currentTarget.closest('[popover]')?.hidePopover()
+        this.signOut(event)
+      }
+    })
+
     const navbarButton = document.getElementById('navbar_login_button')
     if (navbarButton) {
-      if (signedIn) {
+      if (navbarButton.dataset.signedInDisplay === 'hidden') {
+        navbarButton.textContent = 'Login'
+        navbarButton.onclick = () => this.openModal()
+        navbarButton.className = signedIn ? 'btn btn-primary hidden' : 'btn btn-primary'
+        navbarButton.dataset.authState = signedIn ? 'signed-in' : 'signed-out'
+      } else if (signedIn) {
         navbarButton.textContent = 'Logout'
         navbarButton.onclick = () => this.signOut()
         navbarButton.className = 'btn btn-outline btn-error'

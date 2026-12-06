@@ -2,15 +2,14 @@ import { test, expect } from '@playwright/test';
 import { seed } from '../../../support/seed';
 
 test.describe('Books My Lists', () => {
-  test('the My Books desktop group is revealed when signed in and orders personal links', async ({ page }) => {
+  test('the account menu is revealed when signed in and orders personal links', async ({ page }) => {
     await page.goto('/');
 
-    const myBooks = page.locator('.navbar-center #navbar_my_books');
+    const myBooks = page.locator('.navbar-end #navbar_my_books');
     await expect(myBooks).not.toHaveClass(/hidden/);
-    await expect(myBooks.locator('details > summary')).toHaveText('My Books');
 
-    await myBooks.locator('summary').click();
-    await expect(myBooks.getByRole('link')).toHaveText([
+    await page.locator('#books-account-menu-button').click();
+    await expect(page.locator('#books-account-menu li:not(.hidden) > a')).toHaveText([
       'Profile',
       'Lists',
       'Reading Goals',
