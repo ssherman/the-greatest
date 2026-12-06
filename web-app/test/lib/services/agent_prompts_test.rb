@@ -204,6 +204,27 @@ module Services
       assert_includes prompt, Services::Ai::Tasks::Books::BookOriginTask::RULES
     end
 
+    test "the cover enrichment prompt carries the url, the loop, the lead rule and the duplicate answer" do
+      book = ::Books::Book.create!(title: "Pending Cover")
+      ::EnrichmentRequest.create!(enrichable: book, kind: "books.cover", reason: "missing")
+      prompt = AgentPrompts.for_enrichment(Services::Books::QueueTypes::Cover)
+
+      assert_includes prompt, "#{::Api::Host.base_url}/api/mcp/admin"
+      assert_includes prompt, "holds 1 pending"
+      %w[get_enrichment_queue claim_enrichment_items submit_enrichment_item skip_enrichment_item search_admin_books duplicate_of_book_id].each { assert_includes prompt, it }
+      assert_includes prompt, "`meta.remaining` is 0"
+      assert_includes prompt, "no longer yours"
+      assert_includes prompt, "fix the answer and submit again"
+      assert_includes prompt, "If either call answers 404, the item is gone"
+      assert_includes prompt, "judge it first"
+      assert_includes prompt, "lead.goodreads_page_url"
+      assert_includes prompt, "Look at every image before you submit it"
+      assert_includes prompt, "at least 80 px on each side"
+      assert_includes prompt, "between 0.5 and 3.0"
+      assert_includes prompt, "applied in the background"
+      refute_includes prompt, "comes back as an error"
+    end
+
     test "the categories enrichment prompt carries the task's rules" do
       prompt = AgentPrompts.for_enrichment(Services::Books::QueueTypes::Categories)
 

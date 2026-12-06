@@ -159,6 +159,81 @@ module Services
         assert_equal 1, @book.reload.images.where(primary: true).count
       end
 
+      test "the book cover goes through the floor" do
+        @book.images.destroy_all
+        ::Services::Amazon::Client.stubs(:search_items).returns([amazon_product])
+        stub_ai_match
+        stub_image(body: Vips::Image.black(60, 40).write_to_buffer(".gif"))
+
+        result = AmazonProductService.call(book: @book)
+
+        assert result[:success]
+        assert_equal 0, @book.reload.images.count
+      end
+
+      test "an edition cover is attached with source amazon_edition" do
+        @book.images.destroy_all
+        ::Services::Amazon::Client.stubs(:search_items).returns([amazon_product])
+        stub_ai_match
+        stub_image
+
+        AmazonProductService.call(book: @book)
+
+        edition = ::Books::Edition.joins(:identifiers)
+          .where(identifiers: {identifier_type: Identifier.identifier_types[:books_edition_asin], value: "1400079985"}).first
+        assert_equal "amazon_edition", edition.images.primary.first.metadata["source"]
+      end
+
+      test "the book cover falls back to an ebook edition when no physical edition has one" do
+        @book.images.destroy_all
+        paperback = amazon_product.deep_merge("browseNodeInfo" => {"websiteSalesRank" => {"salesRank" => 1}})
+        paperback.delete("images")
+        ebook = ebook_product("0140449175", "https://images.amazon.com/ebook.jpg", 900)
+        ::Services::Amazon::Client.stubs(:search_items).returns([paperback, ebook])
+        stub_ai_match_for(%w[1400079985 0140449175])
+        stub_image("https://images.amazon.com/ebook.jpg")
+
+        AmazonProductService.call(book: @book)
+
+        image = @book.reload.images.primary.first
+        assert_equal ["amazon", "https://images.amazon.com/ebook.jpg"], image.metadata.values_at("source", "source_url")
+      end
+
+      test "fallback follows the binding order" do
+        @book.images.destroy_all
+        audiobook = amazon_product.deep_merge(
+          "asin" => "0140449176",
+          "itemInfo" => {"classifications" => {"binding" => {"displayValue" => "Audible Audiobook"}}},
+          "browseNodeInfo" => {"websiteSalesRank" => {"salesRank" => 1}},
+          "images" => {"primary" => {"large" => {"url" => "https://images.amazon.com/audio.jpg"}}}
+        )
+        ebook = ebook_product("0140449175", "https://images.amazon.com/ebook.jpg", 900)
+        ::Services::Amazon::Client.stubs(:search_items).returns([audiobook, ebook])
+        stub_ai_match_for(%w[0140449176 0140449175])
+        stub_image("https://images.amazon.com/audio.jpg")
+        stub_image("https://images.amazon.com/ebook.jpg")
+
+        AmazonProductService.call(book: @book)
+
+        assert_equal "https://images.amazon.com/ebook.jpg", @book.reload.images.primary.first.metadata["source_url"]
+      end
+
+      test "a small existing book cover is upgraded by a bigger Amazon cover" do
+        @book.images.destroy_all
+        old = @book.images.build(primary: true, metadata: {"source" => "goodreads"})
+        old.file.attach(io: StringIO.new(jpeg(120, 180)), filename: "old.jpg", content_type: "image/jpeg",
+          metadata: {"width" => 120, "height" => 180, "identified" => true, "analyzed" => true})
+        old.save!
+        ::Services::Amazon::Client.stubs(:search_items).returns([amazon_product])
+        stub_ai_match
+        stub_image
+
+        AmazonProductService.call(book: @book)
+
+        assert_not Image.exists?(old.id)
+        assert_equal 500, @book.reload.images.primary.first.file.blob.metadata["width"]
+      end
+
       test "creates no book level amazon ExternalLink, only a BuyLink" do
         ::Services::Amazon::Client.stubs(:search_items).returns([amazon_product])
         stub_ai_match
@@ -209,8 +284,7 @@ module Services
         )
         ::Services::Amazon::Client.stubs(:search_items).returns([coverless, withcover])
         stub_ai_match_for(%w[1400079985 0140449175])
-        stub_request(:get, "https://images.amazon.com/fallback.jpg")
-          .to_return(status: 200, body: "fake image data", headers: {"Content-Type" => "image/jpeg"})
+        stub_image("https://images.amazon.com/fallback.jpg")
 
         AmazonProductService.call(book: @book)
 
@@ -503,6 +577,16 @@ module Services
         }
       end
 
+      def ebook_product(asin, image_url, rank)
+        amazon_product.deep_merge(
+          "asin" => asin,
+          "detailPageURL" => "https://amazon.com/dp/#{asin}",
+          "itemInfo" => {"classifications" => {"binding" => {"displayValue" => "Kindle Edition"}}},
+          "browseNodeInfo" => {"websiteSalesRank" => {"salesRank" => rank}},
+          "images" => {"primary" => {"large" => {"url" => image_url}}}
+        )
+      end
+
       def stub_ai_match
         ai_result = stub(
           success?: true,
@@ -525,9 +609,16 @@ module Services
         ::Services::Books::BuyLinks::Sync::Result.new(success?: true, data: {amazon: nil, bookshop: nil}, errors: [])
       end
 
-      def stub_image
-        stub_request(:get, "https://images.amazon.com/wp.jpg")
-          .to_return(status: 200, body: "fake image data", headers: {"Content-Type" => "image/jpeg"})
+      def jpeg(width = 500, height = 750)
+        Vips::Image.black(width, height).write_to_buffer(".jpg")
+      end
+
+      # SafeDownload resolves the host itself (WebMock does not intercept DNS),
+      # so the host is pinned to a public documentation address: no live lookup.
+      def stub_image(url = "https://images.amazon.com/wp.jpg", body: jpeg)
+        uri = URI.parse(url)
+        Addrinfo.stubs(:getaddrinfo).with(uri.host, uri.port, nil, :STREAM).returns([Addrinfo.tcp("93.184.216.34", uri.port)])
+        stub_request(:get, url).to_return(status: 200, body: body, headers: {"Content-Type" => "image/jpeg"})
       end
     end
   end

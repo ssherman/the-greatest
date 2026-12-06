@@ -64,7 +64,7 @@ Generation fails loudly (`Mcp::Catalog::GenerationError`) rather than build a to
 
 ### The scope filter
 
-`Mcp::Catalog#tools_for(principal)` keeps the tools whose operation scope the principal satisfies (`principal.scope?`), using the effective scopes the authenticator computed. An unlisted tool is not registered, so calling it is the gem's JSON-RPC "Tool not found" (-32602) and never reaches the API. The dispatched controller still enforces its own scope and policy on every call that is listed, so the filter hides tools and the controller is the enforcement. On the admin endpoint a read-scope token lists 4 tools (the searches and `get_admin_category`), a write-scope token 10, and a merge-scope token all 14. `test/controllers/api/mcp_admin_controller_test.rb` pins this.
+`Mcp::Catalog#tools_for(principal)` keeps the tools whose operation scope the principal satisfies (`principal.scope?`), using the effective scopes the authenticator computed. An unlisted tool is not registered, so calling it is the gem's JSON-RPC "Tool not found" (-32602) and never reaches the API. The dispatched controller still enforces its own scope and policy on every call that is listed, so the filter hides tools and the controller is the enforcement. On the admin endpoint a read-scope token lists the read tools, a write-scope token those plus the write tools, and a merge-scope token all 99 (including `set_book_cover`, a `books:admin:write` tool). `test/controllers/api/mcp_admin_controller_test.rb` pins this.
 
 ### Composites (`Mcp::Composite`, `find_book`)
 

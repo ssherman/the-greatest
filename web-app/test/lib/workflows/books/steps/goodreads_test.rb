@@ -53,7 +53,7 @@ module Workflows
           ::Books::GoodreadsSearch.create!(query: query, outcome: :found, fetched_at: fetched_at, rows: rows)
         end
 
-        def page(id, best: nil, version: 2, html: true, title: "Catch-22", outcome: :found, authors: [{"name" => "Joseph Heller", "role" => "Author", "primary" => true}])
+        def page(id, best: nil, version: ::Books::Goodreads::BookPage::VERSION, html: true, title: "Catch-22", outcome: :found, authors: [{"name" => "Joseph Heller", "role" => "Author", "primary" => true}])
           record = ::Books::GoodreadsPage.create!(goodreads_book_id: id, outcome: outcome, fetched_at: Time.current, source: :fetched,
             parser_version: version, best_book_id: best, title: title, authors: authors)
           record.html.attach(io: StringIO.new(Zlib.gzip("<html></html>")), filename: "p.html.gz", content_type: "application/gzip", identify: false) if html
@@ -165,7 +165,7 @@ module Workflows
           old = page(MAIN, best: MAIN, version: 1)
           search_row(row(MAIN, title: "Catch-22"))
           pick(MAIN)
-          ::Services::Books::GoodreadsPages::Reparse.expects(:call).with(page: old).returns(old.tap { it.parser_version = 2 })
+          ::Services::Books::GoodreadsPages::Reparse.expects(:call).with(page: old).returns(old.tap { it.parser_version = ::Books::Goodreads::BookPage::VERSION })
           ::Services::Books::GoodreadsPages::FetchPage.expects(:call).never
           ::Services::Books::GoodreadsEnrichment::Apply.stubs(:call).returns(stub)
 
@@ -464,6 +464,42 @@ module Workflows
 
           assert_equal [:succeeded, "no_match", false], [outcome.kind, outcome.outcome, outcome.result["matched"]]
           assert_equal 1, ledger_rows.count
+        end
+
+        def matched_page_with_cover(url)
+          search_row(row(MAIN, title: "Catch-22"))
+          record = page(MAIN, best: MAIN)
+          record.update!(cover_url: url)
+          pick(MAIN)
+          ::Services::Books::GoodreadsEnrichment::Apply.stubs(:call).returns(stub)
+        end
+
+        test "a matched page with a cover_url attaches it as the book's cover, source goodreads" do
+          url = "https://example.com/cover.jpg"
+          matched_page_with_cover(url)
+          ::Services::Books::Covers::Attach.expects(:call).once.with(target: @book, source: "goodreads", url: url)
+            .returns(::Services::Books::Covers::Attach::Result.new(success?: true, data: {outcome: :applied}, errors: []))
+
+          outcome = execute
+
+          assert_equal [:succeeded, "matched"], [outcome.kind, outcome.outcome]
+        end
+
+        test "a matched page without a cover_url attaches nothing" do
+          matched_page_with_cover(nil)
+          ::Services::Books::Covers::Attach.expects(:call).never
+
+          assert_equal "matched", execute.outcome
+        end
+
+        test "a refused cover does not fail the step" do
+          matched_page_with_cover("https://example.com/cover.jpg")
+          ::Services::Books::Covers::Attach.stubs(:call)
+            .returns(::Services::Books::Covers::Attach::Result.new(success?: false, data: {outcome: :failed, reason: "timeout"}, errors: ["timeout"]))
+
+          outcome = execute
+
+          assert_equal [:succeeded, "matched", true], [outcome.kind, outcome.outcome, outcome.result["matched"]]
         end
 
         test "a raise from Apply propagates" do

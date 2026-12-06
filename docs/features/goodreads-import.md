@@ -192,7 +192,7 @@ An import waiting on pages sits in `verifying` until they settle ("Member import
 ## Member import
 
 Spec §7, §10, §11. A signed-in user (any account, not only paying members) uploads their export at
-`/my/goodreads-import`, linked from the My Books menu.
+`/my/goodreads-import`, linked from the account menu (and the drawer's My Books section).
 
 **Upload.** `ValidateUpload` refuses, before any import row exists:
 - a missing file, or one over 10 MB;

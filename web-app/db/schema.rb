@@ -276,6 +276,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_06_055714) do
     t.integer "word_count"
     t.datetime "amazon_enriched_at"
     t.boolean "provisional", default: false, null: false
+    t.integer "user_list_users_count", default: 0, null: false
     t.index "lower((title)::text)", name: "index_books_books_on_lower_title"
     t.index ["alternate_titles"], name: "index_books_books_on_alternate_titles", using: :gin
     t.index ["book_kind"], name: "index_books_books_on_book_kind"
@@ -284,6 +285,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_06_055714) do
     t.index ["original_language_id"], name: "index_books_books_on_original_language_id"
     t.index ["provisional"], name: "index_books_books_on_provisional", where: "provisional"
     t.index ["slug"], name: "index_books_books_on_slug", unique: true
+    t.index ["user_list_users_count"], name: "index_books_books_on_user_list_users_count"
   end
 
   create_table "books_countries", force: :cascade do |t|
@@ -467,6 +469,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_06_055714) do
     t.string "format"
     t.bigint "best_book_id"
     t.jsonb "genres", default: [], null: false
+    t.string "cover_url"
     t.index ["goodreads_book_id"], name: "index_books_goodreads_pages_on_goodreads_book_id", unique: true
   end
 

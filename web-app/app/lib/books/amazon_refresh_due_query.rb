@@ -2,8 +2,8 @@
 
 module Books
   # Ids of books whose Amazon data is due a refresh, in the order to refresh them:
-  # ranked books first (best rank first), and unranked books only to fill whatever
-  # the ranked ones leave of the limit. Strict priority, so a large unranked
+  # ranked books first (best rank first), and unranked books (most-listed first)
+  # only to fill whatever the ranked ones leave of the limit. Strict priority, so a large unranked
   # backlog can never delay a ranked book.
   #
   # Returns ids rather than a relation: find_each discards ORDER BY, and a
@@ -57,7 +57,8 @@ module Books
     end
 
     def unranked_due
-      due.where.not(id: ranked_items.select(:item_id)).order(:id)
+      due.where.not(id: ranked_items.select(:item_id))
+        .order("books_books.user_list_users_count DESC", "books_books.id ASC")
     end
   end
 end

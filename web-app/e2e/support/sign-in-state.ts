@@ -2,7 +2,8 @@ import { expect, type Page } from '@playwright/test';
 
 // Every visible sign-in indicator must agree, so each assertion checks the
 // navbar button's state attribute AND the signed-in nav link. Books renders its
-// link twice (desktop nav and drawer), hence the :visible filter and counts.
+// hook twice (the account menu in the bar and the drawer), hence the :visible
+// filter and counts.
 // The selector comes from the page's own domain, never from sniffing for the
 // element, so a missing link fails the signed-in check instead of passing the
 // signed-out one.
@@ -21,6 +22,13 @@ export async function expectSignedOut(page: Page): Promise<void> {
   const button = page.locator('#navbar_login_button');
   await expect(button).toHaveAttribute('data-auth-state', 'signed-out', { timeout: 15_000 });
   await expect(page.locator(`${await myLink(page)}:visible`)).toHaveCount(0);
+}
+
+// Books keeps Logout in the account menu; the Login button is hidden while
+// signed in, so clicking it no longer signs out.
+export async function signOutFromBooksAccountMenu(page: Page): Promise<void> {
+  await page.locator('#books-account-menu-button').click();
+  await page.locator('#books-account-menu [data-auth-sign-out]').click();
 }
 
 // Counts the users Firebase remembers in this browser (IndexedDB is not part of

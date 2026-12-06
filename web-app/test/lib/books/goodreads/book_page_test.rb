@@ -187,6 +187,33 @@ module Books
         assert_equal [["Lei Xu", "Author", true], ["Ana Ruiz", nil, false]], contributors(facts)
         assert_equal ["Lei Xu"], facts.contributors.select(&:creator?).map(&:name)
       end
+
+      test "the cover URL is the og:image of a book page, from __NEXT_DATA__ or from the markup" do
+        assert_equal "https://m.media-amazon.com/images/S/compressed.photo.goodreads.com/books/1413215930i/656.jpg",
+          BookPage.parse(html: page_html("war_and_peace_656.html.gz"), status: 200).facts.cover_url
+        assert_equal "https://m.media-amazon.com/images/S/compressed.photo.goodreads.com/books/1333577773i/129650.jpg",
+          BookPage.parse(html: page_html("no_next_data_129650.html.gz"), status: 200).facts.cover_url
+      end
+
+      test "a placeholder or foreign og:image is no cover URL" do
+        html = page_html("war_and_peace_656.html.gz")
+        real = "https://m.media-amazon.com/images/S/compressed.photo.goodreads.com/books/1413215930i/656.jpg"
+        [
+          "https://s.gr-assets.com/assets/nophoto/book/111x148-bcc042a9c91a29c1d680899eff700a03.png",
+          "https://m.media-amazon.com/images/S/compressed.photo.goodreads.com/nophoto/books/1i/656.jpg",
+          "https://s.gr-assets.com/assets/facebook/goodreads_wide-e23f6858b6bf20dcaf8493237a214a0e.png",
+          "https://example.com/books/1i/656.jpg"
+        ].each do |url|
+          facts = BookPage.parse(html: html.sub(real, url), status: 200).facts
+          assert_nil facts.cover_url, url
+        end
+      end
+
+      test "a not-found page has no facts to carry a cover" do
+        parsed = BookPage.parse(html: page_html("not_found_99999999999.html.gz"), status: 200)
+
+        assert_nil parsed.facts
+      end
     end
   end
 end

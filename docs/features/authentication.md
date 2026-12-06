@@ -284,6 +284,8 @@ The frontend uses `CustomEvent` to decouple auth state from UI updates:
 ### Navbar Button Convention
 All domain layouts include a button with `id="navbar_login_button"` that the Stimulus controller toggles between "Login" (opens modal) and "Logout" (calls `signOut()`). The choice is made from `tg_uid` alone, on connect and again on `auth:success`, `auth:signout` and `user-list-state:cleared`. Firebase's own auth state never drives it, and the modal no longer shows a Firebase-sourced user-info block.
 
+Books opts out of the label swap. Its button carries `data-auth-hide-when-signed-in`, so it stays "Login" and is hidden while signed in. Logout lives in the books account menu (`books/shared/_account_menu.html.erb`, a person-icon popover in the navbar) instead. The controller wires every `[data-auth-sign-out]` element to `signOut()` and closes an enclosing popover first. It assigns `onclick` because the wiring re-runs on every render and once per controller instance. Music, games and movies carry neither attribute and keep the swap. Either way the controller still writes `data-auth-state` on `#navbar_login_button`, which E2E waits on.
+
 ### Test Helper
 Integration tests use `sign_in_as(user, stub_auth: true)` to bypass JWT validation entirely. Only auth-specific tests actually exercise the JWT validation flow.
 
