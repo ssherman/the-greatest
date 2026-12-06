@@ -750,6 +750,13 @@ Rails.application.routes.draw do
         # /api/v1/admin/openapi.json, never from the public document.
         namespace :admin do
           get "openapi", to: "openapi#show"
+          # Outside `scope module: :books`: the corrections queue is not a books controller, and its
+          # scopes follow the request's domain.
+          post "corrections/claims", to: "corrections#claim"
+          get "corrections/:id", to: "corrections#show", constraints: {id: /\d+/}
+          post "corrections/:id/resolve", to: "corrections#resolve", constraints: {id: /\d+/}
+          post "corrections/:id/reject", to: "corrections#reject", constraints: {id: /\d+/}
+          post "corrections/:id/skip", to: "corrections#skip", constraints: {id: /\d+/}
           scope module: :books do
             get "news_posts", to: "news_posts#index"
             get "news_posts/:id", to: "news_posts#show", constraints: {id: /\d+/}

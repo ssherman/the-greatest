@@ -690,6 +690,43 @@ module Api
           ["POST", "/api/v1/admin/book_submissions", "404"] => -> { post "/api/v1/admin/book_submissions", params: {method: "isbn", isbn: "9780140449136", list_id: 999999999}, as: :json, headers: bearer(MERGE) },
           ["POST", "/api/v1/admin/book_submissions", "422"] => -> { post "/api/v1/admin/book_submissions", params: {method: "isbn", isbn: "not an isbn"}, as: :json, headers: bearer(MERGE) },
           ["POST", "/api/v1/admin/book_submissions", "429"] => -> { with_exhausted_limit { post "/api/v1/admin/book_submissions", as: :json, headers: bearer(MERGE) } },
+          ["POST", "/api/v1/admin/corrections/claims", "200"] => -> {
+            correction_row(leased: false)
+            post "/api/v1/admin/corrections/claims", params: {limit: 1}, as: :json, headers: bearer(MERGE)
+          },
+          ["POST", "/api/v1/admin/corrections/claims", "400"] => -> { post "/api/v1/admin/corrections/claims", params: {limit: 26}, as: :json, headers: bearer(MERGE) },
+          ["POST", "/api/v1/admin/corrections/claims", "401"] => -> { post "/api/v1/admin/corrections/claims", as: :json },
+          ["POST", "/api/v1/admin/corrections/claims", "403"] => -> { post "/api/v1/admin/corrections/claims", as: :json, headers: bearer(READ) },
+          ["POST", "/api/v1/admin/corrections/claims", "429"] => -> { with_exhausted_limit { post "/api/v1/admin/corrections/claims", as: :json, headers: bearer(MERGE) } },
+          ["GET", "/api/v1/admin/corrections/{id}", "200"] => -> { get "/api/v1/admin/corrections/#{correction_row.id}", headers: bearer(READ) },
+          ["GET", "/api/v1/admin/corrections/{id}", "401"] => -> { get "/api/v1/admin/corrections/1" },
+          ["GET", "/api/v1/admin/corrections/{id}", "403"] => -> { get "/api/v1/admin/corrections/1", headers: bearer(MEMBER) },
+          ["GET", "/api/v1/admin/corrections/{id}", "404"] => -> { get "/api/v1/admin/corrections/999999999", headers: bearer(READ) },
+          ["GET", "/api/v1/admin/corrections/{id}", "429"] => -> { with_exhausted_limit { get "/api/v1/admin/corrections/1", headers: bearer(READ) } },
+          ["POST", "/api/v1/admin/corrections/{id}/resolve", "200"] => -> { post "/api/v1/admin/corrections/#{correction_row.id}/resolve", params: {lease_token: CORRECTION_TOKEN, accepted: {"first_published_year" => 1867}, note: "Checked"}, as: :json, headers: bearer(MERGE) },
+          ["POST", "/api/v1/admin/corrections/{id}/resolve", "400"] => -> { post "/api/v1/admin/corrections/#{correction_row.id}/resolve", params: {lease_token: CORRECTION_TOKEN, accepted: {"first_published_year" => 1867}, note: 5}, as: :json, headers: bearer(MERGE) },
+          ["POST", "/api/v1/admin/corrections/{id}/resolve", "401"] => -> { post "/api/v1/admin/corrections/1/resolve", as: :json },
+          ["POST", "/api/v1/admin/corrections/{id}/resolve", "403"] => -> { post "/api/v1/admin/corrections/1/resolve", as: :json, headers: bearer(READ) },
+          ["POST", "/api/v1/admin/corrections/{id}/resolve", "404"] => -> { post "/api/v1/admin/corrections/999999999/resolve", params: {lease_token: CORRECTION_TOKEN, accepted: {"first_published_year" => 1867}, note: "Checked"}, as: :json, headers: bearer(MERGE) },
+          ["POST", "/api/v1/admin/corrections/{id}/resolve", "409"] => -> { post "/api/v1/admin/corrections/#{correction_row.id}/resolve", params: {lease_token: "not-the-token", accepted: {"first_published_year" => 1867}, note: "Checked"}, as: :json, headers: bearer(MERGE) },
+          ["POST", "/api/v1/admin/corrections/{id}/resolve", "422"] => -> { post "/api/v1/admin/corrections/#{correction_row.id}/resolve", params: {lease_token: CORRECTION_TOKEN, accepted: {"first_published_year" => 1867}, note: " "}, as: :json, headers: bearer(MERGE) },
+          ["POST", "/api/v1/admin/corrections/{id}/resolve", "429"] => -> { with_exhausted_limit { post "/api/v1/admin/corrections/1/resolve", as: :json, headers: bearer(MERGE) } },
+          ["POST", "/api/v1/admin/corrections/{id}/reject", "200"] => -> { post "/api/v1/admin/corrections/#{correction_row.id}/reject", params: {lease_token: CORRECTION_TOKEN, note: "Not so"}, as: :json, headers: bearer(MERGE) },
+          ["POST", "/api/v1/admin/corrections/{id}/reject", "400"] => -> { post "/api/v1/admin/corrections/#{correction_row.id}/reject", params: {lease_token: CORRECTION_TOKEN, note: 5}, as: :json, headers: bearer(MERGE) },
+          ["POST", "/api/v1/admin/corrections/{id}/reject", "401"] => -> { post "/api/v1/admin/corrections/1/reject", as: :json },
+          ["POST", "/api/v1/admin/corrections/{id}/reject", "403"] => -> { post "/api/v1/admin/corrections/1/reject", as: :json, headers: bearer(READ) },
+          ["POST", "/api/v1/admin/corrections/{id}/reject", "404"] => -> { post "/api/v1/admin/corrections/999999999/reject", params: {lease_token: CORRECTION_TOKEN, note: "Not so"}, as: :json, headers: bearer(MERGE) },
+          ["POST", "/api/v1/admin/corrections/{id}/reject", "409"] => -> { post "/api/v1/admin/corrections/#{correction_row.id}/reject", params: {lease_token: "not-the-token", note: "Not so"}, as: :json, headers: bearer(MERGE) },
+          ["POST", "/api/v1/admin/corrections/{id}/reject", "422"] => -> { post "/api/v1/admin/corrections/#{correction_row.id}/reject", params: {lease_token: CORRECTION_TOKEN, note: " "}, as: :json, headers: bearer(MERGE) },
+          ["POST", "/api/v1/admin/corrections/{id}/reject", "429"] => -> { with_exhausted_limit { post "/api/v1/admin/corrections/1/reject", as: :json, headers: bearer(MERGE) } },
+          ["POST", "/api/v1/admin/corrections/{id}/skip", "200"] => -> { post "/api/v1/admin/corrections/#{correction_row.id}/skip", params: {lease_token: CORRECTION_TOKEN, reason: "Cannot tell"}, as: :json, headers: bearer(MERGE) },
+          ["POST", "/api/v1/admin/corrections/{id}/skip", "400"] => -> { post "/api/v1/admin/corrections/#{correction_row.id}/skip", params: {lease_token: CORRECTION_TOKEN, reason: 5}, as: :json, headers: bearer(MERGE) },
+          ["POST", "/api/v1/admin/corrections/{id}/skip", "401"] => -> { post "/api/v1/admin/corrections/1/skip", as: :json },
+          ["POST", "/api/v1/admin/corrections/{id}/skip", "403"] => -> { post "/api/v1/admin/corrections/1/skip", as: :json, headers: bearer(READ) },
+          ["POST", "/api/v1/admin/corrections/{id}/skip", "404"] => -> { post "/api/v1/admin/corrections/999999999/skip", params: {lease_token: CORRECTION_TOKEN, reason: "Cannot tell"}, as: :json, headers: bearer(MERGE) },
+          ["POST", "/api/v1/admin/corrections/{id}/skip", "409"] => -> { post "/api/v1/admin/corrections/#{correction_row.id}/skip", params: {lease_token: "not-the-token", reason: "Cannot tell"}, as: :json, headers: bearer(MERGE) },
+          ["POST", "/api/v1/admin/corrections/{id}/skip", "422"] => -> { post "/api/v1/admin/corrections/#{correction_row.id}/skip", params: {lease_token: CORRECTION_TOKEN, reason: " "}, as: :json, headers: bearer(MERGE) },
+          ["POST", "/api/v1/admin/corrections/{id}/skip", "429"] => -> { with_exhausted_limit { post "/api/v1/admin/corrections/1/skip", as: :json, headers: bearer(MERGE) } },
           ["POST", "/api/v1/admin/book_submissions/claims", "200"] => -> {
             submission_row(leased: false)
             post "/api/v1/admin/book_submissions/claims", params: {limit: 1}, as: :json, headers: bearer(MERGE)
@@ -757,6 +794,17 @@ module Api
       # A reviewable user-added book (provisional, one provisional author) of the reader, leased to the admin the
       # MERGE token belongs to under BookSubmissionReviewHelper::TOKEN, or unleased for a claim. The purge jobs a
       # promotion, merge or delete would queue are stubbed: they reach for the Cloudflare zone.
+      CORRECTION_TOKEN = "correction-lease-1"
+
+      # A pending books correction proposing a new year, leased the way a claim leases it.
+      def correction_row(leased: true)
+        row = ::Correction.create!(correctable: books_books(:war_and_peace), notes: "Coverage", correction_fields_attributes: [
+          {field_name: "first_published_year", old_value: 1869, new_value: 1867}
+        ])
+        row.update_columns(lease_token: CORRECTION_TOKEN, lease_expires_at: 30.minutes.from_now) if leased
+        row
+      end
+
       def submission_row(leased: true)
         stub_review_side_effects
         row = reviewable_submission(user: users(:regular_user))
