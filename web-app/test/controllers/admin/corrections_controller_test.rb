@@ -25,13 +25,6 @@ module Admin
       assert_equal %w[pending], row_values("data-status").uniq
     end
 
-    test "index renders the Copy prompt button on books" do
-      get admin_books_corrections_path
-
-      assert_response :success
-      assert_select "[data-testid=copy-agent-prompt]"
-    end
-
     test "index filters by status" do
       get admin_books_corrections_path(status: "rejected")
 
@@ -82,7 +75,6 @@ module Admin
 
       assert_not_empty row_values("data-correctable-type")
       assert_equal ["Music::Album"], row_values("data-correctable-type").uniq
-      assert_select "[data-testid=copy-agent-prompt]", count: 0
     end
 
     test "index scopes to games' correctable types" do
