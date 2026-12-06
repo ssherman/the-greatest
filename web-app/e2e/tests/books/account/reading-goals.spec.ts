@@ -177,7 +177,7 @@ test.describe.serial('Books reading goals lifecycle', () => {
   test('an owner manages a goal through canonical Read-list completion dates', async ({ page }) => {
     await page.goto('/');
     const mainNavigation = page.getByRole('navigation', { name: 'Main' });
-    await mainNavigation.getByText('My Books', { exact: true }).click();
+    await mainNavigation.getByRole('button', { name: 'Account menu' }).click();
     await mainNavigation.getByRole('link', { name: 'Reading Goals', exact: true }).click();
 
     await expect(page.getByRole('heading', { name: 'Reading Goals', level: 1 })).toBeVisible();
@@ -354,7 +354,7 @@ test.describe.serial('Books reading goals lifecycle', () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/');
     const mainNavigation = page.getByRole('navigation', { name: 'Main' });
-    await mainNavigation.getByText('My Books', { exact: true }).click();
+    await mainNavigation.getByRole('button', { name: 'Account menu' }).click();
     await expect(
       mainNavigation.getByRole('link', { name: /^(Lists|Reading Goals|Reviews|Saved Searches)$/ }),
     ).toHaveText(['Lists', 'Reading Goals', 'Reviews', 'Saved Searches']);

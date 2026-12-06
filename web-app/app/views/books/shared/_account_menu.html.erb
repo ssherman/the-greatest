@@ -1,0 +1,36 @@
+<%# The signed-in reader's menu in the desktop and phone bar. It ships hidden in
+    edge-cached HTML and is revealed by an existing hook: the wrapper is
+    #navbar_my_books, which user_list_state_controller un-hides on sign-in, and
+    #navbar_members inside it is un-hidden by membership_state_controller.
+    It is a popover-API dropdown rather than <details> because the popover
+    closes on Escape and on an outside click with no JavaScript. The Logout
+    button is wired by authentication_controller via [data-auth-sign-out].
+    The height cap and scrolling keep Logout -- the site's only sign-out --
+    reachable on a phone held sideways; flex-nowrap is needed because .menu
+    wraps, so a capped height alone would push items into a second column. %>
+<div id="navbar_my_books" class="hidden">
+  <button type="button"
+          id="books-account-menu-button"
+          class="btn btn-ghost btn-circle [anchor-name:--books-account-menu]"
+          popovertarget="books-account-menu"
+          aria-label="Account menu">
+    <svg xmlns="http://www.w3.org/2000/svg" class="size-6" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z" />
+    </svg>
+  </button>
+  <ul popover
+      id="books-account-menu"
+      class="dropdown dropdown-end menu flex-nowrap max-h-[calc(100dvh-4.5rem)] overflow-y-auto bg-base-100 rounded-box w-56 p-2 shadow [position-anchor:--books-account-menu]">
+    <li><%= link_to "Profile", books_my_profile_path %></li>
+    <li><%= link_to "Lists", my_lists_path %></li>
+    <li><%= link_to "Reading Goals", books_my_reading_goals_path %></li>
+    <li><%= link_to "Import from Goodreads", books_my_goodreads_imports_path %></li>
+    <li><%= link_to "My Rankings", my_ranking_configurations_path %></li>
+    <li><%= link_to "Reviews", my_reviews_path %></li>
+    <li><%= link_to "Saved Searches", saved_searches_path %></li>
+    <li><%= link_to "Recommendations", recommendations_path %></li>
+    <li id="navbar_members" class="hidden"><%= link_to "Members", "/members" %></li>
+    <li aria-hidden="true"></li>
+    <li><button type="button" data-auth-sign-out>Logout</button></li>
+  </ul>
+</div>

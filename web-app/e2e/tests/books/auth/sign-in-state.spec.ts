@@ -1,6 +1,11 @@
 import { test, expect } from '@playwright/test';
 import { credentials, signIn } from '../../../support/sign-in';
-import { expectSignedIn, expectSignedOut, firebaseUserCount } from '../../../support/sign-in-state';
+import {
+  expectSignedIn,
+  expectSignedOut,
+  firebaseUserCount,
+  signOutFromBooksAccountMenu,
+} from '../../../support/sign-in-state';
 import { ageCache } from '../../../support/state-requests';
 
 // The Rails session is the single source of truth for sign-in state; Firebase's
@@ -18,7 +23,7 @@ test.describe('Sign-in state (books)', () => {
     expect(new URL(page.url()).pathname).toBe('/my/lists');
   });
 
-  test('sign out flips every indicator and the old session cookie is rejected', async ({ page, context }) => {
+  test('signing out from the account menu closes it and flips every indicator', async ({ page, context }) => {
     await signIn(page, credentials('USER'));
     await page.goto('/');
     await expectSignedIn(page);
@@ -26,8 +31,15 @@ test.describe('Sign-in state (books)', () => {
     const old = (await context.cookies()).find((cookie) => cookie.name === 'tg_session');
     expect(old).toBeDefined();
 
-    await page.locator('#navbar_login_button').click();
+    await signOutFromBooksAccountMenu(page);
     await expectSignedOut(page);
+    // The menu's wrapper hides on sign-out, which makes the menu invisible but
+    // leaves it in the open state, ready to reappear when the wrapper is shown
+    // again. toBeHidden alone cannot tell the difference.
+    const menu = page.locator('#books-account-menu');
+    await expect(menu).toBeHidden();
+    expect(await menu.evaluate((el) => el.matches(':popover-open'))).toBe(false);
+    await expect(page.locator('#navbar_login_button')).toBeVisible();
 
     await context.addCookies([old!]);
     const response = await page.request.get('/user_list_state', { headers: { Accept: 'application/json' } });
