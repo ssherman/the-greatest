@@ -1,6 +1,6 @@
 # Books navbar: account menu and overlap fix
 
-Date: 2026-12-05 · Size: small change · Status: awaiting approval
+Date: 2026-12-05 · Size: small change · Status: approved by Shane 2026-12-05
 
 ## Why
 
