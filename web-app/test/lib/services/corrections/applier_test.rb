@@ -78,10 +78,142 @@ module Services
         result = Applier.call(correction: correction, accepted: {"title" => ""}, admin: @admin)
 
         assert_not result.success?
-        assert_includes result.errors.join, "Title can't be blank"
+        assert_includes result.errors.map { it[:detail] }.join, "Title can't be blank"
         assert_equal "War and Peace", @book.reload.title
         assert_predicate correction.reload, :pending?
         assert_predicate correction.correction_fields.first, :pending?
+      end
+
+      def lease!(correction, token: "tok", expires: 10.minutes.from_now)
+        correction.update!(lease_token: token, lease_expires_at: expires)
+      end
+
+      test "resolves with nothing accepted, rejecting every proposed field" do
+        result = Applier.call(correction: @correction, accepted: nil, admin: @admin)
+
+        assert_predicate result, :success?
+        assert_predicate @correction.reload, :resolved?
+        assert @correction.correction_fields.all?(&:rejected?)
+      end
+
+      # A correction on a book that has no other rows, whose row is then removed without callbacks.
+      def orphaned_correction
+        book = ::Books::Book.create!(title: "Orphan")
+        correction = ::Correction.create!(correctable: book, notes: nil, correction_fields_attributes: [
+          {field_name: "first_published_year", old_value: 1869, new_value: 1867}
+        ])
+        ::Books::Book.where(id: book.id).delete_all
+        correction
+      end
+
+      test "resolving with nothing accepted closes a correction whose record was deleted" do
+        correction = orphaned_correction
+
+        result = Applier.call(correction: correction.reload, accepted: {}, admin: @admin)
+
+        assert_predicate result, :success?
+        assert_predicate correction.reload, :resolved?
+        assert correction.correction_fields.all?(&:rejected?)
+      end
+
+      test "accepting a field on a correction whose record was deleted is invalid" do
+        correction = orphaned_correction
+
+        result = Applier.call(correction: correction.reload, accepted: {"first_published_year" => "1867"}, admin: @admin)
+
+        assert_equal :invalid, result.errors.first[:code]
+        assert_predicate correction.reload, :pending?
+      end
+
+      test "an api resolve needs the live lease and a note" do
+        lease!(@correction)
+        call = ->(**o) { Applier.call(correction: @correction, accepted: {}, admin: @admin, via: "api", **o) }
+
+        assert_equal :conflict, call.call(note: "ok", lease_token: "wrong").errors.first[:code]
+        assert_equal :invalid, call.call(note: nil, lease_token: "tok").errors.first[:code]
+        assert_predicate @correction.reload, :pending?
+
+        lease!(@correction, expires: 1.minute.ago)
+        assert_equal :conflict, call.call(note: "ok", lease_token: "tok").errors.first[:code]
+
+        lease!(@correction)
+        assert_predicate call.call(note: "ok", lease_token: "tok"), :success?
+        @correction.reload
+        assert_predicate @correction, :resolved?
+        assert_equal ["ok", nil, nil], [@correction.resolution_notes, @correction.lease_token, @correction.lease_expires_at]
+      end
+
+      test "admin_ui resolves a row an agent holds" do
+        lease!(@correction)
+
+        result = Applier.call(correction: @correction, accepted: {}, admin: @admin)
+
+        assert_predicate result, :success?
+        assert_nil @correction.reload.lease_token
+      end
+
+      test "a needs_human correction can be resolved and keeps its reason when no note is given" do
+        correction = corrections(:war_and_peace_needs_human)
+
+        result = Applier.call(correction: correction, accepted: {}, admin: @admin)
+
+        assert_predicate result, :success?
+        assert_equal ["resolved", "No tool can change a cover."], [correction.reload.status, correction.resolution_notes]
+      end
+
+      test "an accepted key that is not a proposed field is invalid" do
+        result = Applier.call(correction: @correction, accepted: {"subtitle" => "x"}, admin: @admin)
+
+        assert_equal :invalid, result.errors.first[:code]
+        assert_includes result.errors.first[:detail], "subtitle"
+        assert_nil @book.reload.subtitle
+        assert_predicate @correction.reload, :pending?
+      end
+
+      test "an accepted value of the wrong shape is invalid" do
+        ["abc", [1867], {"a" => 1}].each do |bad|
+          result = Applier.call(correction: @correction, accepted: {"first_published_year" => bad}, admin: @admin)
+
+          assert_equal :invalid, result.errors.first[:code], bad.inspect
+          assert_equal 1869, @book.reload.first_published_year
+        end
+        assert_predicate @correction.reload, :pending?
+      end
+
+      test "leading-zero, hex and out-of-range integers are invalid" do
+        ["010", "0x7E3", "99999999999", 99_999_999_999, "1e3"].each do |bad|
+          result = Applier.call(correction: @correction, accepted: {"first_published_year" => bad}, admin: @admin)
+
+          assert_equal :invalid, result.errors.first[:code], bad.inspect
+          assert_equal 1869, @book.reload.first_published_year
+        end
+      end
+
+      test "a JSON integer is written" do
+        result = Applier.call(correction: @correction, accepted: {"first_published_year" => 1867}, admin: @admin)
+
+        assert_predicate result, :success?
+        assert_equal 1867, @book.reload.first_published_year
+      end
+
+      test "a blank string clears an integer field" do
+        result = Applier.call(correction: @correction, accepted: {"first_published_year" => ""}, admin: @admin)
+
+        assert_predicate result, :success?
+        assert_nil @book.reload.first_published_year
+      end
+
+      test "symbol keys validate and apply like string keys" do
+        result = Applier.call(correction: @correction, accepted: {first_published_year: 1867}, admin: @admin)
+
+        assert_predicate result, :success?
+        assert_equal 1867, @book.reload.first_published_year
+      end
+
+      test "a non-hash accepted is invalid" do
+        result = Applier.call(correction: @correction, accepted: ["title"], admin: @admin)
+
+        assert_equal :invalid, result.errors.first[:code]
       end
 
       test "accepting nothing rejects every field and still resolves" do
@@ -104,7 +236,7 @@ module Services
         result = Applier.call(correction: correction, accepted: {"description" => "  "}, admin: @admin)
 
         assert_not result.success?
-        assert_includes result.errors.join, "cannot be cleared"
+        assert_includes result.errors.map { it[:detail] }.join, "cannot be cleared"
         assert_predicate correction.reload, :pending?
         assert_predicate correction.correction_fields.sole, :pending?
       end
@@ -121,7 +253,7 @@ module Services
         result = Applier.call(correction: correction, accepted: {"title" => "War & Peace"}, admin: @admin)
 
         assert_not result.success?
-        assert_includes result.errors.join, "already been resolved"
+        assert_includes result.errors.map { it[:detail] }.join, "already been resolved"
         assert_equal "War and Peace", @book.reload.title
       end
 
@@ -129,7 +261,7 @@ module Services
         result = Applier.call(correction: corrections(:crime_resolved), accepted: {}, admin: @admin)
 
         assert_not result.success?
-        assert_includes result.errors.join, "already been resolved"
+        assert_includes result.errors.map { it[:detail] }.join, "already been resolved"
       end
 
       # Reachable two ways: the legacy migrator writes with insert_all, which

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_05_161455) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_06_055714) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -886,6 +886,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_05_161455) do
     t.string "submitter_ip"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "lease_token"
+    t.datetime "lease_expires_at"
+    t.integer "claims", default: 0, null: false
+    t.bigint "claimed_by_id"
+    t.index ["claimed_by_id"], name: "index_corrections_on_claimed_by_id"
     t.index ["correctable_type", "correctable_id"], name: "index_corrections_on_correctable"
     t.index ["resolved_by_id"], name: "index_corrections_on_resolved_by_id"
     t.index ["status", "created_at"], name: "index_corrections_on_status_and_created_at"
@@ -2107,6 +2112,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_05_161455) do
   add_foreign_key "contact_messages", "users"
   add_foreign_key "correction_fields", "corrections"
   add_foreign_key "corrections", "users"
+  add_foreign_key "corrections", "users", column: "claimed_by_id"
   add_foreign_key "corrections", "users", column: "resolved_by_id"
   add_foreign_key "csv_exports", "ranking_configurations"
   add_foreign_key "domain_roles", "users"

@@ -748,5 +748,31 @@ module Services
       assert_includes prompt, "The median number of voters on this ranking is"
       assert_includes prompt, "median voter count moves as lists are added"
     end
+
+    CORRECTION_TOOLS = %w[claim_corrections get_correction resolve_correction reject_correction skip_correction].freeze
+
+    test "corrections prompt names the url, all five tools, the merge order and the pending count" do
+      prompt = AgentPrompts.call(domain: :books, queue: :corrections)
+      pending = ::Correction.where(correctable_type: ::Services::Corrections::TypeRegistry.types_for_domain(:books), status: :pending).count
+
+      assert_includes prompt, "#{::Api::Host.base_url}/api/mcp/admin"
+      CORRECTION_TOOLS.each { |tool| assert_match(/\b#{tool}\b/, prompt) }
+      assert_match(/\bmerge_book\b/, prompt)
+      assert_includes prompt, "before merging"
+      assert_includes prompt, "#{pending} pending"
+    end
+
+    test "every tool the corrections prompt names exists in the admin catalogue" do
+      prompt = AgentPrompts.call(domain: :books, queue: :corrections)
+      tools = ::Mcp::Catalog.for(document: :admin, domain: :books).operations.map(&:tool_name)
+      named = prompt.scan(/\b(?:list|get|claim|resolve|skip|approve|merge|reject|search|find|update|add|remove|create|fetch)_[a-z_]+\b/).uniq
+
+      assert_operator named.size, :>=, 8
+      assert_equal [], named - tools
+    end
+
+    test "corrections prompt is nil for music" do
+      assert_nil AgentPrompts.call(domain: :music, queue: :corrections)
+    end
   end
 end
