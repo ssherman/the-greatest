@@ -36,6 +36,20 @@ test.describe('Books account menu, signed in', () => {
     await expect(page.locator('#books-account-menu')).toBeHidden();
   });
 
+  // The menu holds the site's only Logout, and a popover is position: fixed, so
+  // on a phone held sideways its tail would sit below the fold, unscrollable.
+  test('Logout can be reached on a short landscape phone screen', async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 340 });
+    await page.goto('/');
+    await expectSignedIn(page);
+
+    await page.locator('#books-account-menu-button').click();
+    const logout = page.locator('#books-account-menu [data-auth-sign-out]');
+    await expect(logout).toBeVisible();
+    await logout.scrollIntoViewIfNeeded();
+    await expect(logout).toBeInViewport({ ratio: 1 });
+  });
+
   test('at 390px the brand clears the account button', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/');
