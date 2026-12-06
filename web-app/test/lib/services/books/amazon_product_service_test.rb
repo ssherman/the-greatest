@@ -613,7 +613,11 @@ module Services
         Vips::Image.black(width, height).write_to_buffer(".jpg")
       end
 
+      # SafeDownload resolves the host itself (WebMock does not intercept DNS),
+      # so the host is pinned to a public documentation address: no live lookup.
       def stub_image(url = "https://images.amazon.com/wp.jpg", body: jpeg)
+        uri = URI.parse(url)
+        Addrinfo.stubs(:getaddrinfo).with(uri.host, uri.port, nil, :STREAM).returns([Addrinfo.tcp("93.184.216.34", uri.port)])
         stub_request(:get, url).to_return(status: 200, body: body, headers: {"Content-Type" => "image/jpeg"})
       end
     end
