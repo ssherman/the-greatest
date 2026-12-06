@@ -22,7 +22,7 @@ module Services
           correction.correction_fields.update_all(status: ::CorrectionField.statuses[:rejected], updated_at: Time.current)
           correction.update!(
             {status: :rejected, resolved_by: user, resolved_at: Time.current,
-             resolution_notes: note.presence}.merge(Lease.released)
+             resolution_notes: note.presence || correction.resolution_notes}.merge(Lease.released)
           )
         end
 

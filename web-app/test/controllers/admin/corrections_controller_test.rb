@@ -373,9 +373,14 @@ module Admin
     test "bulk reject closes several at once" do
       ids = [corrections(:war_and_peace_pending).id, corrections(:war_and_peace_notes_only).id]
 
+      Correction.where(id: ids).update_all(lease_token: "tok", lease_expires_at: 10.minutes.from_now)
+
       post bulk_reject_admin_books_corrections_path, params: {correction_ids: ids}
 
-      assert_equal %w[rejected rejected], Correction.where(id: ids).map(&:status)
+      rows = Correction.where(id: ids)
+      assert_equal %w[rejected rejected], rows.map(&:status)
+      assert_equal [nil, nil], rows.map(&:lease_token)
+      assert_equal [nil, nil], rows.map(&:lease_expires_at)
     end
 
     # books_books(:got) IS the current (books) domain, so this only proves that

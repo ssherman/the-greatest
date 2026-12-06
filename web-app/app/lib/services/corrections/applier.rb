@@ -15,8 +15,8 @@ module Services
       INTEGER_RANGE = (-2_147_483_648..2_147_483_647)
 
       # Named so Admin::CorrectionsController's reject/resolve guards can say the
-      # same thing this service says. All three write paths refuse a non-pending
-      # correction for the same reason -- a stale show page, from bfcache or a
+      # same thing this service says. All three write paths refuse a closed
+      # (resolved or rejected) correction for the same reason -- a stale show page, from bfcache or a
       # second tab -- and an admin who hits one should not be able to tell which
       # of the three it was by the wording.
       ALREADY_RESOLVED = "This correction has already been resolved or rejected"
@@ -63,8 +63,10 @@ module Services
             return failed
           end
 
-          apply_fields
-          @record.save!
+          applied = apply_fields
+          # Unconditional once anything was accepted: an alternate-titles or description
+          # write goes through its own association, which `changed?` would not see.
+          @record.save! if applied.any?
           resolve_correction
         end
 
@@ -80,17 +82,20 @@ module Services
 
       private
 
-      # A key that is not one of this correction's field rows, or a value of the
-      # wrong shape, is refused before any write. Without this a typo is silently
-      # ignored, and a wrong-typed integer would cast to nil and clear the column.
       def normalise(accepted)
         return {} if accepted.nil?
 
         accepted.is_a?(Hash) ? accepted.stringify_keys : accepted
       end
 
+      # A key that is not one of this correction's field rows, or a value of the
+      # wrong shape, is refused before any write. Without this a typo is silently
+      # ignored, and a wrong-typed integer would cast to nil and clear the column.
       def accepted_failure
         return Lease.failure(:invalid, "accepted must be an object") unless @accepted.is_a?(Hash)
+        # The record row was removed without callbacks, so there is nothing to write to.
+        # Accepting nothing is still fine: the correction just closes.
+        return Lease.failure(:invalid, "The corrected record no longer exists") if @correction.correctable.nil? && @accepted.any?
 
         rows = @correction.correction_fields.index_by(&:field_name)
         @accepted.each do |name, value|
@@ -136,7 +141,7 @@ module Services
           # bypasses validations, and a declaration removed later (say, dropping
           # word_count) strands already-submitted rows -- fetch would turn both
           # into a KeyError 500 in the admin, on data the admin cannot fix.
-          definition = @record.class.correctable_fields[field.field_name]
+          definition = @record&.class&.correctable_fields&.[](field.field_name)
 
           # Undeclared: checked first and unconditionally, before @accepted is even
           # consulted. field_name_is_declared has no `on:` guard, so a plain
@@ -171,7 +176,8 @@ module Services
         end
 
         # Before save!, so a cleared derived column re-derives in the same write.
-        @record.correction_applied(applied_names)
+        @record.correction_applied(applied_names) if applied_names.any?
+        applied_names
       end
 
       # Only the undeclared-field branch above calls this. validate: false is
@@ -180,7 +186,7 @@ module Services
       # row cannot ever succeed. Every other rejection (declared field the admin
       # didn't accept) goes through the ordinary update! and keeps full validation
       # -- CorrectionField's own validations are defence in depth for the field
-      # rows an agent will write through this service later, and only this one
+      # rows an agent writes through this service, and only this one
       # branch has a reason to bypass them.
       def reject_field(field)
         field.status = :rejected

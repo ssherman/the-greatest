@@ -108,7 +108,8 @@ class Admin::CorrectionsController < Admin::BaseController
         .update_all(status: ::CorrectionField.statuses[:rejected])
       scope.update_all(
         status: ::Correction.statuses[:rejected], resolved_by_id: current_user.id,
-        resolved_at: Time.current, updated_at: Time.current
+        resolved_at: Time.current, updated_at: Time.current,
+        lease_token: nil, lease_expires_at: nil
       )
     end
 

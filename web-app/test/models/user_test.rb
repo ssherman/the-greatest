@@ -295,6 +295,17 @@ class UserTest < ActiveSupport::TestCase
     assert_predicate correction, :persisted?
   end
 
+  test "destroying a user keeps the corrections they claimed" do
+    user = users(:admin_user)
+    correction = corrections(:war_and_peace_pending)
+    correction.update_columns(claimed_by_id: user.id)
+
+    user.destroy!
+
+    assert_nil correction.reload.claimed_by_id
+    assert_predicate correction, :persisted?
+  end
+
   test "destroying a user keeps their donations" do
     user = users(:regular_user)
     donation = donations(:regular_user_gift)

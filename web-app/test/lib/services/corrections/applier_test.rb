@@ -96,6 +96,35 @@ module Services
         assert @correction.correction_fields.all?(&:rejected?)
       end
 
+      # A correction on a book that has no other rows, whose row is then removed without callbacks.
+      def orphaned_correction
+        book = ::Books::Book.create!(title: "Orphan")
+        correction = ::Correction.create!(correctable: book, notes: nil, correction_fields_attributes: [
+          {field_name: "first_published_year", old_value: 1869, new_value: 1867}
+        ])
+        ::Books::Book.where(id: book.id).delete_all
+        correction
+      end
+
+      test "resolving with nothing accepted closes a correction whose record was deleted" do
+        correction = orphaned_correction
+
+        result = Applier.call(correction: correction.reload, accepted: {}, admin: @admin)
+
+        assert_predicate result, :success?
+        assert_predicate correction.reload, :resolved?
+        assert correction.correction_fields.all?(&:rejected?)
+      end
+
+      test "accepting a field on a correction whose record was deleted is invalid" do
+        correction = orphaned_correction
+
+        result = Applier.call(correction: correction.reload, accepted: {"first_published_year" => "1867"}, admin: @admin)
+
+        assert_equal :invalid, result.errors.first[:code]
+        assert_predicate correction.reload, :pending?
+      end
+
       test "an api resolve needs the live lease and a note" do
         lease!(@correction)
         call = ->(**o) { Applier.call(correction: @correction, accepted: {}, admin: @admin, via: "api", **o) }

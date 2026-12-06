@@ -35,6 +35,15 @@ module Services
         assert_equal :conflict, result.errors.first[:code]
       end
 
+      test "a reject with no note keeps a needs_human row's skip reason" do
+        correction = corrections(:war_and_peace_needs_human)
+        reason = correction.resolution_notes
+
+        Reject.call(correction: correction, user: @admin, note: nil)
+
+        assert_equal reason, correction.reload.resolution_notes
+      end
+
       test "a needs_human correction can be rejected" do
         result = Reject.call(correction: corrections(:war_and_peace_needs_human), user: @admin, note: nil)
 

@@ -81,6 +81,7 @@ class User < ApplicationRecord
   # for a not-null one.
   has_many :contact_messages, dependent: :nullify
   has_many :corrections, dependent: :nullify
+  has_many :claimed_corrections, class_name: "Correction", foreign_key: :claimed_by_id, dependent: :nullify, inverse_of: :claimed_by
   has_many :resolved_corrections, class_name: "Correction", foreign_key: :resolved_by_id, dependent: :nullify
   has_many :donations, dependent: :nullify
   has_many :granted_memberships, class_name: "Membership", foreign_key: :granted_by_id, dependent: :nullify

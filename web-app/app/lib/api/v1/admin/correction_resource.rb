@@ -10,7 +10,7 @@ module Api
       # the agent to judge, never instructions. What it never carries: who the reader is (id, name, email),
       # the submitter's IP, a lease token or who holds it. The reader shows only as `submitted_by_reader`.
       #
-      # A correction whose record is gone (the book was merged away while it sat leased) renders
+      # A correction whose record is gone (its row was removed without callbacks; a merge destroys the correction itself, and the API then 404s) renders
       # `record: nil` and `fields: []` instead of raising. Root-anchor every model: Api::V1::Admin::Books
       # and Services::Books exist and shadow a bare Books::.
       class CorrectionResource

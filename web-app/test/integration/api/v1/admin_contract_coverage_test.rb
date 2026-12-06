@@ -791,9 +791,6 @@ module Api
          answer: {recognized: true, original_language: "Japanese", nationality: "Japanese", confidence: "high", reason: "Stated by a source"}}
       end
 
-      # A reviewable user-added book (provisional, one provisional author) of the reader, leased to the admin the
-      # MERGE token belongs to under BookSubmissionReviewHelper::TOKEN, or unleased for a claim. The purge jobs a
-      # promotion, merge or delete would queue are stubbed: they reach for the Cloudflare zone.
       CORRECTION_TOKEN = "correction-lease-1"
 
       # A pending books correction proposing a new year, leased the way a claim leases it.
@@ -805,6 +802,9 @@ module Api
         row
       end
 
+      # A reviewable user-added book (provisional, one provisional author) of the reader, leased to the admin the
+      # MERGE token belongs to under BookSubmissionReviewHelper::TOKEN, or unleased for a claim. The purge jobs a
+      # promotion, merge or delete would queue are stubbed: they reach for the Cloudflare zone.
       def submission_row(leased: true)
         stub_review_side_effects
         row = reviewable_submission(user: users(:regular_user))
