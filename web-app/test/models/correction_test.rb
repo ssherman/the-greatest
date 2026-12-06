@@ -5,7 +5,10 @@ require "test_helper"
 # Table name: corrections
 #
 #  id               :bigint           not null, primary key
+#  claims           :integer          default(0), not null
 #  correctable_type :string           not null
+#  lease_expires_at :datetime
+#  lease_token      :string
 #  notes            :text
 #  resolution_notes :text
 #  resolved_at      :datetime
@@ -13,12 +16,14 @@ require "test_helper"
 #  submitter_ip     :string
 #  created_at       :datetime         not null
 #  updated_at       :datetime         not null
+#  claimed_by_id    :bigint
 #  correctable_id   :bigint           not null
 #  resolved_by_id   :bigint
 #  user_id          :bigint
 #
 # Indexes
 #
+#  index_corrections_on_claimed_by_id          (claimed_by_id)
 #  index_corrections_on_correctable            (correctable_type,correctable_id)
 #  index_corrections_on_resolved_by_id         (resolved_by_id)
 #  index_corrections_on_status_and_created_at  (status,created_at)
@@ -26,6 +31,7 @@ require "test_helper"
 #
 # Foreign Keys
 #
+#  fk_rails_...  (claimed_by_id => users.id)
 #  fk_rails_...  (resolved_by_id => users.id)
 #  fk_rails_...  (user_id => users.id)
 #
@@ -68,6 +74,21 @@ class CorrectionTest < ActiveSupport::TestCase
     correction.correction_fields.build(field_name: "title", old_value: "a", new_value: "b")
     correction.validate
     assert_nil correction.notes
+  end
+
+  test "unresolved covers pending and needs_human only" do
+    unresolved = Correction.unresolved
+    assert_includes unresolved, corrections(:war_and_peace_pending)
+    assert_includes unresolved, corrections(:war_and_peace_needs_human)
+    assert_not_includes unresolved, corrections(:crime_resolved)
+    assert_not_includes unresolved, corrections(:crime_rejected)
+  end
+
+  test "unresolved? is true for pending and needs_human only" do
+    assert_predicate corrections(:war_and_peace_pending), :unresolved?
+    assert_predicate corrections(:war_and_peace_needs_human), :unresolved?
+    assert_not corrections(:crime_resolved).unresolved?
+    assert_not corrections(:crime_rejected).unresolved?
   end
 
   test "defaults to pending" do

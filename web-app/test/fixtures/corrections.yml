@@ -5,7 +5,10 @@
 # Table name: corrections
 #
 #  id               :bigint           not null, primary key
+#  claims           :integer          default(0), not null
 #  correctable_type :string           not null
+#  lease_expires_at :datetime
+#  lease_token      :string
 #  notes            :text
 #  resolution_notes :text
 #  resolved_at      :datetime
@@ -13,12 +16,14 @@
 #  submitter_ip     :string
 #  created_at       :datetime         not null
 #  updated_at       :datetime         not null
+#  claimed_by_id    :bigint
 #  correctable_id   :bigint           not null
 #  resolved_by_id   :bigint
 #  user_id          :bigint
 #
 # Indexes
 #
+#  index_corrections_on_claimed_by_id          (claimed_by_id)
 #  index_corrections_on_correctable            (correctable_type,correctable_id)
 #  index_corrections_on_resolved_by_id         (resolved_by_id)
 #  index_corrections_on_status_and_created_at  (status,created_at)
@@ -26,6 +31,7 @@
 #
 # Foreign Keys
 #
+#  fk_rails_...  (claimed_by_id => users.id)
 #  fk_rails_...  (resolved_by_id => users.id)
 #  fk_rails_...  (user_id => users.id)
 #
@@ -58,6 +64,13 @@ crime_rejected:
   resolved_by: admin_user
   resolved_at: <%= 1.day.ago.to_fs(:db) %>
   resolution_notes: Spam.
+
+war_and_peace_needs_human:
+  correctable: war_and_peace (Books::Book)
+  user:
+  notes: Please change the cover.
+  status: 3
+  resolution_notes: No tool can change a cover.
 
 # Out-of-domain data for the books admin fixtures above -- a Music::Album
 # correction and a Games::Game correction. Their entire purpose is to give the
