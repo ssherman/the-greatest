@@ -8,7 +8,7 @@ module Services
   # Books is the only domain with prompts, so its item types are named here; a
   # second domain's template brings its own counts with it.
   class AgentPrompts
-    QUEUES = %i[duplicates match_decisions repair_verdicts author_verdicts row_moves series book_submissions].freeze
+    QUEUES = %i[duplicates match_decisions repair_verdicts author_verdicts row_moves series book_submissions corrections].freeze
 
     DUPLICATE_TYPES = {pending_books: "Books::Book", pending_authors: "Books::Author"}.freeze
     DECISION_FINDERS = {
@@ -152,6 +152,7 @@ module Services
       when :row_moves then {pending_row_moves: ::Books::RepairVerdict.current.reimport_row.proposed.count}
       when :series then series_counts
       when :book_submissions then book_submission_counts
+      when :corrections then correction_counts
       else decision_counts
       end
     end
@@ -167,6 +168,13 @@ module Services
     def book_submission_counts
       counts = ::Services::Books::BookSubmissions::QueueTabs.counts
       {pending_review: counts["needs_review"], pending_details: counts["needs_details"], needs_human: counts["needs_human"]}
+    end
+
+    # Reader corrections on this domain's records, as the corrections page's tabs count them.
+    def correction_counts
+      types = ::Services::Corrections::TypeRegistry.types_for_domain(@domain)
+      scope = ::Correction.where(correctable_type: types)
+      {pending_corrections: scope.where(status: :pending).count, needs_human_corrections: scope.where(status: :needs_human).count}
     end
 
     # The live (not deleted, not merged away) series, how many hold a single book,

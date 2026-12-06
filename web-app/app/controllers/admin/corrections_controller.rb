@@ -48,6 +48,7 @@ class Admin::CorrectionsController < Admin::BaseController
     @status = STATUSES.include?(params[:status]) ? params[:status] : "pending"
     @counts = domain_scope.group(:status).count
     @pagy, @corrections = pagy(filtered_scope)
+    @agent_prompt = ::Services::AgentPrompts.call(domain: current_domain.to_sym, queue: :corrections)
   end
 
   def show
