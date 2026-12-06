@@ -9,7 +9,7 @@
             role: "tab",
             class: "tab #{"tab-active" if @status == status}",
             data: {testid: "status-tab-#{status}"} do %>
-        <%= status.titleize %>
+        <%= Admin::CorrectionsController::STATUS_LABELS[status] %>
         <span class="badge badge-sm ml-2"
               data-testid="status-count-<%= status %>"><%= @counts[status].to_i %></span>
       <% end %>

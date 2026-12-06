@@ -298,6 +298,70 @@ module Admin
       assert_equal @admin, correction.resolved_by
     end
 
+    test "index lists needs_human corrections under their own tab" do
+      get admin_books_corrections_path(status: "needs_human")
+
+      assert_response :success
+      assert_includes row_ids, corrections(:war_and_peace_needs_human).id
+      assert_equal %w[needs_human], row_values("data-status").uniq
+    end
+
+    test "show renders a needs_human correction" do
+      get admin_books_correction_path(corrections(:war_and_peace_needs_human))
+
+      assert_response :success
+    end
+
+    test "resolve rejects every proposed field that was still pending" do
+      correction = corrections(:war_and_peace_pending)
+
+      post resolve_admin_books_correction_path(correction)
+
+      assert_predicate correction.reload, :resolved?
+      assert correction.correction_fields.all?(&:rejected?)
+    end
+
+    test "resolve on a needs_human correction without a note keeps the skip reason" do
+      correction = corrections(:war_and_peace_needs_human)
+
+      post resolve_admin_books_correction_path(correction)
+
+      correction.reload
+      assert_predicate correction, :resolved?
+      assert_equal "No tool can change a cover.", correction.resolution_notes
+    end
+
+    test "apply works on a needs_human correction" do
+      correction = corrections(:war_and_peace_needs_human)
+      correction.correction_fields.create!(field_name: "first_published_year", old_value: 1869, new_value: 1867)
+
+      post apply_admin_books_correction_path(correction),
+        params: {accepted_fields: ["first_published_year"], accepted: {first_published_year: "1867"}}
+
+      assert_predicate correction.reload, :resolved?
+      assert_equal 1867, books_books(:war_and_peace).reload.first_published_year
+    end
+
+    test "reject works on a needs_human correction" do
+      correction = corrections(:war_and_peace_needs_human)
+
+      post reject_admin_books_correction_path(correction), params: {resolution_notes: "Not doing covers"}
+
+      correction.reload
+      assert_predicate correction, :rejected?
+      assert_equal "Not doing covers", correction.resolution_notes
+    end
+
+    test "resolve refuses a correction that is already resolved" do
+      correction = corrections(:crime_resolved)
+
+      post resolve_admin_books_correction_path(correction)
+
+      assert_predicate correction.reload, :resolved?
+      assert_redirected_to admin_books_correction_path(correction)
+      assert_match(/Could not resolve/, flash[:alert])
+    end
+
     test "bulk reject closes several at once" do
       ids = [corrections(:war_and_peace_pending).id, corrections(:war_and_peace_notes_only).id]
 

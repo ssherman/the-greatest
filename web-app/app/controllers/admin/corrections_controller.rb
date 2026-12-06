@@ -15,8 +15,8 @@ class Admin::CorrectionsController < Admin::BaseController
   before_action :require_domain_write!, only: [:apply, :reject, :resolve, :bulk_reject]
 
   # apply does not need this -- Services::Corrections::Applier refuses a
-  # non-pending correction itself, and its refusal is the same string. bulk_reject
-  # does not need it either: its scope already carries `status: :pending`, so a
+  # closed (resolved or rejected) correction itself, and its refusal is the same
+  # string. bulk_reject does not need it either: its scope already carries `status: :pending`, so a
   # non-pending id simply is not in the set.
   #
   # reject and resolve had neither. A stale show page -- bfcache, or a second tab
@@ -25,9 +25,11 @@ class Admin::CorrectionsController < Admin::BaseController
   # update_all marked its `applied` field rows `rejected` too, while the record
   # kept every value that had been written to it. The audit trail then said
   # nothing was ever applied.
-  before_action :ensure_pending!, only: [:reject, :resolve]
+  before_action :ensure_unresolved!, only: [:reject, :resolve]
 
-  STATUSES = %w[pending resolved rejected].freeze
+  STATUSES = %w[pending needs_human resolved rejected].freeze
+  STATUS_LABELS = Hash.new { |_, status| status.titleize }
+    .merge("needs_human" => "Needs a person").freeze
 
   # Each domain's admin namespace names its own `resources :corrections` --
   # books gets an `admin_books_` prefix, games an `admin_games_` prefix, and
@@ -67,26 +69,33 @@ class Admin::CorrectionsController < Admin::BaseController
   end
 
   def reject
-    ::Correction.transaction do
-      @correction.correction_fields.update_all(status: ::CorrectionField.statuses[:rejected])
-      @correction.update!(
-        status: :rejected, resolved_by: current_user, resolved_at: Time.current,
-        resolution_notes: params[:resolution_notes].presence
-      )
-    end
+    result = Services::Corrections::Reject.call(
+      correction: @correction, user: current_user, note: params[:resolution_notes].presence
+    )
 
-    redirect_to corrections_index_path, notice: "Correction rejected."
+    if result.success?
+      redirect_to corrections_index_path, notice: "Correction rejected."
+    else
+      redirect_to correction_path_for(@correction),
+        alert: "Could not reject: #{result.errors.map { it[:detail] }.to_sentence}"
+    end
   end
 
   # For a notes-only correction the admin acted on by hand -- there is nothing for
-  # the applier to write, but the queue must stop showing it.
+  # the applier to write, but the queue must stop showing it. Any field still
+  # pending is rejected, and a needs_human row keeps its skip reason when no note
+  # is given.
   def resolve
-    @correction.update!(
-      status: :resolved, resolved_by: current_user, resolved_at: Time.current,
-      resolution_notes: params[:resolution_notes].presence
+    result = Services::Corrections::Applier.call(
+      correction: @correction, accepted: {}, admin: current_user, note: params[:resolution_notes].presence
     )
 
-    redirect_to corrections_index_path, notice: "Correction marked resolved."
+    if result.success?
+      redirect_to corrections_index_path, notice: "Correction marked resolved."
+    else
+      redirect_to correction_path_for(@correction),
+        alert: "Could not resolve: #{result.errors.map { it[:detail] }.to_sentence}"
+    end
   end
 
   def bulk_reject
@@ -184,8 +193,8 @@ class Admin::CorrectionsController < Admin::BaseController
   # Same destination and same "Could not <verb>: <reason>" shape as apply's
   # failure branch, off the one string Applier already owns -- action_name is
   # "reject" or "resolve", so the three paths cannot drift apart in wording.
-  def ensure_pending!
-    return if @correction.pending?
+  def ensure_unresolved!
+    return if @correction.unresolved?
 
     redirect_to correction_path_for(@correction),
       alert: "Could not #{action_name}: #{Services::Corrections::Applier::ALREADY_RESOLVED}"
