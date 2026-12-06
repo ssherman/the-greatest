@@ -71,7 +71,7 @@ module Services
       def pass(needed)
         @queue.model.transaction do
           ids = unleased(narrowed(@queue.claimable.call)).order(*@queue.order).limit(needed)
-            .lock("FOR UPDATE SKIP LOCKED").pluck(:id)
+            .lock("FOR UPDATE OF #{table} SKIP LOCKED").pluck(:id)
           next [[], 0] if ids.empty?
 
           rows = @queue.model.where(id: ids).index_by(&:id).values_at(*ids)
@@ -91,7 +91,7 @@ module Services
         counter = @queue.model.connection.quote_column_name(@queue.counter)
         @queue.model.where(id: rows.map(&:id)).update_all(
           ["lease_token = ?, lease_expires_at = ?, claimed_by_id = ?, #{counter} = #{counter} + 1, updated_at = ?",
-            @token, @expires_at, @user.id, Time.current]
+            @token, @expires_at, @user&.id, Time.current]
         )
       end
     end

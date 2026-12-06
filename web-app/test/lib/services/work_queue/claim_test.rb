@@ -107,6 +107,16 @@ module Services
         assert_equal 0, result.data[:remaining]
       end
 
+      test "a nil user claims with no claimed_by" do
+        row = reviewable_submission
+
+        result = Claim.call(queue: queue, user: nil)
+
+        assert_equal [row.id], result.data[:items].map(&:id)
+        assert_nil row.reload.claimed_by_id
+        assert_equal 1, row.claims
+      end
+
       test "nothing to claim returns empty items and nil token" do
         result = claim
 

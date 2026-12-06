@@ -32,7 +32,7 @@ module Services
 
       # nil when the caller may write; otherwise a :conflict result.
       def lease_failure(row, token, via)
-        return nil unless via == "api"
+        return nil if via!(via) == "admin_ui"
         return failure(:conflict, "the lease token does not match this item") unless token_matches?(row, token)
         return failure(:conflict, "the lease has expired") unless row.lease_expires_at && row.lease_expires_at > Time.current
 
@@ -45,7 +45,7 @@ module Services
 
       # The write's own lease condition, so a lease lost since the read loses.
       def guard(relation, token, via)
-        return relation unless via == "api"
+        return relation if via!(via) == "admin_ui"
 
         relation.where(lease_token: token.to_s).where("lease_expires_at > ?", Time.current)
       end

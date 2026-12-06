@@ -35,6 +35,25 @@ module Services
         assert_equal [row.id], Lease.guard(relation, "old", "admin_ui").pluck(:id)
       end
 
+      test "a symbol via is checked like the string and an unknown via raises" do
+        live = Row.new("a", 10.minutes.from_now)
+        assert_equal :conflict, Lease.lease_failure(live, "b", :api).errors.first[:code]
+        assert_nil Lease.lease_failure(live, "b", :admin_ui)
+        assert_raises(ArgumentError) { Lease.lease_failure(live, "a", "x") }
+        assert_raises(ArgumentError) { Lease.guard(::Books::BookSubmission.none, "a", nil) }
+      end
+
+      test "guard with a symbol api excludes a row whose token changed" do
+        ::Books::BookSubmission.delete_all
+        row = ::Books::BookSubmission.create!(
+          user: users(:regular_user), user_list: user_lists(:regular_user_books_read), input_method: :goodreads,
+          goodreads_book_id: 7_999_002, fingerprint: SecureRandom.hex(4), status: :added, review_status: :pending,
+          lease_token: "new", lease_expires_at: 10.minutes.from_now
+        )
+
+        assert_empty Lease.guard(::Books::BookSubmission.where(id: row.id), "old", :api)
+      end
+
       test "released clears the lease columns" do
         assert_equal({lease_token: nil, lease_expires_at: nil}, Lease.released)
       end
