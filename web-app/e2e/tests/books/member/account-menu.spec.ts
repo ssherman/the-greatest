@@ -10,6 +10,23 @@ test.describe('Books account menu, member', () => {
     await expect(members.getByRole('link')).toHaveAttribute('href', '/members');
   });
 
+  // Signed-in items belong in the account menu. A centre that grew on sign-in
+  // (My Books, then Members) is what slid under the logo.
+  test('a member sees the same six centre links as everyone', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('#books-account-menu-button')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('#books-account-menu #navbar_members')).not.toHaveClass(/\bhidden\b/);
+
+    await expect(page.locator('nav.navbar .navbar-center > ul > li:visible')).toHaveText([
+      'Books',
+      'Lists',
+      'Authors',
+      'Categories',
+      'News',
+      'Support',
+    ], { useInnerText: true });
+  });
+
   // The widths where the bug reproduced: signed in as a member, the centre links
   // used to slide under the logo anywhere from 1024 to 1223px.
   const right = async (l: Locator) => {
