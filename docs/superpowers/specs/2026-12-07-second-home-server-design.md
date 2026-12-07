@@ -48,8 +48,8 @@ guest" VMIDs (`running_foreign_vmids`) and the firewall file list are fixed in `
 1. `provision` manages either host, chosen on the command line, from one copy of the code.
 2. The new host gets the same baseline as the Mini (DNS, apt sources and upgrades, `vmbr1`, firewall,
    unattended upgrades, NIC watchdog), plus its own hardware quirks, and passes `--verify`.
-3. The page fetcher and Open Library run on the new host. Wikidata, WorldCat, the Postgres restore check
-   and MusicBrainz run on the Mini.
+3. The page fetcher and Open Library run on the new host. Wikidata, WorldCat and the Postgres restore check
+   run on the Mini, which keeps room for MusicBrainz (its own spec, below).
 4. Moving a service never sends production traffic to a copy that has not been checked, and never leaves
    production without a working copy.
 5. The runbook describes two hosts and how to move a service between them.
@@ -59,7 +59,7 @@ guest" VMIDs (`running_foreign_vmids`) and the firewall file list are fixed in `
 | Host | Roles | VM memory |
 |---|---|---|
 | `ultra` (24 cores, 62 GiB usable, 1.8 TB) | `ol` (110), `fetcher` (120) | 40 GB |
-| `mini` (20 threads, 62 GiB usable, 1 TB + 4 TB) | `wikidata` (150), `worldcat` (130), `pgverify` (140); `musicbrainz` (101) by hand | about 44 GB with Wikidata enlarged and MusicBrainz running |
+| `mini` (20 threads, 62 GiB usable, 1 TB + 4 TB) | `wikidata` (150), `worldcat` (130), `pgverify` (140) | 28 GB with Wikidata enlarged, leaving room for MusicBrainz's 16 GB |
 
 Reasons: the two services that exhaust their CPU and memory get the faster chip; Wikidata's 400 GB data
 disk and MusicBrainz's 1 TB disk already sit on the Mini's 4 TB pool, so neither is copied; both hosts keep
@@ -78,8 +78,9 @@ clash).
 - Raising the fetcher's browser count or container limit, or Open Library's cores, as part of the move. The
   move is like for like, so a problem after it has one cause to look for. Fetcher capacity is the first
   follow-up (below).
-- Fixing MusicBrainz's tunnel (its network config is stale). Restarting the VM is in scope; repairing it is
-  not.
+- MusicBrainz. VM 101 was built by hand, is not automated in any way, and its tunnel's network config is
+  stale. Shane's decision (2026-12-07): it gets its own spec. This project does not start, change or
+  repair it; it only leaves the Mini with the memory and the disk for it.
 - Any Cloudflare change. Tunnels, Access and the edge rules are per service, not per host.
 
 ## Anti-goals
@@ -217,12 +218,16 @@ Rolling back before step 6: start the old VM, turn the new copy's tunnel off.
 3. Move `fetcher`.
 4. Move `ol`.
 5. Enlarge Wikidata on the Mini.
-6. Shane starts MusicBrainz (`qm start 101`).
 
 Steps 3 to 5 each wait for the one before to have run cleanly for at least a day. Step 5 fits beside the
 stopped `ol` fallback: 28 GB of running VMs, the 6 GiB ARC and the 24 GB fallback come to 58 of 62 GiB.
-Step 6 does not: MusicBrainz starts only after the old `ol` VM has been destroyed, because until then
-rolling Open Library back needs that memory.
+
+### Second follow-up: MusicBrainz
+
+Its own spec, after this project: bring MusicBrainz under the same automation as the other services (a
+managed role on `mini`), instead of the hand-built VM 101. Constraint that spec inherits from this one:
+while the stopped `ol` fallback is still on the Mini, a 16 GB MusicBrainz VM does not fit beside it, so
+MusicBrainz starts only after the old `ol` VM has been destroyed.
 
 ### First follow-up: fetcher capacity
 
@@ -242,7 +247,7 @@ steps for Shane, to be listed in the runbook:
 - Reserve the new host's LAN address on the router.
 - In the BIOS, power on after power loss.
 - Create the healthchecks.io check for `ultra`'s NIC watchdog and add the new host's values to SOPS.
-- Each `provision` run, each tunnel switch, stopping and later destroying the old VMs, starting VM 101.
+- Each `provision` run, each tunnel switch, stopping and later destroying the old VMs.
 
 ### Documentation and tests
 

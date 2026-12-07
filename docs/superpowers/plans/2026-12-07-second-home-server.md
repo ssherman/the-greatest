@@ -16,7 +16,7 @@
 - `--host` is required in every mode. No default host, no fallback from a suffixed secret to an unsuffixed one.
 - A role is listed in exactly one `hosts/*.env`, always.
 - Provision never reboots a host and never destroys a VM.
-- VMIDs do not change: `ol` 110, `fetcher` 120, `worldcat` 130, `pgverify` 140, `wikidata` 150. VM 101 is never touched.
+- VMIDs do not change: `ol` 110, `fetcher` 120, `worldcat` 130, `pgverify` 140, `wikidata` 150. VM 101 (MusicBrainz) is never started, changed or stopped by this plan; it has its own spec.
 - Memory ballooning stays off. The ARC cap default stays 6 GiB (`6442450944`).
 - `mini` must behave exactly as today after Part A, except for the key-only SSH drop-in.
 - Run from the repo root: `deployment/home-server/test/run.sh` (shellcheck plus every `*_test.sh`). It must pass, with no new shellcheck disables beyond the kinds already used. The CI job allows 15 minutes; new tests use no real timers.
@@ -524,6 +524,6 @@ Each task starts only when the one before has run cleanly for a day, and each is
 ### Task 11: Close out
 
 - [ ] **Step 1 (Shane), a week after each move with no trouble:** `ssh pve-mini 'qm destroy 120 --purge'`, and separately `ssh pve-mini 'qm destroy 110 --purge'`. The second also frees `ol`'s 300 GB data disk on `rpool2`. Look at `qm config <vmid>` first.
-- [ ] **Step 2 (Shane), only after VM 110 is destroyed:** `ssh pve-mini 'qm start 101'` (MusicBrainz). Its tunnel is a separate repair.
-- [ ] **Step 3:** remove the stale `120.fw` and `110.fw` from `/etc/pve/firewall/` on the Mini by hand (provision never deletes them), then `--verify` on `mini`.
-- [ ] **Step 4:** write the short design for the fetcher-capacity follow-up (spec, "First follow-up").
+- [ ] **Step 2:** remove the stale `120.fw` and `110.fw` from `/etc/pve/firewall/` on the Mini by hand (provision never deletes them), then `--verify` on `mini`.
+- [ ] **Step 3:** write the short design for the fetcher-capacity follow-up (spec, "First follow-up").
+- [ ] **Step 4:** brainstorm the MusicBrainz spec (spec, "Second follow-up"). VM 101 stays stopped and untouched until then.
