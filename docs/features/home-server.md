@@ -215,7 +215,7 @@ missing or unknown host dies before any SSH. Every example below that is about o
 | `--verify --recovery` | Adds a recovery check: SIGKILLs each service's main process and expects Docker to restart it, then **reboots the host** (`systemctl reboot`), waits up to about 10 minutes, and re-runs the host, VM, egress and pre-existing guest checks. Ask before running it. |
 | `--ref <ref>` | Sets the repo ref the VMs track, stored on that host, then runs a converge (so it upgrades packages too). Default `main`. Letters, digits and `. _ / -` only; anything else dies before provision does anything. |
 
-**A role whose tunnel is off is quiet.** A VM created or moved onto a host starts with its tunnel off. Its
+**A role whose tunnel is off is quiet.** A role starts with its tunnel off on a host that has no `/etc/the-greatest-home-server/tunnel-enabled.<role>` file for it. Its
 env then carries blank `HC_*` URLs and blank `RECOMMENDATIONS_R2_*` values: it sends no pings (they
 would hide an outage of the copy that is live) and publishes nothing to R2. `--enable-tunnels <role>`
 pushes the real values with the tunnel switch. `pgverify` has no tunnel and always gets its values.
@@ -248,7 +248,7 @@ secrets when it moves.
 | `HC_NIC_WATCHDOG_<HOST>` | optional; the host only | healthchecks.io ping URL for that host's `nic-watchdog`, one check per host; blank means no ping. Written to a mode 0600 file on the host, never to a VM |
 | `RECOMMENDATIONS_R2_ENDPOINT`, `RECOMMENDATIONS_R2_ACCESS_KEY`, `RECOMMENDATIONS_R2_SECRET_KEY`, `RECOMMENDATIONS_R2_BUCKET` | the trainer | The recommendations bucket (`docs/features/recommendations.md`, "Collaborative signal"): its S3 endpoint and a token scoped to it. All four or none; `ol` only. With none set, `recommender-train` logs a skip and does not ping. |
 | `VM_STORAGE_<HOST>` | optional | OS disks and cloud-init drive. Default `local-lvm`; `local-zfs` on both hosts |
-| `DATA_STORAGE_<HOST>` | optional | The `ol`, `worldcat`, `wikidata` and `pgverify` data disks. Default `VM_STORAGE`; `rpool2` on `mini`, `local-zfs` on `ultra` |
+| `DATA_STORAGE_<HOST>` | optional | The `ol`, `worldcat`, `wikidata` and `pgverify` data disks. Default `VM_STORAGE_<HOST>`; `rpool2` on `mini`, `local-zfs` on `ultra` |
 | `IMAGE_STORAGE_<HOST>` | optional | Imported cloud images. Default `local` |
 | `PVE_LAN_DNS_<HOST>` | optional | The host's resolver. Default `PVE_LAN_GATEWAY4_<HOST>` |
 | `ARC_MAX_BYTES_<HOST>` | optional | ZFS ARC cap. Default 6 GiB, lowered from 8 GiB on 2026-11-30 so VM 120 can have 6 GB: the Mini has 62 GB, running VMs took 54 GB, and 54 GB plus a 6 GiB ARC is 60 of 62 GB at worst. Keep each host's VM memory plus its ARC cap under its usable memory |
@@ -286,7 +286,7 @@ the file. Nothing in it is secret and there are no addresses: those are the suff
 
 | Key | Meaning |
 |---|---|
-| `ROLES` | The VMs this host runs, in start order, from `fetcher ol worldcat wikidata pgverify`. A role is listed on exactly one host; a test (`t_each_role_on_one_host`) fails otherwise. `ultra` has none yet |
+| `ROLES` | The VMs this host runs, from `fetcher ol worldcat wikidata pgverify`. The order is the order provision works through the roles, and it decides which LAN VM the egress checks use as their positive control; boot order is each VM's `startup` order in `lib/vm.sh`. A role is listed on exactly one host; a test (`t_each_role_on_one_host`) fails otherwise. `ultra` has none yet |
 | `QUIRKS` | The hardware quirks to converge and verify, from `nic_offload_off thunderbolt_blacklist` (below) |
 | `NIC_WATCHDOG_LOG_ONLY` | `1` runs that host's NIC watchdog in log-only mode, `0` (the default) enforcing |
 | `<ROLE>_CORES`, `<ROLE>_MEM` | Override that role's vCPUs or memory in MiB on this host, for example `FETCHER_CORES=8` and `FETCHER_MEM=16384` on `ultra`. Without one, the role's default in `lib/vm.sh` applies |
@@ -317,8 +317,8 @@ errors board-wide. Reference: minisforum-docs/MS-02-Ultra issue #10.
 `KbdInteractiveAuthentication no`, `PermitRootLogin prohibit-password`). Provision connects only by
 key, so a run proves key login works before the file is written. It checks the file with `sshd -t`
 before reloading and removes it again if sshd rejects it, so a bad file cannot lock the host out at
-the next reboot. The root password still works at the console and in the web UI. This change turned
-password SSH off on the Mini, which accepted it before. `--verify` fails with
+the next reboot. The root password still works at the console and in the web UI. The first run on the
+Mini turns password SSH off there; it accepts it until then. `--verify` fails with
 `host: SSH refuses password logins` if it is on.
 
 **NIC watchdog (every host).** Same script and timer, one healthchecks.io check per host
@@ -338,7 +338,17 @@ Names below: `<old>` and `<new>` are `mini` and `ultra` in whichever order, `<ro
 `ol`, and `<vmid>` is 120 for `fetcher` and 110 for `ol`.
 
 1. **Move the role in git.** One pull request removes `<role>` from `ROLES` in `hosts/<old>.env` and adds
-   it to `ROLES` in `hosts/<new>.env`. After it merges:
+   it to `ROLES` in `hosts/<new>.env`. After it merges, check that `<new>` holds no tunnel state for
+   the role. Provision treats an existing `tunnel-enabled.<role>` file as "tunnel on", so a leftover
+   from an earlier move would create the VM live, with real ping URLs and R2 keys, before it is
+   checked:
+
+   ```bash
+   ssh pve-<new> ls /etc/the-greatest-home-server/
+   ```
+
+   If `tunnel-enabled.<role>` is listed, remove it (`ssh pve-<new> rm /etc/the-greatest-home-server/tunnel-enabled.<role>`).
+   Then:
 
    ```bash
    deployment/home-server/provision --host <new>
@@ -389,8 +399,9 @@ Names below: `<old>` and `<new>` are `mini` and `ultra` in whichever order, `<ro
    ssh pve-<old> 'qm shutdown <vmid> && qm set <vmid> --onboot 0'
    ```
 
-   Steps 4 and 5 are done minutes apart and away from the timers' run times (04:00 UTC), so the
-   only overlap is a few minutes in which both copies ping the same healthchecks.io URLs. Then
+   Steps 4 and 5 are done minutes apart and outside 03:00 to 06:00 UTC, which holds the timers
+   `ol-refresh` (03:00), `recommender-train` (04:00), `wikidata-refresh` (04:00) and
+   `reboot-if-required` (05:30), so the only overlap is a few minutes in which both copies ping the same healthchecks.io URLs. Then
    confirm from production: one fetch or `/version` through the public hostname (the admin MCP
    `fetch_page` tool is the quickest fetch check), that the role's heartbeat is arriving, and that
    `provision --host <old> --verify` still ends `verify: all passed`.
@@ -402,9 +413,18 @@ Names below: `<old>` and `<new>` are `mini` and `ultra` in whichever order, `<ro
    ssh pve-<old> 'qm destroy <vmid> --purge'
    ```
 
-   Destroying `ol` also frees its 300 GB data disk on that host's data storage. Provision never deletes
-   firewall files either: remove `/etc/pve/firewall/<vmid>.fw` on `<old>` by hand, then run
-   `--verify` there.
+   Destroying `ol` also frees its 300 GB data disk on that host's data storage. `qm destroy` removes
+   the VM's `/etc/pve/firewall/<vmid>.fw` itself; confirm with `ssh pve-<old> ls /etc/pve/firewall/`
+   and remove the file by hand only if it is still there. Then remove the role's tunnel state on
+   `<old>`:
+
+   ```bash
+   ssh pve-<old> rm -f /etc/the-greatest-home-server/tunnel-enabled.<role>
+   ```
+
+   That file stays until now on purpose: while the old VM exists it is what keeps the tunnel on if the
+   move is rolled back. Once the VM is gone it would make a later move of the role back to `<old>`
+   create the VM live and unchecked. Run `provision --host <old> --verify` last.
 
 **Rolling back**, any time before step 6: start the old VM and turn the new copy's tunnel off.
 
@@ -413,7 +433,17 @@ ssh pve-<old> 'qm set <vmid> --onboot 1 && qm start <vmid>'
 deployment/home-server/provision --host <new> --disable-tunnels <role>
 ```
 
-Before step 4 there is nothing to roll back: the old copy never stopped serving.
+That serves again at once, but the role is still listed on `<new>`, so `<old>`'s provision treats the
+live copy as a guest it does not manage: its env and firewall file are not converged and `--verify`
+there does not check it. To stay rolled back, revert the move pull request, merge the revert, and run:
+
+```bash
+deployment/home-server/provision --host <old> --verify
+```
+
+The `tunnel-enabled.<role>` file still on `<old>` is what keeps the rolled-back copy's tunnel on once
+the role is back in `<old>`'s list. Before step 4 there is nothing to roll back: the old copy never
+stopped serving.
 
 ## What happens without anyone
 
@@ -614,7 +644,7 @@ allowed it. It writes no `reset_wedged`, `last_reboot`, marker or report. Its ep
 `/run/nic-watchdog/log-only`, a directory no real check reads, so the resets it pretended to do and the
 clock it ran cannot lead to a later real reboot. Whether the file should exist is the host's
 `NIC_WATCHDOG_LOG_ONLY` setting, and provision creates or removes the file to match, before it enables
-the timer, so a log-only host never runs a first check enforcing. `provision --verify` fails on a host
+the timer, so a log-only host never runs a first check enforcing. `provision --host <name> --verify` fails on a host
 whose setting is `0` while the file exists, so it cannot be left on unnoticed, and on a host whose
 setting is `1` it fails if the file is absent and prints a `NOTE` that the watchdog is in log-only mode.
 
@@ -641,7 +671,7 @@ State files:
 
 ### Telling Shane
 
-With `HC_NIC_WATCHDOG` set, a check where the gateway answers sends a success ping at most once an
+With `HC_NIC_WATCHDOG_<HOST>` set, a check where the gateway answers sends a success ping at most once an
 hour, so the check also proves the watchdog is alive. When it resets or reboots, and once per episode
 when hang messages arrive with the gateway answering, it writes a report to
 `/var/lib/nic-watchdog/report` at that moment, because the network may be down then. The first check where
@@ -651,10 +681,16 @@ with times, and holds no address or URL.
 
 ### Rollout
 
-Shane runs every step; agents do not run `provision`. This is the rollout on the Mini, which is
-done. `ultra`'s is the next subsection.
+Shane runs every step; agents do not run `provision`. The numbered list is the record of how the
+rollout ran on the Mini, before log-only became a host setting. Today `provision` owns the log-only
+file: it creates or removes it to match `NIC_WATCHDOG_LOG_ONLY` in `hosts/<name>.env`, and undoes a
+hand edit on its next run. So never touch or remove the file by hand. To repeat a log-only rehearsal
+on a host now, set `NIC_WATCHDOG_LOG_ONLY=1` in that host's file, run `provision --host <name>`,
+rehearse, set the key back to `0` and run `provision --host <name>` again. `ultra`'s is the next
+subsection.
 
-1. On the host, `touch /etc/the-greatest-home-server/nic-watchdog-log-only`. Then run
+1. On the host, `touch /etc/the-greatest-home-server/nic-watchdog-log-only` (then, and only then, a
+   hand-made file was enough). Then run
    `deployment/home-server/provision --host mini` from this branch with no `--ref`. That installs the
    host files from the local checkout and leaves the VMs tracking `main`. Plain `provision` upgrades
    host packages, so it may finish by asking for a reboot.
@@ -685,7 +721,7 @@ done. `ultra`'s is the next subsection.
    plugging it back in undoes it. Pulling the host's own cable does not test this: carrier drops, so the log
    says `carrier is down` and no ping runs. If ping exits anything but 1, the watchdog treats the loss as
    unknown and would never recover from it: stop and find out why before going on.
-5. Only then remove `/etc/the-greatest-home-server/nic-watchdog-log-only`.
+5. Only then remove `/etc/the-greatest-home-server/nic-watchdog-log-only` (today: set `NIC_WATCHDOG_LOG_ONLY=0` and run `provision --host <name>`).
 6. Do one real reset. Run it detached, because it can drop the SSH session:
    `systemd-run --collect /bin/sh -c 'ip link set eno1 down; sleep 3; ip link set eno1 up'`. These
    are the commands the script runs. Then confirm the link is back, `vmbr0` is up, every VM is
@@ -722,7 +758,7 @@ message, so on `ultra` only the gateway path can fire.
 Whole machine, either host (`<name>` is `mini` or `ultra`; the suffixed keys are `_MINI` or `_ULTRA`):
 
 1. Install Proxmox from the ISO. Give the host a static LAN IPv4 and reserve that address on the
-   router. Create the ZFS pools and the Proxmox storage entries that `VM_STORAGE` and `DATA_STORAGE`
+   router. Create the ZFS pools and the Proxmox storage entries that `VM_STORAGE_<HOST>` and `DATA_STORAGE_<HOST>`
    name, since provision doesn't. *(manual)*
 2. In the node's Shell, append the dev machine's public key to `/root/.ssh/authorized_keys`.
    *(manual, one command)*
@@ -847,12 +883,12 @@ afterwards; it queues only what is unfinished).
 
 ## Done once by hand
 
-- BIOS, on each host: power on after AC power loss ("Restore on AC Power Loss" on the Mini, set to
-  Power On). Remove any installer USB.
-- `ultra`: installed from an unattended-install image (Proxmox VE 9.3 on ZFS, static LAN IPv4, key-only
-  SSH), its LAN address reserved on the router, and its `pve-ultra` alias added to `~/.ssh/config`.
-  The first `provision --host ultra` is the baseline: it has no managed firewall, `vmbr1`, unattended
-  upgrades or watchdog before it.
+- BIOS, on the Mini: "Restore on AC Power Loss" set to Power On. Remove any installer USB.
+- `ultra`, done: installed from an unattended-install image (Proxmox VE 9.3 on ZFS, static LAN IPv4,
+  key-only SSH). The first `provision --host ultra` is the baseline: it has no managed firewall,
+  `vmbr1`, unattended upgrades or watchdog before it.
+- `ultra`, still to do: reserve its LAN address on the router; set its BIOS to power on after AC power
+  loss; create its healthchecks.io watchdog check (below) and put the URL in `HC_NIC_WATCHDOG_ULTRA`.
 - Cloudflare (Shane's own tool, not scheduled work):
   1. Four dashboard-managed tunnels (the fourth, `home-wikidata`, sends its hostname to
      `http://wikidata:8083`, an alias on the `wikidata` service in `compose.tunnel.yml`): `home-ol`, with `ol-api.thegreatestbooks.org` to
