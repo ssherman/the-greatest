@@ -543,6 +543,25 @@ t_log_only_follows_setting() {
     HOST_NIC_WATCHDOG_LOG_ONLY=0; converge_host_watchdog >/dev/null 2>&1
     [ ! -e "$HOST_STATE/nic-watchdog-log-only" ])
 }
+# A log-only host's watchdog must never run enforcing: the file exists before the timer starts.
+t_log_only_file_precedes_timer_enable() {
+  new_sandbox; : >"$SANDBOX/calls"
+  (NIC=nic0 HOST_STATE=/hs HOST_NIC_WATCHDOG_LOG_ONLY=1
+    on_host() {
+      echo "$*" >>"$SANDBOX/calls"
+      case "$*" in
+        *'is-enabled --quiet'*) return 1 ;;
+        'test -e '*) echo no ;;
+      esac
+      return 0
+    }
+    put_host() { :; }
+    converge_host_watchdog) >/dev/null 2>&1 || return 1
+  local touch_line enable_line
+  touch_line="$(grep -n 'nic-watchdog-log-only' "$SANDBOX/calls" | grep -v 'test -e' | head -1 | cut -d: -f1)"
+  enable_line="$(grep -n 'systemctl enable --now nic-watchdog.timer' "$SANDBOX/calls" | head -1 | cut -d: -f1)"
+  [ -n "$touch_line" ] && [ -n "$enable_line" ] && [ "$touch_line" -lt "$enable_line" ]
+}
 t_verify_accepts_declared_log_only() {
   local out
   out="$(HOST_NAME=ultra HOST_NIC_WATCHDOG_LOG_ONLY=1 HOST_QUIRKS='' NIC=nic0; on_host() { return 0; }; verify_host_nic)"
@@ -589,6 +608,7 @@ check "a drop-in sshd rejects is removed and not reloaded" t_ssh_bad_config_is_r
 check "the Thunderbolt step runs only with its quirk" t_thunderbolt_needs_its_quirk
 check "the offload step runs only with its quirk, but the card is always found" t_nic_offload_needs_its_quirk
 check "the log-only file follows the host setting" t_log_only_follows_setting
+check "the log-only file is in place before the watchdog timer is enabled" t_log_only_file_precedes_timer_enable
 check "verify accepts a declared log-only watchdog and skips offload lines without the quirk" t_verify_accepts_declared_log_only
 check "the two quirk files are the hand-written ones" t_quirk_files_are_the_hand_written_ones
 check "converge_host runs the steps in order" t_converge_host_order

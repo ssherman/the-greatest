@@ -358,11 +358,9 @@ converge_host_watchdog() {
   new_tmpdir tmp
   printf 'NIC=%s\nHC_NIC_WATCHDOG=%s\n' "$NIC" "${HC_NIC_WATCHDOG:-}" >"$tmp/nic-watchdog.env"
   put_host "$tmp/nic-watchdog.env" "$HOST_STATE/nic-watchdog.env" 0600
-  if ! on_host "systemctl is-enabled --quiet nic-watchdog.timer && systemctl is-active --quiet nic-watchdog.timer"; then
-    on_host "systemctl enable --now nic-watchdog.timer >/dev/null 2>&1" || die "could not enable nic-watchdog.timer"
-    note_change "nic-watchdog.timer enabled"
-  fi
   # Log-only mode is a file the watchdog script reads; the host's setting decides whether it exists.
+  # It is settled before the timer is enabled: a started timer may fire at once, and a log-only
+  # host must never run its first check enforcing.
   local flag="$HOST_STATE/nic-watchdog-log-only"
   if [ "${HOST_NIC_WATCHDOG_LOG_ONLY:-0}" = 1 ]; then
     if [ "$(on_host "test -e $flag && echo yes || echo no")" != yes ]; then
@@ -372,6 +370,10 @@ converge_host_watchdog() {
   elif [ "$(on_host "test -e $flag && echo yes || echo no")" = yes ]; then
     on_host "rm -f $flag" || die "could not remove $flag"
     note_change "nic-watchdog log-only off"
+  fi
+  if ! on_host "systemctl is-enabled --quiet nic-watchdog.timer &&systemctl is-active --quiet nic-watchdog.timer"; then
+    on_host "systemctl enable --now nic-watchdog.timer >/dev/null 2>&1" || die "could not enable nic-watchdog.timer"
+    note_change "nic-watchdog.timer enabled"
   fi
 }
 
