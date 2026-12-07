@@ -58,7 +58,7 @@ guest" VMIDs (`running_foreign_vmids`) and the firewall file list are fixed in `
 
 | Host | Roles | VM memory |
 |---|---|---|
-| `ultra` (24 cores, 62 GiB usable, 1.8 TB) | `ol` (110), `fetcher` (120) | about 36 GB once the fetcher is enlarged |
+| `ultra` (24 cores, 62 GiB usable, 1.8 TB) | `ol` (110), `fetcher` (120) | 40 GB |
 | `mini` (20 threads, 62 GiB usable, 1 TB + 4 TB) | `wikidata` (150), `worldcat` (130), `pgverify` (140); `musicbrainz` (101) by hand | about 44 GB with Wikidata enlarged and MusicBrainz running |
 
 Reasons: the two services that exhaust their CPU and memory get the faster chip; Wikidata's 400 GB data
@@ -75,8 +75,9 @@ clash).
   a VM's isolation; and with two hosts memory is no longer the constraint that would justify the rewrite.
 - Memory ballooning. It stays off, as on the Mini. Revisit only if memory is tight again at 128 GB.
 - A new SSD or the 128 GB upgrade. Both fit later without a reinstall; this design does not depend on them.
-- Raising the fetcher's browser count or container limit, or Open Library's cores. The move is like for
-  like; tuning follows as its own change once the services are measured on the new host.
+- Raising the fetcher's browser count or container limit, or Open Library's cores, as part of the move. The
+  move is like for like, so a problem after it has one cause to look for. Fetcher capacity is the first
+  follow-up (below).
 - Fixing MusicBrainz's tunnel (its network config is stale). Restarting the VM is in scope; repairing it is
   not.
 - Any Cloudflare change. Tunnels, Access and the edge rules are per service, not per host.
@@ -156,8 +157,10 @@ Each is a per-host on/off setting with a converge step and a `--verify` check.
 
 `vm_spec` keeps the shape of each role; a host may override cores and memory. Initial values:
 
-- `ultra`: `ol` 12 cores, 24 GB (unchanged); `fetcher` 8 cores, 12 GB (from 4 cores, 6 GB). The fetcher
-  container's own limit and browser count are unchanged here (non-goal), so the extra VM memory is headroom.
+- `ultra`: `ol` 12 cores, 24 GB (unchanged); `fetcher` 8 cores, 16 GB (from 4 cores, 6 GB). The fetcher
+  container's own limit and browser count are unchanged by the move, so the extra VM memory is headroom
+  for the follow-up below, which then needs no VM change. With both, `ultra` runs 40 GB of VMs plus the
+  6 GiB ARC, of 62 GiB.
 - `mini`: `wikidata` 16 GB (from 12 GB) and its API `mem_limit` raised in `compose.wikidata.yml` from 1 GB
   to 2 GB, once `ol` and `fetcher` have left. `worldcat` and `pgverify` unchanged.
 
@@ -220,6 +223,16 @@ Steps 3 to 5 each wait for the one before to have run cleanly for at least a day
 stopped `ol` fallback: 28 GB of running VMs, the 6 GiB ARC and the 24 GB fallback come to 58 of 62 GiB.
 Step 6 does not: MusicBrainz starts only after the old `ol` VM has been destroyed, because until then
 rolling Open Library back needs that memory.
+
+### First follow-up: fetcher capacity
+
+Shane's direction on approving this design (2026-12-07): the fetcher is the service he wants to use more,
+because the admin MCP's `fetch_page` leans on it whenever a site blocks a direct lookup. Today the service
+runs 3 browsers with 1 reserved for interactive callers, so several agents looking pages up at once queue
+for that one slot. Once the fetcher has run cleanly on `ultra` for a day, the next change raises the browser
+count and the number reserved for interactive callers, and the container's memory limit with them, sized
+from what a browser measures on the new host (about 1.5 GB each on the Mini). Per-site spacing stays as it
+is. That change gets its own short design; it is named here so the VM is sized for it now.
 
 ### Who runs what
 
