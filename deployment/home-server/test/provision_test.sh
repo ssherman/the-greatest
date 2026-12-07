@@ -9,6 +9,8 @@ set -uo pipefail
 . "$(dirname "$0")/helpers.sh"
 # shellcheck source=../lib/common.sh
 . "$HS_DIR/lib/common.sh"
+# shellcheck source=../lib/hosts.sh
+. "$HS_DIR/lib/hosts.sh"
 # shellcheck source=../lib/host.sh
 . "$HS_DIR/lib/host.sh"
 # shellcheck source=../lib/vm.sh
@@ -138,12 +140,44 @@ t_house_ip_unreadable_fails() {
 t_firewall_dies_without_house_ip() {
   local out rc=0
   out="$( (
-    LAN_IPV4_CIDR=192.0.2.0/24 LAN_IPV6_PREFIX=''
+    HOST_ROLES=fetcher LAN_IPV4_CIDR=192.0.2.0/24 LAN_IPV6_PREFIX=''
     on_host() { case "$*" in *cdn-cgi/trace*) return 7 ;; *) echo "on_host $*" ;; esac; }
     converge_host_firewall
   ) 2>&1)" || rc=$?
   [ "$rc" = 1 ] && grep -q "public IPv4" <<<"$out" && ! grep -q 'cat >' <<<"$out" &&
     ! grep -q 'confirm-or-revert' <<<"$out"
+}
+t_firewall_files_follow_roles() {
+  [ "$(HOST_ROLES='ol fetcher'; firewall_pairs | xargs)" = \
+    'host.fw:/etc/pve/local/host.fw 110.fw:/etc/pve/firewall/110.fw 120.fw:/etc/pve/firewall/120.fw cluster.fw:/etc/pve/firewall/cluster.fw' ] &&
+    [ "$(HOST_ROLES=''; firewall_pairs | xargs)" = 'host.fw:/etc/pve/local/host.fw cluster.fw:/etc/pve/firewall/cluster.fw' ] &&
+    ! (HOST_ROLES='worldcat wikidata pgverify'; firewall_pairs) | grep -q '120.fw'
+}
+# No fetcher and no pgverify: nothing needs the house's address, so it is never asked for.
+t_firewall_skips_house_ip_without_vmbr1_roles() {
+  local out
+  out="$( (HOST_ROLES=ol LAN_IPV4_CIDR=192.0.2.0/24 LAN_IPV6_PREFIX=''
+    on_host() { case "$*" in *sha256sum*) echo x ;; *'pve-firewall status'*) echo 'Status: enabled/running' ;; *) echo "on_host $*" >&2 ;; esac; }
+    sleep() { :; }; assert_nat_rules_single() { :; }
+    converge_host_firewall) 2>&1)" || return 1
+  ! grep -q 'cdn-cgi/trace' <<<"$out"
+}
+t_lan_control_role() {
+  [ "$(HOST_ROLES='fetcher ol'; lan_control_role)" = ol ] && [ -z "$(HOST_ROLES=fetcher; lan_control_role)" ] &&
+    [ "$(HOST_ROLES='wikidata worldcat pgverify'; lan_control_role)" = wikidata ]
+}
+t_verify_vms_skips_absent_roles() {
+  local out
+  out="$(HOST_ROLES=''; vm_ssh() { echo "vm_ssh $*"; return 1; }; on_host() { return 1; }; verify_vms)"
+  ! grep -q '^FAIL' <<<"$out" && ! grep -q '^vm_ssh' <<<"$out" && grep -q 'runs no managed VMs' <<<"$out"
+}
+# A fetcher with no LAN VM beside it: the host is the positive control, and no probe names ol.
+t_egress_control_falls_back_to_host() {
+  local out
+  out="$(HOST_ROLES=fetcher
+    tcp_from_vm() { echo "tcp_from_vm $*"; }; on_host() { echo "on_host $*"; }
+    egress_control 192.0.2.1 53)"
+  grep -q '^on_host .*/dev/tcp/192.0.2.1/53' <<<"$out" && ! grep -q 'tcp_from_vm' <<<"$out"
 }
 
 # --recovery: after the host reboot, the pre-existing guests are checked again.
@@ -269,6 +303,11 @@ check "put_host writes under umask 077, then sets the mode" t_put_host_mode
 check "the house's public IPv4 is read from the trace" t_house_ip_read
 check "an unreadable or non-IPv4 trace fails instead of returning nothing" t_house_ip_unreadable_fails
 check "the firewall step dies before writing anything when the public IPv4 can't be read" t_firewall_dies_without_house_ip
+check "firewall files follow the host's roles" t_firewall_files_follow_roles
+check "the firewall step never asks for the house IPv4 without fetcher or pgverify" t_firewall_skips_house_ip_without_vmbr1_roles
+check "lan_control_role is the first LAN role the host manages" t_lan_control_role
+check "verify_vms skips services of roles the host lacks" t_verify_vms_skips_absent_roles
+check "egress_control falls back to the host when no LAN VM exists" t_egress_control_falls_back_to_host
 check "--recovery re-checks the pre-existing guests after the reboot" t_recovery_rechecks_guests
 check "running_foreign_vmids ignores 110, 120, 130 and 150 and stopped guests" t_foreign_vmids_ignore_ours
 check "running_foreign_vmids ignores 140 (pgverify) too" t_foreign_vmids_ignore_pgverify

@@ -371,26 +371,44 @@ render_pgverify_fw() {
   HOUSE_PUBLIC_IPV4="$2" envsubst '${HOUSE_PUBLIC_IPV4}' <"$HS_DIR/host/firewall/140.fw.tmpl" >"$1"
 }
 
+# firewall_pairs: one <file>:<destination> per line, in write order. The host's roles decide which VM
+# files exist; a role whose VM was moved away is simply not listed, and its old file is never removed
+# (provision destroys nothing). cluster.fw is last: it is the file that turns the firewall on.
+firewall_pairs() {
+  local role vmid
+  echo "host.fw:/etc/pve/local/host.fw"
+  for role in ${HOST_ROLES:-}; do
+    vmid="$(role_vmid "$role")"
+    echo "$vmid.fw:/etc/pve/firewall/$vmid.fw"
+  done
+  echo "cluster.fw:/etc/pve/firewall/cluster.fw"
+}
+
 converge_host_firewall() {
   # The rendered files hold the host's /64 and the house's public IPv4; remove
   # them on any exit, die included.
   new_tmpdir FW_RENDERED
   render_cluster_fw "$FW_RENDERED/cluster.fw"
+  cp "$HS_DIR/host/firewall/host.fw" "$FW_RENDERED/"
   # Re-read every run, so a new address from the ISP is picked up here (and
-  # caught by --verify's egress probe until then).
-  local house_ip
-  house_ip="$(house_public_ipv4)" ||
-    die "could not read the house's public IPv4 on the host (curl -4 https://1.1.1.1/cdn-cgi/trace); refusing to write 120.fw without it"
-  render_fetcher_fw "$FW_RENDERED/120.fw" "$house_ip" || die "could not render 120.fw"
-  render_pgverify_fw "$FW_RENDERED/140.fw" "$house_ip" || die "could not render 140.fw"
-  cp "$HS_DIR/host/firewall/host.fw" "$HS_DIR/host/firewall/110.fw" "$HS_DIR/host/firewall/130.fw" "$HS_DIR/host/firewall/150.fw" "$FW_RENDERED/"
+  # caught by --verify's egress probe until then). Only the vmbr1 roles use it,
+  # so a host without them never asks.
+  local house_ip="" role vmid
+  if host_has_role fetcher || host_has_role pgverify; then
+    house_ip="$(house_public_ipv4)" ||
+      die "could not read the house's public IPv4 on the host (curl -4 https://1.1.1.1/cdn-cgi/trace); refusing to write 120.fw or 140.fw without it"
+  fi
+  for role in ${HOST_ROLES:-}; do
+    vmid="$(role_vmid "$role")"
+    case "$role" in
+      fetcher) render_fetcher_fw "$FW_RENDERED/$vmid.fw" "$house_ip" || die "could not render $vmid.fw" ;;
+      pgverify) render_pgverify_fw "$FW_RENDERED/$vmid.fw" "$house_ip" || die "could not render $vmid.fw" ;;
+      *) cp "$HS_DIR/host/firewall/$vmid.fw" "$FW_RENDERED/" ;;
+    esac
+  done
 
-  # cluster.fw is last: it is the file that turns the firewall on.
-  local pairs=("host.fw:/etc/pve/local/host.fw" "110.fw:/etc/pve/firewall/110.fw"
-    "120.fw:/etc/pve/firewall/120.fw" "130.fw:/etc/pve/firewall/130.fw" "140.fw:/etc/pve/firewall/140.fw"
-    "150.fw:/etc/pve/firewall/150.fw"
-    "cluster.fw:/etc/pve/firewall/cluster.fw")
-  local pair stale=()
+  local pair stale=() pairs=()
+  while IFS= read -r pair; do pairs+=("$pair"); done < <(firewall_pairs)
   for pair in "${pairs[@]}"; do
     host_file_matches "$FW_RENDERED/${pair%%:*}" "${pair#*:}" || stale+=("$pair")
   done
