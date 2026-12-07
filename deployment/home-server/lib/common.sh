@@ -75,9 +75,23 @@ load_secrets() {
 # shell string, YAML and the VMs' sourced env file.
 valid_ref() { [[ "$1" =~ ^[A-Za-z0-9._/-]+$ ]] && [[ "$1" != -* ]]; }
 
-# load_host_state [ref]: the ref the VMs track and whether tunnels are on, both
-# kept on the host so any machine running provision sees the same answer.
+# tunnel_roles: the selected host's roles that can have a tunnel, one per line. pgverify runs no
+# always-on service, so it never has one.
+tunnel_roles() {
+  local role
+  for role in ${HOST_ROLES:-}; do
+    if [ "$role" != pgverify ]; then echo "$role"; fi
+  done
+}
+
+# role_tunnel_on <role>: whether the role's tunnel is on, from TUNNEL_ROLES_ON (set by load_host_state).
+role_tunnel_on() { [[ " ${TUNNEL_ROLES_ON:-} " == *" $1 "* ]]; }
+
+# load_host_state [ref]: the ref the VMs track and which roles have their tunnel on, both kept on the
+# host so any machine running provision sees the same answer. A tunnel is on when the host has
+# $HOST_STATE/tunnel-enabled.<role>.
 load_host_state() {
+  local role files="" listing
   on_host "mkdir -p $HOST_STATE"
   if [ -n "${1:-}" ]; then
     valid_ref "$1" || die "invalid --ref '$1' (letters, digits and . _ / - only)"
@@ -85,9 +99,18 @@ load_host_state() {
   fi
   REPO_REF="$(on_host "cat $HOST_STATE/repo-ref 2>/dev/null || echo main")"
   valid_ref "$REPO_REF" || die "$HOST_STATE/repo-ref on the host is not a valid ref; set one with --ref"
-  TUNNELS_ENABLED=0
-  if on_host "test -f $HOST_STATE/tunnels-enabled"; then TUNNELS_ENABLED=1; fi
-  export REPO_REF TUNNELS_ENABLED
+  # The old host-wide flag meant every tunnel role was on. One command creates the per-role files and
+  # removes the flag, so a dropped connection cannot leave the host with neither.
+  for role in $(tunnel_roles); do files="$files $HOST_STATE/tunnel-enabled.$role"; done
+  if [ -n "$files" ]; then
+    on_host "if [ -f $HOST_STATE/tunnels-enabled ]; then touch$files && rm -f $HOST_STATE/tunnels-enabled; fi"
+  fi
+  listing="$(on_host "ls $HOST_STATE")" || die "could not read $HOST_STATE on the host"
+  TUNNEL_ROLES_ON=""
+  for role in $(tunnel_roles); do
+    if grep -qx "tunnel-enabled.$role" <<<"$listing"; then TUNNEL_ROLES_ON="${TUNNEL_ROLES_ON:+$TUNNEL_ROLES_ON }$role"; fi
+  done
+  export REPO_REF TUNNEL_ROLES_ON
 }
 
 # running_foreign_vmids: the running VMIDs other than those of the selected host's roles (guests

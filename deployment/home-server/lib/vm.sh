@@ -93,25 +93,30 @@ pgverify_env_check() {
 # VM gets only its own token and check URLs; the trainer's R2 values go to ol alone,
 # and pgverify's repo, cipher and dump-bucket values go to pgverify alone.
 render_vm_env() {
-  local role=$1 out=$2
+  local role=$1 out=$2 tunnel=0
+  role_tunnel_on "$role" && tunnel=1
+  # live <value>: the value while this role's tunnel is on, blank while it is off. A copy with its tunnel
+  # off is a standby: it takes no traffic, so it must send no pings (they would hide an outage of the live
+  # copy) and publish nothing; blank is how the guest scripts are told to do neither. Reads $tunnel.
+  live() { [ "$tunnel" = 1 ] && printf '%s' "$1"; true; }
   case "$role" in
-    ol) printf '%s\n' "ROLE=ol" "REPO_REF=$REPO_REF" "TUNNELS_ENABLED=$TUNNELS_ENABLED" \
-          "TUNNEL_TOKEN=${OL_TUNNEL_TOKEN:-}" "HC_HEARTBEAT=${HC_OL_HEARTBEAT:-}" \
-          "HC_DEPLOY=${HC_OL_DEPLOY:-}" "HC_REFRESH=${HC_OL_REFRESH:-}" \
-          "HC_RECOMMENDER=${HC_RECOMMENDER:-}" \
-          "RECOMMENDATIONS_R2_ENDPOINT=${RECOMMENDATIONS_R2_ENDPOINT:-}" \
-          "RECOMMENDATIONS_R2_ACCESS_KEY=${RECOMMENDATIONS_R2_ACCESS_KEY:-}" \
-          "RECOMMENDATIONS_R2_SECRET_KEY=${RECOMMENDATIONS_R2_SECRET_KEY:-}" \
-          "RECOMMENDATIONS_R2_BUCKET=${RECOMMENDATIONS_R2_BUCKET:-}" ;;
-    fetcher) printf '%s\n' "ROLE=fetcher" "REPO_REF=$REPO_REF" "TUNNELS_ENABLED=$TUNNELS_ENABLED" \
-          "TUNNEL_TOKEN=${FETCHER_TUNNEL_TOKEN:-}" "HC_HEARTBEAT=${HC_FETCHER_HEARTBEAT:-}" \
-          "HC_DEPLOY=${HC_FETCHER_DEPLOY:-}" "HC_REFRESH=" ;;
-    worldcat) printf '%s\n' "ROLE=worldcat" "REPO_REF=$REPO_REF" "TUNNELS_ENABLED=$TUNNELS_ENABLED" \
-          "TUNNEL_TOKEN=${WORLDCAT_TUNNEL_TOKEN:-}" "HC_HEARTBEAT=${HC_WORLDCAT_HEARTBEAT:-}" \
-          "HC_DEPLOY=${HC_WORLDCAT_DEPLOY:-}" "HC_REFRESH=" ;;
-    wikidata) printf '%s\n' "ROLE=wikidata" "REPO_REF=$REPO_REF" "TUNNELS_ENABLED=$TUNNELS_ENABLED" \
-          "TUNNEL_TOKEN=${WIKIDATA_TUNNEL_TOKEN:-}" "HC_HEARTBEAT=${HC_WIKIDATA_HEARTBEAT:-}" \
-          "HC_DEPLOY=${HC_WIKIDATA_DEPLOY:-}" "HC_REFRESH=${HC_WIKIDATA_REFRESH:-}" ;;
+    ol) printf '%s\n' "ROLE=ol" "REPO_REF=$REPO_REF" "TUNNELS_ENABLED=$tunnel" \
+          "TUNNEL_TOKEN=${OL_TUNNEL_TOKEN:-}" "HC_HEARTBEAT=$(live "${HC_OL_HEARTBEAT:-}")" \
+          "HC_DEPLOY=$(live "${HC_OL_DEPLOY:-}")" "HC_REFRESH=$(live "${HC_OL_REFRESH:-}")" \
+          "HC_RECOMMENDER=$(live "${HC_RECOMMENDER:-}")" \
+          "RECOMMENDATIONS_R2_ENDPOINT=$(live "${RECOMMENDATIONS_R2_ENDPOINT:-}")" \
+          "RECOMMENDATIONS_R2_ACCESS_KEY=$(live "${RECOMMENDATIONS_R2_ACCESS_KEY:-}")" \
+          "RECOMMENDATIONS_R2_SECRET_KEY=$(live "${RECOMMENDATIONS_R2_SECRET_KEY:-}")" \
+          "RECOMMENDATIONS_R2_BUCKET=$(live "${RECOMMENDATIONS_R2_BUCKET:-}")" ;;
+    fetcher) printf '%s\n' "ROLE=fetcher" "REPO_REF=$REPO_REF" "TUNNELS_ENABLED=$tunnel" \
+          "TUNNEL_TOKEN=${FETCHER_TUNNEL_TOKEN:-}" "HC_HEARTBEAT=$(live "${HC_FETCHER_HEARTBEAT:-}")" \
+          "HC_DEPLOY=$(live "${HC_FETCHER_DEPLOY:-}")" "HC_REFRESH=" ;;
+    worldcat) printf '%s\n' "ROLE=worldcat" "REPO_REF=$REPO_REF" "TUNNELS_ENABLED=$tunnel" \
+          "TUNNEL_TOKEN=${WORLDCAT_TUNNEL_TOKEN:-}" "HC_HEARTBEAT=$(live "${HC_WORLDCAT_HEARTBEAT:-}")" \
+          "HC_DEPLOY=$(live "${HC_WORLDCAT_DEPLOY:-}")" "HC_REFRESH=" ;;
+    wikidata) printf '%s\n' "ROLE=wikidata" "REPO_REF=$REPO_REF" "TUNNELS_ENABLED=$tunnel" \
+          "TUNNEL_TOKEN=${WIKIDATA_TUNNEL_TOKEN:-}" "HC_HEARTBEAT=$(live "${HC_WIKIDATA_HEARTBEAT:-}")" \
+          "HC_DEPLOY=$(live "${HC_WIKIDATA_DEPLOY:-}")" "HC_REFRESH=$(live "${HC_WIKIDATA_REFRESH:-}")" ;;
     # No tunnel and no heartbeat: it runs no always-on service. pg-restore-verified is its alert.
     pgverify)
       pgverify_env_check
@@ -319,22 +324,48 @@ rebuild_vm() { # replace only the OS disk; the data disk is never touched (spec 
   wait_for_first_boot "$1"
 }
 
-enable_tunnels() {
-  if [ -z "${OL_TUNNEL_TOKEN:-}" ] || [ -z "${FETCHER_TUNNEL_TOKEN:-}" ] || [ -z "${WORLDCAT_TUNNEL_TOKEN:-}" ] ||
-    [ -z "${WIKIDATA_TUNNEL_TOKEN:-}" ]; then
-    die "all four tunnel tokens must be set in secrets/home-server.env first (sops secrets/home-server.env)"
-  fi
-  on_host "touch $HOST_STATE/tunnels-enabled"
-  TUNNELS_ENABLED=1
-  local role
-  for role in fetcher ol worldcat wikidata; do vm_spec "$role"; write_snippet "$role"; push_vm_env "$role"; done
+# switch_roles <role>: the roles to act on, one per line: that role, or every tunnel role of the host.
+# Dies for a role the host does not have, and for pgverify, which never has a tunnel.
+switch_roles() {
+  if [ -z "${1:-}" ]; then tunnel_roles; return 0; fi
+  host_has_role "$1" || die "$1 is not one of ${HOST_NAME:-}'s roles"
+  [ "$1" != pgverify ] || die "pgverify has no tunnel"
+  echo "$1"
 }
 
-# disable_tunnels: clear the flag and push TUNNELS_ENABLED=0; the forced deploy
-# that follows stops and removes cloudflared (guest/deploy.sh).
-disable_tunnels() {
-  on_host "rm -f $HOST_STATE/tunnels-enabled"
-  TUNNELS_ENABLED=0
+# apply_tunnel_state <role>...: send each role its rendered env, which carries the new switch.
+apply_tunnel_state() {
   local role
-  for role in fetcher ol worldcat wikidata; do vm_spec "$role"; write_snippet "$role"; push_vm_env "$role"; done
+  for role in "$@"; do vm_spec "$role"; write_snippet "$role"; push_vm_env "$role"; done
+}
+
+# enable_tunnels [role]: turn the tunnel on for that role, or for every tunnel role of the host. Every
+# check runs before any state changes, so a refusal leaves the host as it was.
+enable_tunnels() {
+  local roles role var files=""
+  roles="$(switch_roles "${1:-}")" || exit 1
+  for role in $roles; do
+    var="${role^^}_TUNNEL_TOKEN"
+    [ -n "${!var:-}" ] || die "$role has no tunnel token: set $var in secrets/home-server.env first (sops secrets/home-server.env)"
+  done
+  for role in $roles; do files="$files $HOST_STATE/tunnel-enabled.$role"; done
+  if [ -n "$files" ]; then on_host "touch$files"; fi
+  for role in $roles; do role_tunnel_on "$role" || TUNNEL_ROLES_ON="${TUNNEL_ROLES_ON:+$TUNNEL_ROLES_ON }$role"; done
+  # shellcheck disable=SC2086 # one word per role
+  apply_tunnel_state $roles
+}
+
+# disable_tunnels [role]: turn the tunnel off for that role, or for every tunnel role of the host; the
+# forced deploy that follows stops and removes cloudflared (guest/deploy.sh).
+disable_tunnels() {
+  local roles role files="" on=""
+  roles="$(switch_roles "${1:-}")" || exit 1
+  for role in $roles; do files="$files $HOST_STATE/tunnel-enabled.$role"; done
+  if [ -n "$files" ]; then on_host "rm -f$files"; fi
+  for role in ${TUNNEL_ROLES_ON:-}; do
+    [[ $'\n'"$roles"$'\n' == *$'\n'"$role"$'\n'* ]] || on="${on:+$on }$role"
+  done
+  TUNNEL_ROLES_ON="$on"
+  # shellcheck disable=SC2086 # one word per role
+  apply_tunnel_state $roles
 }

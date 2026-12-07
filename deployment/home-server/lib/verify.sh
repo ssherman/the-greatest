@@ -109,6 +109,10 @@ verify_vms() {
     expect "$role: starts on boot" on_host "qm config $VMID | grep -qx 'onboot: 1'"
     expect "$role: cloud-init done" vm_ssh "$role" "cloud-init status | grep -q done"
     expect "$role: cloud-init instance-id is pinned" vm_ssh "$role" "sudo grep -qx the-greatest-$role /var/lib/cloud/data/instance-id"
+    # A copy with its tunnel off is built but quiet, so its checks above pass while it serves nothing.
+    if [ "$role" != pgverify ] && ! role_tunnel_on "$role"; then
+      echo "NOTE  $role: tunnel is off (standby: no pings, no publishing)"
+    fi
   done
   # Only the services of roles this host has: after a move the old VM may still run here, unmanaged.
   [ -n "${HOST_ROLES:-}" ] || echo "SKIP  this host runs no managed VMs"

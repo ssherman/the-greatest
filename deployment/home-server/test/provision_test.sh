@@ -174,8 +174,7 @@ t_lan_control_role() {
 t_verify_vms_skips_absent_roles() {
   local out
   # shellcheck disable=SC2317,SC2329 # called by verify_vms, which a no-roles host must not reach
-  on_host() { return 1; }
-  out="$(HOST_ROLES=''; vm_ssh() { echo "vm_ssh $*"; return 1; }; verify_vms)"
+  out="$(HOST_ROLES=''; on_host() { return 1; }; vm_ssh() { echo "vm_ssh $*"; return 1; }; verify_vms)"
   ! grep -q '^FAIL' <<<"$out" && ! grep -q '^vm_ssh' <<<"$out" && grep -q 'runs no managed VMs' <<<"$out"
 }
 # A fetcher with no LAN VM beside it: the host is the positive control, and no probe names ol.
@@ -325,6 +324,57 @@ check "the build's cpus cap fits in the ol VM's vCPUs" t_build_cpus_fit_vm
 check "pgverify is not a managed VM unless PGVERIFY_ENABLED=1" t_pgverify_is_off_unless_enabled
 check "provision and verify loop over managed_roles, never a literal pgverify" t_no_role_loop_names_pgverify
 check "--verify leaves VM 140 alone when it is off" t_verify_skips_pgverify_when_off
+
+# --- tunnels per role ----------------------------------------------------------
+# state_host: on_host runs its command locally against a sandbox HOST_STATE.
+state_host() { new_sandbox; HOST_STATE="$SANDBOX/hs"; mkdir -p "$HOST_STATE"; on_host() { bash -c "$*"; }; }
+t_legacy_flag_migrates() {
+  (state_host; : >"$HOST_STATE/tunnels-enabled"; HOST_ROLES='fetcher ol worldcat wikidata pgverify'
+    load_host_state "" || exit 1
+    [ "$TUNNEL_ROLES_ON" = 'fetcher ol worldcat wikidata' ] && [ ! -e "$HOST_STATE/tunnels-enabled" ] &&
+      [ ! -e "$HOST_STATE/tunnel-enabled.pgverify" ] && [ -e "$HOST_STATE/tunnel-enabled.ol" ])
+}
+t_new_role_starts_off() {
+  (state_host; : >"$HOST_STATE/tunnel-enabled.ol"; HOST_ROLES='ol fetcher'
+    load_host_state "" && role_tunnel_on ol && ! role_tunnel_on fetcher)
+}
+t_enable_one_role() {
+  (state_host; : >"$HOST_STATE/tunnel-enabled.ol"; HOST_ROLES='ol fetcher' FETCHER_TUNNEL_TOKEN=t OL_TUNNEL_TOKEN=t
+    write_snippet() { echo "snippet $1" >>"$SANDBOX/acts"; }; push_vm_env() { echo "push $1" >>"$SANDBOX/acts"; }
+    load_host_state "" && enable_tunnels fetcher || exit 1
+    [ -e "$HOST_STATE/tunnel-enabled.fetcher" ] && role_tunnel_on fetcher &&
+      [ "$(xargs <"$SANDBOX/acts")" = 'snippet fetcher push fetcher' ])
+}
+t_disable_one_role() {
+  (state_host; : >"$HOST_STATE/tunnel-enabled.ol"; : >"$HOST_STATE/tunnel-enabled.fetcher"; HOST_ROLES='ol fetcher'
+    write_snippet() { :; }; push_vm_env() { echo "push $1" >>"$SANDBOX/acts"; }
+    load_host_state "" && disable_tunnels fetcher || exit 1
+    [ ! -e "$HOST_STATE/tunnel-enabled.fetcher" ] && [ -e "$HOST_STATE/tunnel-enabled.ol" ] && ! role_tunnel_on fetcher &&
+      [ "$(xargs <"$SANDBOX/acts")" = 'push fetcher' ])
+}
+t_enable_refuses() {
+  local role out rc
+  for role in worldcat pgverify fetcher; do # not this host's; never has a tunnel; token blank
+    rc=0
+    out="$( (state_host; HOST_NAME=ultra HOST_ROLES='ol fetcher pgverify' OL_TUNNEL_TOKEN=t; unset FETCHER_TUNNEL_TOKEN
+      write_snippet() { echo acted; }; push_vm_env() { echo acted; }
+      load_host_state "" && enable_tunnels "$role"; ls "$HOST_STATE") 2>&1)" || rc=$?
+    [ "$rc" = 1 ] && grep -q "$role" <<<"$out" && ! grep -q 'acted\|tunnel-enabled' <<<"$out" || return 1
+  done
+  grep -q 'FETCHER_TUNNEL_TOKEN' <<<"$out"
+}
+t_verify_vms_notes_a_standby() {
+  local out
+  # shellcheck disable=SC2317,SC2329 # called by verify_vms
+  out="$(HOST_ROLES='ol fetcher'; TUNNEL_ROLES_ON=ol; on_host() { return 0; }; vm_ssh() { return 0; }; verify_vms)"
+  grep -qx 'NOTE  fetcher: tunnel is off (standby: no pings, no publishing)' <<<"$out" && ! grep -q 'NOTE  ol:' <<<"$out"
+}
+check "the legacy tunnels flag becomes one file per tunnel role, once" t_legacy_flag_migrates
+check "a role with no file starts with its tunnel off" t_new_role_starts_off
+check "--enable-tunnels <role> switches that role only" t_enable_one_role
+check "--disable-tunnels <role> switches that role only" t_disable_one_role
+check "enabling refuses a foreign role, pgverify and a blank token before touching state" t_enable_refuses
+check "verify notes each role whose tunnel is off" t_verify_vms_notes_a_standby
 
 # --- NIC watchdog provisioning -------------------------------------------------
 LIVE_IFACES=$'auto lo\niface lo inet loopback\n\niface eno1 inet manual\n\tpost-up /usr/sbin/ethtool -K eno1 tso off gso off\n\nauto vmbr0\niface vmbr0 inet static\n\taddress 192.0.2.10/24\n\tgateway 192.0.2.1\n\tbridge-ports eno1\n\tbridge-stp off\n\nauto vmbr1\niface vmbr1 inet static\n\taddress 10.20.0.1/24\n\tbridge-ports none\n'

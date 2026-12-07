@@ -15,7 +15,7 @@ set -uo pipefail
 . "$HS_DIR/lib/verify.sh"
 
 new_sandbox
-export REPO_REF=main TUNNELS_ENABLED=0 OL_TUNNEL_TOKEN=ol-token FETCHER_TUNNEL_TOKEN=fetcher-token
+export REPO_REF=main TUNNEL_ROLES_ON='ol fetcher worldcat wikidata' OL_TUNNEL_TOKEN=ol-token FETCHER_TUNNEL_TOKEN=fetcher-token
 export HC_OL_HEARTBEAT=https://hc.test/ol-beat HC_OL_DEPLOY=https://hc.test/ol-deploy HC_OL_REFRESH=https://hc.test/ol-refresh
 export HC_FETCHER_HEARTBEAT=https://hc.test/f-beat HC_FETCHER_DEPLOY=https://hc.test/f-deploy
 export WORLDCAT_TUNNEL_TOKEN=wc-token HC_WORLDCAT_HEARTBEAT=https://hc.test/wc-beat HC_WORLDCAT_DEPLOY=https://hc.test/wc-deploy
@@ -243,9 +243,19 @@ t_enable_tunnels_needs_four_tokens() {
     on_host() { :; }
     write_snippet() { :; }
     push_vm_env() { :; }
-    WIKIDATA_TUNNEL_TOKEN="" enable_tunnels 2>&1
+    HOST_ROLES='ol fetcher worldcat wikidata' WIKIDATA_TUNNEL_TOKEN="" enable_tunnels 2>&1
   ) || true)"
-  grep -q 'all four tunnel tokens' <<<"$out"
+  grep -q 'WIKIDATA_TUNNEL_TOKEN' <<<"$out"
+}
+t_standby_env_is_quiet() {
+  local env line
+  env="$(TUNNEL_ROLES_ON=''; render_vm_env ol "$SANDBOX/standby.env" && cat "$SANDBOX/standby.env")" || return 1
+  for line in TUNNELS_ENABLED=0 TUNNEL_TOKEN=ol-token HC_HEARTBEAT= HC_DEPLOY= HC_REFRESH= HC_RECOMMENDER= \
+    RECOMMENDATIONS_R2_ENDPOINT= RECOMMENDATIONS_R2_ACCESS_KEY= RECOMMENDATIONS_R2_SECRET_KEY= RECOMMENDATIONS_R2_BUCKET=; do
+    grep -qxF -- "$line" <<<"$env" || return 1
+  done
+  env="$(TUNNEL_ROLES_ON=''; render_vm_env pgverify "$SANDBOX/pgv.env" && cat "$SANDBOX/pgv.env")" || return 1
+  grep -qx 'HC_PGVERIFY=https://hc.test/pgv-verified' <<<"$env"
 }
 t_worldcat_env() {
   local env; env="$(env_from_yaml "$SANDBOX/worldcat.yaml")"
@@ -352,6 +362,7 @@ check "wikidata holds nothing of the other VMs'" t_wikidata_isolation
 check "150.fw drops inbound except SSH from the LAN" t_wikidata_firewall
 check "converge_host_firewall installs 150.fw" t_wikidata_in_firewall_pairs
 check "--enable-tunnels refuses without the wikidata token" t_enable_tunnels_needs_four_tokens
+check "a role whose tunnel is off renders no check URLs and no R2 values" t_standby_env_is_quiet
 check "130.fw drops inbound except SSH from the LAN" t_worldcat_firewall
 check "converge_host_firewall installs 130.fw" t_worldcat_in_firewall_pairs
 check "pgverify gets its role, check URLs and settings, no tunnel and no heartbeat" t_pgverify_env
