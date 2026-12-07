@@ -107,7 +107,10 @@ Shane picked 1.
 ### Choosing the host
 
 `provision --host mini|ultra [mode]`. `--host` is required and there is no default: every mode, including
-`--verify` and `--help`'s examples, names its host. An unknown host dies before any SSH. (My call: a
+`--verify` and `--help`'s examples, names its host. An unknown host dies before any SSH. Before it changes anything on the
+host it reached, in every mode, provision compares that host's `vmbr0` address with the selected host's
+`PVE_LAN_IPV4` and dies on a mismatch, so a wrong SSH alias cannot converge the other machine (added by
+the final review). (My call: a
 required flag over a default, because the costly mistake is converging the wrong machine.)
 
 ### Per-host settings
@@ -174,6 +177,11 @@ Today the tunnels switch is one flag per host. A move needs it per role: a new c
 until someone turns its tunnel on, and turning one role's tunnel on or off must not touch the other roles
 on that host. `--enable-tunnels` and `--disable-tunnels` therefore take an optional role; without one they
 act on every role of the host, as now. How the per-role state is stored on the host is the builder's choice.
+
+The old host-wide flag on the Mini is kept, never deleted: copies of `provision` from before this change
+read a missing flag as "tunnels off" and would take all four services down. The per-role files are
+created from it once, recorded by a marker file, and after that only they decide. The flag is removed by
+hand once no older checkout remains (added by the final review).
 
 A copy whose tunnel is off must also stay quiet. While a role's tunnel is off, its VM is sent blank `HC_*`
 URLs and blank `RECOMMENDATIONS_R2_*` values: `hc_ping` does nothing with a blank URL and
