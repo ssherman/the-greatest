@@ -39,6 +39,23 @@ t_load_host_rejects() {
   done
   return 0
 }
+# A glob in a value is data: it must not match files in the working directory.
+t_load_host_glob_is_data() {
+  host_file x $'ROLES=f*\n'
+  : >"$SANDBOX/fetcher"
+  (cd "$SANDBOX" && HS_DIR="$SANDBOX" && load_host x) 2>/dev/null && return 1
+  host_file x $'QUIRKS=nic_*\n'
+  : >"$SANDBOX/nic_offload_off"
+  (cd "$SANDBOX" && HS_DIR="$SANDBOX" && load_host x) 2>/dev/null && return 1
+  return 0
+}
+# Tabs and repeated spaces between words are normalised to single spaces.
+t_load_host_normalises_whitespace() {
+  host_file x $'ROLES=fetcher\t ol\nQUIRKS=nic_offload_off\tthunderbolt_blacklist\n'
+  local out; out="$(loaded x)" || return 1
+  grep -qxF 'HOST_ROLES=fetcher ol' <<<"$out" && grep -qxF 'HOST_QUIRKS=nic_offload_off thunderbolt_blacklist' <<<"$out" || return 1
+  (HS_DIR="$SANDBOX"; load_host x; host_has_role fetcher && host_has_role ol && host_has_quirk thunderbolt_blacklist)
+}
 picked() { (HOST_NAME="$1"; shift; for kv in "$@"; do export "${kv?}"; done; select_host_secrets && env); }
 t_select_host_secrets_maps() {
   local out
@@ -80,6 +97,8 @@ t_hosts_hold_no_addresses() { ! grep -qE '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+|://|TOK
 check "load_host exports roles, quirks, the log-only flag and size overrides" t_load_host_reads_settings
 check "an empty ROLES loads, with the watchdog flag defaulting to 0" t_load_host_empty_roles
 check "load_host refuses a missing file, a path name, unknown keys, roles, quirks and bad values" t_load_host_rejects
+check "a glob in ROLES or QUIRKS is rejected, never expanded against the working directory" t_load_host_glob_is_data
+check "tabs and extra spaces between roles and quirks are normalised to single spaces" t_load_host_normalises_whitespace
 check "select_host_secrets maps suffixed keys to bare ones and leaves unset ones unset" t_select_host_secrets_maps
 check "select_host_secrets refuses an unsuffixed per-host key" t_select_host_secrets_refuses_unsuffixed
 check "select_host_secrets dies when the host's PVE_HOST is missing" t_select_host_secrets_requires_host

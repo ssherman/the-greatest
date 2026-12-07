@@ -29,22 +29,28 @@ load_host() {
   file="$HS_DIR/hosts/$name.env"
   [ -f "$file" ] || die "no such host: missing $file"
   local roles="" quirks="" log_only=0
-  local -a sizes=()
+  local -a sizes=() words=()
   while IFS= read -r line || [ -n "$line" ]; do
     [[ -z "$line" || "$line" == \#* ]] && continue
     [[ "$line" == *=* ]] || die "$file: not a KEY=value line: $line"
     key="${line%%=*}" value="${line#*=}"
     case "$key" in
       ROLES)
-        for item in $value; do
+        # read -ra splits on whitespace without globbing, and the list is rebuilt
+        # with single spaces, which is what host_has_role matches against.
+        read -ra words <<<"$value"
+        roles=""
+        for item in ${words[@]+"${words[@]}"}; do
           _in_list "$item" "${KNOWN_ROLES[@]}" || die "$file: unknown role '$item'"
-        done
-        roles="$value" ;;
+          roles+="${roles:+ }$item"
+        done ;;
       QUIRKS)
-        for item in $value; do
+        read -ra words <<<"$value"
+        quirks=""
+        for item in ${words[@]+"${words[@]}"}; do
           _in_list "$item" "${KNOWN_QUIRKS[@]}" || die "$file: unknown quirk '$item'"
-        done
-        quirks="$value" ;;
+          quirks+="${quirks:+ }$item"
+        done ;;
       NIC_WATCHDOG_LOG_ONLY)
         [[ "$value" == 0 || "$value" == 1 ]] || die "$file: NIC_WATCHDOG_LOG_ONLY must be 0 or 1"
         log_only="$value" ;;
