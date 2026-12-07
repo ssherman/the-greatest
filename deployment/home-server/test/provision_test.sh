@@ -356,9 +356,11 @@ t_enable_refuses() {
   local role out rc
   for role in worldcat pgverify fetcher; do # not this host's; never has a tunnel; token blank
     rc=0
-    out="$( (state_host; HOST_NAME=ultra HOST_ROLES='ol fetcher pgverify' OL_TUNNEL_TOKEN=t; unset FETCHER_TUNNEL_TOKEN
+    # die exits the subshell, so the state listing is printed by an EXIT trap, not by a command after it.
+    out="$( (state_host; trap 'ls "$HOST_STATE"' EXIT
+      HOST_NAME=ultra HOST_ROLES='ol fetcher pgverify' OL_TUNNEL_TOKEN=t; unset FETCHER_TUNNEL_TOKEN
       write_snippet() { echo acted; }; push_vm_env() { echo acted; }
-      load_host_state "" && enable_tunnels "$role"; ls "$HOST_STATE") 2>&1)" || rc=$?
+      load_host_state "" && enable_tunnels "$role") 2>&1)" || rc=$?
     [ "$rc" = 1 ] && grep -q "$role" <<<"$out" && ! grep -q 'acted\|tunnel-enabled' <<<"$out" || return 1
   done
   grep -q 'FETCHER_TUNNEL_TOKEN' <<<"$out"
