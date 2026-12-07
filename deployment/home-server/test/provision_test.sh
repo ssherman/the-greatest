@@ -87,7 +87,7 @@ t_provision_rejects_bad_ref() {
   out="$("$HS_DIR/provision" --ref "main';touch x" 2>&1)" || rc=$?
   [ "$rc" = 1 ] && grep -q 'invalid --ref' <<<"$out" && ! called '^sops' && ! called '^ssh' || return 1
   : >"$CALLS"; rc=0
-  out="$("$HS_DIR/provision" --ref main 2>&1)" || rc=$?
+  out="$("$HS_DIR/provision" --host mini --ref main 2>&1)" || rc=$?
   [ "$rc" = 1 ] && grep -q 'could not decrypt' <<<"$out" && called '^sops' && ! called '^ssh'
 }
 t_host_state_rejects_bad_stored_ref() {

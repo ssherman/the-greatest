@@ -69,7 +69,6 @@ load_secrets() {
     key="${line%%=*}" value="${line#*=}"
     if [[ "$key" =~ ^[A-Z][A-Z0-9_]*$ ]]; then export "$key=$value"; fi
   done <<<"$plain"
-  [ -n "${PVE_HOST:-}" ] || die "PVE_HOST is not set in $file"
 }
 
 # valid_ref <ref>: a git ref safe to put in `git clone --branch`, a remote

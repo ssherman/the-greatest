@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016  # stub bodies are single-quoted on purpose
+# deployment/home-server/test/hosts_test.sh
+# Host selection: the committed hosts/*.env files, how they are parsed, and the
+# per-host secret keys. Nothing here reaches a host: sops and ssh are stubs.
+set -uo pipefail
+# shellcheck source=helpers.sh
+. "$(dirname "$0")/helpers.sh"
+# shellcheck source=../lib/common.sh
+. "$HS_DIR/lib/common.sh"
+# shellcheck source=../lib/hosts.sh
+. "$HS_DIR/lib/hosts.sh"
+
+# HS_DIR is overridden in subshells below, so the real one is kept under another name.
+REAL_HS="$HS_DIR"
+
+# host_file <name> <body>: a sandbox HS_DIR holding hosts/<name>.env
+host_file() { new_sandbox; mkdir -p "$SANDBOX/hosts"; printf '%s' "$2" >"$SANDBOX/hosts/$1.env"; }
+loaded() { (HS_DIR="$SANDBOX"; load_host "$1" && env); }
+
+t_load_host_reads_settings() {
+  host_file x $'# c\nROLES=fetcher ol\nQUIRKS=thunderbolt_blacklist\nNIC_WATCHDOG_LOG_ONLY=1\nFETCHER_CORES=8\nFETCHER_MEM=16384\n'
+  local out; out="$(loaded x)" || return 1
+  for line in HOST_NAME=x 'HOST_ROLES=fetcher ol' HOST_QUIRKS=thunderbolt_blacklist HOST_NIC_WATCHDOG_LOG_ONLY=1 \
+    HOST_FETCHER_CORES=8 HOST_FETCHER_MEM=16384; do grep -qxF -- "$line" <<<"$out" || return 1; done
+}
+t_load_host_empty_roles() {
+  host_file x $'ROLES=\n'
+  local out; out="$(loaded x)" || return 1
+  grep -qx 'HOST_ROLES=' <<<"$out" && grep -qx 'HOST_NIC_WATCHDOG_LOG_ONLY=0' <<<"$out" && grep -qx 'HOST_QUIRKS=' <<<"$out"
+}
+t_load_host_rejects() {
+  local body
+  host_file x $'ROLES=ol\n'; (HS_DIR="$SANDBOX"; load_host nope) 2>/dev/null && return 1
+  (HS_DIR="$SANDBOX"; load_host ../x) 2>/dev/null && return 1
+  for body in $'PVE_HOST=pve\n' $'ROLES=ol nope\n' $'QUIRKS=nope\n' $'FETCHER_MEM=16g\n' $'NOPE_CORES=2\n' \
+    $'NIC_WATCHDOG_LOG_ONLY=yes\n' $'ROLES=$(id)\n'; do
+    host_file x "$body"; (HS_DIR="$SANDBOX"; load_host x) 2>/dev/null && return 1
+  done
+  return 0
+}
+picked() { (HOST_NAME="$1"; shift; for kv in "$@"; do export "${kv?}"; done; select_host_secrets && env); }
+t_select_host_secrets_maps() {
+  local out
+  out="$(unset "${PER_HOST_KEYS[@]}"; picked ultra PVE_HOST_ULTRA=pve-u PVE_LAN_IPV4_ULTRA=192.0.2.9/24 \
+    VM_STORAGE_ULTRA=local-zfs PVE_HOST_MINI=pve-m DATA_STORAGE_MINI=rpool2)" || return 1
+  grep -qx 'PVE_HOST=pve-u' <<<"$out" && grep -qx 'PVE_LAN_IPV4=192.0.2.9/24' <<<"$out" &&
+    grep -qx 'VM_STORAGE=local-zfs' <<<"$out" && ! grep -q '^DATA_STORAGE=' <<<"$out"
+}
+t_select_host_secrets_refuses_unsuffixed() {
+  local out rc=0
+  out="$( (unset "${PER_HOST_KEYS[@]}"; picked ultra PVE_HOST=pve-m PVE_HOST_ULTRA=pve-u) 2>&1)" || rc=$?
+  [ "$rc" = 1 ] && grep -q 'rename PVE_HOST to PVE_HOST_ULTRA' <<<"$out"
+}
+t_select_host_secrets_requires_host() {
+  local out rc=0
+  out="$( (unset "${PER_HOST_KEYS[@]}"; picked ultra PVE_HOST_MINI=pve-m) 2>&1)" || rc=$?
+  [ "$rc" = 1 ] && grep -q 'PVE_HOST_ULTRA is not set' <<<"$out"
+}
+# The real script: no --host, or an unknown one, dies before sops and ssh.
+t_provision_requires_host() {
+  new_sandbox; stub sops 'exit 1'; stub ssh 'exit 255'
+  local out rc=0
+  out="$("$REAL_HS/provision" --verify 2>&1)" || rc=$?
+  [ "$rc" = 1 ] && grep -q 'needs --host' <<<"$out" && ! called '^sops' && ! called '^ssh' || return 1
+  rc=0; out="$("$REAL_HS/provision" --host nope 2>&1)" || rc=$?
+  [ "$rc" = 1 ] && grep -q "hosts/nope.env" <<<"$out" && ! called '^sops' && ! called '^ssh'
+}
+# The committed host files.
+t_repo_hosts_load() { local f; for f in "$REAL_HS"/hosts/*.env; do (load_host "$(basename "$f" .env)") >/dev/null || return 1; done; }
+t_each_role_on_one_host() {
+  local role n
+  for role in "${KNOWN_ROLES[@]}"; do
+    n="$(for f in "$REAL_HS"/hosts/*.env; do (load_host "$(basename "$f" .env)"; host_has_role "$role" && echo x); done | wc -l)"
+    [ "$n" = 1 ] || { echo "$role is on $n hosts"; return 1; }
+  done
+}
+t_hosts_hold_no_addresses() { ! grep -qE '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+|://|TOKEN' "$REAL_HS"/hosts/*.env; }
+
+check "load_host exports roles, quirks, the log-only flag and size overrides" t_load_host_reads_settings
+check "an empty ROLES loads, with the watchdog flag defaulting to 0" t_load_host_empty_roles
+check "load_host refuses a missing file, a path name, unknown keys, roles, quirks and bad values" t_load_host_rejects
+check "select_host_secrets maps suffixed keys to bare ones and leaves unset ones unset" t_select_host_secrets_maps
+check "select_host_secrets refuses an unsuffixed per-host key" t_select_host_secrets_refuses_unsuffixed
+check "select_host_secrets dies when the host's PVE_HOST is missing" t_select_host_secrets_requires_host
+check "provision without --host, or with an unknown one, dies before sops and ssh" t_provision_requires_host
+check "every committed host file loads" t_repo_hosts_load
+check "each role is listed on exactly one committed host" t_each_role_on_one_host
+check "committed host files hold no addresses, URLs or tokens" t_hosts_hold_no_addresses
+finish
