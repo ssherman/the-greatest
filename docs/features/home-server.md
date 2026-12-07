@@ -204,25 +204,44 @@ deployment/home-server/provision --host <mini|ultra> [mode]
 `--host` is required in every mode and has no default, so a run cannot land on the wrong machine. A
 missing or unknown host dies before any SSH. Every example below that is about one host names it.
 
+**Run provision only from a checkout that has `--host`.** An older copy (another worktree, a stale
+clone) still works against the Mini with its old secrets file, but it knows nothing of per-role
+tunnels or of roles that have moved, and it would start a stopped fallback VM. The old single
+tunnel flag, `/etc/the-greatest-home-server/tunnels-enabled`, is kept on the Mini on purpose: an
+older copy reads a missing flag as "tunnels off", and its next run, `--verify` included, would
+remove `cloudflared` from all four VMs. The per-role files are made from the flag once, and the
+marker `/etc/the-greatest-home-server/tunnels-migrated` records that; after the marker exists, only
+the per-role files decide.
+
+**The host is checked before anything changes.** In every mode, straight after the SSH reachability
+check and before any state is read or written, provision compares the `address` line of the `vmbr0`
+stanza in `/etc/network/interfaces` on the machine it reached with `PVE_LAN_IPV4_<HOST>`. If they
+differ it stops with `<PVE_HOST> is not <host>: its vmbr0 address does not match PVE_LAN_IPV4_<HOST>;
+nothing was changed`, and prints neither address. This catches an SSH alias or a `PVE_HOST_<HOST>`
+that points at the other box. `PVE_LAN_IPV4_<HOST>` must therefore be written exactly as that
+`address` line is, in CIDR form (for example with `/24`). A host whose `vmbr0` has no static IPv4
+yet (the first run on a new host, which adds it) skips the check and logs that it did.
+
 | Mode | What it does |
 |---|---|
 | (none) | Converges the host (DNS, packages, network, firewall, SSH, the ZFS ARC cap, the host's quirks), creates any missing VM of the host's roles, installs each VM's env and units. A second run reports no changes. It does not create ZFS pools or Proxmox storage entries. **It upgrades the host's packages**, so it may end by asking for a reboot; `--verify` does not. |
-| `--rebuild <role>` | Replaces that VM's OS disk with a fresh cloud image. The role must be one of the host's. The data disk is kept (`ol`'s, `worldcat`'s, `wikidata`'s and `pgverify`'s). |
-| `--enable-tunnels [role]` | Starts `cloudflared` on that role's VM, or on every role of the host that has a tunnel (not `pgverify`) when no role is given. It dies, before changing anything, unless the token for each named role is set. Run it only after Cloudflare Access is in place. The state is a file per role on the host, so a later `--rebuild` keeps it. Turning the tunnel on also pushes the role's real alert URLs and R2 keys to its VM. |
-| `--disable-tunnels [role]` | Removes that role's file (or every tunnel role's), pushes `TUNNELS_ENABLED=0` to the VM and forces a deploy, which stops and removes `cloudflared`. |
+| `--rebuild <role>` | Replaces that VM's OS disk with a fresh cloud image. A role the host does not have is refused before anything is decrypted or reached. The data disk is kept (`ol`'s, `worldcat`'s, `wikidata`'s and `pgverify`'s). |
+| `--enable-tunnels [role]` | Starts `cloudflared` on that role's VM, or on every role of the host that has a tunnel (not `pgverify`) when no role is given. A role the host does not have, and `pgverify` (it has no tunnel), are refused before anything is decrypted or reached. It dies, before changing anything, unless the token for each named role is set. Run it only after Cloudflare Access is in place. The state is a file per role on the host, so a later `--rebuild` keeps it. Turning the tunnel on also pushes the role's real alert URLs and R2 keys to its VM. |
+| `--disable-tunnels [role]` | A role the host does not have, and `pgverify`, are refused before anything is decrypted or reached. Removes that role's file (or every tunnel role's), pushes `TUNNELS_ENABLED=0` to the VM and forces a deploy, which stops and removes `cloudflared`. |
 | `--verify` | Not read-only: it re-runs convergence (DNS, packages without the upgrade, network, firewall, SSH, VM creation), so it can change things, and then fails its idempotence check if anything changed. Check classes: host (key-only SSH; the NIC watchdog: the timer is enabled and active; each quirk's lines, below), VMs, egress (with positive controls, from the VM and the container, including the house's public IPv4 on 80 and 443), idempotence, and pre-existing guests. Only the host's own roles are checked. The log-only line and the offload lines are per host: a host with `NIC_WATCHDOG_LOG_ONLY=1` must have the log-only file and `--verify` prints a `NOTE` saying so; any other host fails while the file exists; TSO and GSO are checked off only where the `nic_offload_off` quirk is set. |
 | `--verify --external-from user@host` | Adds the exposure check: ports 22, 8006, 111 and 3128 on the host's public address, probed from that machine. |
 | `--verify --recovery` | Adds a recovery check: SIGKILLs each service's main process and expects Docker to restart it, then **reboots the host** (`systemctl reboot`), waits up to about 10 minutes, and re-runs the host, VM, egress and pre-existing guest checks. Ask before running it. |
 | `--ref <ref>` | Sets the repo ref the VMs track, stored on that host, then runs a converge (so it upgrades packages too). Default `main`. Letters, digits and `. _ / -` only; anything else dies before provision does anything. |
 
-**A role whose tunnel is off is quiet.** A role starts with its tunnel off on a host that has no `/etc/the-greatest-home-server/tunnel-enabled.<role>` file for it. Its
+**A role whose tunnel is off is quiet.** A role starts with its tunnel off on a host that has no `/etc/the-greatest-home-server/tunnel-enabled.<role>` file for it. A VM that provision creates always starts with its tunnel off and quiet: if a leftover file exists when the VM is absent, provision removes it first and records the change, so a re-created VM needs `provision --host <name> --enable-tunnels <role>` after it has been checked. Its
 env then carries blank `HC_*` URLs and blank `RECOMMENDATIONS_R2_*` values: it sends no pings (they
 would hide an outage of the copy that is live) and publishes nothing to R2. `--enable-tunnels <role>`
 pushes the real values with the tunnel switch. `pgverify` has no tunnel and always gets its values.
 `--verify` prints `NOTE  <role>: tunnel is off (standby: no pings, no publishing)` for such a role.
 The cost: a first build that fails on a quiet copy raises no alert, so read its journal
 ("Moving a service to the other host", step 3). A host that still has the old single flag
-(`/etc/the-greatest-home-server/tunnels-enabled`) is converted to one file per role on the next run.
+(`/etc/the-greatest-home-server/tunnels-enabled`) gets one file per tunnel role on the next run, once,
+and a `tunnels-migrated` marker; the flag itself is left in place (see above).
 
 The keys in `secrets/home-server.env` (SOPS-encrypted). Each VM receives only its own values. Nine
 keys differ per host, so each carries a host suffix, `_MINI` or `_ULTRA`: `PVE_HOST`,
@@ -235,7 +254,7 @@ secrets when it moves.
 | Key | Needed | Meaning |
 |---|---|---|
 | `PVE_HOST_<HOST>` | every run | What provision SSHes to (the `pve-mini` or `pve-ultra` alias) |
-| `PVE_LAN_IPV4_<HOST>`, `PVE_LAN_GATEWAY4_<HOST>` | every run | The host's static LAN address and the router |
+| `PVE_LAN_IPV4_<HOST>`, `PVE_LAN_GATEWAY4_<HOST>` | every run | The host's static LAN address and the router. The address is compared with `vmbr0`'s `address` line, so write it in CIDR form (for example with `/24`) |
 | `OL_TUNNEL_TOKEN`, `FETCHER_TUNNEL_TOKEN` | `--enable-tunnels` | The Cloudflare tunnel tokens for `ol` and `fetcher` |
 | `WORLDCAT_TUNNEL_TOKEN` | `--enable-tunnels`; the worldcat VM | The Cloudflare tunnel token for `worldcat`. Optional until its tunnel is on, then required |
 | `WIKIDATA_TUNNEL_TOKEN` | `--enable-tunnels`; the wikidata VM | The Cloudflare tunnel token for `wikidata`, same rules |
@@ -266,7 +285,9 @@ Three behaviors:
   the whole bridge as DHCP), so the host takes `PVE_LAN_IPV4_<HOST>` rather than a lease.
 - **It never reboots the host:** if the loaded ZFS module or the running kernel is older than what
   is installed (after an upgrade in this run or an earlier one), it stops before creating or
-  changing any VM, including before `--rebuild`, and says to reboot. Reboot, then run it again.
+  changing any VM, including before `--rebuild`, and says to reboot. Reboot, then run it again. This
+  applies only on a host that has managed roles: a host with no roles has no VM to create or change,
+  so a pending reboot does not stop its run.
   This is true of `provision` itself. The one exception on the host is the NIC watchdog ("Hung
   network card", below), which can reboot it. A plain `provision --host <name>` also upgrades that
   host's Proxmox and Debian packages, which is how it ends up asking for the reboot; `--verify`
@@ -340,8 +361,9 @@ Names below: `<old>` and `<new>` are `mini` and `ultra` in whichever order, `<ro
 1. **Move the role in git.** One pull request removes `<role>` from `ROLES` in `hosts/<old>.env` and adds
    it to `ROLES` in `hosts/<new>.env`. After it merges, check that `<new>` holds no tunnel state for
    the role. Provision treats an existing `tunnel-enabled.<role>` file as "tunnel on", so a leftover
-   from an earlier move would create the VM live, with real ping URLs and R2 keys, before it is
-   checked:
+   from an earlier move would otherwise bring the VM up live, with real ping URLs and R2 keys, before
+   it is checked. Provision clears such a leftover file itself when it creates the VM (and records
+   the change), and the manual check stays as a second guard:
 
    ```bash
    ssh pve-<new> ls /etc/the-greatest-home-server/
@@ -365,13 +387,16 @@ Names below: `<old>` and `<new>` are `mini` and `ultra` in whichever order, `<ro
    `touch /var/lib/the-greatest/force-deploy` on the new one.
 3. **Check the new copy from inside the host.** The VMs have no public route yet, so go in through
    the host. The fetcher is at `10.20.0.10` on `vmbr1`; `ol` takes its address from the guest agent
-   (`ssh pve-<new> qm guest cmd 110 network-get-interfaces`).
+   (`ssh pve-<new> qm guest cmd 110 network-get-interfaces`). Both fetcher copies answer at the same
+   private address on different hosts, so a stale `known_hosts` entry would make ssh refuse; the
+   commands below turn host-key checking off for the VM, as provision's own `VM_SSH_OPTS` does. That
+   is acceptable because the VM is reached only through the host.
    - `fetcher`, the health endpoint and one real fetch (the smoke check in
      `docs/features/page-fetcher-service.md`):
 
      ```bash
-     ssh -J root@pve-<new> debian@10.20.0.10 "curl -s localhost:8081/health"
-     ssh -J root@pve-<new> debian@10.20.0.10 "curl -s -X POST localhost:8081/fetch -H 'content-type: application/json' -d '{\"url\":\"https://www.goodreads.com/book/show/4671.The_Great_Gatsby\"}' | head -c 400"
+     ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -J root@pve-<new> debian@10.20.0.10 "curl -s localhost:8081/health"
+     ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -J root@pve-<new> debian@10.20.0.10 "curl -s -X POST localhost:8081/fetch -H 'content-type: application/json' -d '{\"url\":\"https://www.goodreads.com/book/show/4671.The_Great_Gatsby\"}' | head -c 400"
      ```
 
      Expect `status` 200 and the Goodreads title.
@@ -379,8 +404,8 @@ Names below: `<old>` and `<new>` are `mini` and `ultra` in whichever order, `<ro
      `docs/features/open-library-data-service.md`; a resolve takes 10 to 15 seconds):
 
      ```bash
-     ssh -J root@pve-<new> debian@<ol-vm-address> "curl -s localhost:8080/version"
-     ssh -J root@pve-<new> debian@<ol-vm-address> "curl -s -X POST localhost:8080/resolve -H 'content-type: application/json' -d '{\"title\": \"The Great Gatsby\", \"author_names\": [\"F. Scott Fitzgerald\"], \"year\": 1925}'"
+     ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -J root@pve-<new> debian@<ol-vm-address> "curl -s localhost:8080/version"
+     ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -J root@pve-<new> debian@<ol-vm-address> "curl -s -X POST localhost:8080/resolve -H 'content-type: application/json' -d '{\"title\": \"The Great Gatsby\", \"author_names\": [\"F. Scott Fitzgerald\"], \"year\": 1925}'"
      ```
 
      Expect the new copy's dump date and a decision with a `verdict`.
@@ -416,10 +441,12 @@ Names below: `<old>` and `<new>` are `mini` and `ultra` in whichever order, `<ro
    Destroying `ol` also frees its 300 GB data disk on that host's data storage. `qm destroy` removes
    the VM's `/etc/pve/firewall/<vmid>.fw` itself; confirm with `ssh pve-<old> ls /etc/pve/firewall/`
    and remove the file by hand only if it is still there. Then remove the role's tunnel state on
-   `<old>`:
+   `<old>`, and the VM's cloud-init snippets, which hold its tunnel token, its ping URLs and, for
+   `ol`, the R2 keys (`<name>` is the VM name, `fetcher` or `ol`):
 
    ```bash
    ssh pve-<old> rm -f /etc/the-greatest-home-server/tunnel-enabled.<role>
+   ssh pve-<old> rm -f /var/lib/vz/snippets/<name>-user-data.yaml /var/lib/vz/snippets/<name>-meta-data.yaml
    ```
 
    That file stays until now on purpose: while the old VM exists it is what keeps the tunnel on if the
@@ -434,8 +461,13 @@ deployment/home-server/provision --host <new> --disable-tunnels <role>
 ```
 
 That serves again at once, but the role is still listed on `<new>`, so `<old>`'s provision treats the
-live copy as a guest it does not manage: its env and firewall file are not converged and `--verify`
-there does not check it. To stay rolled back, revert the move pull request, merge the revert, and run:
+live copy as a guest it does not manage: its env and firewall file are not converged. `--verify` there
+still asserts that a guest that was running beforehand is still running; what it skips for an
+unmanaged copy is the env and firewall convergence and that role's health and egress checks. Right
+after starting the old VM, its firewall file on `<old>` is as old as the move, so run the
+lasting-rollback steps the same day (a change of the house's public address since the move is not in
+that file until provision manages the role again). To stay rolled back, revert the move pull request,
+merge the revert, and run:
 
 ```bash
 deployment/home-server/provision --host <old> --verify
@@ -444,6 +476,19 @@ deployment/home-server/provision --host <old> --verify
 The `tunnel-enabled.<role>` file still on `<old>` is what keeps the rolled-back copy's tunnel on once
 the role is back in `<old>`'s list. Before step 4 there is nothing to roll back: the old copy never
 stopped serving.
+
+Once the revert is merged, the copy on `<new>` is a guest `<new>` does not manage, still running with
+its tunnel off. Shut it down and turn its `onboot` off, and destroy it later after a look at its
+config:
+
+```bash
+ssh pve-<new> 'qm shutdown <vmid> && qm set <vmid> --onboot 0'
+ssh pve-<new> 'qm config <vmid>'
+```
+
+If the rolled-back old VM is ever destroyed and re-created by provision, it starts with its tunnel off
+like any VM provision creates; turn it on with `provision --host <old> --enable-tunnels <role>` once it
+has been checked.
 
 ## What happens without anyone
 
@@ -686,7 +731,8 @@ rollout ran on the Mini, before log-only became a host setting. Today `provision
 file: it creates or removes it to match `NIC_WATCHDOG_LOG_ONLY` in `hosts/<name>.env`, and undoes a
 hand edit on its next run. So never touch or remove the file by hand. To repeat a log-only rehearsal
 on a host now, set `NIC_WATCHDOG_LOG_ONLY=1` in that host's file, run `provision --host <name>`,
-rehearse, set the key back to `0` and run `provision --host <name>` again. `ultra`'s is the next
+rehearse, set the key back to its previous value and run `provision --host <name>` again (on `ultra`
+the key is already `1`, and `0` would switch its watchdog to enforcing). `ultra`'s is the next
 subsection.
 
 1. On the host, `touch /etc/the-greatest-home-server/nic-watchdog-log-only` (then, and only then, a
@@ -778,7 +824,9 @@ Whole machine, either host (`<name>` is `mini` or `ultra`; the suffixed keys are
    tunnel (on the Mini today: all four, `WORLDCAT_TUNNEL_TOKEN` and `WIKIDATA_TUNNEL_TOKEN`
    included); `--enable-tunnels <role>` needs only that one. The Open Library build does not wait for this: its timer starts about
    10 minutes after the `ol` VM boots. On a fresh box it must download the dumps first, so allow
-   longer than the 2.5 hours measured with the dumps already present.
+   longer than the 2.5 hours measured with the dumps already present. A VM provision creates always
+   starts with its tunnel off and silent, so a re-created VM needs
+   `provision --host <name> --enable-tunnels <role>` after it has been checked.
 6. Run `provision --host <name> --verify`.
 7. Load the WorldCat artifact again if the `wc-data` disk is gone (a reinstalled host loses it).
    The artifact is built on the dev machine and lives there as well; see "Loading the WorldCat
@@ -786,7 +834,10 @@ Whole machine, either host (`<name>` is `mini` or `ultra`; the suffixed keys are
 
 One VM: `provision --host <name> --rebuild <role>`, where the role is one of that host's (`ol`,
 `fetcher`, `worldcat`, `wikidata`, `pgverify`). The data disk is kept, so a rebuilt `ol` keeps
-its Open Library version and a rebuilt `worldcat` keeps its artifact and `current-version`.
+its Open Library version and a rebuilt `worldcat` keeps its artifact and `current-version`. `--rebuild`
+keeps the role's tunnel state. A VM that was destroyed and is created again by a plain provision
+starts with its tunnel off and silent, and needs `provision --host <name> --enable-tunnels <role>`
+once it has been checked.
 
 Switch the tunnels off: run `provision --host <name> --disable-tunnels`, or add a role to switch one
 off. It removes `/etc/the-greatest-home-server/tunnel-enabled.<role>` on the host for each role it
@@ -907,6 +958,9 @@ afterwards; it queues only what is unfinished).
 - healthchecks.io: the account and the checks in the Alerts table, with their ping URLs in
   `secrets/home-server.env`. `ultra`'s watchdog needs its own `nic-watchdog` check (period 1 hour,
   grace 1 hour): put its URL in `HC_NIC_WATCHDOG_ULTRA`. Blank until it exists is fine.
+- The Mini's legacy tunnel flag: once no checkout of the repository from before `--host` remains,
+  remove the flag by hand (`ssh pve-mini rm -f /etc/the-greatest-home-server/tunnels-enabled`). The
+  `tunnels-migrated` marker stays, so the per-role files are never made from the flag again.
 
 ## If the LAN changes
 
