@@ -90,12 +90,15 @@ load_host_state() {
   export REPO_REF TUNNELS_ENABLED
 }
 
-# running_foreign_vmids: the running VMIDs other than 110, 120, 130, 140 and 150 (guests
-# provision did not create). Fails if the host cannot be asked.
+# running_foreign_vmids: the running VMIDs other than those of the selected host's roles (guests
+# provision did not create). pgverify's VMID counts whether or not it is enabled. Fails if the host
+# cannot be asked.
 running_foreign_vmids() {
-  local out
+  local out role own=""
   out="$(on_host "qm list")" || return 1
-  printf '%s\n' "$out" | awk '$3 == "running" && $1 != 110 && $1 != 120 && $1 != 130 && $1 != 140 && $1 != 150 {print $1}'
+  for role in ${HOST_ROLES:-}; do own="$own $(role_vmid "$role")"; done
+  printf '%s\n' "$out" | awk -v own="$own" 'BEGIN { n = split(own, a, " "); for (i = 1; i <= n; i++) skip[a[i]] = 1 }
+    $3 == "running" && !($1 in skip) {print $1}'
 }
 
 # assert_foreign_guests_running <ids>: die if any of them stopped.

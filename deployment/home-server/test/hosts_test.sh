@@ -10,6 +10,8 @@ set -uo pipefail
 . "$HS_DIR/lib/common.sh"
 # shellcheck source=../lib/hosts.sh
 . "$HS_DIR/lib/hosts.sh"
+# shellcheck source=../lib/vm.sh
+. "$HS_DIR/lib/vm.sh"
 
 # HS_DIR is overridden in subshells below, so the real one is kept under another name.
 REAL_HS="$HS_DIR"
@@ -94,6 +96,33 @@ t_each_role_on_one_host() {
 }
 t_hosts_hold_no_addresses() { ! grep -qE '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+|://|TOKEN' "$REAL_HS"/hosts/*.env; }
 
+t_managed_roles_follow_host() {
+  [ "$(HOST_ROLES='wikidata worldcat pgverify' PGVERIFY_ENABLED=0; managed_roles | xargs)" = 'wikidata worldcat' ] &&
+    [ "$(HOST_ROLES='wikidata worldcat pgverify' PGVERIFY_ENABLED=1; managed_roles | xargs)" = 'wikidata worldcat pgverify' ] &&
+    [ -z "$(HOST_ROLES=''; managed_roles)" ]
+}
+t_foreign_vmids_follow_host() {
+  local out
+  out="$(HOST_ROLES='worldcat wikidata pgverify'
+    on_host() { printf '%s\n' ' VMID NAME STATUS' ' 101 mb running' ' 110 ol running' ' 120 fetcher running' \
+      ' 130 worldcat running' ' 140 pgverify stopped' ' 150 wikidata running'; }
+    running_foreign_vmids | xargs)"
+  [ "$out" = '101 110 120' ]
+}
+t_vm_spec_overrides() {
+  (HOST_FETCHER_CORES=8 HOST_FETCHER_MEM=16384; vm_spec fetcher && [ "$CORES $MEM $VMID" = '8 16384 120' ] &&
+    vm_spec ol && [ "$CORES $MEM" = '12 24576' ]) &&
+    (unset HOST_FETCHER_CORES HOST_FETCHER_MEM; vm_spec fetcher && [ "$CORES $MEM" = '4 6144' ])
+}
+t_rebuild_refuses_other_hosts_role() {
+  local out rc=0
+  out="$( (HOST_NAME=ultra HOST_ROLES=ol; on_host() { echo "on_host $*"; }; rebuild_vm fetcher) 2>&1)" || rc=$?
+  [ "$rc" = 1 ] && grep -q "fetcher is not one of ultra's roles" <<<"$out" && ! grep -q '^on_host' <<<"$out"
+}
+t_role_vmid_keeps_callers_spec() {
+  (VMID=7 CORES=9; [ "$(role_vmid worldcat)" = 130 ] && [ "$VMID $CORES" = '7 9' ])
+}
+
 check "load_host exports roles, quirks, the log-only flag and size overrides" t_load_host_reads_settings
 check "an empty ROLES loads, with the watchdog flag defaulting to 0" t_load_host_empty_roles
 check "load_host refuses a missing file, a path name, unknown keys, roles, quirks and bad values" t_load_host_rejects
@@ -106,4 +135,9 @@ check "provision without --host, or with an unknown one, dies before sops and ss
 check "every committed host file loads" t_repo_hosts_load
 check "each role is listed on exactly one committed host" t_each_role_on_one_host
 check "committed host files hold no addresses, URLs or tokens" t_hosts_hold_no_addresses
+check "managed_roles lists the host's roles, with pgverify only when enabled" t_managed_roles_follow_host
+check "running_foreign_vmids skips every VMID of the host's roles" t_foreign_vmids_follow_host
+check "vm_spec takes per-host core and memory overrides and leaves the rest alone" t_vm_spec_overrides
+check "rebuild_vm refuses a role the host does not have, before touching the host" t_rebuild_refuses_other_hosts_role
+check "role_vmid prints the VMID without disturbing the caller's spec variables" t_role_vmid_keeps_callers_spec
 finish

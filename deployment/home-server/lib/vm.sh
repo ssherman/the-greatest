@@ -14,7 +14,10 @@ vm_storage() { printf '%s' "${VM_STORAGE:-local-lvm}"; }
 data_storage() { printf '%s' "${DATA_STORAGE:-$(vm_storage)}"; }
 image_storage() { printf '%s' "${IMAGE_STORAGE:-local}"; }
 
+# vm_spec <role>: the role's shape. CORES and MEM are the defaults below unless the selected host's
+# file sets HOST_<ROLE>_CORES / HOST_<ROLE>_MEM, so a smaller or larger host sizes its VMs itself.
 vm_spec() {
+  local var
   case "$1" in
     ol)
       VMID=110 NAME=ol CORES=12 MEM=24576 OSDISK=32 DATADISK=300
@@ -39,17 +42,26 @@ vm_spec() {
       VMID=140 NAME=pgverify CORES=4 MEM=8192 OSDISK=32 DATADISK=400
       NET="virtio,bridge=vmbr1,firewall=1" IPCONFIG="ip=10.20.0.20/24,gw=10.20.0.1"
       NAMESERVER="1.1.1.1 1.0.0.1" STARTUP="order=4" ;;
-    *) die "unknown VM role '$1' (ol, fetcher, worldcat, wikidata or pgverify)" ;;
+    *) die "unknown VM role '$1'" ;;
   esac
+  var="HOST_${1^^}_CORES"; [ -z "${!var:-}" ] || CORES="${!var}"
+  var="HOST_${1^^}_MEM"; [ -z "${!var:-}" ] || MEM="${!var}"
 }
 
-# managed_roles: the VMs a plain provision and --verify act on. pgverify stays off until the Postgres
+# role_vmid <role>: the role's VMID. A subshell, so the caller's VMID, CORES and the rest stay as they were.
+role_vmid() { (vm_spec "$1"; printf '%s\n' "$VMID"); }
+
+# managed_roles: the VMs a plain provision and --verify act on: the selected host's roles, in its file's
+# order. pgverify stays off until the Postgres
 # migration's step 7 sets PGVERIFY_ENABLED=1 in secrets/home-server.env: before there is real data in the
 # repo, its timer would only produce alerts (docs/features/postgres-server.md).
 pgverify_enabled() { [ "${PGVERIFY_ENABLED:-0}" = 1 ]; }
 managed_roles() {
-  printf '%s\n' fetcher ol worldcat wikidata
-  if pgverify_enabled; then echo pgverify; fi
+  local role
+  for role in ${HOST_ROLES:-}; do
+    if [ "$role" = pgverify ] && ! pgverify_enabled; then continue; fi
+    echo "$role"
+  done
 }
 
 # pgverify_env_check: the values only pgverify gets are sourced as shell by the VM's scripts, so a
@@ -292,6 +304,7 @@ ensure_vm() {
 }
 
 rebuild_vm() { # replace only the OS disk; the data disk is never touched (spec §5)
+  host_has_role "$1" || die "$1 is not one of ${HOST_NAME:-}'s roles"
   vm_spec "$1"
   on_host "qm status $VMID >/dev/null 2>&1" || die "VM $VMID does not exist; run provision without --rebuild"
   ensure_image refresh

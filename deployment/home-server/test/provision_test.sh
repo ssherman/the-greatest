@@ -16,6 +16,10 @@ set -uo pipefail
 # shellcheck source=../lib/verify.sh
 . "$HS_DIR/lib/verify.sh"
 
+# No host is loaded here, so the roles are set to what the one host had before there were two: these
+# tests are about what a host's roles do, not about which host has which.
+HOST_ROLES='fetcher ol worldcat wikidata pgverify'
+
 # secrets <plaintext>: load_secrets in a subshell, with sops replaced by a
 # function printing <plaintext>; prints the resulting environment.
 secrets() {
