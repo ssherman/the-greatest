@@ -201,13 +201,21 @@ and spreads requests across them, which is what makes the overlap possible.
 4. Turn the new copy's tunnel on. Its real alert URLs and R2 keys arrive with it. Both copies now serve.
 5. Stop the old VM (`qm shutdown`) and set its `onboot` off. That drops its connector. It stays on disk as
    the fallback.
-6. After a week without trouble, Shane destroys the old VM by hand. Provision never destroys a VM.
+6. After a week without trouble, Shane destroys the old VM by hand, then removes the old host's
+   `/etc/the-greatest-home-server/tunnel-enabled.<role>` file. Provision never destroys a VM. The file
+   stays until then because it is what keeps the tunnel on if the move is rolled back; left behind for
+   good, it would let a later move back to that host bring a new copy up with its tunnel already on.
+   Provision also clears such a file whenever it creates a VM that does not exist yet, so a VM it
+   creates always starts with its tunnel off.
 
-Steps 4 and 5 are done minutes apart and away from the timers' run times (04:00 UTC), so the only overlap
+Steps 4 and 5 are done minutes apart and outside 03:00 to 06:00 UTC, when the VMs' timers run (`ol-refresh` 03:00, `recommender-train` and
+`wikidata-refresh` 04:00, `reboot-if-required` 05:30), so the only overlap
 is a few minutes in which both copies ping the same healthchecks.io URLs. One pull request per move; the
 runbook says to merge first and run provision from `main`.
 
-Rolling back before step 6: start the old VM, turn the new copy's tunnel off.
+Rolling back before step 6: start the old VM, turn the new copy's tunnel off. To stay rolled back, revert
+the move's pull request, merge it, and run `provision --host <old> --verify`: until then the old host's
+provision treats the live copy as a guest it does not manage.
 
 ### Order of work
 

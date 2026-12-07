@@ -481,7 +481,7 @@ t_quirk_files_are_the_hand_written_ones() {
 
 Shane's steps are marked. Nothing here is merged until both hosts have been proven from the branch (the runbook's NIC-watchdog rollout set that precedent; the VMs keep tracking `main`, which this change does not affect).
 
-- [ ] **Step 1 (Shane): edit the secrets** in the worktree with `sops secrets/home-server.env`. Rename `PVE_HOST`, `PVE_LAN_IPV4`, `PVE_LAN_GATEWAY4`, `VM_STORAGE`, `DATA_STORAGE`, `IMAGE_STORAGE` by adding `_MINI`. Add `PVE_HOST_ULTRA=pve-ultra`, `PVE_LAN_IPV4_ULTRA` (the address with `/24`, as `vmbr0` has it), `PVE_LAN_GATEWAY4_ULTRA`, `VM_STORAGE_ULTRA=local-zfs`, `DATA_STORAGE_ULTRA=local-zfs`, `IMAGE_STORAGE_ULTRA=local`, and `HC_NIC_WATCHDOG_ULTRA` once the healthchecks.io check exists (blank until then is fine). Commit the file.
+- [ ] **Step 1 (Shane): edit the secrets** in the worktree with `sops secrets/home-server.env`. Rename `PVE_HOST`, `PVE_LAN_IPV4`, `PVE_LAN_GATEWAY4`, `VM_STORAGE`, `DATA_STORAGE`, `IMAGE_STORAGE` by adding `_MINI`. Add `PVE_HOST_ULTRA=pve-ultra`, `PVE_LAN_IPV4_ULTRA` (the address with `/24`, as `vmbr0` has it), `PVE_LAN_GATEWAY4_ULTRA`, `VM_STORAGE_ULTRA=local-zfs`, `DATA_STORAGE_ULTRA=local-zfs`, `IMAGE_STORAGE_ULTRA=local`, and `HC_NIC_WATCHDOG_ULTRA` once the healthchecks.io check exists (blank until then is fine). If the file also holds a bare `PVE_LAN_DNS`, `ARC_MAX_BYTES` or `HC_NIC_WATCHDOG` (it did not on 2026-12-07), give it the `_MINI` suffix too: provision refuses any of the nine per-host keys without one. Commit the file.
 - [ ] **Step 2 (Shane): prove `mini` is unchanged.** `! deployment/home-server/provision --host mini --verify`, twice. The first run is expected to fail on exactly two lines, `host: SSH refuses password logins` (checked before the drop-in is written) and `a second provision changed: /etc/ssh/sshd_config.d/10-key-only.conf`; the second must end `verify: all passed`. `--verify` is used because a plain converge would also apply the Mini's pending package upgrades, which is a separate decision.
 - [ ] **Step 3: confirm key-only SSH on the Mini.** `ssh -o PreferredAuthentications=password -o PubkeyAuthentication=no -o BatchMode=yes pve-mini true` must print `Permission denied (publickey)`, and `ssh pve-mini true` must succeed.
 - [ ] **Step 4 (Shane): baseline `ultra`.** `! deployment/home-server/provision --host ultra`. If it stops asking for a reboot (a newer kernel was installed), reboot `ultra` (`ssh pve-ultra systemctl reboot`; it runs nothing) and run it again. Then `! deployment/home-server/provision --host ultra --verify` must end `verify: all passed`, with the `NOTE` line for log-only mode and zero AER errors.
@@ -499,20 +499,20 @@ Each task starts only when the one before has run cleanly for a day, and each is
 - [ ] **Step 1:** pull request: remove `fetcher` from `ROLES` in `hosts/mini.env`, add it to `ROLES` in `hosts/ultra.env`. CI's `t_each_role_on_one_host` passes. Merge.
 - [ ] **Step 2 (Shane):** `! deployment/home-server/provision --host ultra`. It creates VM 120 (8 cores, 16 GB) on `vmbr1` with its tunnel off. Expected: `created VM 120 (fetcher)`.
 - [ ] **Step 3 (Shane):** `! deployment/home-server/provision --host ultra --verify`: `fetcher: /health answers`, every egress line PASS (the host is the positive control until `ol` arrives), `NOTE  fetcher: tunnel is off`. Then one real fetch, as the runbook's move section gives it.
-- [ ] **Step 4 (Shane), away from 04:00 UTC:** `! deployment/home-server/provision --host ultra --enable-tunnels fetcher`, then at once `ssh pve-mini 'qm shutdown 120 && qm set 120 --onboot 0'`.
+- [ ] **Step 4 (Shane), outside 03:00 to 06:00 UTC (the VMs' timers):** `! deployment/home-server/provision --host ultra --enable-tunnels fetcher`, then at once `ssh pve-mini 'qm shutdown 120 && qm set 120 --onboot 0'`.
 - [ ] **Step 5:** from production, one fetch through `page-fetcher.thegreatestbooks.org` succeeds (the admin MCP `fetch_page` tool is the quickest check), and healthchecks.io shows the fetcher heartbeat arriving.
 - [ ] **Step 6 (Shane):** `! deployment/home-server/provision --host mini --verify` ends `verify: all passed` with VM 120 no longer checked.
-- [ ] **Rollback, any time before Task 11:** `ssh pve-mini 'qm set 120 --onboot 1 && qm start 120'`, then `! deployment/home-server/provision --host ultra --disable-tunnels fetcher`.
+- [ ] **Rollback, any time before Task 11:** `ssh pve-mini 'qm set 120 --onboot 1 && qm start 120'`, then `! deployment/home-server/provision --host ultra --disable-tunnels fetcher`. To stay rolled back, revert the Step 1 pull request, merge it, and run `! deployment/home-server/provision --host mini --verify`.
 
 ### Task 9: Move Open Library
 
 - [ ] **Step 1:** pull request moving `ol` from `hosts/mini.env` to `hosts/ultra.env` (in `ultra`, `ROLES=fetcher ol`). Merge.
 - [ ] **Step 2 (Shane):** `! deployment/home-server/provision --host ultra`. It creates VM 110 with a 300 GB data disk on `local-zfs`, tunnel off. Its first `ol-refresh` builds the data from the dump; this takes hours. Watch with `journalctl -u ol-refresh` on the VM.
 - [ ] **Step 3:** when `/srv/ol-data/current-version` exists: `! deployment/home-server/provision --host ultra --verify` shows `ol: /version answers`; then one `/resolve`, as the runbook gives it. If the build fails twice, copy `/srv/ol-data/versions` and `current-version` from the Mini's VM 110 instead (runbook, "Re-sorting a served version" has the file layout) and `touch /var/lib/the-greatest/force-deploy`.
-- [ ] **Step 4 (Shane), away from 04:00 UTC:** `! deployment/home-server/provision --host ultra --enable-tunnels ol`, then at once `ssh pve-mini 'qm shutdown 110 && qm set 110 --onboot 0'`.
+- [ ] **Step 4 (Shane), outside 03:00 to 06:00 UTC (the VMs' timers):** `! deployment/home-server/provision --host ultra --enable-tunnels ol`, then at once `ssh pve-mini 'qm shutdown 110 && qm set 110 --onboot 0'`.
 - [ ] **Step 5:** from production, `/version` through `ol-api.thegreatestbooks.org` answers with the new host's dump date; the `ol` heartbeat arrives.
 - [ ] **Step 6 (Shane):** `--verify` on both hosts ends `verify: all passed`. On `mini` the egress control is now `wikidata`.
-- [ ] **Rollback, any time before Task 11:** start VM 110 on the Mini with `onboot` back on, then `--disable-tunnels ol` on `ultra`.
+- [ ] **Rollback, any time before Task 11:** start VM 110 on the Mini with `onboot` back on, then `--disable-tunnels ol` on `ultra`. To stay rolled back, revert the Step 1 pull request, merge it, and run `--verify` on `mini`.
 
 ### Task 10: Give Wikidata room on the Mini
 
@@ -524,6 +524,6 @@ Each task starts only when the one before has run cleanly for a day, and each is
 ### Task 11: Close out
 
 - [ ] **Step 1 (Shane), a week after each move with no trouble:** `ssh pve-mini 'qm destroy 120 --purge'`, and separately `ssh pve-mini 'qm destroy 110 --purge'`. The second also frees `ol`'s 300 GB data disk on `rpool2`. Look at `qm config <vmid>` first.
-- [ ] **Step 2:** remove the stale `120.fw` and `110.fw` from `/etc/pve/firewall/` on the Mini by hand (provision never deletes them), then `--verify` on `mini`.
+- [ ] **Step 2 (Shane):** after each destroy, remove that role's leftover tunnel flag on the Mini: `ssh pve-mini rm -f /etc/the-greatest-home-server/tunnel-enabled.fetcher` (and `.ol`). It was kept until now because it is what keeps the tunnel on in a rollback. `qm destroy --purge` removes the VM's `/etc/pve/firewall/<vmid>.fw` itself; confirm with `ssh pve-mini ls /etc/pve/firewall/`. Then `--verify` on `mini`.
 - [ ] **Step 3:** write the short design for the fetcher-capacity follow-up (spec, "First follow-up").
 - [ ] **Step 4:** brainstorm the MusicBrainz spec (spec, "Second follow-up"). VM 101 stays stopped and untouched until then.
