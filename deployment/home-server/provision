@@ -50,18 +50,26 @@ if [ -z "$host_arg" ]; then
   die "provision needs --host <name> (one of: ${known//.env/})"
 fi
 load_host "$host_arg"
+# A role this host does not have is refused now, before secrets are decrypted or any host is reached.
+case "$mode" in
+  rebuild) host_has_role "$rebuild_role" || die "$rebuild_role is not one of $HOST_NAME's roles" ;;
+  enable-tunnels | disable-tunnels) [ -z "$tunnel_role" ] || switch_roles "$tunnel_role" >/dev/null ;;
+esac
 
 load_secrets
 select_host_secrets
 on_host true || die "cannot reach root@$PVE_HOST over SSH"
+# Before anything is changed, in every mode: the machine reached must be the host that was named.
+assert_host_identity
 load_host_state "$ref_arg"
 
 case "$mode" in
   converge)
     foreign_before="$(running_foreign_vmids)" || die "could not list the host's VMs"
     converge_host
-    require_host_ready_for_vms
-    if ! pgverify_enabled; then log "pgverify is off (PGVERIFY_ENABLED is not 1): VM 140 is neither created nor changed"; fi
+    # A host with no roles has no VM to create or change, so a pending kernel reboot need not stop it.
+    if [ -n "$(managed_roles)" ]; then require_host_ready_for_vms; fi
+    if host_has_role pgverify && ! pgverify_enabled; then log "pgverify is off (PGVERIFY_ENABLED is not 1): VM 140 is neither created nor changed"; fi
     for role in $(managed_roles); do ensure_vm "$role"; done
     assert_foreign_guests_running "$foreign_before"
     ;;

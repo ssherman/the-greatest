@@ -222,7 +222,8 @@ t_vm_spec_sizes() {
 }
 t_wikidata_env() {
   local env; env="$(env_from_yaml "$SANDBOX/wikidata.yaml")"
-  grep -qx 'ROLE=wikidata' <<<"$env" && grep -qx 'TUNNEL_TOKEN=wd-token' <<<"$env" &&
+  # TUNNELS_ENABLED=1 is what a live service's cloudflared depends on.
+  grep -qx 'ROLE=wikidata' <<<"$env" && grep -qx 'TUNNELS_ENABLED=1' <<<"$env" && grep -qx 'TUNNEL_TOKEN=wd-token' <<<"$env" &&
     grep -qx 'HC_HEARTBEAT=https://hc.test/wd-beat' <<<"$env" && grep -qx 'HC_DEPLOY=https://hc.test/wd-deploy' <<<"$env" &&
     grep -qx 'HC_REFRESH=https://hc.test/wd-refresh' <<<"$env"
 }
@@ -259,7 +260,7 @@ t_standby_env_is_quiet() {
 }
 t_worldcat_env() {
   local env; env="$(env_from_yaml "$SANDBOX/worldcat.yaml")"
-  grep -qx 'ROLE=worldcat' <<<"$env" && grep -qx 'TUNNEL_TOKEN=wc-token' <<<"$env" &&
+  grep -qx 'ROLE=worldcat' <<<"$env" && grep -qx 'TUNNELS_ENABLED=1' <<<"$env" && grep -qx 'TUNNEL_TOKEN=wc-token' <<<"$env" &&
     grep -qx 'HC_HEARTBEAT=https://hc.test/wc-beat' <<<"$env" && grep -qx 'HC_DEPLOY=https://hc.test/wc-deploy' <<<"$env" &&
     grep -qx 'HC_REFRESH=' <<<"$env"
 }

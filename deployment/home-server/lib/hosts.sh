@@ -24,8 +24,10 @@ _in_list() {
 # like load_secrets: a value is data, never shell. Anything unexpected dies,
 # naming the file, so a typo cannot quietly drop a role or a quirk.
 load_host() {
-  local name=$1 file line key value item role
+  local name=$1 file line key value item role seen=" " var
   valid_host_name "$name" || die "invalid host name '$name' (lower-case letters, digits and - only)"
+  # A size left exported in the operator's shell must not resize a VM: only the file sets them.
+  for var in $(compgen -A variable | grep -E '^HOST_.*_(CORES|MEM)$' || true); do unset "$var"; done
   file="$HS_DIR/hosts/$name.env"
   [ -f "$file" ] || die "no such host: missing $file"
   local roles="" quirks="" log_only=0
@@ -34,6 +36,9 @@ load_host() {
     [[ -z "$line" || "$line" == \#* ]] && continue
     [[ "$line" == *=* ]] || die "$file: not a KEY=value line: $line"
     key="${line%%=*}" value="${line#*=}"
+    # A key written twice would silently let the last line replace the first.
+    [[ "$seen" != *" $key "* ]] || die "$file: $key is set twice"
+    seen+="$key "
     case "$key" in
       ROLES)
         # read -ra splits on whitespace without globbing, and the list is rebuilt
@@ -55,8 +60,10 @@ load_host() {
         [[ "$value" == 0 || "$value" == 1 ]] || die "$file: NIC_WATCHDOG_LOG_ONLY must be 0 or 1"
         log_only="$value" ;;
       *_CORES | *_MEM)
+        # The role is written in upper case (FETCHER_CORES): a lower-case one would export a name nothing reads.
         role="${key%_*}"
         role="${role,,}"
+        [[ "${key%_*}" == "${role^^}" ]] || die "$file: unknown setting '$key'"
         _in_list "$role" "${KNOWN_ROLES[@]}" || die "$file: unknown setting '$key'"
         [[ "$value" =~ ^[0-9]+$ ]] || die "$file: $key must be digits"
         sizes+=("HOST_$key=$value") ;;
@@ -78,7 +85,7 @@ select_host_secrets() {
   suffix="${HOST_NAME^^}"
   suffix="${suffix//-/_}"
   for key in "${PER_HOST_KEYS[@]}"; do
-    [ -z "${!key:-}" ] || die "rename $key to ${key}_$suffix in secrets/home-server.env"
+    [ -z "${!key:-}" ] || die "rename $key to ${key}_$suffix in secrets/home-server.env (or unset it in your shell)"
     suffixed="${key}_$suffix"
     if [ -n "${!suffixed:-}" ]; then export "$key=${!suffixed}"; else unset "$key"; fi
   done

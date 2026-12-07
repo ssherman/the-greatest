@@ -99,12 +99,13 @@ load_host_state() {
   fi
   REPO_REF="$(on_host "cat $HOST_STATE/repo-ref 2>/dev/null || echo main")"
   valid_ref "$REPO_REF" || die "$HOST_STATE/repo-ref on the host is not a valid ref; set one with --ref"
-  # The old host-wide flag meant every tunnel role was on. One command creates the per-role files and
-  # removes the flag, so a dropped connection cannot leave the host with neither.
+  # The old host-wide flag meant every tunnel role was on. It is turned into per-role files once, and the
+  # marker records that. The flag itself is never deleted or changed: a checkout older than --host reads a
+  # missing flag as "tunnels off" and its next run, --verify included, would take cloudflared off every VM.
+  # One command creates the files and then the marker, so a failure part-way leaves no marker and the next
+  # run repeats it. After the marker only the per-role files decide.
   for role in $(tunnel_roles); do files="$files $HOST_STATE/tunnel-enabled.$role"; done
-  if [ -n "$files" ]; then
-    on_host "if [ -f $HOST_STATE/tunnels-enabled ]; then touch$files && rm -f $HOST_STATE/tunnels-enabled; fi"
-  fi
+  on_host "if [ -f $HOST_STATE/tunnels-enabled ] && [ ! -f $HOST_STATE/tunnels-migrated ]; then ${files:+touch$files && }touch $HOST_STATE/tunnels-migrated; fi"
   listing="$(on_host "ls $HOST_STATE")" || die "could not read $HOST_STATE on the host"
   TUNNEL_ROLES_ON=""
   for role in $(tunnel_roles); do

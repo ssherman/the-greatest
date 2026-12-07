@@ -89,34 +89,35 @@ pgverify_env_check() {
   done
 }
 
+# env_when_tunnel_on <1|0> <value>: the value while the role's tunnel is on, blank while it is off. A copy
+# with its tunnel off is a standby: it takes no traffic, so it must send no pings (they would hide an outage
+# of the live copy) and publish nothing; blank is how the guest scripts are told to do neither.
+env_when_tunnel_on() { [ "$1" = 1 ] && printf '%s' "$2"; true; }
+
 # render_vm_env <role> <out>: the VM's /etc/the-greatest/home-server.env. Each
 # VM gets only its own token and check URLs; the trainer's R2 values go to ol alone,
 # and pgverify's repo, cipher and dump-bucket values go to pgverify alone.
 render_vm_env() {
   local role=$1 out=$2 tunnel=0
   role_tunnel_on "$role" && tunnel=1
-  # live <value>: the value while this role's tunnel is on, blank while it is off. A copy with its tunnel
-  # off is a standby: it takes no traffic, so it must send no pings (they would hide an outage of the live
-  # copy) and publish nothing; blank is how the guest scripts are told to do neither. Reads $tunnel.
-  live() { [ "$tunnel" = 1 ] && printf '%s' "$1"; true; }
   case "$role" in
     ol) printf '%s\n' "ROLE=ol" "REPO_REF=$REPO_REF" "TUNNELS_ENABLED=$tunnel" \
-          "TUNNEL_TOKEN=${OL_TUNNEL_TOKEN:-}" "HC_HEARTBEAT=$(live "${HC_OL_HEARTBEAT:-}")" \
-          "HC_DEPLOY=$(live "${HC_OL_DEPLOY:-}")" "HC_REFRESH=$(live "${HC_OL_REFRESH:-}")" \
-          "HC_RECOMMENDER=$(live "${HC_RECOMMENDER:-}")" \
-          "RECOMMENDATIONS_R2_ENDPOINT=$(live "${RECOMMENDATIONS_R2_ENDPOINT:-}")" \
-          "RECOMMENDATIONS_R2_ACCESS_KEY=$(live "${RECOMMENDATIONS_R2_ACCESS_KEY:-}")" \
-          "RECOMMENDATIONS_R2_SECRET_KEY=$(live "${RECOMMENDATIONS_R2_SECRET_KEY:-}")" \
-          "RECOMMENDATIONS_R2_BUCKET=$(live "${RECOMMENDATIONS_R2_BUCKET:-}")" ;;
+          "TUNNEL_TOKEN=${OL_TUNNEL_TOKEN:-}" "HC_HEARTBEAT=$(env_when_tunnel_on "$tunnel" "${HC_OL_HEARTBEAT:-}")" \
+          "HC_DEPLOY=$(env_when_tunnel_on "$tunnel" "${HC_OL_DEPLOY:-}")" "HC_REFRESH=$(env_when_tunnel_on "$tunnel" "${HC_OL_REFRESH:-}")" \
+          "HC_RECOMMENDER=$(env_when_tunnel_on "$tunnel" "${HC_RECOMMENDER:-}")" \
+          "RECOMMENDATIONS_R2_ENDPOINT=$(env_when_tunnel_on "$tunnel" "${RECOMMENDATIONS_R2_ENDPOINT:-}")" \
+          "RECOMMENDATIONS_R2_ACCESS_KEY=$(env_when_tunnel_on "$tunnel" "${RECOMMENDATIONS_R2_ACCESS_KEY:-}")" \
+          "RECOMMENDATIONS_R2_SECRET_KEY=$(env_when_tunnel_on "$tunnel" "${RECOMMENDATIONS_R2_SECRET_KEY:-}")" \
+          "RECOMMENDATIONS_R2_BUCKET=$(env_when_tunnel_on "$tunnel" "${RECOMMENDATIONS_R2_BUCKET:-}")" ;;
     fetcher) printf '%s\n' "ROLE=fetcher" "REPO_REF=$REPO_REF" "TUNNELS_ENABLED=$tunnel" \
-          "TUNNEL_TOKEN=${FETCHER_TUNNEL_TOKEN:-}" "HC_HEARTBEAT=$(live "${HC_FETCHER_HEARTBEAT:-}")" \
-          "HC_DEPLOY=$(live "${HC_FETCHER_DEPLOY:-}")" "HC_REFRESH=" ;;
+          "TUNNEL_TOKEN=${FETCHER_TUNNEL_TOKEN:-}" "HC_HEARTBEAT=$(env_when_tunnel_on "$tunnel" "${HC_FETCHER_HEARTBEAT:-}")" \
+          "HC_DEPLOY=$(env_when_tunnel_on "$tunnel" "${HC_FETCHER_DEPLOY:-}")" "HC_REFRESH=" ;;
     worldcat) printf '%s\n' "ROLE=worldcat" "REPO_REF=$REPO_REF" "TUNNELS_ENABLED=$tunnel" \
-          "TUNNEL_TOKEN=${WORLDCAT_TUNNEL_TOKEN:-}" "HC_HEARTBEAT=$(live "${HC_WORLDCAT_HEARTBEAT:-}")" \
-          "HC_DEPLOY=$(live "${HC_WORLDCAT_DEPLOY:-}")" "HC_REFRESH=" ;;
+          "TUNNEL_TOKEN=${WORLDCAT_TUNNEL_TOKEN:-}" "HC_HEARTBEAT=$(env_when_tunnel_on "$tunnel" "${HC_WORLDCAT_HEARTBEAT:-}")" \
+          "HC_DEPLOY=$(env_when_tunnel_on "$tunnel" "${HC_WORLDCAT_DEPLOY:-}")" "HC_REFRESH=" ;;
     wikidata) printf '%s\n' "ROLE=wikidata" "REPO_REF=$REPO_REF" "TUNNELS_ENABLED=$tunnel" \
-          "TUNNEL_TOKEN=${WIKIDATA_TUNNEL_TOKEN:-}" "HC_HEARTBEAT=$(live "${HC_WIKIDATA_HEARTBEAT:-}")" \
-          "HC_DEPLOY=$(live "${HC_WIKIDATA_DEPLOY:-}")" "HC_REFRESH=$(live "${HC_WIKIDATA_REFRESH:-}")" ;;
+          "TUNNEL_TOKEN=${WIKIDATA_TUNNEL_TOKEN:-}" "HC_HEARTBEAT=$(env_when_tunnel_on "$tunnel" "${HC_WIKIDATA_HEARTBEAT:-}")" \
+          "HC_DEPLOY=$(env_when_tunnel_on "$tunnel" "${HC_WIKIDATA_DEPLOY:-}")" "HC_REFRESH=$(env_when_tunnel_on "$tunnel" "${HC_WIKIDATA_REFRESH:-}")" ;;
     # No tunnel and no heartbeat: it runs no always-on service. pg-restore-verified is its alert.
     pgverify)
       pgverify_env_check
@@ -225,13 +226,16 @@ attach_os_disk() {
     qm disk resize $VMID scsi0 ${OSDISK}G"
 }
 
+# create_vm: a VM provision creates always starts with its tunnel off and silent (ensure_vm clears any
+# leftover flag first), so a re-created VM needs `provision --host <name> --enable-tunnels <role>` once it
+# has been checked.
 create_vm() {
   log "creating VM $VMID ($NAME)"
   on_host "qm create $VMID --name $NAME --machine q35 --cpu host --cores $CORES --memory $MEM --balloon 0 \
     --scsihw virtio-scsi-single --net0 $NET --agent enabled=1 --onboot 1 --startup $STARTUP \
     --ostype l26 --serial0 socket --vga serial0 --ide2 $(vm_storage):cloudinit \
     --ipconfig0 $IPCONFIG --cicustom $(cicustom)" || die "qm create $VMID failed"
-  local half="VM $VMID ($NAME) was created but not finished and is left as it is; destroying it (qm destroy $VMID --purge) and re-running provision is Shane's call"
+  local half="VM $VMID ($NAME) was created but not finished and is left as it is; destroying it (qm destroy $VMID --purge) and re-running provision is Shane's call; a re-created VM starts with its tunnel off, so run provision --host ${HOST_NAME:-<name>} --enable-tunnels $NAME once it has been checked"
   if [ -n "$NAMESERVER" ]; then on_host "qm set $VMID --nameserver '$NAMESERVER' >/dev/null" || die "$half"; fi
   attach_os_disk || die "$half"
   if [ "$DATADISK" != 0 ]; then
@@ -289,15 +293,47 @@ push_vm_env() { # push_vm_env <role>: the env file, then a forced deploy if it c
   note_change "$1 env"
 }
 
+# vm_exists <vmid>: exit 0 when the host lists the VM, 1 when it does not. A listing that fails (SSH, the
+# cluster filesystem) dies: reading that as "absent" would clear a live VM's tunnel flag.
+vm_exists() {
+  local out
+  out="$(on_host "qm list")" || die "could not list the host's VMs; not assuming VM $1 is absent"
+  awk -v id="$1" '$1 == id {found = 1} END {exit !found}' <<<"$out"
+}
+
+# tunnel_roles_on_without <role>: TUNNEL_ROLES_ON with that one role left out (exact word match).
+tunnel_roles_on_without() {
+  local role out=""
+  for role in ${TUNNEL_ROLES_ON:-}; do
+    [ "$role" = "$1" ] || out="${out:+$out }$role"
+  done
+  printf '%s' "$out"
+}
+
+# clear_leftover_tunnel_flag <role>: a tunnel-enabled.<role> file left from an earlier move, or from
+# --enable-tunnels run before the VM existed, would bring a new VM up with its tunnel on and live ping URLs
+# and keys before anyone has checked it. Called for an absent VM only, before its snippet is rendered.
+clear_leftover_tunnel_flag() {
+  role_tunnel_on "$1" || return 0
+  on_host "rm -f $HOST_STATE/tunnel-enabled.$1" || die "could not remove $HOST_STATE/tunnel-enabled.$1 on the host; no VM was created"
+  TUNNEL_ROLES_ON="$(tunnel_roles_on_without "$1")"
+  log "$1 has no VM yet but its tunnel was marked on"
+  note_change "cleared a leftover tunnel-enabled.$1: a new VM starts with its tunnel off"
+}
+
 ensure_vm() {
   vm_spec "$1"
   ensure_image
-  write_snippet "$1"
-  if ! on_host "qm status $VMID >/dev/null 2>&1"; then
+  if ! vm_exists "$VMID"; then
+    # Cleared before write_snippet: the snippet carries the env file, and a flag still set would put
+    # TUNNELS_ENABLED=1 and live ping URLs into the new VM's user-data.
+    clear_leftover_tunnel_flag "$1"
+    write_snippet "$1"
     create_vm
     wait_for_first_boot "$1"
     return
   fi
+  write_snippet "$1"
   converge_vm_settings
   if ! on_host "qm status $VMID | grep -q running"; then on_host "qm start $VMID"; note_change "started VM $VMID"; fi
   # push_vm_env needs the env file and state dir cloud-init creates, so a VM
@@ -358,14 +394,11 @@ enable_tunnels() {
 # disable_tunnels [role]: turn the tunnel off for that role, or for every tunnel role of the host; the
 # forced deploy that follows stops and removes cloudflared (guest/deploy.sh).
 disable_tunnels() {
-  local roles role files="" on=""
+  local roles role files=""
   roles="$(switch_roles "${1:-}")" || exit 1
   for role in $roles; do files="$files $HOST_STATE/tunnel-enabled.$role"; done
   if [ -n "$files" ]; then on_host "rm -f$files"; fi
-  for role in ${TUNNEL_ROLES_ON:-}; do
-    [[ $'\n'"$roles"$'\n' == *$'\n'"$role"$'\n'* ]] || on="${on:+$on }$role"
-  done
-  TUNNEL_ROLES_ON="$on"
+  for role in $roles; do TUNNEL_ROLES_ON="$(tunnel_roles_on_without "$role")"; done
   # shellcheck disable=SC2086 # one word per role
   apply_tunnel_state $roles
 }

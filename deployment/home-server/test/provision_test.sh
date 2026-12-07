@@ -25,6 +25,22 @@ HOST_ROLES='fetcher ol worldcat wikidata pgverify'
 HOST_QUIRKS=nic_offload_off
 HOST_NIC_WATCHDOG_LOG_ONLY=0
 
+# ensure_env: the settings ensure_run's subshell needs. A function defined up here, so the later tests that
+# set the same names in their own subshells do not read as a leak.
+ensure_env() {
+  export SSH_PUBKEY_FILE="$SANDBOX/key.pub" REPO_REF=main HOST_ROLES='ol fetcher' TUNNEL_ROLES_ON='ol fetcher'
+  export FETCHER_TUNNEL_TOKEN=f-token HC_FETCHER_HEARTBEAT=https://hc.test/f-beat HC_FETCHER_DEPLOY=https://hc.test/f-deploy
+}
+# keep_ensure_results: what ensure_vm left behind, copied out of its subshell: the env it rendered, the
+# tunnel roles still on, and the changes it recorded. (The rendered env is read by name: it is set in a
+# library function.)
+keep_ensure_results() {
+  local v=ENV_RENDERED
+  command -p cp "${!v}" "$SANDBOX/env"
+  printf '%s\n' "$TUNNEL_ROLES_ON" >"$SANDBOX/roles"
+  printf '%s\n' "${CHANGES[@]}" >"$SANDBOX/changes"
+}
+
 # secrets <plaintext>: load_secrets in a subshell, with sops replaced by a
 # function printing <plaintext>; prints the resulting environment.
 secrets() {
@@ -331,28 +347,54 @@ check "--verify leaves VM 140 alone when it is off" t_verify_skips_pgverify_when
 # --- tunnels per role ----------------------------------------------------------
 # state_host: on_host runs its command locally against a sandbox HOST_STATE.
 state_host() { new_sandbox; HOST_STATE="$SANDBOX/hs"; mkdir -p "$HOST_STATE"; on_host() { bash -c "$*"; }; }
+# Older checkouts read tunnels-enabled and treat a missing one as "tunnels off", so the flag stays and a
+# marker records that the per-role files were made from it.
 t_legacy_flag_migrates() {
   (state_host; : >"$HOST_STATE/tunnels-enabled"; HOST_ROLES='fetcher ol worldcat wikidata pgverify'
     load_host_state "" || exit 1
-    [ "$TUNNEL_ROLES_ON" = 'fetcher ol worldcat wikidata' ] && [ ! -e "$HOST_STATE/tunnels-enabled" ] &&
-      [ ! -e "$HOST_STATE/tunnel-enabled.pgverify" ] && [ -e "$HOST_STATE/tunnel-enabled.ol" ])
+    [ "$TUNNEL_ROLES_ON" = 'fetcher ol worldcat wikidata' ] && [ -e "$HOST_STATE/tunnels-enabled" ] &&
+      [ -e "$HOST_STATE/tunnels-migrated" ] && [ ! -e "$HOST_STATE/tunnel-enabled.pgverify" ] &&
+      [ -e "$HOST_STATE/tunnel-enabled.fetcher" ] && [ -e "$HOST_STATE/tunnel-enabled.ol" ] &&
+      [ -e "$HOST_STATE/tunnel-enabled.worldcat" ] && [ -e "$HOST_STATE/tunnel-enabled.wikidata" ])
+}
+# Once the marker exists the per-role files alone decide: a role turned off under the new code stays off.
+t_legacy_migration_runs_once() {
+  (state_host; : >"$HOST_STATE/tunnels-enabled"; : >"$HOST_STATE/tunnels-migrated"
+    : >"$HOST_STATE/tunnel-enabled.fetcher"; HOST_ROLES='fetcher ol'
+    load_host_state "" || exit 1
+    [ "$TUNNEL_ROLES_ON" = fetcher ] && [ ! -e "$HOST_STATE/tunnel-enabled.ol" ] && [ -e "$HOST_STATE/tunnels-enabled" ])
+}
+# A host with no tunnel roles still gets the marker, and keeps the flag.
+t_legacy_migration_marks_a_host_with_no_tunnel_roles() {
+  (state_host; : >"$HOST_STATE/tunnels-enabled"; HOST_ROLES=''
+    load_host_state "" || exit 1
+    [ -e "$HOST_STATE/tunnels-migrated" ] && [ -e "$HOST_STATE/tunnels-enabled" ] && [ -z "$TUNNEL_ROLES_ON" ])
+}
+# A failure part-way leaves no marker, so the next run repeats the migration.
+t_legacy_migration_failure_leaves_no_marker() {
+  (state_host; : >"$HOST_STATE/tunnels-enabled"; HOST_ROLES='fetcher ol'
+    # shellcheck disable=SC2317,SC2329 # called by load_host_state
+    on_host() { local c="$*"; bash -c "${c//tunnel-enabled.ol/missing-dir/tunnel-enabled.ol}"; }
+    load_host_state "" 2>/dev/null
+    [ ! -e "$HOST_STATE/tunnels-migrated" ] && [ -e "$HOST_STATE/tunnels-enabled" ])
 }
 t_new_role_starts_off() {
   (state_host; : >"$HOST_STATE/tunnel-enabled.ol"; HOST_ROLES='ol fetcher'
     load_host_state "" && role_tunnel_on ol && ! role_tunnel_on fetcher)
 }
 t_enable_one_role() {
-  (state_host; : >"$HOST_STATE/tunnel-enabled.ol"; HOST_ROLES='ol fetcher' FETCHER_TUNNEL_TOKEN=t OL_TUNNEL_TOKEN=t
+  (state_host; : >"$HOST_STATE/tunnel-enabled.ol"; : >"$HOST_STATE/tunnels-enabled"; HOST_ROLES='ol fetcher' FETCHER_TUNNEL_TOKEN=t OL_TUNNEL_TOKEN=t
     write_snippet() { echo "snippet $1" >>"$SANDBOX/acts"; }; push_vm_env() { echo "push $1" >>"$SANDBOX/acts"; }
     load_host_state "" && enable_tunnels fetcher || exit 1
-    [ -e "$HOST_STATE/tunnel-enabled.fetcher" ] && role_tunnel_on fetcher &&
+    [ -e "$HOST_STATE/tunnel-enabled.fetcher" ] && role_tunnel_on fetcher && [ -e "$HOST_STATE/tunnels-enabled" ] &&
       [ "$(xargs <"$SANDBOX/acts")" = 'snippet fetcher push fetcher' ])
 }
 t_disable_one_role() {
-  (state_host; : >"$HOST_STATE/tunnel-enabled.ol"; : >"$HOST_STATE/tunnel-enabled.fetcher"; HOST_ROLES='ol fetcher'
+  (state_host; : >"$HOST_STATE/tunnel-enabled.ol"; : >"$HOST_STATE/tunnel-enabled.fetcher"; : >"$HOST_STATE/tunnels-enabled"; HOST_ROLES='ol fetcher'
     write_snippet() { :; }; push_vm_env() { echo "push $1" >>"$SANDBOX/acts"; }
     load_host_state "" && disable_tunnels fetcher || exit 1
     [ ! -e "$HOST_STATE/tunnel-enabled.fetcher" ] && [ -e "$HOST_STATE/tunnel-enabled.ol" ] && ! role_tunnel_on fetcher &&
+      [ -e "$HOST_STATE/tunnels-enabled" ] &&
       [ "$(xargs <"$SANDBOX/acts")" = 'push fetcher' ])
 }
 t_enable_refuses() {
@@ -374,12 +416,204 @@ t_verify_vms_notes_a_standby() {
   out="$(HOST_ROLES='ol fetcher'; TUNNEL_ROLES_ON=ol; on_host() { return 0; }; vm_ssh() { return 0; }; verify_vms)"
   grep -qx 'NOTE  fetcher: tunnel is off (standby: no pings, no publishing)' <<<"$out" && ! grep -q 'NOTE  ol:' <<<"$out"
 }
-check "the legacy tunnels flag becomes one file per tunnel role, once" t_legacy_flag_migrates
+check "the legacy tunnels flag becomes one file per tunnel role, is kept, and leaves a marker" t_legacy_flag_migrates
+check "the migration does not repeat once the marker exists" t_legacy_migration_runs_once
+check "a host with no tunnel roles still gets the marker" t_legacy_migration_marks_a_host_with_no_tunnel_roles
+check "a migration that fails part-way leaves no marker" t_legacy_migration_failure_leaves_no_marker
 check "a role with no file starts with its tunnel off" t_new_role_starts_off
 check "--enable-tunnels <role> switches that role only" t_enable_one_role
 check "--disable-tunnels <role> switches that role only" t_disable_one_role
 check "enabling refuses a foreign role, pgverify and a blank token before touching state" t_enable_refuses
 check "verify notes each role whose tunnel is off" t_verify_vms_notes_a_standby
+
+# --- the host is the one that was named ----------------------------------------
+# identity_run <what the host's interfaces file gives: an address, "none" or "fail">: assert_host_identity
+# with on_host recording every command, so a test can see that nothing but the read ran.
+identity_run() {
+  new_sandbox
+  IDENTITY_RC=0
+  IDENTITY_ANSWER="$1"
+  IDENTITY_OUT="$( (HOST_NAME=ultra PVE_HOST=pve-u PVE_LAN_IPV4="${IDENTITY_WANT-192.0.2.20/24}"
+    # shellcheck disable=SC2317,SC2329 # called by assert_host_identity
+    on_host() {
+      echo "$*" >>"$CALLS"
+      case "$IDENTITY_ANSWER" in fail) return 255 ;; none) ;; *) echo "$IDENTITY_ANSWER" ;; esac
+    }
+    assert_host_identity) 2>&1)" || IDENTITY_RC=$?
+}
+t_identity_mismatch_dies_quietly() {
+  identity_run 192.0.2.10/24
+  [ "$IDENTITY_RC" = 1 ] &&
+    grep -q 'pve-u is not ultra: its vmbr0 address does not match PVE_LAN_IPV4_ULTRA; nothing was changed' <<<"$IDENTITY_OUT" &&
+    ! grep -q '192\.0\.2' <<<"$IDENTITY_OUT" && [ "$(wc -l <"$CALLS")" = 1 ] && grep -q 'interfaces' "$CALLS"
+}
+t_identity_match_passes() {
+  identity_run 192.0.2.20/24
+  [ "$IDENTITY_RC" = 0 ] && ! grep -q 'skipped' <<<"$IDENTITY_OUT"
+}
+t_identity_without_a_stanza_is_skipped() {
+  identity_run none
+  [ "$IDENTITY_RC" = 0 ] && grep -q 'identity check skipped: vmbr0 has no static IPv4 yet' <<<"$IDENTITY_OUT"
+}
+t_identity_unreadable_host_dies() {
+  identity_run fail
+  [ "$IDENTITY_RC" = 1 ] && grep -q 'could not read' <<<"$IDENTITY_OUT"
+}
+t_identity_needs_the_expected_address() {
+  IDENTITY_WANT='' identity_run 192.0.2.10/24
+  [ "$IDENTITY_RC" = 1 ] && grep -q 'set PVE_LAN_IPV4_ULTRA in secrets/home-server.env' <<<"$IDENTITY_OUT" && [ ! -s "$CALLS" ]
+}
+check "assert_host_identity dies on another host's address, prints neither address, and runs nothing but the read" t_identity_mismatch_dies_quietly
+check "assert_host_identity passes when the vmbr0 address is the expected one" t_identity_match_passes
+check "assert_host_identity skips, and says so, when vmbr0 has no static IPv4 yet" t_identity_without_a_stanza_is_skipped
+check "assert_host_identity dies when the host cannot be read" t_identity_unreadable_host_dies
+check "assert_host_identity dies when PVE_LAN_IPV4 is not set, before reaching the host" t_identity_needs_the_expected_address
+
+# --- a VM provision creates starts with its tunnel off ---------------------------
+# ensure_run <qm list outcome: absent|present|fail> [rm exit status]: ensure_vm fetcher with the host and
+# the slow steps replaced by recorders. $CALLS gets one line per step, in order; the env the VM was given is
+# copied to $SANDBOX/env, and TUNNEL_ROLES_ON afterwards to $SANDBOX/roles.
+ensure_run() {
+  new_sandbox
+  echo "ssh-ed25519 AAAATEST test@example.com" >"$SANDBOX/key.pub"
+  ENSURE_RC=0
+  (
+    ensure_env
+    LIST=$1 RM_RC=${2:-0}
+    # shellcheck disable=SC2317,SC2329 # called by ensure_vm
+    on_host() {
+      echo "on_host $*" >>"$CALLS"
+      case "$*" in
+        "qm list") [ "$LIST" != fail ] || return 255; printf ' VMID NAME STATUS\n'; [ "$LIST" != present ] || printf ' 120 fetcher running\n' ;;
+        "rm -f "*) return "$RM_RC" ;;
+      esac
+    }
+    ensure_image() { echo ensure_image >>"$CALLS"; }
+    put_host() { echo "put_host $2" >>"$CALLS"; }
+    create_vm() { echo create_vm >>"$CALLS"; }
+    wait_for_first_boot() { echo "wait_for_first_boot $1" >>"$CALLS"; }
+    converge_vm_settings() { echo converge_vm_settings >>"$CALLS"; }
+    vm_ssh() { echo 'status: done'; }
+    push_vm_env() { echo "push_vm_env $1" >>"$CALLS"; }
+    ensure_vm fetcher
+    keep_ensure_results
+  ) >"$SANDBOX/log/out" 2>&1 || ENSURE_RC=$?
+}
+# line_of <pattern>: the line number of the first recorded call that matches.
+line_of() { grep -nE "$1" "$CALLS" | head -1 | cut -d: -f1; }
+t_new_vm_clears_a_leftover_flag_first() {
+  ensure_run absent
+  local rm_line snip_line create_line
+  rm_line="$(line_of '^on_host rm -f .*tunnel-enabled\.fetcher$')"
+  snip_line="$(line_of '^put_host .*fetcher-user-data')"
+  create_line="$(line_of '^create_vm$')"
+  [ "$ENSURE_RC" = 0 ] && [ -n "$rm_line" ] && [ -n "$snip_line" ] && [ -n "$create_line" ] &&
+    [ "$rm_line" -lt "$snip_line" ] && [ "$rm_line" -lt "$create_line" ] &&
+    grep -qx 'TUNNELS_ENABLED=0' "$SANDBOX/env" && grep -qx 'HC_HEARTBEAT=' "$SANDBOX/env" && grep -qx 'HC_DEPLOY=' "$SANDBOX/env" &&
+    [ "$(cat "$SANDBOX/roles")" = ol ] && grep -q 'cleared a leftover tunnel-enabled.fetcher' "$SANDBOX/changes"
+}
+t_existing_vm_keeps_its_flag() {
+  ensure_run present
+  [ "$ENSURE_RC" = 0 ] && ! called 'rm -f' && ! called '^create_vm' && called '^push_vm_env fetcher' &&
+    grep -qx 'TUNNELS_ENABLED=1' "$SANDBOX/env" && grep -qx 'HC_HEARTBEAT=https://hc.test/f-beat' "$SANDBOX/env" &&
+    grep -qx 'HC_DEPLOY=https://hc.test/f-deploy' "$SANDBOX/env" && [ "$(cat "$SANDBOX/roles")" = 'ol fetcher' ]
+}
+t_failed_listing_is_not_absence() {
+  ensure_run fail
+  [ "$ENSURE_RC" = 1 ] && ! called 'rm -f' && ! called '^create_vm' && ! called '^put_host'
+}
+t_failed_clear_stops_before_the_snippet() {
+  ensure_run absent 1
+  [ "$ENSURE_RC" = 1 ] && called 'rm -f' && ! called '^put_host' && ! called '^create_vm'
+}
+check "a new VM's leftover tunnel flag is cleared before its snippet and before qm create" t_new_vm_clears_a_leftover_flag_first
+check "an existing VM keeps its tunnel flag and its live env" t_existing_vm_keeps_its_flag
+check "a failed VM listing dies instead of reading as an absent VM" t_failed_listing_is_not_absence
+check "a failed flag removal stops before the snippet and qm create" t_failed_clear_stops_before_the_snippet
+
+# --- verify on the post-move host shapes -------------------------------------------
+# Every command that reaches a machine is replaced by a line in $CALLS.
+t_egress_on_a_fetcher_only_host() {
+  new_sandbox
+  (HOST_ROLES=fetcher
+    # shellcheck disable=SC2317,SC2329 # called by verify_egress
+    on_host() {
+      echo "on_host $*" >>"$CALLS"
+      case "$*" in
+        *'ip -4 -o addr show vmbr0'*) echo 192.0.2.10 ;;
+        *'ip -4 route show default'*) echo 192.0.2.1 ;;
+      esac
+    }
+    vm_ip() { echo "vm_ip $*" >>"$CALLS"; echo 192.0.2.5; }
+    # shellcheck disable=SC2317,SC2329
+    vm_ssh() { echo "vm_ssh $*" >>"$CALLS"; }
+    # shellcheck disable=SC2317,SC2329
+    tcp_from_vm() { echo "tcp_from_vm $*" >>"$CALLS"; [ "$2" != 1.1.1.1 ] || return 0; return 124; }
+    # shellcheck disable=SC2317,SC2329
+    tcp_from_fetcher_container() { echo "tcp_from_fetcher_container $*" >>"$CALLS"; [ "$1" != www.wikipedia.org ] || return 0; return 124; }
+    house_public_ipv4() { echo 203.0.113.7; }
+    host_global_ipv6() { return 2; }
+    verify_egress) >"$SANDBOX/log/out" 2>&1
+  ! called 'vm_ip ol' && ! called 'tcp_from_vm ol' && ! grep -qE '(vm_ip|tcp_from_vm|vm_ssh) (ol|worldcat|wikidata)' "$CALLS" &&
+    called "^on_host timeout 5 bash -c '</dev/tcp/192.0.2.1/53'" &&
+    grep -q 'egress control: the host reaches the house' "$SANDBOX/log/out" &&
+    grep -q 'PASS  egress: fetcher cannot reach 192.0.2.1:53' "$SANDBOX/log/out" &&
+    grep -q "PASS  egress: fetcher container cannot reach the house's public IPv4 on 443" "$SANDBOX/log/out" &&
+    ! grep -q '^FAIL' "$SANDBOX/log/out"
+}
+t_pgverify_egress_without_a_fetcher() {
+  new_sandbox
+  (HOST_ROLES='worldcat wikidata pgverify' PGVERIFY_ENABLED=1
+    # shellcheck disable=SC2317,SC2329 # called by verify_pgverify_egress
+    on_host() {
+      echo "on_host $*" >>"$CALLS"
+      case "$*" in
+        *'ip -4 -o addr show vmbr0'*) echo 192.0.2.10 ;;
+        *'ip -4 route show default'*) echo 192.0.2.1 ;;
+      esac
+    }
+    vm_ip() { echo "vm_ip $*" >>"$CALLS"; echo 192.0.2.5; }
+    # shellcheck disable=SC2317,SC2329
+    vm_ssh() { echo "vm_ssh $*" >>"$CALLS"; }
+    # shellcheck disable=SC2317,SC2329
+    tcp_from_vm() { echo "tcp_from_vm $*" >>"$CALLS"; [ "$2" != 1.1.1.1 ] || return 0; return 124; }
+    verify_pgverify_egress) >"$SANDBOX/log/out" 2>&1
+  ! grep -q 'fetcher' "$CALLS" && called 'vm_ip worldcat' && grep -q 'PASS  egress: pgverify cannot reach 10.20.0.1:22' "$SANDBOX/log/out" &&
+    ! grep -q 'inbound: the fetcher' "$SANDBOX/log/out" && ! grep -q '^FAIL' "$SANDBOX/log/out"
+}
+t_recovery_crashes_only_this_hosts_roles() {
+  new_sandbox
+  (HOST_ROLES=fetcher
+    # shellcheck disable=SC2317,SC2329 # called by verify_recovery
+    crash_service() { echo "crash_service $*" >>"$CALLS"; }
+    on_host() { echo "on_host $*" >>"$CALLS"; }
+    vm_ssh() { echo "vm_ssh $*" >>"$CALLS"; }
+    sleep() { :; }; verify_host() { :; }; verify_vms() { :; }; verify_egress() { :; }; verify_foreign_guests() { :; }
+    verify_recovery "") >"$SANDBOX/log/out" 2>&1
+  [ "$(grep -c '^crash_service' "$CALLS")" = 1 ] && called '^crash_service fetcher the-greatest-fetcher-1' &&
+    ! called 'vm_ssh (ol|worldcat|wikidata)'
+}
+t_a_log_only_host_without_its_file_fails_verify() {
+  local out
+  out="$(HOST_NAME=ultra HOST_NIC_WATCHDOG_LOG_ONLY=1 HOST_QUIRKS='' NIC=nic0
+    # shellcheck disable=SC2317,SC2329 # called by verify_host_nic
+    on_host() { case "$*" in 'test -e '*) return 1 ;; *) return 0 ;; esac; }
+    verify_host_nic)"
+  grep -q '^FAIL  host: nic-watchdog log-only file exists' <<<"$out"
+}
+t_foreign_vmids_on_a_host_with_no_roles() {
+  local out
+  out="$(HOST_ROLES=''
+    # shellcheck disable=SC2317,SC2329 # called by running_foreign_vmids
+    on_host() { printf '%s\n' ' VMID NAME STATUS' ' 101 mb running' ' 110 ol running' ' 120 fetcher running' ' 140 pgverify stopped'; }
+    running_foreign_vmids | xargs)"
+  [ "$out" = '101 110 120' ]
+}
+check "verify_egress on a fetcher-only host names no LAN VM and uses the host as its control" t_egress_on_a_fetcher_only_host
+check "verify_pgverify_egress on a host with no fetcher names no fetcher" t_pgverify_egress_without_a_fetcher
+check "verify_recovery crashes only the services of this host's roles" t_recovery_crashes_only_this_hosts_roles
+check "a host declared log-only fails verify when its log-only file is missing" t_a_log_only_host_without_its_file_fails_verify
+check "running_foreign_vmids on a host with no roles lists every running guest" t_foreign_vmids_on_a_host_with_no_roles
 
 # --- NIC watchdog provisioning -------------------------------------------------
 LIVE_IFACES=$'auto lo\niface lo inet loopback\n\niface eno1 inet manual\n\tpost-up /usr/sbin/ethtool -K eno1 tso off gso off\n\nauto vmbr0\niface vmbr0 inet static\n\taddress 192.0.2.10/24\n\tgateway 192.0.2.1\n\tbridge-ports eno1\n\tbridge-stp off\n\nauto vmbr1\niface vmbr1 inet static\n\taddress 10.20.0.1/24\n\tbridge-ports none\n'

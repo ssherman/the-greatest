@@ -34,6 +34,8 @@ t_load_host_empty_roles() {
 t_load_host_rejects() {
   local body
   host_file x $'ROLES=ol\n'; (HS_DIR="$SANDBOX"; load_host nope) 2>/dev/null && return 1
+  # The file exists, so ../x can only fail on its name.
+  printf 'ROLES=ol\n' >"$SANDBOX/x.env"
   (HS_DIR="$SANDBOX"; load_host ../x) 2>/dev/null && return 1
   for body in $'PVE_HOST=pve\n' $'ROLES=ol nope\n' $'QUIRKS=nope\n' $'FETCHER_MEM=16g\n' $'NOPE_CORES=2\n' \
     $'NIC_WATCHDOG_LOG_ONLY=yes\n' $'ROLES=$(id)\n'; do
@@ -58,6 +60,38 @@ t_load_host_normalises_whitespace() {
   grep -qxF 'HOST_ROLES=fetcher ol' <<<"$out" && grep -qxF 'HOST_QUIRKS=nic_offload_off thunderbolt_blacklist' <<<"$out" || return 1
   (HS_DIR="$SANDBOX"; load_host x; host_has_role fetcher && host_has_role ol && host_has_quirk thunderbolt_blacklist)
 }
+# A key written twice would let the last line silently replace the first.
+t_load_host_rejects_a_repeated_key() {
+  local out body
+  for body in $'ROLES=ol\nROLES=fetcher\n' $'QUIRKS=\nQUIRKS=nic_offload_off\n' $'FETCHER_MEM=1\nFETCHER_MEM=2\n' \
+    $'NIC_WATCHDOG_LOG_ONLY=0\nNIC_WATCHDOG_LOG_ONLY=1\n'; do
+    host_file x "$body"
+    out="$( (HS_DIR="$SANDBOX"; load_host x) 2>&1)" && return 1
+    grep -q "x.env" <<<"$out" && grep -qE "(ROLES|QUIRKS|FETCHER_MEM|NIC_WATCHDOG_LOG_ONLY)" <<<"$out" || return 1
+  done
+  host_file x $'ROLES=ol\nROLES=fetcher\n'
+  out="$( (HS_DIR="$SANDBOX"; load_host x) 2>&1)"
+  grep -q 'ROLES' <<<"$out" && grep -qi 'twice\|repeated\|duplicate' <<<"$out"
+}
+# The role in a size key is upper case, as the committed files write it.
+t_load_host_rejects_a_lower_case_size_key() {
+  host_file x $'fetcher_CORES=4\n'
+  ! (HS_DIR="$SANDBOX"; load_host x) 2>/dev/null &&
+    [ -z "$( (HS_DIR="$SANDBOX"; load_host x; printenv HOST_fetcher_CORES) 2>/dev/null)" ]
+}
+# load_with_stale_sizes: load_host (call it in a subshell) after sizes were exported by the operator's shell.
+load_with_stale_sizes() {
+  export HOST_FETCHER_CORES=64 HOST_OL_CORES=64 HOST_OL_MEM=999999
+  HS_DIR="$SANDBOX"
+  load_host x && env
+}
+# A size exported in the operator's shell must not resize a VM the file does not size.
+t_load_host_ignores_stale_sizes_in_the_environment() {
+  host_file x $'ROLES=ol\nOL_MEM=2048\n'
+  local out
+  out="$(load_with_stale_sizes)" || return 1
+  grep -qx 'HOST_OL_MEM=2048' <<<"$out" && ! grep -q '^HOST_FETCHER_CORES=' <<<"$out" && ! grep -q '^HOST_OL_CORES=' <<<"$out"
+}
 picked() { (HOST_NAME="$1"; shift; for kv in "$@"; do export "${kv?}"; done; select_host_secrets && env); }
 t_select_host_secrets_maps() {
   local out
@@ -69,7 +103,7 @@ t_select_host_secrets_maps() {
 t_select_host_secrets_refuses_unsuffixed() {
   local out rc=0
   out="$( (unset "${PER_HOST_KEYS[@]}"; picked ultra PVE_HOST=pve-m PVE_HOST_ULTRA=pve-u) 2>&1)" || rc=$?
-  [ "$rc" = 1 ] && grep -q 'rename PVE_HOST to PVE_HOST_ULTRA' <<<"$out"
+  [ "$rc" = 1 ] && grep -q 'rename PVE_HOST to PVE_HOST_ULTRA' <<<"$out" && grep -q '(or unset it in your shell)' <<<"$out"
 }
 t_select_host_secrets_requires_host() {
   local out rc=0
@@ -84,6 +118,40 @@ t_provision_requires_host() {
   [ "$rc" = 1 ] && grep -q 'needs --host' <<<"$out" && ! called '^sops' && ! called '^ssh' || return 1
   rc=0; out="$("$REAL_HS/provision" --host nope 2>&1)" || rc=$?
   [ "$rc" = 1 ] && grep -q "hosts/nope.env" <<<"$out" && ! called '^sops' && ! called '^ssh'
+}
+# provision_run <args>: the real script with sops and ssh stubbed; leaves its output in $PR_OUT, status in $PR_RC.
+provision_run() {
+  new_sandbox; stub sops 'exit 1'; stub ssh 'exit 255'
+  PR_RC=0
+  PR_OUT="$("$REAL_HS/provision" "$@" 2>&1)" || PR_RC=$?
+}
+# A role argument the host cannot act on dies before anything is decrypted or reached.
+t_provision_refuses_a_foreign_role_early() {
+  provision_run --host mini --rebuild nope
+  [ "$PR_RC" = 1 ] && grep -q "nope is not one of mini's roles" <<<"$PR_OUT" && ! called '^sops' && ! called '^ssh' || return 1
+  provision_run --host ultra --rebuild fetcher
+  [ "$PR_RC" = 1 ] && grep -q "fetcher is not one of ultra's roles" <<<"$PR_OUT" && ! called '^sops' && ! called '^ssh'
+}
+t_provision_refuses_a_bad_tunnel_role_early() {
+  local flag
+  for flag in --enable-tunnels --disable-tunnels; do
+    provision_run --host mini "$flag" nope
+    [ "$PR_RC" = 1 ] && grep -q "nope is not one of mini's roles" <<<"$PR_OUT" && ! called '^sops' && ! called '^ssh' || return 1
+    provision_run --host mini "$flag" pgverify
+    [ "$PR_RC" = 1 ] && grep -q 'pgverify has no tunnel' <<<"$PR_OUT" && ! called '^sops' && ! called '^ssh' || return 1
+  done
+}
+# A good role gets as far as sops, which fails here: the role was parsed and accepted.
+t_provision_accepts_a_tunnel_role() {
+  provision_run --host mini --enable-tunnels fetcher
+  [ "$PR_RC" = 1 ] && grep -q 'could not decrypt' <<<"$PR_OUT" && called '^sops' && ! called '^ssh' || return 1
+  provision_run --host mini --enable-tunnels --ref main
+  [ "$PR_RC" = 1 ] && grep -q 'could not decrypt' <<<"$PR_OUT" && called '^sops' && ! called '^ssh'
+}
+# Parsing goes on after the role: a bad --ref after it is still caught.
+t_provision_parses_on_after_the_role() {
+  provision_run --host mini --disable-tunnels ol --ref "bad;ref"
+  [ "$PR_RC" = 1 ] && grep -q 'invalid --ref' <<<"$PR_OUT" && ! called '^sops' && ! called '^ssh'
 }
 # The committed host files.
 t_repo_hosts_load() { local f; for f in "$REAL_HS"/hosts/*.env; do (load_host "$(basename "$f" .env)") >/dev/null || return 1; done; }
@@ -128,6 +196,13 @@ check "an empty ROLES loads, with the watchdog flag defaulting to 0" t_load_host
 check "load_host refuses a missing file, a path name, unknown keys, roles, quirks and bad values" t_load_host_rejects
 check "a glob in ROLES or QUIRKS is rejected, never expanded against the working directory" t_load_host_glob_is_data
 check "tabs and extra spaces between roles and quirks are normalised to single spaces" t_load_host_normalises_whitespace
+check "a key written twice in a host file is refused, naming the file and the key" t_load_host_rejects_a_repeated_key
+check "a size key with a lower-case role is an unknown key" t_load_host_rejects_a_lower_case_size_key
+check "load_host drops sizes left in the environment before it reads the file" t_load_host_ignores_stale_sizes_in_the_environment
+check "provision refuses a role the host does not have before decrypting or reaching anything" t_provision_refuses_a_foreign_role_early
+check "provision refuses a bad --enable-tunnels / --disable-tunnels role before decrypting or reaching anything" t_provision_refuses_a_bad_tunnel_role_early
+check "a good tunnel role, or none, is parsed and gets as far as sops" t_provision_accepts_a_tunnel_role
+check "argument parsing goes on after a tunnel role" t_provision_parses_on_after_the_role
 check "select_host_secrets maps suffixed keys to bare ones and leaves unset ones unset" t_select_host_secrets_maps
 check "select_host_secrets refuses an unsuffixed per-host key" t_select_host_secrets_refuses_unsuffixed
 check "select_host_secrets dies when the host's PVE_HOST is missing" t_select_host_secrets_requires_host

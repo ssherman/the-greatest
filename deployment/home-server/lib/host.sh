@@ -215,6 +215,30 @@ assert_nat_rules_single() {
   [ "$ct" = 1 ] || die "expected one raw CT zone rule, found $ct"
 }
 
+# host_vmbr0_ipv4: the `address` of the host's `iface vmbr0 inet ...` stanza in /etc/network/interfaces, as
+# written there (CIDR form). Prints nothing when there is no such stanza; fails when the host cannot be read.
+host_vmbr0_ipv4() {
+  on_host "awk '/^iface vmbr0 inet /{f=1;next} /^iface|^auto|^source/{f=0} f && \$1==\"address\" {print \$2}' /etc/network/interfaces"
+}
+
+# assert_host_identity: dies unless the machine SSH reached is the host that was named. An SSH alias or a
+# PVE_HOST_<HOST> that points at the other box would otherwise have provision act on the wrong server. It
+# runs before anything is changed, and prints neither address: a die message is logged.
+assert_host_identity() {
+  local suffix have
+  suffix="${HOST_NAME:-}"
+  suffix="${suffix^^}"
+  suffix="${suffix//-/_}"
+  [ -n "${PVE_LAN_IPV4:-}" ] || die "set PVE_LAN_IPV4_$suffix in secrets/home-server.env"
+  have="$(host_vmbr0_ipv4)" || die "could not read /etc/network/interfaces on the host to check which host it is"
+  if [ -z "$have" ]; then
+    log "identity check skipped: vmbr0 has no static IPv4 yet"
+    return 0
+  fi
+  [ "$have" = "$PVE_LAN_IPV4" ] ||
+    die "${PVE_HOST:-the host} is not ${HOST_NAME:-}: its vmbr0 address does not match PVE_LAN_IPV4_$suffix; nothing was changed"
+}
+
 converge_host_network() {
   # GitHub and ghcr.io have no IPv6, so the host and guests need IPv4 (spec §1).
   # Static, not DHCP: ifupdown2 treats an interface with an `inet dhcp` stanza as
@@ -227,7 +251,7 @@ converge_host_network() {
     network_change "vmbr0 gains static IPv4 $PVE_LAN_IPV4" add_vmbr0_ipv4
   else
     local have
-    have="$(on_host "awk '/^iface vmbr0 inet /{f=1;next} /^iface|^auto|^source/{f=0} f && \$1==\"address\" {print \$2}' /etc/network/interfaces")"
+    have="$(host_vmbr0_ipv4)" || die "could not read /etc/network/interfaces on the host"
     [ "$have" = "$PVE_LAN_IPV4" ] || die "vmbr0 has IPv4 ${have:-<none>}, secrets say $PVE_LAN_IPV4; fix by hand"
   fi
   if ! host_file_matches "$HS_DIR/host/network/vmbr1" /etc/network/interfaces.d/vmbr1 || ! interfaces_has_source; then
@@ -371,7 +395,7 @@ converge_host_watchdog() {
     on_host "rm -f $flag" || die "could not remove $flag"
     note_change "nic-watchdog log-only off"
   fi
-  if ! on_host "systemctl is-enabled --quiet nic-watchdog.timer &&systemctl is-active --quiet nic-watchdog.timer"; then
+  if ! on_host "systemctl is-enabled --quiet nic-watchdog.timer && systemctl is-active --quiet nic-watchdog.timer"; then
     on_host "systemctl enable --now nic-watchdog.timer >/dev/null 2>&1" || die "could not enable nic-watchdog.timer"
     note_change "nic-watchdog.timer enabled"
   fi
