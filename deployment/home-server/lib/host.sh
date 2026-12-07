@@ -377,8 +377,8 @@ render_pgverify_fw() {
 firewall_pairs() {
   local role vmid
   echo "host.fw:/etc/pve/local/host.fw"
-  for role in ${HOST_ROLES:-}; do
-    vmid="$(role_vmid "$role")"
+  # Ascending VMID, not roles-file order, so a host writes its files in the same order on every run.
+  for role in ${HOST_ROLES:-}; do role_vmid "$role"; done | sort -n | while read -r vmid; do
     echo "$vmid.fw:/etc/pve/firewall/$vmid.fw"
   done
   echo "cluster.fw:/etc/pve/firewall/cluster.fw"

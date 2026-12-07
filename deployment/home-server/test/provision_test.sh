@@ -153,6 +153,11 @@ t_firewall_files_follow_roles() {
     [ "$(HOST_ROLES=''; firewall_pairs | xargs)" = 'host.fw:/etc/pve/local/host.fw cluster.fw:/etc/pve/firewall/cluster.fw' ] &&
     ! (HOST_ROLES='worldcat wikidata pgverify'; firewall_pairs) | grep -q '120.fw'
 }
+# The write order is by VMID whatever order the roles file lists them in, so mini writes what it always did.
+t_firewall_pairs_ascend_by_vmid() {
+  [ "$(HOST_ROLES='fetcher ol worldcat wikidata pgverify'; firewall_pairs | xargs)" = \
+    'host.fw:/etc/pve/local/host.fw 110.fw:/etc/pve/firewall/110.fw 120.fw:/etc/pve/firewall/120.fw 130.fw:/etc/pve/firewall/130.fw 140.fw:/etc/pve/firewall/140.fw 150.fw:/etc/pve/firewall/150.fw cluster.fw:/etc/pve/firewall/cluster.fw' ]
+}
 # No fetcher and no pgverify: nothing needs the house's address, so it is never asked for.
 t_firewall_skips_house_ip_without_vmbr1_roles() {
   local out
@@ -168,7 +173,9 @@ t_lan_control_role() {
 }
 t_verify_vms_skips_absent_roles() {
   local out
-  out="$(HOST_ROLES=''; vm_ssh() { echo "vm_ssh $*"; return 1; }; on_host() { return 1; }; verify_vms)"
+  # shellcheck disable=SC2317,SC2329 # called by verify_vms, which a no-roles host must not reach
+  on_host() { return 1; }
+  out="$(HOST_ROLES=''; vm_ssh() { echo "vm_ssh $*"; return 1; }; verify_vms)"
   ! grep -q '^FAIL' <<<"$out" && ! grep -q '^vm_ssh' <<<"$out" && grep -q 'runs no managed VMs' <<<"$out"
 }
 # A fetcher with no LAN VM beside it: the host is the positive control, and no probe names ol.
@@ -304,6 +311,7 @@ check "the house's public IPv4 is read from the trace" t_house_ip_read
 check "an unreadable or non-IPv4 trace fails instead of returning nothing" t_house_ip_unreadable_fails
 check "the firewall step dies before writing anything when the public IPv4 can't be read" t_firewall_dies_without_house_ip
 check "firewall files follow the host's roles" t_firewall_files_follow_roles
+check "firewall files are written in ascending VMID order" t_firewall_pairs_ascend_by_vmid
 check "the firewall step never asks for the house IPv4 without fetcher or pgverify" t_firewall_skips_house_ip_without_vmbr1_roles
 check "lan_control_role is the first LAN role the host manages" t_lan_control_role
 check "verify_vms skips services of roles the host lacks" t_verify_vms_skips_absent_roles

@@ -110,7 +110,7 @@ t_foreign_vmids_follow_host() {
   [ "$out" = '101 110 120' ]
 }
 t_vm_spec_overrides() {
-  (HOST_FETCHER_CORES=8 HOST_FETCHER_MEM=16384; vm_spec fetcher && [ "$CORES $MEM $VMID" = '8 16384 120' ] &&
+  (export HOST_FETCHER_CORES=8 HOST_FETCHER_MEM=16384; vm_spec fetcher && [ "$CORES $MEM $VMID" = '8 16384 120' ] &&
     vm_spec ol && [ "$CORES $MEM" = '12 24576' ]) &&
     (unset HOST_FETCHER_CORES HOST_FETCHER_MEM; vm_spec fetcher && [ "$CORES $MEM" = '4 6144' ])
 }

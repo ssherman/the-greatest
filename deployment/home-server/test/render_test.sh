@@ -162,7 +162,7 @@ t_pgverify_fw_refuses_bad_ip() {
   ! render_pgverify_fw "$SANDBOX/bad.fw" "" && ! render_pgverify_fw "$SANDBOX/bad.fw" 2001:db8::1
 }
 t_pgverify_in_firewall_pairs() {
-  grep -qF '"140.fw:/etc/pve/firewall/140.fw"' "$HS_DIR/lib/host.sh"
+  grep -qx '140.fw:/etc/pve/firewall/140.fw' <<<"$(HOST_ROLES='fetcher ol worldcat wikidata pgverify'; firewall_pairs)"
 }
 t_cluster_fw() {
   local out="$SANDBOX/cluster.fw" set
@@ -235,7 +235,7 @@ t_wikidata_firewall() {
   [ -f "$fw" ] && grep -qx 'policy_in: DROP' "$fw" && grep -qx 'IN ACCEPT -source +lan -p tcp -dport 22 -log nolog'  "$fw"
 }
 t_wikidata_in_firewall_pairs() {
-  grep -qF '"150.fw:/etc/pve/firewall/150.fw"' "$HS_DIR/lib/host.sh"
+  grep -qx '150.fw:/etc/pve/firewall/150.fw' <<<"$(HOST_ROLES='fetcher ol worldcat wikidata pgverify'; firewall_pairs)"
 }
 t_enable_tunnels_needs_four_tokens() {
   local out
@@ -262,7 +262,7 @@ t_worldcat_firewall() {
   [ -f "$fw" ] && grep -qx 'policy_in: DROP' "$fw" && grep -qx 'IN ACCEPT -source +lan -p tcp -dport 22 -log nolog' "$fw"
 }
 t_worldcat_in_firewall_pairs() {
-  grep -qF '"130.fw:/etc/pve/firewall/130.fw"' "$HS_DIR/lib/host.sh"
+  grep -qx '130.fw:/etc/pve/firewall/130.fw' <<<"$(HOST_ROLES='fetcher ol worldcat wikidata pgverify'; firewall_pairs)"
 }
 t_storage_defaults() {
   [ "$(unset VM_STORAGE DATA_STORAGE IMAGE_STORAGE; echo "$(vm_storage) $(data_storage) $(image_storage)")" = "local-lvm local-lvm local" ] &&
