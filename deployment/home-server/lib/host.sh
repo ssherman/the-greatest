@@ -285,13 +285,15 @@ add_offload_line() {
     grep -qxF '${tab}$line' /etc/network/interfaces"
 }
 
-# converge_host_nic: finds the uplink card (sets and exports NIC), keeps TSO/GSO
-# off for it in the interfaces file (survives a reboot) and on the running card.
+# converge_host_nic: finds the uplink card (sets and exports NIC; the watchdog needs it on every
+# host). With the nic_offload_off quirk it also keeps TSO/GSO off for it in the interfaces file
+# (survives a reboot) and on the running card.
 converge_host_nic() {
   local file
   file="$(on_host "cat /etc/network/interfaces")" || die "could not read /etc/network/interfaces on the host"
   NIC="$(bridge_nic <<<"$file")" || die "could not find exactly one bridge-ports value under vmbr0 in /etc/network/interfaces"
   export NIC
+  host_has_quirk nic_offload_off || return 0
   grep -qx "iface $NIC inet manual" <<<"$file" ||
     die "/etc/network/interfaces has no 'iface $NIC inet manual' stanza; add the offload line by hand"
   if ! nic_stanza_has_offload "$NIC" <<<"$file"; then
@@ -306,7 +308,43 @@ converge_host_nic() {
   fi
 }
 
-# converge_host_watchdog: needs NIC, which converge_host_nic sets.
+# converge_host_ssh: key-only SSH on every host. The drop-in is checked with sshd -t before the
+# running sshd reads it: a file sshd rejects is removed again, so a bad drop-in cannot lock the
+# host out at the next reload or reboot. The root password still works at the console.
+converge_host_ssh() {
+  local before=${#CHANGES[@]}
+  put_host "$HS_DIR/host/ssh/10-key-only.conf" /etc/ssh/sshd_config.d/10-key-only.conf
+  [ "${#CHANGES[@]}" -gt "$before" ] || return 0
+  if ! on_host "sshd -t"; then
+    on_host "rm -f /etc/ssh/sshd_config.d/10-key-only.conf"
+    die "sshd rejected 10-key-only.conf; removed it"
+  fi
+  on_host "systemctl reload ssh" || die "systemctl reload ssh failed on the host"
+}
+
+# converge_host_thunderbolt: the MS-02 Ultra's idle Thunderbolt controller floods the kernel log
+# with AER errors while its driver is loaded, and this server uses no Thunderbolt. Only a host with
+# the thunderbolt_blacklist quirk. Unloading the driver needs no reboot unless something holds it;
+# then it is only logged, since provision never reboots.
+converge_host_thunderbolt() {
+  host_has_quirk thunderbolt_blacklist || return 0
+  local before=${#CHANGES[@]}
+  put_host "$HS_DIR/host/modprobe/blacklist-thunderbolt.conf" /etc/modprobe.d/blacklist-thunderbolt.conf
+  if [ "${#CHANGES[@]}" -gt "$before" ]; then
+    on_host "update-initramfs -u -k all >/dev/null 2>&1" || die "update-initramfs failed after blacklisting thunderbolt"
+    note_change "initramfs rebuilt for the Thunderbolt blacklist"
+  fi
+  if on_host "[ -d /sys/module/thunderbolt ]"; then
+    if on_host "modprobe -r thunderbolt_net thunderbolt"; then
+      note_change "thunderbolt unloaded"
+    else
+      log "could not unload thunderbolt; reboot the host when convenient (provision never reboots)"
+    fi
+  fi
+}
+
+# converge_host_watchdog: needs NIC, which converge_host_nic sets. A host with
+# HOST_NIC_WATCHDOG_LOG_ONLY=1 runs the watchdog without letting it reset the card.
 converge_host_watchdog() {
   [ -n "${NIC:-}" ] || die "converge_host_watchdog needs NIC; run converge_host_nic first"
   put_host "$HS_DIR/host/sbin/nic-watchdog" /usr/local/sbin/nic-watchdog 0755
@@ -323,6 +361,17 @@ converge_host_watchdog() {
   if ! on_host "systemctl is-enabled --quiet nic-watchdog.timer && systemctl is-active --quiet nic-watchdog.timer"; then
     on_host "systemctl enable --now nic-watchdog.timer >/dev/null 2>&1" || die "could not enable nic-watchdog.timer"
     note_change "nic-watchdog.timer enabled"
+  fi
+  # Log-only mode is a file the watchdog script reads; the host's setting decides whether it exists.
+  local flag="$HOST_STATE/nic-watchdog-log-only"
+  if [ "${HOST_NIC_WATCHDOG_LOG_ONLY:-0}" = 1 ]; then
+    if [ "$(on_host "test -e $flag && echo yes || echo no")" != yes ]; then
+      on_host "touch $flag" || die "could not create $flag"
+      note_change "nic-watchdog log-only on"
+    fi
+  elif [ "$(on_host "test -e $flag && echo yes || echo no")" = yes ]; then
+    on_host "rm -f $flag" || die "could not remove $flag"
+    note_change "nic-watchdog log-only off"
   fi
 }
 
@@ -436,4 +485,16 @@ converge_host_firewall() {
   fi
   # A pve-firewall restart must leave vmbr1's NAT and CT rules alone (spec §4).
   assert_nat_rules_single
+}
+
+# converge_host: every host-level step, in the order the run and --verify's idempotence check share.
+converge_host() {
+  converge_host_dns
+  converge_host_packages
+  converge_host_ssh
+  converge_host_thunderbolt
+  converge_host_network
+  converge_host_nic
+  converge_host_firewall
+  converge_host_watchdog
 }

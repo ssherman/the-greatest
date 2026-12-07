@@ -18,9 +18,12 @@ set -uo pipefail
 # shellcheck source=../lib/verify.sh
 . "$HS_DIR/lib/verify.sh"
 
-# No host is loaded here, so the roles are set to what the one host had before there were two: these
-# tests are about what a host's roles do, not about which host has which.
+# No host is loaded here, so the settings are those of `mini`'s shape (the one host there was before
+# there were two): these tests are about what a host's roles and quirks do, not about which host has
+# which. Tests of the other shape set their own values inside their own subshells.
 HOST_ROLES='fetcher ol worldcat wikidata pgverify'
+HOST_QUIRKS=nic_offload_off
+HOST_NIC_WATCHDOG_LOG_ONLY=0
 
 # secrets <plaintext>: load_secrets in a subshell, with sops replaced by a
 # function printing <plaintext>; prints the resulting environment.
@@ -499,6 +502,76 @@ t_arc_default_is_6_gib() {
   [ "$out" = "options zfs zfs_arc_max=6442450944" ]
 }
 
+# --- host baseline steps and quirks ---------------------------------------------
+# recorder: on_host logs its command; sha256sum answers "differs" unless SAME=1.
+recorder() { on_host() { echo "$*" >>"$SANDBOX/calls"; case "$*" in *sha256sum*) [ "${SAME:-0}" = 1 ] && sha256sum </dev/null | cut -d' ' -f1 || echo differs ;; esac; return "${RC:-0}"; }; }
+t_ssh_dropin_reloads_on_change() {
+  new_sandbox
+  (recorder; converge_host_ssh) >/dev/null 2>&1 || return 1
+  grep -q 'sshd -t' "$SANDBOX/calls" && grep -q 'systemctl reload ssh' "$SANDBOX/calls"
+}
+t_ssh_bad_config_is_removed() {
+  local rc=0
+  new_sandbox
+  (on_host() { echo "$*" >>"$SANDBOX/calls"; case "$*" in *'sshd -t'*) return 1 ;; *sha256sum*) echo differs ;; esac; }
+    converge_host_ssh) >/dev/null 2>&1 || rc=$?
+  [ "$rc" = 1 ] && grep -q 'rm -f /etc/ssh/sshd_config.d/10-key-only.conf' "$SANDBOX/calls" &&
+    ! grep -q 'systemctl reload ssh' "$SANDBOX/calls"
+}
+t_thunderbolt_needs_its_quirk() {
+  new_sandbox; : >"$SANDBOX/calls"
+  (recorder; HOST_QUIRKS=nic_offload_off; converge_host_thunderbolt) || return 1
+  [ ! -s "$SANDBOX/calls" ] || return 1
+  (recorder; HOST_QUIRKS=thunderbolt_blacklist; converge_host_thunderbolt) >/dev/null 2>&1 || return 1
+  grep -q 'update-initramfs -u -k all' "$SANDBOX/calls" && grep -q 'modprobe -r thunderbolt_net thunderbolt' "$SANDBOX/calls"
+}
+# Without the quirk the card is found but nothing about offload is read or written.
+t_nic_offload_needs_its_quirk() {
+  local out
+  out="$(new_sandbox; HOST_QUIRKS=thunderbolt_blacklist
+    on_host() { case "$*" in 'cat /etc/network/interfaces') printf 'auto vmbr0\niface vmbr0 inet static\n\tbridge-ports nic0\n' ;; *) echo "on_host $*" ;; esac; }
+    network_change() { echo "network_change $*"; }
+    converge_host_nic && printf 'NIC=%s\n' "$(printenv NIC)")" || return 1
+  grep -qx 'NIC=nic0' <<<"$out" && ! grep -q 'ethtool\|network_change' <<<"$out"
+}
+t_log_only_follows_setting() {
+  (new_sandbox; HOST_STATE="$SANDBOX/hs"; mkdir -p "$HOST_STATE"; NIC=nic0
+    # Only the log-only file is touched for real; every other host command is a no-op.
+    on_host() { case "$*" in *nic-watchdog-log-only*) bash -c "$*" ;; esac; return 0; }
+    put_host() { :; }; HOST_NIC_WATCHDOG_LOG_ONLY=1; converge_host_watchdog >/dev/null 2>&1
+    [ -e "$HOST_STATE/nic-watchdog-log-only" ] || exit 1
+    HOST_NIC_WATCHDOG_LOG_ONLY=0; converge_host_watchdog >/dev/null 2>&1
+    [ ! -e "$HOST_STATE/nic-watchdog-log-only" ])
+}
+t_verify_accepts_declared_log_only() {
+  local out
+  out="$(HOST_NAME=ultra HOST_NIC_WATCHDOG_LOG_ONLY=1 HOST_QUIRKS='' NIC=nic0; on_host() { return 0; }; verify_host_nic)"
+  ! grep -q '^FAIL' <<<"$out" && grep -q 'log-only mode (hosts/ultra.env)' <<<"$out" && ! grep -q 'TSO' <<<"$out"
+}
+t_quirk_files_are_the_hand_written_ones() {
+  [ "$(sha256sum <"$HS_DIR/host/ssh/10-key-only.conf" | cut -c1-12)" = "$(printf '%s\n' \
+    '# Key-only SSH. The root password still works at the console and in the web UI.' 'PasswordAuthentication no' \
+    'KbdInteractiveAuthentication no' 'PermitRootLogin prohibit-password' | sha256sum | cut -c1-12)" ] &&
+    [ "$(tail -2 "$HS_DIR/host/modprobe/blacklist-thunderbolt.conf" | xargs)" = 'blacklist thunderbolt blacklist thunderbolt_net' ]
+}
+# converge_host runs the steps in the brief's order; the steps are recorders here.
+t_converge_host_order() {
+  local out
+  out="$(for f in dns packages ssh thunderbolt network nic firewall watchdog; do eval "converge_host_$f() { echo $f; }"; done
+    converge_host | xargs)"
+  [ "$out" = 'dns packages ssh thunderbolt network nic firewall watchdog' ]
+}
+# The Thunderbolt verify lines exist only with the quirk; the SSH line is for every host.
+# shellcheck disable=SC2317,SC2329 # the stubs are called by verify_host
+t_verify_host_thunderbolt_lines_follow_quirk() {
+  local with without
+  with="$(HOST_QUIRKS=thunderbolt_blacklist; on_host() { return 0; }; host_reboot_current() { return 0; }; verify_host_nic() { :; }; verify_host)"
+  without="$(HOST_QUIRKS=nic_offload_off; on_host() { return 0; }; host_reboot_current() { return 0; }; verify_host_nic() { :; }; verify_host)"
+  grep -q 'SSH refuses password logins' <<<"$without" && ! grep -qi 'thunderbolt' <<<"$without" &&
+    grep -q 'thunderbolt blacklist file in place' <<<"$with" && grep -q 'thunderbolt is not loaded' <<<"$with" &&
+    grep -q 'no AER errors on the Thunderbolt port' <<<"$with"
+}
+
 check "bridge_nic reads vmbr0's port, not vmbr1's none" t_bridge_nic_reads_port
 check "bridge_nic fails on several ports, none, or two vmbr0 stanzas" t_bridge_nic_refuses_several
 check "offload_line is the exact interfaces line" t_offload_line_exact
@@ -511,5 +584,14 @@ check "verify rejects an offload line that sits under vmbr0" t_verify_offload_re
 check "verify fails when the interfaces file cannot be read" t_verify_offload_failed_read_fails
 check "the watchdog units carry the specified schedule and command" t_watchdog_units_valid
 check "the watchdog env file is sent mode 0600 with NIC and the ping URL" t_watchdog_env_mode
+check "the key-only SSH drop-in is tested, then reloaded, when it changed" t_ssh_dropin_reloads_on_change
+check "a drop-in sshd rejects is removed and not reloaded" t_ssh_bad_config_is_removed
+check "the Thunderbolt step runs only with its quirk" t_thunderbolt_needs_its_quirk
+check "the offload step runs only with its quirk, but the card is always found" t_nic_offload_needs_its_quirk
+check "the log-only file follows the host setting" t_log_only_follows_setting
+check "verify accepts a declared log-only watchdog and skips offload lines without the quirk" t_verify_accepts_declared_log_only
+check "the two quirk files are the hand-written ones" t_quirk_files_are_the_hand_written_ones
+check "converge_host runs the steps in order" t_converge_host_order
+check "verify_host's Thunderbolt lines follow the quirk" t_verify_host_thunderbolt_lines_follow_quirk
 check "the ZFS ARC cap defaults to 6 GiB" t_arc_default_is_6_gib
 finish

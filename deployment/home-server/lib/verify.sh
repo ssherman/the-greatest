@@ -84,6 +84,12 @@ verify_host() {
   expect "host: IPv4 forwarding on" on_host "[ \$(sysctl -n net.ipv4.ip_forward) = 1 ]"
   expect "host: IPv6 forwarding off" on_host "[ \$(sysctl -n net.ipv6.conf.all.forwarding) = 0 ]"
   expect "host: vmbr0 has IPv4" on_host "ip -4 -o addr show vmbr0 | grep -q inet"
+  expect "host: SSH refuses password logins" on_host "sshd -T | grep -qx 'passwordauthentication no'"
+  if host_has_quirk thunderbolt_blacklist; then
+    expect "host: thunderbolt blacklist file in place" host_file_matches "$HS_DIR/host/modprobe/blacklist-thunderbolt.conf" /etc/modprobe.d/blacklist-thunderbolt.conf
+    expect "host: thunderbolt is not loaded" on_host "! test -d /sys/module/thunderbolt"
+    expect "host: no AER errors on the Thunderbolt port" on_host "grep -qx 'TOTAL_ERR_NONFATAL 0' /sys/bus/pci/devices/0000:80:1b.4/aer_dev_nonfatal"
+  fi
   verify_host_nic
 }
 
@@ -95,10 +101,18 @@ verify_host_nic() {
   fi
   expect "host: nic-watchdog.timer enabled" on_host "systemctl is-enabled --quiet nic-watchdog.timer"
   expect "host: nic-watchdog.timer active" on_host "systemctl is-active --quiet nic-watchdog.timer"
-  expect "host: TSO off on $nic" on_host "ethtool -k $nic | grep -qx 'tcp-segmentation-offload: off'"
-  expect "host: GSO off on $nic" on_host "ethtool -k $nic | grep -qx 'generic-segmentation-offload: off'"
-  expect "host: $nic offload line in /etc/network/interfaces" host_nic_has_offload "$nic"
-  expect "host: nic-watchdog is not in log-only mode" on_host "! test -e $HOST_STATE/nic-watchdog-log-only"
+  if host_has_quirk nic_offload_off; then
+    expect "host: TSO off on $nic" on_host "ethtool -k $nic | grep -qx 'tcp-segmentation-offload: off'"
+    expect "host: GSO off on $nic" on_host "ethtool -k $nic | grep -qx 'generic-segmentation-offload: off'"
+    expect "host: $nic offload line in /etc/network/interfaces" host_nic_has_offload "$nic"
+  fi
+  # A host that declares log-only mode must be in it; a log-only watchdog elsewhere is a leftover.
+  if [ "${HOST_NIC_WATCHDOG_LOG_ONLY:-0}" = 1 ]; then
+    expect "host: nic-watchdog log-only file exists" on_host "test -e $HOST_STATE/nic-watchdog-log-only"
+    echo "NOTE  host: nic-watchdog is in log-only mode (hosts/${HOST_NAME:-}.env)"
+  else
+    expect "host: nic-watchdog is not in log-only mode" on_host "! test -e $HOST_STATE/nic-watchdog-log-only"
+  fi
 }
 
 verify_vms() {
@@ -258,8 +272,7 @@ verify_pgverify_egress() {
 
 verify_idempotent() {
   CHANGES=()
-  converge_host_dns; converge_host_packages; converge_host_network; converge_host_nic
-  converge_host_firewall; converge_host_watchdog
+  converge_host
   local role; for role in $(managed_roles); do ensure_vm "$role"; done
   if [ "${#CHANGES[@]}" = 0 ]; then ok "a second provision changes nothing"; else bad "a second provision changed: ${CHANGES[*]}"; fi
 }
