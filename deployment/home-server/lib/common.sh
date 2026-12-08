@@ -69,16 +69,29 @@ load_secrets() {
     key="${line%%=*}" value="${line#*=}"
     if [[ "$key" =~ ^[A-Z][A-Z0-9_]*$ ]]; then export "$key=$value"; fi
   done <<<"$plain"
-  [ -n "${PVE_HOST:-}" ] || die "PVE_HOST is not set in $file"
 }
 
 # valid_ref <ref>: a git ref safe to put in `git clone --branch`, a remote
 # shell string, YAML and the VMs' sourced env file.
 valid_ref() { [[ "$1" =~ ^[A-Za-z0-9._/-]+$ ]] && [[ "$1" != -* ]]; }
 
-# load_host_state [ref]: the ref the VMs track and whether tunnels are on, both
-# kept on the host so any machine running provision sees the same answer.
+# tunnel_roles: the selected host's roles that can have a tunnel, one per line. pgverify runs no
+# always-on service, so it never has one.
+tunnel_roles() {
+  local role
+  for role in ${HOST_ROLES:-}; do
+    if [ "$role" != pgverify ]; then echo "$role"; fi
+  done
+}
+
+# role_tunnel_on <role>: whether the role's tunnel is on, from TUNNEL_ROLES_ON (set by load_host_state).
+role_tunnel_on() { [[ " ${TUNNEL_ROLES_ON:-} " == *" $1 "* ]]; }
+
+# load_host_state [ref]: the ref the VMs track and which roles have their tunnel on, both kept on the
+# host so any machine running provision sees the same answer. A tunnel is on when the host has
+# $HOST_STATE/tunnel-enabled.<role>.
 load_host_state() {
+  local role files="" listing
   on_host "mkdir -p $HOST_STATE"
   if [ -n "${1:-}" ]; then
     valid_ref "$1" || die "invalid --ref '$1' (letters, digits and . _ / - only)"
@@ -86,17 +99,30 @@ load_host_state() {
   fi
   REPO_REF="$(on_host "cat $HOST_STATE/repo-ref 2>/dev/null || echo main")"
   valid_ref "$REPO_REF" || die "$HOST_STATE/repo-ref on the host is not a valid ref; set one with --ref"
-  TUNNELS_ENABLED=0
-  if on_host "test -f $HOST_STATE/tunnels-enabled"; then TUNNELS_ENABLED=1; fi
-  export REPO_REF TUNNELS_ENABLED
+  # The old host-wide flag meant every tunnel role was on. It is turned into per-role files once, and the
+  # marker records that. The flag itself is never deleted or changed: a checkout older than --host reads a
+  # missing flag as "tunnels off" and its next run, --verify included, would take cloudflared off every VM.
+  # One command creates the files and then the marker, so a failure part-way leaves no marker and the next
+  # run repeats it. After the marker only the per-role files decide.
+  for role in $(tunnel_roles); do files="$files $HOST_STATE/tunnel-enabled.$role"; done
+  on_host "if [ -f $HOST_STATE/tunnels-enabled ] && [ ! -f $HOST_STATE/tunnels-migrated ]; then ${files:+touch$files && }touch $HOST_STATE/tunnels-migrated; fi"
+  listing="$(on_host "ls $HOST_STATE")" || die "could not read $HOST_STATE on the host"
+  TUNNEL_ROLES_ON=""
+  for role in $(tunnel_roles); do
+    if grep -qx "tunnel-enabled.$role" <<<"$listing"; then TUNNEL_ROLES_ON="${TUNNEL_ROLES_ON:+$TUNNEL_ROLES_ON }$role"; fi
+  done
+  export REPO_REF TUNNEL_ROLES_ON
 }
 
-# running_foreign_vmids: the running VMIDs other than 110, 120, 130, 140 and 150 (guests
-# provision did not create). Fails if the host cannot be asked.
+# running_foreign_vmids: the running VMIDs other than those of the selected host's roles (guests
+# provision did not create). pgverify's VMID counts whether or not it is enabled. Fails if the host
+# cannot be asked.
 running_foreign_vmids() {
-  local out
+  local out role own=""
   out="$(on_host "qm list")" || return 1
-  printf '%s\n' "$out" | awk '$3 == "running" && $1 != 110 && $1 != 120 && $1 != 130 && $1 != 140 && $1 != 150 {print $1}'
+  for role in ${HOST_ROLES:-}; do own="$own $(role_vmid "$role")"; done
+  printf '%s\n' "$out" | awk -v own="$own" 'BEGIN { n = split(own, a, " "); for (i = 1; i <= n; i++) skip[a[i]] = 1 }
+    $3 == "running" && !($1 in skip) {print $1}'
 }
 
 # assert_foreign_guests_running <ids>: die if any of them stopped.
