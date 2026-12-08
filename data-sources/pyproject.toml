@@ -19,7 +19,10 @@ dependencies = [
 calibration = ["splink>=4.0,<5"]
 # Camoufox pulls Playwright. Every install uses it except the Open Library
 # image, which never does.
-fetcher = ["camoufox>=0.5.6,<0.6"]
+# Exactly 0.5.6, on purpose: from 0.5.7 each release accepts only the one browser build it
+# pairs with, and 0.5.9's (158.0.1-beta.41) failed the smoke check. See
+# docs/features/page-fetcher-service.md, "Upgrading the browser", before changing it.
+fetcher = ["camoufox==0.5.6"]
 # The collaborative-filtering trainer (spec 2026-10-09-book-recommendations-collaborative).
 # Dense linear algebra and R2 access; never installed into the Open Library or fetcher images.
 recommender = ["numpy>=2.1,<3", "scipy>=1.14,<2", "boto3>=1.35,<2"]
