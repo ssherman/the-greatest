@@ -159,8 +159,13 @@ class Books::Book < ApplicationRecord
   validates :title, presence: true
 
   before_validation :normalize_title
+  # Length follows its sources on every save, whoever writes them (admin edit,
+  # API, corrections, enrichment), so the "Length" and "Pages" rows of the public
+  # details card cannot contradict each other. A book_length set in the same save
+  # is an explicit choice and is kept. A page_range that cannot be parsed (legacy
+  # free text) derives nothing, and then the stored length is kept.
   before_validation :derive_book_length,
-    if: -> { book_length.blank? && (page_range_changed? || word_count_changed?) }
+    if: -> { (page_range_changed? || word_count_changed?) && !book_length_changed? }
   # Prepended so it runs before the submissions' dependent: :nullify drops book_id,
   # which is how it finds them. It locks the book row first (one query), so a
   # list add that locks the book afterwards (ProcessSubmission#finish) waits for
@@ -195,16 +200,6 @@ class Books::Book < ApplicationRecord
 
   def release_year
     first_published_year
-  end
-
-  # Correctable hook. derive_book_length only fires when book_length is blank, so
-  # correcting page_range or word_count on a book that already has a length would
-  # leave the "Length" and "Pages" rows of the public details card contradicting
-  # each other. Clearing it lets the existing before_validation re-derive on save.
-  def correction_applied(field_names)
-    return unless field_names.intersect?(%w[page_range word_count])
-
-    self.book_length = nil
   end
 
   # {file_attachment: :blob}, not a bare :primary_image -- the row and its
@@ -307,7 +302,10 @@ class Books::Book < ApplicationRecord
   end
 
   def derive_book_length
-    self.book_length = Books::BookLength.call(page_range: page_range, word_count: word_count)
+    derived = Books::BookLength.call(page_range: page_range, word_count: word_count)
+    return if derived.nil? && (page_range.present? || word_count.present?)
+
+    self.book_length = derived
   end
 
   def slug_candidates

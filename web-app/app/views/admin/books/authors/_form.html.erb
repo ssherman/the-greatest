@@ -52,6 +52,16 @@
         </div>
 
         <div>
+          <%= f.label :gender, class: "label" do %>
+            <span class="font-semibold">Gender</span>
+          <% end %>
+          <%= f.select :gender,
+              ::Books::Author.genders.keys.map { |g| [g.humanize, g] },
+              {include_blank: "Unknown"},
+              class: "select w-full #{@author.errors[:gender].any? ? 'select-error' : ''}" %>
+        </div>
+
+        <div>
           <%= f.label :birth_year, class: "label" do %>
             <span class="font-semibold">Birth Year</span>
           <% end %>

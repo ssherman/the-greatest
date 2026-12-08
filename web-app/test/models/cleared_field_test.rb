@@ -32,7 +32,7 @@ class ClearedFieldTest < ActiveSupport::TestCase
   end
 
   test "CLEARABLE lists the clearable fields per record type" do
-    assert_equal %w[subtitle first_published_year original_language_id], ClearedField::CLEARABLE["Books::Book"]
+    assert_equal %w[subtitle first_published_year original_language_id page_range word_count], ClearedField::CLEARABLE["Books::Book"]
     assert_equal %w[birth_year death_year], ClearedField::CLEARABLE["Books::Author"]
   end
 
