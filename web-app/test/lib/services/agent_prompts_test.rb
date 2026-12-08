@@ -774,5 +774,38 @@ module Services
     test "corrections prompt is nil for music" do
       assert_nil AgentPrompts.call(domain: :music, queue: :corrections)
     end
+
+    WEB_RESEARCH_QUEUES = %i[duplicates match_decisions repair_verdicts author_verdicts row_moves].freeze
+    WEB_RESEARCH_TYPES = [
+      Services::Books::QueueTypes::Origin, Services::Books::QueueTypes::Categories,
+      Services::Books::QueueTypes::BookFacts, Services::Books::QueueTypes::AuthorFacts,
+      Services::Books::QueueTypes::FactCheck, Services::Books::QueueTypes::Cover
+    ].freeze
+
+    # An agent's own fetch is refused by many sites; without this rule it skips the item
+    # or guesses, and never tries the page fetcher it has a tool for.
+    test "every prompt that sends the agent to the web says to read a page that will not load with fetch_page" do
+      prompts = WEB_RESEARCH_QUEUES.to_h { |queue| [queue, AgentPrompts.call(domain: :books, queue: queue)] }
+      prompts.merge!(WEB_RESEARCH_TYPES.to_h { |type| [type.kind, AgentPrompts.for_enrichment(type)] })
+
+      assert_equal 11, prompts.size
+      prompts.each do |name, prompt|
+        assert_match(/web search|search the web/, prompt, name)
+        assert_equal 1, prompt.scan(AgentPrompts.page_rule).size, name
+        refute_includes prompt, "page_rule", name
+      end
+    end
+
+    test "the page rule names fetch_page, says it does not search, and that an unread page is not evidence" do
+      rule = AgentPrompts.page_rule
+      tools = ::Mcp::Catalog.for(document: :admin, domain: :books).operations.map(&:tool_name)
+
+      assert_includes tools, "fetch_page"
+      assert_match(/\bfetch_page\b/, rule)
+      assert_includes rule, "will not load for you"
+      assert_includes rule, "does not search"
+      assert_includes rule, "is not evidence"
+      refute_includes rule, "\n"
+    end
   end
 end

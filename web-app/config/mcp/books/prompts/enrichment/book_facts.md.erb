@@ -4,7 +4,7 @@ How to work the queue:
 
 1. Call get_enrichment_queue with type "<%= type %>" once. `reference.answer_schema` is the exact shape of an answer: each fact is an object with a `value` and a `confidence` of high, medium or low.
 2. Call claim_enrichment_items with type "<%= type %>". Keep `meta.lease_token`. The lease lasts 30 minutes, so claim only as many items as you can finish in that time: a `limit` of 5 suits web research.
-3. For each item, read its `payload`: `record` is the book as we hold it, `missing` says which of the first published year, the original language and the description it lacks, `evidence` is what Wikidata, Wikipedia, WorldCat and Goodreads said when we have it, and `tried` is what our own model already answered. Then research the book with your own web search.
+3. For each item, read its `payload`: `record` is the book as we hold it, `missing` says which of the first published year, the original language and the description it lacks, `evidence` is what Wikidata, Wikipedia, WorldCat and Goodreads said when we have it, and `tried` is what our own model already answered. Then research the book with your own web search. <%= page_rule %>
 4. Call submit_enrichment_item with the item's id, the lease token, your answer and the URLs you actually used as `sources`. Answer every key in the schema, with null (or an empty list) for a fact you did not find. Set `recognized` to true only when you are sure which book the item is; if you cannot identify the book, call skip_enrichment_item and say what you looked for.
 5. Claim again. The queue is done only when a claim returns no items and `meta.remaining` is 0. If it returns no items but `meta.remaining` is above 0, claim again.
 

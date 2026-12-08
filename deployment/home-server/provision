@@ -1,19 +1,22 @@
 #!/usr/bin/env bash
 # deployment/home-server/provision
 # Converges the Proxmox home server from this repo (docs/features/home-server.md).
-#   provision                       host, any missing VM, VM env and units (pgverify only with PGVERIFY_ENABLED=1)
-#   provision --rebuild ol|fetcher|worldcat|wikidata|pgverify  replace that VM's OS disk (data disk kept)
-#   provision --enable-tunnels      start cloudflared on every VM, once Access is in place
-#   provision --disable-tunnels     stop and remove cloudflared on every VM
-#   provision --verify [--external-from user@host] [--recovery]
+#   provision --host <name>         host, any missing VM, VM env and units (pgverify only with PGVERIFY_ENABLED=1)
+#   provision --host <name> --rebuild <role>  replace that VM's OS disk (data disk kept)
+#   provision --host <name> --enable-tunnels [role]   start cloudflared on that role (default: every role with a tunnel), once Access is in place
+#   provision --host <name> --disable-tunnels [role]  stop and remove cloudflared on that role (default: every role with a tunnel)
+#   provision --host <name> --verify [--external-from user@host] [--recovery]
 #                                   (--verify re-runs convergence, minus package upgrades, to prove idempotence)
-#   provision --ref <git ref>       the ref the VMs track (stored on the host; default main)
+#   provision --host <name> --ref <git ref>    the ref the VMs track (stored on the host; default main)
+# --host is required in every mode: <name> is a file in hosts/ (e.g. mini, ultra).
 # shellcheck disable=SC2034 # EXTERNAL_FROM and RECOVERY are read by lib/verify.sh
 set -euo pipefail
 HS_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$HS_DIR/../.." && pwd)"
 # shellcheck source=lib/common.sh
 . "$HS_DIR/lib/common.sh"
+# shellcheck source=lib/hosts.sh
+. "$HS_DIR/lib/hosts.sh"
 # shellcheck source=lib/host.sh
 . "$HS_DIR/lib/host.sh"
 # shellcheck source=lib/vm.sh
@@ -21,17 +24,18 @@ REPO_ROOT="$(cd "$HS_DIR/../.." && pwd)"
 # shellcheck source=lib/verify.sh
 . "$HS_DIR/lib/verify.sh"
 
-mode=converge rebuild_role="" EXTERNAL_FROM="" RECOVERY=0 ref_arg="" UPGRADED=0
+mode=converge rebuild_role="" tunnel_role="" EXTERNAL_FROM="" RECOVERY=0 ref_arg="" host_arg="" UPGRADED=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --rebuild) mode=rebuild; rebuild_role="${2:?--rebuild needs ol, fetcher, worldcat, wikidata or pgverify}"; shift 2 ;;
-    --enable-tunnels) mode=enable-tunnels; shift ;;
-    --disable-tunnels) mode=disable-tunnels; shift ;;
+    --rebuild) mode=rebuild; rebuild_role="${2:?--rebuild needs a role of the selected host}"; shift 2 ;;
+    --enable-tunnels) mode=enable-tunnels; shift; if [ $# -gt 0 ] && [[ "$1" != -* ]]; then tunnel_role="$1"; shift; fi ;;
+    --disable-tunnels) mode=disable-tunnels; shift; if [ $# -gt 0 ] && [[ "$1" != -* ]]; then tunnel_role="$1"; shift; fi ;;
     --verify) mode=verify; shift ;;
     --external-from) EXTERNAL_FROM="${2:?}"; shift 2 ;;
     --recovery) RECOVERY=1; shift ;;
     --ref) ref_arg="${2:?}"; shift 2 ;;
-    -h | --help) sed -n '2,10p' "$0"; exit 0 ;;
+    --host) host_arg="${2:?--host needs a host name}"; shift 2 ;;
+    -h | --help) sed -n '2,11p' "$0"; exit 0 ;;
     *) die "unknown argument: $1" ;;
   esac
 done
@@ -41,27 +45,37 @@ if [ -n "$ref_arg" ] && ! valid_ref "$ref_arg"; then
   die "invalid --ref '$ref_arg' (letters, digits and . _ / - only)"
 fi
 
+if [ -z "$host_arg" ]; then
+  known="$(cd "$HS_DIR/hosts" && printf '%s ' *.env)"
+  die "provision needs --host <name> (one of: ${known//.env/})"
+fi
+load_host "$host_arg"
+# A role this host does not have is refused now, before secrets are decrypted or any host is reached.
+case "$mode" in
+  rebuild) host_has_role "$rebuild_role" || die "$rebuild_role is not one of $HOST_NAME's roles" ;;
+  enable-tunnels | disable-tunnels) [ -z "$tunnel_role" ] || switch_roles "$tunnel_role" >/dev/null ;;
+esac
+
 load_secrets
+select_host_secrets
 on_host true || die "cannot reach root@$PVE_HOST over SSH"
+# Before anything is changed, in every mode: the machine reached must be the host that was named.
+assert_host_identity
 load_host_state "$ref_arg"
 
 case "$mode" in
   converge)
     foreign_before="$(running_foreign_vmids)" || die "could not list the host's VMs"
-    converge_host_dns
-    converge_host_packages
-    converge_host_network
-    converge_host_nic
-    converge_host_firewall
-    converge_host_watchdog
-    require_host_ready_for_vms
-    if ! pgverify_enabled; then log "pgverify is off (PGVERIFY_ENABLED is not 1): VM 140 is neither created nor changed"; fi
+    converge_host
+    # A host with no roles has no VM to create or change, so a pending kernel reboot need not stop it.
+    if [ -n "$(managed_roles)" ]; then require_host_ready_for_vms; fi
+    if host_has_role pgverify && ! pgverify_enabled; then log "pgverify is off (PGVERIFY_ENABLED is not 1): VM 140 is neither created nor changed"; fi
     for role in $(managed_roles); do ensure_vm "$role"; done
     assert_foreign_guests_running "$foreign_before"
     ;;
   rebuild) require_host_ready_for_vms; rebuild_vm "$rebuild_role" ;;
-  enable-tunnels) enable_tunnels ;;
-  disable-tunnels) disable_tunnels ;;
+  enable-tunnels) enable_tunnels "$tunnel_role" ;;
+  disable-tunnels) disable_tunnels "$tunnel_role" ;;
   verify) verify_all ;;
 esac
 report_changes

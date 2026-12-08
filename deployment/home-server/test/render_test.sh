@@ -15,7 +15,7 @@ set -uo pipefail
 . "$HS_DIR/lib/verify.sh"
 
 new_sandbox
-export REPO_REF=main TUNNELS_ENABLED=0 OL_TUNNEL_TOKEN=ol-token FETCHER_TUNNEL_TOKEN=fetcher-token
+export REPO_REF=main TUNNEL_ROLES_ON='ol fetcher worldcat wikidata' OL_TUNNEL_TOKEN=ol-token FETCHER_TUNNEL_TOKEN=fetcher-token
 export HC_OL_HEARTBEAT=https://hc.test/ol-beat HC_OL_DEPLOY=https://hc.test/ol-deploy HC_OL_REFRESH=https://hc.test/ol-refresh
 export HC_FETCHER_HEARTBEAT=https://hc.test/f-beat HC_FETCHER_DEPLOY=https://hc.test/f-deploy
 export WORLDCAT_TUNNEL_TOKEN=wc-token HC_WORLDCAT_HEARTBEAT=https://hc.test/wc-beat HC_WORLDCAT_DEPLOY=https://hc.test/wc-deploy
@@ -162,7 +162,7 @@ t_pgverify_fw_refuses_bad_ip() {
   ! render_pgverify_fw "$SANDBOX/bad.fw" "" && ! render_pgverify_fw "$SANDBOX/bad.fw" 2001:db8::1
 }
 t_pgverify_in_firewall_pairs() {
-  grep -qF '"140.fw:/etc/pve/firewall/140.fw"' "$HS_DIR/lib/host.sh"
+  grep -qx '140.fw:/etc/pve/firewall/140.fw' <<<"$(HOST_ROLES='fetcher ol worldcat wikidata pgverify'; firewall_pairs)"
 }
 t_cluster_fw() {
   local out="$SANDBOX/cluster.fw" set
@@ -218,11 +218,12 @@ t_vm_spec_sizes() {
   vm_spec ol && [ "$CORES $MEM $DATADISK" = "12 24576 300" ] || return 1
   vm_spec fetcher && [ "$CORES $MEM" = "4 6144" ] || return 1
   vm_spec worldcat && [ "$VMID $CORES $MEM $OSDISK $DATADISK $STARTUP" = "130 2 4096 32 40 order=3" ] || return 1
-  vm_spec wikidata && [ "$VMID $NAME $CORES $MEM $OSDISK $DATADISK $STARTUP" = "150 wikidata 8 12288 32 400 order=5" ]
+  vm_spec wikidata && [ "$VMID $NAME $CORES $MEM $OSDISK $DATADISK $STARTUP" = "150 wikidata 8 16384 32 400 order=5" ]
 }
 t_wikidata_env() {
   local env; env="$(env_from_yaml "$SANDBOX/wikidata.yaml")"
-  grep -qx 'ROLE=wikidata' <<<"$env" && grep -qx 'TUNNEL_TOKEN=wd-token' <<<"$env" &&
+  # TUNNELS_ENABLED=1 is what a live service's cloudflared depends on.
+  grep -qx 'ROLE=wikidata' <<<"$env" && grep -qx 'TUNNELS_ENABLED=1' <<<"$env" && grep -qx 'TUNNEL_TOKEN=wd-token' <<<"$env" &&
     grep -qx 'HC_HEARTBEAT=https://hc.test/wd-beat' <<<"$env" && grep -qx 'HC_DEPLOY=https://hc.test/wd-deploy' <<<"$env" &&
     grep -qx 'HC_REFRESH=https://hc.test/wd-refresh' <<<"$env"
 }
@@ -235,7 +236,7 @@ t_wikidata_firewall() {
   [ -f "$fw" ] && grep -qx 'policy_in: DROP' "$fw" && grep -qx 'IN ACCEPT -source +lan -p tcp -dport 22 -log nolog'  "$fw"
 }
 t_wikidata_in_firewall_pairs() {
-  grep -qF '"150.fw:/etc/pve/firewall/150.fw"' "$HS_DIR/lib/host.sh"
+  grep -qx '150.fw:/etc/pve/firewall/150.fw' <<<"$(HOST_ROLES='fetcher ol worldcat wikidata pgverify'; firewall_pairs)"
 }
 t_enable_tunnels_needs_four_tokens() {
   local out
@@ -243,13 +244,23 @@ t_enable_tunnels_needs_four_tokens() {
     on_host() { :; }
     write_snippet() { :; }
     push_vm_env() { :; }
-    WIKIDATA_TUNNEL_TOKEN="" enable_tunnels 2>&1
+    HOST_ROLES='ol fetcher worldcat wikidata' WIKIDATA_TUNNEL_TOKEN="" enable_tunnels 2>&1
   ) || true)"
-  grep -q 'all four tunnel tokens' <<<"$out"
+  grep -q 'WIKIDATA_TUNNEL_TOKEN' <<<"$out"
+}
+t_standby_env_is_quiet() {
+  local env line
+  env="$(TUNNEL_ROLES_ON=''; render_vm_env ol "$SANDBOX/standby.env" && cat "$SANDBOX/standby.env")" || return 1
+  for line in TUNNELS_ENABLED=0 TUNNEL_TOKEN=ol-token HC_HEARTBEAT= HC_DEPLOY= HC_REFRESH= HC_RECOMMENDER= \
+    RECOMMENDATIONS_R2_ENDPOINT= RECOMMENDATIONS_R2_ACCESS_KEY= RECOMMENDATIONS_R2_SECRET_KEY= RECOMMENDATIONS_R2_BUCKET=; do
+    grep -qxF -- "$line" <<<"$env" || return 1
+  done
+  env="$(TUNNEL_ROLES_ON=''; render_vm_env pgverify "$SANDBOX/pgv.env" && cat "$SANDBOX/pgv.env")" || return 1
+  grep -qx 'HC_PGVERIFY=https://hc.test/pgv-verified' <<<"$env"
 }
 t_worldcat_env() {
   local env; env="$(env_from_yaml "$SANDBOX/worldcat.yaml")"
-  grep -qx 'ROLE=worldcat' <<<"$env" && grep -qx 'TUNNEL_TOKEN=wc-token' <<<"$env" &&
+  grep -qx 'ROLE=worldcat' <<<"$env" && grep -qx 'TUNNELS_ENABLED=1' <<<"$env" && grep -qx 'TUNNEL_TOKEN=wc-token' <<<"$env" &&
     grep -qx 'HC_HEARTBEAT=https://hc.test/wc-beat' <<<"$env" && grep -qx 'HC_DEPLOY=https://hc.test/wc-deploy' <<<"$env" &&
     grep -qx 'HC_REFRESH=' <<<"$env"
 }
@@ -262,7 +273,7 @@ t_worldcat_firewall() {
   [ -f "$fw" ] && grep -qx 'policy_in: DROP' "$fw" && grep -qx 'IN ACCEPT -source +lan -p tcp -dport 22 -log nolog' "$fw"
 }
 t_worldcat_in_firewall_pairs() {
-  grep -qF '"130.fw:/etc/pve/firewall/130.fw"' "$HS_DIR/lib/host.sh"
+  grep -qx '130.fw:/etc/pve/firewall/130.fw' <<<"$(HOST_ROLES='fetcher ol worldcat wikidata pgverify'; firewall_pairs)"
 }
 t_storage_defaults() {
   [ "$(unset VM_STORAGE DATA_STORAGE IMAGE_STORAGE; echo "$(vm_storage) $(data_storage) $(image_storage)")" = "local-lvm local-lvm local" ] &&
@@ -352,6 +363,7 @@ check "wikidata holds nothing of the other VMs'" t_wikidata_isolation
 check "150.fw drops inbound except SSH from the LAN" t_wikidata_firewall
 check "converge_host_firewall installs 150.fw" t_wikidata_in_firewall_pairs
 check "--enable-tunnels refuses without the wikidata token" t_enable_tunnels_needs_four_tokens
+check "a role whose tunnel is off renders no check URLs and no R2 values" t_standby_env_is_quiet
 check "130.fw drops inbound except SSH from the LAN" t_worldcat_firewall
 check "converge_host_firewall installs 130.fw" t_worldcat_in_firewall_pairs
 check "pgverify gets its role, check URLs and settings, no tunnel and no heartbeat" t_pgverify_env

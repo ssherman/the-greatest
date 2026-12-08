@@ -10,7 +10,7 @@ What a verdict says (get_repair_verdict):
 - `payload.ai` holds the AI's matches and what the author finder said about each name.
 - Approving makes the next books:goodreads_reimport:apply replace the book's credits with exactly `after`, in that order, creating an author for every null. Rejecting leaves the book as it is.
 
-For each verdict, decide whether the book's current credit is wrong. Use the book's title and year, the author records (get_admin_author, search_admin_authors) and your own web search.
+For each verdict, decide whether the book's current credit is wrong. Use the book's title and year, the author records (get_admin_author, search_admin_authors) and your own web search. <%= page_rule %>
 
 - **The current credit is right: reject it** with reject_repair_verdict. Most verdicts will be this. The rows' name is often a variant of the same person: a misspelling ("Louis May Alcott"), a reversed or slug form ("Wharton Edith", "heller-joseph"), a transliteration or translation ("Fedor Dostoyevsky", "丹尼尔·笛福"), a pen name of the same person, or the translator, narrator, illustrator or editor of one edition credited first. None of these is a reason to change a book's author.
 - **Never create an author from a misspelling or a variant.** If `after` has null for a name that is a variant of an author who already exists, the verdict is wrong.

@@ -29,7 +29,7 @@ module Services
       file = Rails.root.join("config", "mcp", type.domain, "prompts", "enrichment", "#{type.slug}.md.erb")
       return unless file.exist?
 
-      locals = {mcp_url: mcp_url, type: type.slug, label: type.label,
+      locals = {mcp_url: mcp_url, page_rule: page_rule, type: type.slug, label: type.label,
                 pending: ::EnrichmentRequest.for_kind(type.kind).pending.count}
       ERB.new(file.read).result_with_hash(locals.merge(type.prompt_locals))
     end
@@ -66,6 +66,11 @@ module Services
                 request_wait_rules: render_partial("list_request_wait_rules")}
       ERB.new(file.read, trim_mode: "-").result_with_hash(locals)
     end
+
+    # The one sentence every prompt that sends an agent to the web carries (the six enrichment
+    # prompts and the five queue prompts that say "your own web search"): a page the agent's
+    # own fetch cannot open is read through fetch_page before the agent skips or guesses.
+    def self.page_rule = render_partial("page_reading_rule").strip
 
     # A rule block the list prompts share, from config/mcp/books/prompts/_<name>.md.erb.
     def self.render_partial(name, **locals)
@@ -134,7 +139,7 @@ module Services
       return unless file.exist?
 
       ERB.new(file.read).result_with_hash(
-        {mcp_url: self.class.mcp_url}.merge(counts)
+        {mcp_url: self.class.mcp_url, page_rule: self.class.page_rule}.merge(counts)
       )
     end
 

@@ -27,7 +27,8 @@ Same four boundaries as the other `data-sources/` services, enforced structurall
 
 Decisions (Shane, 2026-11-08): books only, but stored generically so music and games are a config change
 plus a rebuild, not new code; no live fallback; refresh weekly; the service gets VM 150 (8 vCPU, 12 GB),
-with the API capped at 1 GB so it keeps serving while the build uses about 8 GB of DuckDB memory.
+with the API capped at 1 GB so it keeps serving while the build uses about 8 GB of DuckDB memory
+(since 2026-12-08 the VM has 16 GB and the API 4 GB; see "API memory" below).
 Nothing in a table name, column or route says "book".
 
 ## The kept set
@@ -162,9 +163,9 @@ whether the newest dump is already built or failed, which versions pass, and whi
 
 ## Refresh on VM 150
 
-VM 150 `wikidata` (8 vCPU, 12 GB, 400 GB data disk at `/srv/wd-data`) is provisioned by the home-server
+VM 150 `wikidata` (8 vCPU, 16 GB, 400 GB data disk at `/srv/wd-data`) is provisioned by the home-server
 tooling (`deployment/home-server`, `docs/features/home-server.md`). It is the same shape as the WorldCat VM:
-`compose.wikidata.yml` sets the API to 1 GB (`WD_API_MEMORY_LIMIT=512MB`, 2 threads) and the build to
+`compose.wikidata.yml` sets the API to 4 GB (`WD_API_MEMORY_LIMIT=512MB`, 2 threads) and the build to
 10 GB (`WD_BUILD_MEMORY_LIMIT=8GB`, 6 threads); `150.fw` allows only SSH from the LAN; the API listens on
 loopback port 8083 and leaves through `cloudflared` (alias `wikidata`, `WIKIDATA_TUNNEL_TOKEN`).
 
@@ -223,6 +224,23 @@ container) and stop it before the next run:
 docker ps --filter name=wikidata-build
 docker stop <container-id>
 ```
+
+### API memory
+
+The API container has 4 GB (`compose.wikidata.yml`) and the VM 16 GB, so the API and a 10 GB build fit
+together. It started at 1 GB in a 12 GB VM, where it measured RSS 474 MiB ("Measured build" below). Measured
+2026-12-08 while the author enrichment was calling it, several lookups at a time: the container went from
+about 100 MB to its 1 GB limit within two seconds and the kernel killed it, 1,468 times in the 39 hours since
+the VM's last boot (about 75 an hour at peak). Every kill drops the requests in flight, and Docker restarts
+the container. DuckDB's own limit (`WD_API_MEMORY_LIMIT=512MB`) did not stop it: each kill came at 1.04 GB of
+anonymous memory, so at least half of it sat outside that limit. So the container limit was raised and
+DuckDB's left alone. Which call needs the memory was not isolated.
+
+To check it on the VM: `docker inspect -f '{{.RestartCount}}' the-greatest-wikidata-1` should stop rising,
+`journalctl -k | grep -c 'Killed process'` counts kills since boot, and `memory.peak` in the container's
+cgroup shows how much of the 4 GB a busy day uses. If the peak stays near the limit, the next step is to find
+the call that needs it, not more memory. If the API's or the build's limit changes,
+change the VM's size in `deployment/home-server/lib/vm.sh` with it.
 
 ## Measured build
 
