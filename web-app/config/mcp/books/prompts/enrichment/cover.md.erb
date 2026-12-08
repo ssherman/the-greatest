@@ -24,7 +24,7 @@ Finding the cover:
 - The cover must show this book: its title and author legible on the image, or a page that names this exact book beside the image. Any edition counts, including original-language ones.
 - Never use a box set, an omnibus, a study guide, a film poster, an author photo or an AI-generated image.
 - Prefer the largest image you can find. An image must be at least 80 px on each side, with height divided by width between 0.5 and 3.0, or it is refused. A cover under 200 px wide still counts as small and a later, bigger one replaces it, so aim for 200 px wide or more. Check the size before you submit.
-- Try the identifiers in the payload before a web search: the Goodreads and Open Library pages, the publisher's page, and national library catalogues. Then search the web.
+- Try the identifiers in the payload before a web search: the Goodreads and Open Library pages, the publisher's page, and national library catalogues. Then search the web. <%= page_rule %>
 - `image_url` must be a direct link to the image file. `source_page_url` is the page you found it on.
 - If the book is another book we already hold under a different title, do not look for a cover. First check it with search_admin_books, then answer `duplicate_of_book_id` with the other book's id. Two books are the same only when you can show it.
 - If you find nothing, skip the item and say where you looked.
