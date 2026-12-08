@@ -75,9 +75,12 @@ which host runs which role now.
 | 101 `musicbrainz` | `mini` | MusicBrainz, built by hand. **Stopped** since 2026-11-08 to make room for VM 150, and it stays stopped and untouched: bringing it under `provision` is a separate spec | 8 | 16 GB | 1 TB on `rpool2` | LAN |
 
 The table is `hosts/mini.env` and `hosts/ultra.env` as committed. The fetcher is listed on `ultra`
-(8 vCPU and 16 GB there, from `FETCHER_CORES` and `FETCHER_MEM` in `hosts/ultra.env`). Until its move is
-finished, the Mini's old VM 120 (4 vCPU, 6 GB) keeps serving as a guest `mini` no longer manages, and it
-stays on disk, stopped, as the fallback for a week afterwards: see "Moving a service to the other host".
+(8 vCPU and 16 GB there, from `FETCHER_CORES` and `FETCHER_MEM` in `hosts/ultra.env`; the role's default is
+8 vCPU and 12 GB, what `compose.fetcher.yml`'s six browsers and 9216m limit need). The move
+finished on 2026-12-08. The Mini's old VM 120 (4 vCPU, 6 GB) is a guest `mini` no longer manages; it stays
+on disk, stopped, as the fallback for a week: see "Moving a service to the other host". It is too small
+for the fetcher as it now runs, and a started VM takes `main`'s compose files within 15 minutes, so give it
+the memory before starting it: `ssh pve-mini 'qm set 120 --memory 12288 --onboot 1 && qm start 120'`.
 
 **The rest of the plan, not yet done.** Open Library moves to `ultra` next; Wikidata, WorldCat and the
 Postgres restore check stay on `mini`, which keeps room for MusicBrainz. The reasons, the sizes and the
@@ -1051,7 +1054,8 @@ publisher intake overlapped (about 00:00 to 06:00 UTC). Firefox's WebExtensions 
 times. The fix: the container limit is 4608m with three browsers, one reserved for
 interactive fetches; VM 120 is 6 GB. Locally three browsers peaked at 2667 MB, which with 25%
 headroom is 3584m, but no local process passed 590 MB where production showed 0.8 to 1.0 GB,
-so production browsers use more than the measurement and the extra is that margin. Details:
+so production browsers use more than the measurement and the extra is that margin. Since 2026-12-08 the
+VM runs six browsers, two reserved, under 9216m (`compose.fetcher.yml`), the same 1536 MB a browser. Details:
 `docs/features/page-fetcher-service.md`, "Memory".
 
 ## Lessons

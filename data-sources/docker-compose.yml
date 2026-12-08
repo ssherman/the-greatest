@@ -68,7 +68,8 @@ services:
     # OOM records show Firefox's WebExtensions process at 0.8-1.0 GB, which never
     # passed 590 MB locally, so a production browser uses more than a measured
     # one and the extra is that margin. The 2g that preceded this was OOM-killed
-    # when two bulk jobs overlapped. VM 120 has 6 GB to hold it.
+    # when two bulk jobs overlapped. The home server's fetcher VM runs six
+    # browsers under 9216m instead: deployment/home-server/compose.fetcher.yml.
     mem_limit: 4608m
     environment:
       # Every variable the service reads, forwarded with its default. Compose

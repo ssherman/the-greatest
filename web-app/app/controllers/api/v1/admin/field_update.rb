@@ -16,6 +16,10 @@ module Api
       # A field typed :year or :language_id, or :string_or_null (subtitle), is
       # clearable: null or "" sends it through as nil, and the service records
       # that a person blanked it on purpose.
+      #
+      # A field typed :enum_or_null (an author's gender) accepts null, and is
+      # checked against its enum otherwise. It is not clearable: null means
+      # unknown, which enrichment may fill, and no cleared row is recorded.
       module FieldUpdate
         YEAR_RANGE = -3000..3000
 
@@ -99,6 +103,10 @@ module Api
           when :enum
             raise ::Api::Page::InvalidParameter, "#{key} must be a string" unless value.is_a?(String)
             value
+          when :enum_or_null
+            return nil if value.nil?
+            raise ::Api::Page::InvalidParameter, "#{key} must be a string or null" unless value.is_a?(String)
+            value
           when :boolean
             raise ::Api::Page::InvalidParameter, "#{key} must be true or false" unless [true, false].include?(value)
             value
@@ -120,7 +128,7 @@ module Api
         # An enum name that does not exist, or a language id with no row.
         def unknown_reference(attrs, enums)
           enums.each do |key, allowed|
-            next unless attrs.key?(key) && !allowed.include?(attrs[key])
+            next unless attrs.key?(key) && !attrs[key].nil? && !allowed.include?(attrs[key])
 
             return "#{key} must be one of #{allowed.join(", ")}."
           end

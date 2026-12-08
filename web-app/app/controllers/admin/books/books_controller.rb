@@ -40,8 +40,17 @@ class Admin::Books::BooksController < Admin::Books::BaseController
 
   def create
     @book = ::Books::Book.new
-    assign_book_attributes(@book)
     authorize @book
+    @submitted_titles = submitted_alternate_titles
+    # Same length checks as an edit. A refusal writes nothing and keeps the
+    # submitted input on the re-rendered form.
+    attrs = Services::Books::AdminUpdate.check_length_fields(@book, book_params.to_h)
+    if @book.errors.any?
+      @book.assign_attributes(book_params)
+      return render :new, status: :unprocessable_entity
+    end
+    @book.assign_attributes(attrs.slice("page_range", "word_count"))
+    @book.assign_attributes(book_params.except(:page_range, :word_count))
 
     if save_with_titles(@book)
       redirect_to admin_books_book_path(@book), notice: "Book created."
@@ -62,6 +71,9 @@ class Admin::Books::BooksController < Admin::Books::BaseController
     if result.success?
       redirect_to admin_books_book_path(@book), notice: "Book updated."
     else
+      # The service refuses a bad length before assigning anything, so keep the
+      # other submitted edits on the re-rendered form.
+      @book.assign_attributes(book_params)
       render :edit, status: :unprocessable_entity
     end
   end
@@ -152,13 +164,9 @@ class Admin::Books::BooksController < Admin::Books::BaseController
   def book_params
     params.require(:books_book).permit(
       :title, :subtitle, :sort_title,
-      :first_published_year, :book_kind, :original_language_id
+      :first_published_year, :book_kind, :original_language_id,
+      :page_range, :word_count
     )
-  end
-
-  def assign_book_attributes(record)
-    record.assign_attributes(book_params)
-    @submitted_titles = submitted_alternate_titles
   end
 
   # nil when the form did not post the key, so another form posting to update

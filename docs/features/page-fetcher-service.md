@@ -17,14 +17,15 @@ Design: `docs/superpowers/specs/2026-11-16-page-fetcher-file-fetch-design.md`.
   and closes it. A crash, hang or leak costs that one fetch. The Playwright
   driver, one Xvfb display and the launch options (and so one browser
   fingerprint) are shared for the life of the process.
-- **Three at once, one reserved, spaced per host.** `FETCHER_MAX_CONCURRENCY`
-  (3) browsers at most; `FETCHER_INTERACTIVE_RESERVED` (1) of them are held back
-  for interactive fetches, so bulk work runs on at most two and a person
-  waiting on an admin call never queues behind a full set of bulk fetches. An
+- **Several at once, some reserved, spaced per host.** `FETCHER_MAX_CONCURRENCY`
+  browsers at most (3 by default, 6 on the home server); `FETCHER_INTERACTIVE_RESERVED`
+  of them (1 by default, 2 on the home server) are held back for interactive fetches, so
+  bulk work runs on the rest and a person waiting on an admin call never queues behind a
+  full set of bulk fetches. An
   interactive fetch goes ahead of bulk fetches queued for a slot or for the same
   host (except at most one bulk fetch already starting on that host), but every
   start to a host, interactive or bulk, is still at least
-  `FETCHER_HOST_INTERVAL_MS` after the previous actual start. Three browsers need about 2.7 GB (see
+  `FETCHER_HOST_INTERVAL_MS` after the previous actual start. A browser needs about 1 GB (see
   "Memory").
 - **One budget.** `timeout_ms` covers the slot wait, the launch, the page load,
   the selector wait and reading the HTML. The selector wait stops 2 s early so
@@ -197,8 +198,8 @@ data, so it never surfaces as a failed `page.evaluate` (which would be a
 
 ## Configuration
 
-`FETCHER_MAX_CONCURRENCY` (3), `FETCHER_INTERACTIVE_RESERVED` (1, must be below
-the concurrency cap), `FETCHER_HOST_INTERVAL_MS` (2000),
+`FETCHER_MAX_CONCURRENCY` (3; 6 on the home server), `FETCHER_INTERACTIVE_RESERVED` (1, must be below
+the concurrency cap; 2 on the home server), `FETCHER_HOST_INTERVAL_MS` (2000),
 `FETCHER_MAX_LAUNCH_FAILURES` (3), `FETCHER_MAX_HTML_BYTES` (5242880),
 `FETCHER_MAX_FILE_BYTES` (10485760, minimum 1, counted on the body bytes before
 base64), `FETCHER_DEFAULT_TIMEOUT_MS` (30000), `FETCHER_MAX_TIMEOUT_MS` (60000),
@@ -213,7 +214,7 @@ service or sent to Rails. It protects the browser only partly. A declared
 `Content-Length` over the cap stops the request before the body is read. A body
 with no `Content-Length`, or one sent with `Content-Encoding: gzip` that expands
 past the cap, is read into the browser in full before `blob.size` is checked.
-The container has a 4608m memory limit and runs up to three fetches at once, and
+The container has a memory limit (4608m by default, 9216m on the home server) and runs several fetches at once, and
 encoding needs about 2.7 times the file's size inside the page, so a very large
 or hostile file could get the container killed, taking the other fetches in flight
 with it (compose restarts it). This is accepted: URLs come from our own jobs
@@ -226,13 +227,26 @@ about 5 MB.
 
 ## Memory
 
-The container has a 4608m limit (`data-sources/docker-compose.yml`) and VM 120 has 6 GB.
-Measured locally on 2026-11-30 with cgroup v2 `memory.peak`: one browser peaked at
+Two sizes. `data-sources/docker-compose.yml` is the default, for a development machine: three
+browsers, one reserved, a 4608m limit. The home server's fetcher VM merges
+`deployment/home-server/compose.fetcher.yml` over it: six browsers, two reserved, a 9216m limit, in a VM
+of 8 vCPUs and at least 12 GB (16 GB on `ultra`). Both give a browser 1536 MB.
+
+Why six and two (2026-12-08). Rails can send four bulk fetches at once: the `goodreads_fetch`,
+`publisher_fetch`, `bookshop_check` and `book_covers` Sidekiq capsules have one thread each, and with two
+bulk slots the third job to start waited. Four interactive lookups sent at once through the admin MCP tool
+while a Bookshop run was going all succeeded, but two of them waited for a browser, as did one bulk fetch.
+On the VM that day `memory.peak` was 2949 MB with three browsers at once, about 1 GB each including page
+cache, `/dev/shm` stayed empty, and the load average was a little over 2 of 8 vCPUs with two bulk browsers
+running. To check a busy day: `"waited": true` in the fetch log lines counts fetches that queued for a
+slot, and `anon` in the container's `memory.stat` is its real use (`memory.peak` includes page cache).
+
+The default's sizing, measured locally on 2026-11-30 with cgroup v2 `memory.peak`: one browser peaked at
 1042 MB (bookshop.org) and 1005 MB (penguinrandomhouse.com), each including about 197 MB
 idle for the service; three at once peaked at 2667, 2634 and 2211 MB. The largest single
 process was camoufox-bin at about 590 MB. Max plus 25% rounds to 3584m, but production
 browsers use more than local ones (see `docs/features/home-server.md`), so the limit is
-4608m. The earlier 2 GB limit was killed repeatedly when two bulk jobs overlapped.
+4608m for three. The earlier 2 GB limit was killed repeatedly when two bulk jobs overlapped.
 
 ## Upgrading the browser
 

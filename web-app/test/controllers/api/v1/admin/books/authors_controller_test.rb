@@ -162,7 +162,7 @@ module Api
             assert_api_response_conform(status: 200, api: :admin)
 
             data = response.parsed_body.deep_symbolize_keys[:data]
-            assert_equal %i[id slug name sort_name kind birth_year death_year exclude_from_rankings alternate_names provisional cleared_fields], data.keys
+            assert_equal %i[id slug name sort_name kind birth_year death_year gender exclude_from_rankings alternate_names provisional cleared_fields], data.keys
             assert_equal [author.id, "Leo Tolstoy", "person", 1828, 1910, false, ["Lev Tolstoy", "Lev Nikolayevich Tolstoy"]],
               [data[:id], data[:name], data[:kind], data[:birth_year], data[:death_year], data[:exclude_from_rankings], data[:alternate_names]]
             assert_equal %w[birth_year death_year], data[:cleared_fields]
@@ -226,9 +226,31 @@ module Api
             patch_author({kind: "bogus"})
             assert_api_response_conform(status: 422, api: :admin)
 
-            patch_author({gender: "male"})
+            patch_author({shoe_size: "male"})
             assert_api_response_conform(status: 422, api: :admin)
-            assert_includes json[:detail], "gender"
+            assert_includes json[:detail], "shoe_size"
+          end
+
+          test "update sets and clears gender" do
+            patch_author({gender: "male"})
+            assert_api_response_conform(status: 200, api: :admin)
+            assert_equal ["male", ["gender"]], [json[:data][:gender], json[:changed]]
+
+            patch_author({gender: nil})
+            assert_api_response_conform(status: 200, api: :admin)
+            assert_nil @tolstoy.reload.gender
+          end
+
+          test "an unknown gender is a 422 and a non-string is a 400" do
+            patch_author({gender: "robot"})
+            assert_response :unprocessable_entity
+            patch_author({gender: 1})
+            assert_response :bad_request
+          end
+
+          test "null kind is still refused" do
+            patch_author({kind: nil})
+            assert_response :bad_request
           end
 
           test "wrong types and an empty body are a 400" do

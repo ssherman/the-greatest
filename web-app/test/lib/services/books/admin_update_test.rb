@@ -12,6 +12,60 @@ module Services
         AdminUpdate.call(book: @book, attrs: attrs, user: @user, via: "api", **opts)
       end
 
+      test "sets word_count and page_range and re-derives the length" do
+        result = call({"word_count" => 216_000, "page_range" => " 400 "})
+        assert result.success?
+        @book.reload
+        assert_equal [216_000, "400", "moderate"], [@book.word_count, @book.page_range, @book.book_length]
+        assert_equal %w[page_range word_count].sort, result.data[:changed].sort
+      end
+
+      test "a numeric string word_count from the edit form is accepted" do
+        assert call({"word_count" => "216000"}).success?
+        assert_equal 216_000, @book.reload.word_count
+      end
+
+      test "refuses a changed page_range that is not a number or range and writes nothing" do
+        @book.update!(page_range: "300")
+        result = call({"page_range" => "about 300", "title" => "Changed"})
+        refute result.success?
+        assert_equal ["Page range must be a number or a range, e.g. 300 or 250-350"], result.errors
+        assert_equal ["300", "War and Peace"], [@book.reload.page_range, @book.title]
+      end
+
+      test "refuses a changed word_count of zero, a negative, a non-number or one past the column" do
+        [0, -5, "lots", 2_147_483_648].each do |bad|
+          result = call({"word_count" => bad})
+          refute result.success?, bad.inspect
+          assert_equal ["Word count must be a whole number greater than 0"], result.errors
+        end
+      end
+
+      test "an unchanged legacy page_range does not block saving another field" do
+        @book.update_columns(page_range: "224 pages")
+        assert call({"page_range" => "224 pages", "title" => "Renamed"}).success?
+      end
+
+      test "an unchanged non-positive word_count does not block saving another field" do
+        @book.update_columns(word_count: 0)
+        assert call({"word_count" => "0", "title" => "Renamed"}).success?
+      end
+
+      test "an unchanged negative word_count does not block saving another field" do
+        @book.update_columns(word_count: -5)
+        assert call({"word_count" => "-5", "title" => "Renamed"}).success?
+      end
+
+      test "clearing word_count records a cleared field and enrichment then leaves it blank" do
+        @book.update!(word_count: 286_000)
+        assert call({"word_count" => nil}).success?
+        assert @book.cleared_fields.exists?(field_name: "word_count")
+
+        facts = {word_count: {value: 300_000, confidence: "high"}}
+        Services::Books::ApplyBookFacts.call(book: @book, facts: facts, citations: [], description: nil)
+        assert_nil @book.reload.word_count
+      end
+
       test "present to blank writes a row stamped with the user and via" do
         result = call({"first_published_year" => nil})
 

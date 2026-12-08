@@ -27,12 +27,19 @@ t_pinned() {
   cfg ol tunnel | jq -e '.services.cloudflared.image | test("^cloudflare/cloudflared:[0-9]{4}\\.[0-9]+\\.[0-9]+$")' >/dev/null
 }
 t_off_by_default() { ! cfg ol | jq -e '.services | has("cloudflared")' >/dev/null; }
-t_fetcher_untouched() {
-  # 4608m: three browsers' measured peak plus production headroom (see docker-compose.yml).
+t_fetcher_production() {
+  # compose.fetcher.yml: six browsers at 1536 MB each, two reserved; /dev/shm stays the base file's 1g.
   cfg fetcher | jq -e '.services.fetcher as $f |
-    ($f.mem_limit == 4831838208 or $f.mem_limit == "4831838208" or $f.mem_limit == "4608m") and
-    $f.environment.FETCHER_MAX_CONCURRENCY == "3" and $f.environment.FETCHER_INTERACTIVE_RESERVED == "1" and
+    ($f.mem_limit == 9663676416 or $f.mem_limit == "9663676416" or $f.mem_limit == "9216m") and
+    $f.environment.FETCHER_MAX_CONCURRENCY == "6" and $f.environment.FETCHER_INTERACTIVE_RESERVED == "2" and
+    ($f.shm_size == 1073741824 or $f.shm_size == "1073741824" or $f.shm_size == "1g") and
     (.services | has("cloudflared") | not)' >/dev/null
+}
+t_fetcher_base_untouched() {
+  # Any other role's VM, and a development machine, still get the base file's three browsers and 4608m.
+  cfg worldcat | jq -e '.services.fetcher as $f |
+    ($f.mem_limit == 4831838208 or $f.mem_limit == "4831838208" or $f.mem_limit == "4608m") and
+    $f.environment.FETCHER_MAX_CONCURRENCY == "3" and $f.environment.FETCHER_INTERACTIVE_RESERVED == "1"' >/dev/null
 }
 t_recommender() {
   # `config` normalises 14g to bytes (as a number or a string); accept any of the three.
@@ -143,7 +150,8 @@ check "build is capped at 10 CPUs and 8GB" t_build
 check "api gets 6GB, 8 threads, one resolve at a time and a read-only /srv/ol-data" t_api
 check "cloudflared is a pinned version" t_pinned
 check "cloudflared is off until the tunnel profile is on" t_off_by_default
-check "the fetcher gets 4608m, three browsers and one reserved interactive slot" t_fetcher_untouched
+check "the fetcher VM gets 9216m, six browsers and two reserved interactive slots" t_fetcher_production
+check "without the fetcher overlay the base file keeps 4608m, three browsers and one reserved" t_fetcher_base_untouched
 check "the trainer gets 14g and 10 CPUs on ol, with the R2 variables and its work volume" t_recommender
 check "the trainer is off until named or its profile is on" t_recommender_off_by_default
 check "the fetcher's compose does not cap the trainer" t_recommender_not_on_fetcher

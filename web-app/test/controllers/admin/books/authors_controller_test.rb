@@ -176,6 +176,14 @@ module Admin
         assert_equal "Lev Tolstoy (Revised)", @author.reload.name
       end
 
+      test "update saves gender from the form and a blank choice clears it" do
+        sign_in_as(@admin_user, stub_auth: true)
+        patch admin_books_author_path(@author), params: {books_author: {gender: "female"}}
+        assert_equal "female", @author.reload.gender
+        patch admin_books_author_path(@author), params: {books_author: {gender: ""}}
+        assert_nil @author.reload.gender
+      end
+
       test "update blanking a year writes an admin_ui cleared row" do
         sign_in_as(@admin_user, stub_auth: true)
         patch admin_books_author_path(@author), params: {books_author: {name: @author.name, death_year: ""}}

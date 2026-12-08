@@ -26,7 +26,7 @@
 # record and field; setting a value again deletes the row.
 class ClearedField < ApplicationRecord
   CLEARABLE = {
-    "Books::Book" => %w[subtitle first_published_year original_language_id],
+    "Books::Book" => %w[subtitle first_published_year original_language_id page_range word_count],
     "Books::Author" => %w[birth_year death_year]
   }.freeze
 

@@ -12,6 +12,8 @@ module Books
   # when a present page_range failed to parse.
   class BookLength
     WORDS_PER_PAGE = 275.0
+    # A page range the derivation can read: "300" or "200-400".
+    PAGE_RANGE = /\A\d+(-\d+)?\z/
 
     def self.call(page_range:, word_count:)
       pages = pages_from_range(page_range)
