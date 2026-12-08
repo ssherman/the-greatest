@@ -222,6 +222,27 @@ module Admin
         assert_equal "War and Peace (Revised)", @book.reload.title
       end
 
+      test "update saves word_count and page_range from the form" do
+        sign_in_as(@admin_user, stub_auth: true)
+        patch admin_books_book_path(@book), params: {books_book: {word_count: "216000", page_range: "400"}}
+        assert_redirected_to admin_books_book_path(@book)
+        assert_equal [216_000, "400"], [@book.reload.word_count, @book.page_range]
+      end
+
+      test "update re-renders with 422 for a bad page_range" do
+        sign_in_as(@admin_user, stub_auth: true)
+        patch admin_books_book_path(@book), params: {books_book: {page_range: "about 400"}}
+        assert_response :unprocessable_entity
+      end
+
+      test "emptying word_count in the form records a cleared field" do
+        sign_in_as(@admin_user, stub_auth: true)
+        @book.update!(word_count: 286_000)
+        patch admin_books_book_path(@book), params: {books_book: {word_count: ""}}
+        assert_nil @book.reload.word_count
+        assert @book.cleared_fields.exists?(field_name: "word_count")
+      end
+
       test "update blanking the year writes an admin_ui cleared row" do
         sign_in_as(@admin_user, stub_auth: true)
         patch admin_books_book_path(@book), params: {books_book: {title: @book.title, first_published_year: ""}}

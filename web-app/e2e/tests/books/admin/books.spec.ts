@@ -37,6 +37,22 @@ test.describe('books admin — books', () => {
     await expect(page.getByRole("heading", { name: updated })).toBeVisible();
   });
 
+  test("edits a book's word count and page range", async ({ page }) => {
+    const title = `E2E Length Book ${Date.now()}`;
+    await page.goto("/admin/books/new");
+    await page.locator('input[name="books_book[title]"]').fill(title);
+    await page.getByRole("button", { name: "Create Book" }).click();
+    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+
+    await page.getByRole("link", { name: "Edit", exact: true }).click();
+    await page.locator('input[name="books_book[word_count]"]').fill("216000");
+    await page.locator('input[name="books_book[page_range]"]').fill("400");
+    await page.getByRole("button", { name: "Update Book" }).click();
+    await expect(page).not.toHaveURL(/\/edit/);
+    await expect(page.getByText("216,000")).toBeVisible();
+    await expect(page.getByText("Moderate", { exact: true })).toBeVisible();
+  });
+
   test("edits alternate titles one per input and keeps a comma title whole", async ({ page }) => {
     const title = `E2E Alt Titles Book ${Date.now()}`;
     const alt = "Good Night, Mr. Tom";

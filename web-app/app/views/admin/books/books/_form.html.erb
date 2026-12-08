@@ -116,6 +116,37 @@
           <% end %>
         </div>
 
+        <!-- Word Count -->
+        <div>
+          <%= f.label :word_count, class: "label" do %>
+            <span class="font-semibold">Word Count</span>
+          <% end %>
+          <%= f.number_field :word_count,
+              class: "input w-full #{@book.errors[:word_count].any? ? 'input-error' : ''}",
+              min: 1,
+              step: 1 %>
+          <% if @book.errors[:word_count].any? %>
+            <label class="label">
+              <span class="text-error"><%= @book.errors[:word_count].first %></span>
+            </label>
+          <% end %>
+        </div>
+
+        <!-- Page Range -->
+        <div>
+          <%= f.label :page_range, class: "label" do %>
+            <span class="font-semibold">Page Range</span>
+          <% end %>
+          <%= f.text_field :page_range,
+              class: "input w-full #{@book.errors[:page_range].any? ? 'input-error' : ''}",
+              placeholder: "300 or 250-350" %>
+          <% if @book.errors[:page_range].any? %>
+            <label class="label">
+              <span class="text-error"><%= @book.errors[:page_range].first %></span>
+            </label>
+          <% end %>
+        </div>
+
         <!-- Alternate Titles -->
         <div class="md:col-span-2">
           <span class="font-semibold label">Alternate Titles</span>
