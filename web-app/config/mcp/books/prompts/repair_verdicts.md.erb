@@ -5,7 +5,7 @@ Use list_repair_verdicts with kind=reimport_match to list them (status defaults 
 For each verdict:
 
 1. Call get_repair_verdict. The row's facts (title, authors, ISBN, year and so on) are in `payload.facts`, the AI's answer and reasoning are in `payload.ai`, and `payload.english_title` is there when present. The candidate books are in `candidate_books`.
-2. Compare the facts with each candidate book. Use your own web search when the records don't settle it.
+2. Compare the facts with each candidate book. Use your own web search when the records don't settle it. <%= page_rule %>
 3. If the AI's answer is right, call approve_repair_verdict.
 4. If the AI's answer is wrong, call correct_repair_verdict with the id of the right book.
 5. The candidates are only what the finder returned. Before you use create: true, search for the book yourself with search_admin_books (use the English title for a translation) and find_by_identifier (use the ISBN). If a book turns up, correct to it. Use create: true only when nothing does.
