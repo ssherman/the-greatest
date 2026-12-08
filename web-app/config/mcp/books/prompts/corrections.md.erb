@@ -30,5 +30,7 @@ House rules, from past decisions:
 - A collection, omnibus or poetry umbrella book is not a duplicate of the works inside it. A single volume, part or issue is not the whole work.
 - Translations of the same work are one book. A translator credited as author is a data problem, not a reason to keep two books.
 - Judge a book by its own title, author and year, not the reader's wording.
+- A book's word count and page range are set with `update_book`, and an author's gender with `update_author`. A correction that is only about one of those is fixed there, then resolved with no accepted fields and a note.
+- A word or page count should be close, not exact. When sources disagree, a round figure between the published counts is right: 216,000 for counts of 214,872 and 217,771. A page range takes a number or a range like `250-350`, never words.
 
 When you finish, report what you resolved, rejected and skipped, one line each with the correction id and your reasoning, and say whether the queue is empty (meta.remaining 0). List the tools you needed and did not have, grouped by tool, with the correction ids each one blocked.

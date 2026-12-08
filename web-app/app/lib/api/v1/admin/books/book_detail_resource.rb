@@ -4,13 +4,14 @@ module Api
   module V1
     module Admin
       module Books
-        # One book with exactly the fields update_book takes, plus the names of the
+        # One book with the fields update_book takes (plus the read-only book_length,
+        # derived from page_range or word_count), plus the names of the
         # fields an admin cleared on purpose. Key order is the order in
         # config/api/v1/admin_openapi.yaml. Root-anchor every ::Books:: reference.
         class BookDetailResource
           include Alba::Resource
 
-          attributes :id, :slug, :title, :subtitle, :sort_title, :first_published_year, :book_kind
+          attributes :id, :slug, :title, :subtitle, :sort_title, :first_published_year, :page_range, :word_count, :book_length, :book_kind
 
           attribute :original_language do |book|
             language = book.original_language

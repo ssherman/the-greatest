@@ -32,6 +32,7 @@
           <h2 class="card-title">Basic Information</h2>
           <dl class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div><dt class="text-sm text-base-content/60">Kind</dt><dd><%= @author.kind.titleize %></dd></div>
+            <div><dt class="text-sm text-base-content/60">Gender</dt><dd><%= @author.gender&.humanize || "—" %></dd></div>
             <div><dt class="text-sm text-base-content/60">Sort Name</dt><dd><%= @author.sort_name.presence || "—" %></dd></div>
             <div><dt class="text-sm text-base-content/60">Birth Year</dt><dd><%= @author.birth_year || "—" %></dd></div>
             <div><dt class="text-sm text-base-content/60">Death Year</dt><dd><%= @author.death_year || "—" %></dd></div>

@@ -51,6 +51,9 @@
             <div><dt class="text-sm text-base-content/60">First Published</dt><dd><%= @book.first_published_year || "—" %></dd></div>
             <div><dt class="text-sm text-base-content/60">Sort Title</dt><dd><%= @book.sort_title.presence || "—" %></dd></div>
             <div><dt class="text-sm text-base-content/60">Original Language</dt><dd><%= @book.original_language&.name || "—" %></dd></div>
+            <div><dt class="text-sm text-base-content/60">Page Range</dt><dd><%= @book.page_range.presence || "—" %></dd></div>
+            <div><dt class="text-sm text-base-content/60">Word Count</dt><dd><%= @book.word_count ? number_with_delimiter(@book.word_count) : "—" %></dd></div>
+            <div><dt class="text-sm text-base-content/60">Length</dt><dd><%= @book.book_length&.humanize || "—" %></dd></div>
             <div class="sm:col-span-2"><dt class="text-sm text-base-content/60">Alternate Titles</dt><dd><%= @book.alternate_titles.present? ? @book.alternate_titles.join(", ") : "—" %></dd></div>
           </dl>
         </div>

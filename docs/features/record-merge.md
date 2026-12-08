@@ -287,6 +287,7 @@ here. Books blank-fill `subtitle`, `sort_title`, `book_length`, `page_range`, `w
 `description`, `original_language_id` and `default_edition_id`; `book_kind` and
 `amazon_enriched_at` are excluded, for the reasons given under "Books-specific rules" above. Books
 also absorb the duplicate's title, the same way authors absorb names — see "Books-specific rules".
+The survivor's `book_length` re-derives when `page_range` or `word_count` is filled from the source, unless the length itself is filled in the same save.
 
 ## Testing
 

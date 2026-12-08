@@ -18,7 +18,7 @@ module Api
 
           FIELDS = {
             "name" => :string, "sort_name" => :string_or_null, "kind" => :enum,
-            "birth_year" => :year, "death_year" => :year, "exclude_from_rankings" => :boolean,
+            "birth_year" => :year, "death_year" => :year, "gender" => :enum_or_null, "exclude_from_rankings" => :boolean,
             "alternate_names" => :strings
           }.freeze
           CREATE_FIELDS = (FIELDS.keys & %w[name alternate_names birth_year death_year]) + ["wikidata_qid"]
@@ -37,7 +37,7 @@ module Api
             author = ::Books::Author.find_by(id: parse_id(params[:id]))
             return render_problem(::Api::Problem.new(:not_found, detail: "No author #{params[:id]}.")) unless author
 
-            update_fields(record: author, record_key: :author, fields: FIELDS, enums: {"kind" => ::Books::Author.kinds.keys},
+            update_fields(record: author, record_key: :author, fields: FIELDS, enums: {"kind" => ::Books::Author.kinds.keys, "gender" => ::Books::Author.genders.keys},
               clearable: ::ClearedField::CLEARABLE.fetch("Books::Author"), policy: ::Books::AuthorPolicy,
               service: ::Services::Books::Authors::AdminUpdate, resource: AuthorDetailResource)
           end

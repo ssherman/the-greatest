@@ -10,7 +10,7 @@ module Api
         class AuthorDetailResource
           include Alba::Resource
 
-          attributes :id, :slug, :name, :sort_name, :kind, :birth_year, :death_year,
+          attributes :id, :slug, :name, :sort_name, :kind, :birth_year, :death_year, :gender,
             :exclude_from_rankings, :alternate_names, :provisional
 
           attribute :cleared_fields do |author|

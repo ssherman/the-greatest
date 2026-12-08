@@ -15,7 +15,8 @@ module Api
 
           FIELDS = {
             "title" => :string, "subtitle" => :string_or_null, "sort_title" => :string_or_null,
-            "first_published_year" => :year, "book_kind" => :enum, "original_language_id" => :language_id,
+            "first_published_year" => :year, "page_range" => :string_or_null, "word_count" => :count_or_null,
+            "book_kind" => :enum, "original_language_id" => :language_id,
             "alternate_titles" => :strings
           }.freeze
 

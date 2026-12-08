@@ -118,7 +118,7 @@ module Api
             assert_api_response_conform(status: 200, api: :admin)
 
             data = json[:data]
-            assert_equal %i[id slug title subtitle sort_title first_published_year book_kind original_language alternate_titles provisional authors series cleared_fields], data.keys
+            assert_equal %i[id slug title subtitle sort_title first_published_year page_range word_count book_length book_kind original_language alternate_titles provisional authors series cleared_fields], data.keys
             assert_equal [@war.id, "War and Peace", 1869, "standalone", ["Voyna i mir"], false],
               [data[:id], data[:title], data[:first_published_year], data[:book_kind], data[:alternate_titles], data[:provisional]]
             assert_equal({id: @war.original_language_id, name: @war.original_language.name}, data[:original_language])
@@ -177,6 +177,35 @@ module Api
 
           def patch_book(body, book: @war, token: ApiTokenSecrets::ADMIN)
             patch "/api/v1/admin/books/#{book.id}", params: body, as: :json, headers: bearer(token)
+          end
+
+          test "update sets word_count and page_range and returns the re-derived length" do
+            patch_book({word_count: 216_000, page_range: "400"})
+            assert_api_response_conform(status: 200, api: :admin)
+            assert_equal [216_000, "400", "moderate"], json[:data].values_at(:word_count, :page_range, :book_length)
+            assert_equal %w[page_range word_count], json[:changed].sort
+          end
+
+          test "null on word_count clears it and lists it in cleared_fields" do
+            @war.update!(word_count: 286_000)
+            patch_book({word_count: nil})
+            assert_api_response_conform(status: 200, api: :admin)
+            assert_nil @war.reload.word_count
+            assert_includes json[:data][:cleared_fields], "word_count"
+          end
+
+          test "a malformed page_range or a zero word_count is a 422 and writes nothing" do
+            before = [@war.reload.page_range, @war.word_count]
+            [{page_range: "about 400"}, {word_count: 0}].each do |body|
+              patch_book(body)
+              assert_response :unprocessable_entity
+            end
+            assert_equal before, [@war.reload.page_range, @war.word_count]
+          end
+
+          test "a word_count of the wrong JSON type is a 400" do
+            patch_book({word_count: "216000"})
+            assert_response :bad_request
           end
 
           test "update changes only the fields sent and lists them in changed" do
