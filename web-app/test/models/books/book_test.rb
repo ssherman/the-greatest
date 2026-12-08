@@ -210,15 +210,42 @@ module Books
       assert_equal "long", book.book_length
     end
 
-    test "an explicit book_length survives a later unrelated page_range update" do
-      book = Books::Book.create!(title: "Explicit Then Updated", page_range: "1-10", book_length: :very_long)
-      assert_equal "very_long", book.book_length
-
+    test "re-derives an existing book_length when page_range changes" do
+      book = Books::Book.create!(title: "Re-derive Pages", page_range: "1-10", book_length: :very_long)
       book.update!(page_range: "200-400")
-
-      assert_equal "very_long", book.book_length
+      assert_equal "medium", book.reload.book_length
     end
 
+    test "re-derives an existing book_length when word_count changes and there is no page_range" do
+      book = Books::Book.create!(title: "Re-derive Words", word_count: 286_000)
+      assert_equal "very_long", book.book_length
+      book.update!(word_count: 82_500)
+      assert_equal "medium", book.reload.book_length
+    end
+
+    test "page_range still wins when word_count changes" do
+      book = Books::Book.create!(title: "Pages Win", page_range: "200-400")
+      book.update!(word_count: 500_000)
+      assert_equal "medium", book.reload.book_length
+    end
+
+    test "keeps the existing length when the new page_range cannot be parsed" do
+      book = Books::Book.create!(title: "Unparseable", page_range: "300", book_length: :medium)
+      book.update!(page_range: "224 pages")
+      assert_equal "medium", book.reload.book_length
+    end
+
+    test "clears book_length when both sources are cleared" do
+      book = Books::Book.create!(title: "Both Cleared", page_range: "300", word_count: 80_000)
+      book.update!(page_range: nil, word_count: nil)
+      assert_nil book.reload.book_length
+    end
+
+    test "an explicit book_length set in the same save as page_range is kept" do
+      book = Books::Book.create!(title: "Explicit Same Save", page_range: "300")
+      book.update!(page_range: "1-10", book_length: :very_long)
+      assert_equal "very_long", book.reload.book_length
+    end
     test "does not derive book_length on save when neither source column changed" do
       book = Books::Book.create!(title: "Untouched Source")
       book.update_columns(page_range: "200-400", book_length: nil)
@@ -388,30 +415,6 @@ module Books
 
     test "does not expose the doomed description column as a column target" do
       assert_equal :description, ::Books::Book.correctable_fields["description"].target
-    end
-
-    test "clears book_length when page_range is corrected so it re-derives" do
-      book = books_books(:war_and_peace)
-      book.update!(page_range: "1200", book_length: :very_long)
-
-      book.correction_applied(%w[page_range])
-      assert_nil book.book_length
-    end
-
-    test "clears book_length when word_count is corrected" do
-      book = books_books(:war_and_peace)
-      book.update!(word_count: 500_000, book_length: :very_long)
-
-      book.correction_applied(%w[word_count])
-      assert_nil book.book_length
-    end
-
-    test "leaves book_length alone when an unrelated field is corrected" do
-      book = books_books(:war_and_peace)
-      book.update!(page_range: "1200", book_length: :very_long)
-
-      book.correction_applied(%w[title])
-      assert_equal "very_long", book.book_length
     end
 
     test "normalizes exotic whitespace in the title on save" do

@@ -13,7 +13,7 @@ module Services
     class ApplyBookFacts
       Result = Struct.new(:success?, :data, :errors, keyword_init: true)
 
-      PAGE_RANGE = /\A\d+(-\d+)?\z/
+      PAGE_RANGE = ::Books::BookLength::PAGE_RANGE
       RECORDED_ONLY = %w[book_type series_name series_number].freeze
       # Recorded with a reason of their own: the origin step decides these now.
       SUPERSEDED = %w[origin_countries].freeze
