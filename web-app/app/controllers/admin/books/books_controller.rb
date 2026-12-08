@@ -62,6 +62,9 @@ class Admin::Books::BooksController < Admin::Books::BaseController
     if result.success?
       redirect_to admin_books_book_path(@book), notice: "Book updated."
     else
+      # The service refuses a bad length before assigning anything, so keep the
+      # other submitted edits on the re-rendered form.
+      @book.assign_attributes(book_params)
       render :edit, status: :unprocessable_entity
     end
   end

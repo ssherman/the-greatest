@@ -235,6 +235,15 @@ module Admin
         assert_response :unprocessable_entity
       end
 
+      test "a 422 for a bad page_range leaves the title and page_range unchanged" do
+        sign_in_as(@admin_user, stub_auth: true)
+        @book.update!(page_range: "300")
+        original_title = @book.title
+        patch admin_books_book_path(@book), params: {books_book: {title: "New Title", page_range: "about 400"}}
+        assert_response :unprocessable_entity
+        assert_equal [original_title, "300"], [@book.reload.title, @book.page_range]
+      end
+
       test "emptying word_count in the form records a cleared field" do
         sign_in_as(@admin_user, stub_auth: true)
         @book.update!(word_count: 286_000)

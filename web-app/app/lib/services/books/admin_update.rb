@@ -22,7 +22,7 @@ module Services
 
       def self.call(book:, attrs:, user:, via:, explicit_nulls: [])
         attrs = normalize_length_fields(attrs.to_h.stringify_keys)
-        return invalid_length(book, attrs) if invalid_length_field?(book, attrs)
+        return invalid_length(book) if invalid_length_field?(book, attrs)
 
         persist(record: book, attrs: attrs, user: user, via: via, explicit_nulls: explicit_nulls)
       end
@@ -74,7 +74,7 @@ module Services
       end
       private_class_method :invalid_length_field?
 
-      def self.invalid_length(book, _attrs)
+      def self.invalid_length(book)
         Result.new(success?: false, data: {code: :invalid, record: book}, errors: book.errors.full_messages)
       end
       private_class_method :invalid_length

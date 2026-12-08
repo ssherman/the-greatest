@@ -123,7 +123,6 @@
           <% end %>
           <%= f.number_field :word_count,
               class: "input w-full #{@book.errors[:word_count].any? ? 'input-error' : ''}",
-              min: 1,
               step: 1 %>
           <% if @book.errors[:word_count].any? %>
             <label class="label">
