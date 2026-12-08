@@ -38,8 +38,9 @@ The first target was a different machine (an i7-7700K), retired on 2026-10-03 be
 
 ## Layout
 
-The diagram is the Mini, which runs every role today. `ultra` gets the same shape (`vmbr0` on the
-LAN, `vmbr1` private, one VM per role it holds) for the roles in its file.
+The diagram is the Mini as it ran every role until 2026-12-07. `ultra` has the same shape (`vmbr0` on
+the LAN, `vmbr1` private, one VM per role it holds) for the roles in its file; the table below says
+which host runs which role now.
 
 ```
                Cloudflare edge (Access: service token "prod-rails")
@@ -67,19 +68,20 @@ LAN, `vmbr1` private, one VM per role it holds) for the roles in its file.
 | VM | Host | Role | vCPU | RAM | Disks | Network |
 |---|---|---|---|---|---|---|
 | 110 `ol` | `mini` | Open Library API, dump builds, recommendations trainer | 12 | 24 GB, no ballooning | 32 GB OS disk on `local-zfs`; 300 GB data disk on `rpool2`, ext4, mounted at `/srv/ol-data` | `vmbr0`, LAN |
-| 120 `fetcher` | `mini` | Camoufox page fetcher | 4 | 6 GB, no ballooning | 40 GB OS disk on `local-zfs` | `vmbr1`, static `10.20.0.10`, gateway `10.20.0.1` |
+| 120 `fetcher` | `ultra` | Camoufox page fetcher | 8 | 16 GB, no ballooning | 40 GB OS disk on `local-zfs` | `vmbr1`, static `10.20.0.10`, gateway `10.20.0.1` |
 | 130 `worldcat` | `mini` | WorldCat exact-lookup API | 2 | 4 GB, no ballooning | 32 GB OS disk on `local-zfs`; 40 GB data disk on `rpool2`, ext4, mounted at `/srv/wc-data` | `vmbr0`, LAN |
 | 150 `wikidata` | `mini` | Wikidata exact-lookup API and its weekly dump build | 8 | 12 GB, no ballooning | 32 GB OS disk on `local-zfs`; 400 GB data disk on `rpool2`, ext4, label `wd-data`, mounted at `/srv/wd-data` | `vmbr0`, LAN |
 | 140 `pgverify` | `mini` | Nightly Postgres restore check and dev dump (below) | 4 | 8 GB, no ballooning | 32 GB OS disk on `local-zfs`; 400 GB data disk on `rpool2`, ext4, label `pgverify`, mounted at `/mnt/pgverify` | `vmbr1`, static `10.20.0.20`, gateway `10.20.0.1` |
 | 101 `musicbrainz` | `mini` | MusicBrainz, built by hand. **Stopped** since 2026-11-08 to make room for VM 150's 12 GB, and it stays stopped and untouched: bringing it under `provision` is a separate spec | 8 | 16 GB | 1 TB on `rpool2` | LAN |
 
-The table is `hosts/mini.env` and `hosts/ultra.env` as committed on 2026-12-07: `ultra`'s `ROLES=` is
-empty, so every role still runs on `mini`.
+The table is `hosts/mini.env` and `hosts/ultra.env` as committed. The fetcher is listed on `ultra`
+(8 vCPU and 16 GB there, from `FETCHER_CORES` and `FETCHER_MEM` in `hosts/ultra.env`). Until its move is
+finished, the Mini's old VM 120 (4 vCPU, 6 GB) keeps serving as a guest `mini` no longer manages, and it
+stays on disk, stopped, as the fallback for a week afterwards: see "Moving a service to the other host".
 
-**The plan, not yet done (2026-12-07).** The fetcher and Open Library move to `ultra`; Wikidata,
-WorldCat and the Postgres restore check stay on `mini`, which keeps room for MusicBrainz. The reasons,
-the sizes (`ultra` runs the fetcher at 8 vCPU and 16 GB, set in `hosts/ultra.env` as `FETCHER_CORES`
-and `FETCHER_MEM`) and the order of work are in
+**The rest of the plan, not yet done.** Open Library moves to `ultra` next; Wikidata, WorldCat and the
+Postgres restore check stay on `mini`, which keeps room for MusicBrainz. The reasons, the sizes and the
+order of work are in
 `docs/superpowers/specs/2026-12-07-second-home-server-design.md`. Each move follows "Moving a service
 to the other host", below. This table changes when a move merges.
 
