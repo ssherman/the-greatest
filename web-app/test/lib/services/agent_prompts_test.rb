@@ -73,6 +73,16 @@ module Services
       refute_includes prompt, "look for the right entity"
     end
 
+    test "match decisions directs credit corrections through available admin tools" do
+      prompt = AgentPrompts.call(domain: :books, queue: :match_decisions)
+      tools = ::Mcp::Catalog.for(document: :admin, domain: :books).operations.map(&:tool_name)
+
+      %w[get_admin_book create_admin_author add_book_author update_book_author remove_book_author].each do |tool|
+        assert_includes prompt, tool
+        assert_includes tools, tool
+      end
+    end
+
     test "match decisions counts only decisions needing review with verify hidden" do
       finder = "DataImporters::Books::Author::Finder"
       count = -> { AgentPrompts.call(domain: :books, queue: :match_decisions)[/(\d+) pending author match decisions/, 1].to_i }
