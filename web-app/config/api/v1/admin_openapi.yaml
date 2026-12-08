@@ -204,11 +204,11 @@ paths:
       security: [{bearerAuth: ["books:admin:read"]}]
       summary: One book, with every editable field
       description: |
-        The book with exactly the fields that update_book takes (`title`, `subtitle`, `sort_title`, `first_published_year`, `book_kind`, `original_language` and `alternate_titles`), plus `cleared_fields`: the sorted names of the fields an admin cleared on purpose, which enrichment will not refill. Books that are provisional are included. A book that does not exist is 404. Requires `books:admin:read`.
+        The book with exactly the fields that update_book takes (`title`, `subtitle`, `sort_title`, `first_published_year`, `page_range`, `word_count`, `book_kind`, `original_language` and `alternate_titles`), plus the read-only `book_length` (derived from `page_range`, or from `word_count` when there is no page range) and `cleared_fields`: the sorted names of the fields an admin cleared on purpose, which enrichment will not refill. Books that are provisional are included. A book that does not exist is 404. Requires `books:admin:read`.
       x-mcp:
         description: >-
-          Returns the book `id` (from search_admin_books) with exactly the fields update_book takes: `title`, `subtitle`, `sort_title`, `first_published_year`, `book_kind`, `original_language` and `alternate_titles`.
-          `cleared_fields` lists the fields an admin cleared on purpose. Read it before editing so a PATCH sends only what
+          Returns the book `id` (from search_admin_books) with exactly the fields update_book takes: `title`, `subtitle`, `sort_title`, `first_published_year`, `page_range`, `word_count`, `book_kind`, `original_language` and `alternate_titles`.
+          `book_length` is returned too, read-only, derived from `page_range` or else `word_count`. `cleared_fields` lists the fields an admin cleared on purpose. Read it before editing so a PATCH sends only what
           changes. `series` lists the live series the book is in, with its position in each. A 404 means no such book.
       parameters:
         - $ref: "#/components/parameters/id"
@@ -245,10 +245,10 @@ paths:
       security: [{bearerAuth: ["books:admin:write"]}]
       summary: Edit a book's fields
       description: |
-        Changes any subset of `title`, `subtitle`, `sort_title`, `first_published_year`, `book_kind`, `original_language_id` and `alternate_titles`; fields not sent are untouched. `subtitle`, `first_published_year` and `original_language_id` can be cleared by sending `null` (or `""`): that blanks the field and records that a person did so on purpose, so enrichment will not refill it. Setting a value again lifts that. Years are integers from -3000 to 3000. Enum fields take their string names, and the alternate list is replaced as a whole (strings are stripped and blanks dropped). A body with no fields is 400, as is a value of the wrong JSON type. An unknown field, an unknown enum name or an `original_language_id` that is not a language is 422, as is a failed validation (for example a blank name); nothing is written then. The response is the same book as the read operation, with `changed`: the names of the fields whose value changed. Requires `books:admin:write`, and the token's owner must be allowed to edit the book.
+        Changes any subset of `title`, `subtitle`, `sort_title`, `first_published_year`, `page_range`, `word_count`, `book_kind`, `original_language_id` and `alternate_titles`; fields not sent are untouched. `subtitle`, `first_published_year`, `page_range`, `word_count` and `original_language_id` can be cleared by sending `null` (or `""`): that blanks the field and records that a person did so on purpose, so enrichment will not refill it. Setting a value again lifts that. Years are integers from -3000 to 3000. `page_range` is a number or a range such as `300` or `250-350`; `word_count` is a whole number of at least 1. `book_length` is re-derived from them and returned. A malformed page range or a word count below 1 is 422. Enum fields take their string names, and the alternate list is replaced as a whole (strings are stripped and blanks dropped). A body with no fields is 400, as is a value of the wrong JSON type. An unknown field, an unknown enum name or an `original_language_id` that is not a language is 422, as is a failed validation (for example a blank name); nothing is written then. The response is the same book as the read operation, with `changed`: the names of the fields whose value changed. Requires `books:admin:write`, and the token's owner must be allowed to edit the book.
       x-mcp:
         description: >-
-          Edits book `id` (from search_admin_books): send only the fields to change among `title`, `subtitle`, `sort_title`, `first_published_year`, `book_kind` (standalone or collection), `original_language_id` and `alternate_titles` (the whole list, replacing the old one). Read the book with get_admin_book first. Send `null` to blank `subtitle`, `first_published_year` or `original_language_id`: that is recorded as deliberate, so enrichment will not refill it, and it is listed in `cleared_fields`. Setting a value again lifts that. Years are integers from -3000 to 3000. A 422 names the problem and writes nothing. Returns the book and `changed`.
+          Edits book `id` (from search_admin_books): send only the fields to change among `title`, `subtitle`, `sort_title`, `first_published_year`, `page_range` (a number or a range, e.g. 300 or 250-350), `word_count` (a whole number, 1 or more), `book_kind` (standalone or collection), `original_language_id` and `alternate_titles` (the whole list, replacing the old one). Read the book with get_admin_book first. Send `null` to blank `subtitle`, `first_published_year`, `page_range`, `word_count` or `original_language_id`: that is recorded as deliberate, so enrichment will not refill it, and it is listed in `cleared_fields`. Setting a value again lifts that. Years are integers from -3000 to 3000. `book_length` is re-derived from the page range or word count and returned. A malformed page range or a word count below 1 is a 422 that names the problem and writes nothing. Returns the book and `changed`.
       parameters:
         - $ref: "#/components/parameters/id"
       requestBody:
@@ -6060,7 +6060,7 @@ components:
       properties:
         data:
           type: object
-          required: [id, slug, title, subtitle, sort_title, first_published_year, book_kind, original_language, alternate_titles, provisional, authors, series, cleared_fields]
+          required: [id, slug, title, subtitle, sort_title, first_published_year, page_range, word_count, book_length, book_kind, original_language, alternate_titles, provisional, authors, series, cleared_fields]
           properties:
             id: {type: integer}
             slug: {type: string}
@@ -6068,6 +6068,12 @@ components:
             subtitle: {type: [string, "null"]}
             sort_title: {type: [string, "null"]}
             first_published_year: {type: [integer, "null"]}
+            page_range: {type: [string, "null"]}
+            word_count: {type: [integer, "null"]}
+            book_length:
+              type: [string, "null"]
+              enum: [very_short, short, medium, moderate, long, very_long, null]
+              description: Derived from page_range, or from word_count when there is no page range. Read-only.
             book_kind:
               type: string
               enum: [standalone, collection]
@@ -6113,6 +6119,8 @@ components:
         subtitle: {type: [string, "null"]}
         sort_title: {type: [string, "null"]}
         first_published_year: {type: [integer, "null"], minimum: -3000, maximum: 3000}
+        page_range: {type: [string, "null"], description: "A number or a range, e.g. 300 or 250-350."}
+        word_count: {type: [integer, "null"], minimum: 1, maximum: 2147483647}
         book_kind:
           type: string
           enum: [standalone, collection]
