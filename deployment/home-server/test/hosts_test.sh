@@ -126,11 +126,13 @@ provision_run() {
   PR_OUT="$("$REAL_HS/provision" "$@" 2>&1)" || PR_RC=$?
 }
 # A role argument the host cannot act on dies before anything is decrypted or reached.
+# These run the real script against the committed host files, so they name `worldcat`: the design keeps it
+# on the Mini, and moving fetcher or ol between the hosts must not break them.
 t_provision_refuses_a_foreign_role_early() {
   provision_run --host mini --rebuild nope
   [ "$PR_RC" = 1 ] && grep -q "nope is not one of mini's roles" <<<"$PR_OUT" && ! called '^sops' && ! called '^ssh' || return 1
-  provision_run --host ultra --rebuild fetcher
-  [ "$PR_RC" = 1 ] && grep -q "fetcher is not one of ultra's roles" <<<"$PR_OUT" && ! called '^sops' && ! called '^ssh'
+  provision_run --host ultra --rebuild worldcat
+  [ "$PR_RC" = 1 ] && grep -q "worldcat is not one of ultra's roles" <<<"$PR_OUT" && ! called '^sops' && ! called '^ssh'
 }
 t_provision_refuses_a_bad_tunnel_role_early() {
   local flag
@@ -143,14 +145,14 @@ t_provision_refuses_a_bad_tunnel_role_early() {
 }
 # A good role gets as far as sops, which fails here: the role was parsed and accepted.
 t_provision_accepts_a_tunnel_role() {
-  provision_run --host mini --enable-tunnels fetcher
+  provision_run --host mini --enable-tunnels worldcat
   [ "$PR_RC" = 1 ] && grep -q 'could not decrypt' <<<"$PR_OUT" && called '^sops' && ! called '^ssh' || return 1
   provision_run --host mini --enable-tunnels --ref main
   [ "$PR_RC" = 1 ] && grep -q 'could not decrypt' <<<"$PR_OUT" && called '^sops' && ! called '^ssh'
 }
 # Parsing goes on after the role: a bad --ref after it is still caught.
 t_provision_parses_on_after_the_role() {
-  provision_run --host mini --disable-tunnels ol --ref "bad;ref"
+  provision_run --host mini --disable-tunnels worldcat --ref "bad;ref"
   [ "$PR_RC" = 1 ] && grep -q 'invalid --ref' <<<"$PR_OUT" && ! called '^sops' && ! called '^ssh'
 }
 # The committed host files.
