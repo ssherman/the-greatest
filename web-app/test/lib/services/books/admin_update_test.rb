@@ -51,6 +51,11 @@ module Services
         assert call({"word_count" => "0", "title" => "Renamed"}).success?
       end
 
+      test "an unchanged negative word_count does not block saving another field" do
+        @book.update_columns(word_count: -5)
+        assert call({"word_count" => "-5", "title" => "Renamed"}).success?
+      end
+
       test "clearing word_count records a cleared field and enrichment then leaves it blank" do
         @book.update!(word_count: 286_000)
         assert call({"word_count" => nil}).success?

@@ -21,10 +21,21 @@ module Services
       Result = Struct.new(:success?, :data, :errors, keyword_init: true)
 
       def self.call(book:, attrs:, user:, via:, explicit_nulls: [])
-        attrs = normalize_length_fields(attrs.to_h.stringify_keys)
-        return invalid_length(book) if invalid_length_field?(book, attrs)
+        attrs = check_length_fields(book, attrs)
+        return invalid_length(book) if book.errors.any?
 
         persist(record: book, attrs: attrs, user: user, via: via, explicit_nulls: explicit_nulls)
+      end
+
+      # Normalises page_range and word_count in attrs and checks the ones that
+      # differ from the book's stored values (all non-blank ones, for a new
+      # record). Returns the normalised string-keyed attrs; a refusal is left
+      # in book.errors, so the caller checks book.errors.any?. Nothing is
+      # assigned or written. The admin create action calls this too.
+      def self.check_length_fields(book, attrs)
+        attrs = normalize_length_fields(attrs.to_h.stringify_keys)
+        invalid_length_field?(book, attrs)
+        attrs
       end
 
       PAGE_RANGE_MESSAGE = "must be a number or a range, e.g. 300 or 250-350"
@@ -44,7 +55,7 @@ module Services
           value = attrs["word_count"]
           value = value.strip if value.is_a?(String)
           value = nil if value.is_a?(String) && value.empty?
-          value = value.to_i if value.is_a?(String) && value.match?(/\A\d+\z/)
+          value = value.to_i if value.is_a?(String) && value.match?(/\A-?\d+\z/)
           attrs["word_count"] = value
         end
         attrs

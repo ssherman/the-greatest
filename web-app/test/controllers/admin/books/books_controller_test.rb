@@ -222,6 +222,38 @@ module Admin
         assert_equal "War and Peace (Revised)", @book.reload.title
       end
 
+      test "create refuses a bad page_range with 422 and writes nothing" do
+        sign_in_as(@admin_user, stub_auth: true)
+        assert_no_difference "::Books::Book.count" do
+          post admin_books_books_path, params: {books_book: {title: "Bad Range", page_range: "about 400", word_count: "-5"}}
+        end
+        assert_response :unprocessable_entity
+      end
+
+      test "create refuses a word_count past the column with 422, not a 500" do
+        sign_in_as(@admin_user, stub_auth: true)
+        assert_no_difference "::Books::Book.count" do
+          post admin_books_books_path, params: {books_book: {title: "Huge Count", word_count: "99999999999"}}
+        end
+        assert_response :unprocessable_entity
+      end
+
+      test "create saves a valid word_count and page_range and derives the length" do
+        sign_in_as(@admin_user, stub_auth: true)
+        post admin_books_books_path, params: {books_book: {title: "Length Book", word_count: "216000", page_range: "400"}}
+        book = ::Books::Book.find_by!(title: "Length Book")
+        assert_redirected_to admin_books_book_path(book)
+        assert_equal [216_000, "400", "moderate"], [book.word_count, book.page_range, book.book_length]
+      end
+
+      test "create stores a blank page_range as nil" do
+        sign_in_as(@admin_user, stub_auth: true)
+        post admin_books_books_path, params: {books_book: {title: "Blank Range", page_range: "", word_count: ""}}
+        book = ::Books::Book.find_by!(title: "Blank Range")
+        assert_nil book.page_range
+        assert_nil book.word_count
+      end
+
       test "update saves word_count and page_range from the form" do
         sign_in_as(@admin_user, stub_auth: true)
         patch admin_books_book_path(@book), params: {books_book: {word_count: "216000", page_range: "400"}}

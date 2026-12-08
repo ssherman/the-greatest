@@ -61,7 +61,7 @@ module Services
         assert_equal "A corrected summary.", @book.reload.primary_description.content
       end
 
-      test "clears book_length so a page_range correction re-derives it" do
+      test "a page_range correction re-derives book_length" do
         @book.update!(page_range: "1200", book_length: :very_long)
         correction = ::Correction.create!(correctable: @book, notes: nil,
           correction_fields_attributes: [{field_name: "page_range", old_value: "1200", new_value: "300"}])
