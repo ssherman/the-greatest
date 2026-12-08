@@ -182,7 +182,7 @@ t_foreign_vmids_follow_host() {
 t_vm_spec_overrides() {
   (export HOST_FETCHER_CORES=8 HOST_FETCHER_MEM=16384; vm_spec fetcher && [ "$CORES $MEM $VMID" = '8 16384 120' ] &&
     vm_spec ol && [ "$CORES $MEM" = '12 24576' ]) &&
-    (unset HOST_FETCHER_CORES HOST_FETCHER_MEM; vm_spec fetcher && [ "$CORES $MEM" = '4 6144' ])
+    (unset HOST_FETCHER_CORES HOST_FETCHER_MEM; vm_spec fetcher && [ "$CORES $MEM" = '8 12288' ])
 }
 t_rebuild_refuses_other_hosts_role() {
   local out rc=0
