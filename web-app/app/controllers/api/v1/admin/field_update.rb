@@ -16,6 +16,10 @@ module Api
       # A field typed :year or :language_id, or :string_or_null (subtitle), is
       # clearable: null or "" sends it through as nil, and the service records
       # that a person blanked it on purpose.
+      #
+      # A field typed :enum_or_null (an author's gender) accepts null, and is
+      # checked against its enum otherwise. It is not clearable: null means
+      # unknown, which enrichment may fill, and no cleared row is recorded.
       module FieldUpdate
         YEAR_RANGE = -3000..3000
 
