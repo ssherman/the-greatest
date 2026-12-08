@@ -250,11 +250,63 @@ browsers use more than local ones (see `docs/features/home-server.md`), so the l
 
 ## Upgrading the browser
 
-The Python package does not pin the browser. The build arg does:
-`CAMOUFOX_BROWSER` in `fetcher.Dockerfile`. To upgrade, change that default (or
-the `camoufox` range in `pyproject.toml` plus `uv lock`), rebuild, and run the
-smoke check below. `python -m fetcher.install_check` fails the build if the
-pinned build, the uBlock Origin add-on or a system library is missing.
+Two pins: the browser build, `CAMOUFOX_BROWSER` in `fetcher.Dockerfile`, and the
+`camoufox` package, one exact release in `data-sources/pyproject.toml`. To change
+the browser, change the build arg's default, rebuild under a test tag, and run the
+smoke check below against it **and against the image in use**, then compare.
+`python -m fetcher.install_check` fails the build if the pinned build, the uBlock
+Origin add-on or a system library is missing.
+
+Currently `camoufox` 0.5.6 with `official/stable/159.0-beta.43` (Firefox 159),
+since 2026-12-08; before that `152.0.4-beta.31`.
+
+**A newer build is not a better one: how sites answer depends on the build.**
+Measured 2026-12-08 on the development machine, two amazon.com product pages per
+container start, three starts per image:
+
+| Package | Browser build | Full product page |
+|---|---|---|
+| 0.5.6 | `152.0.4-beta.31` | 8 of 8 (two runs, the second after all the others) |
+| 0.5.6 | `156.0.1-beta.36` | 1 of 6 |
+| 0.5.6 | `158.0.1-beta.41` | 1 of 6 |
+| 0.5.9 | `158.0.1-beta.41` | 1 of 7; 1 of 6 with the container held to 8 CPUs |
+| 0.5.6 | `159.0-beta.43` | 6 of 6, and 1 of 1 in the smoke check |
+
+Every other answer was a 3.5 KB page titled "Amazon.com" with a "Continue
+shopping" button, at `status` 200. Goodreads, bookshop.org (challenge cleared),
+penguinrandomhouse.com and the Macmillan file fetch passed on every image tried,
+so only a product page told the builds apart. The package was not the cause: both
+packages failed on 158.
+
+**The package stays at 0.5.6 for now.** From 0.5.7 a release accepts only the one
+build it pairs with (`camoufox/browser-pin.json` in the wheel), and 0.5.9, the
+newest release, pairs with `158.0.1-beta.41`: `camoufox fetch` installs another
+build but `camoufox_path` then refuses it. 0.5.6 takes any stable build. Upgrade
+the package when a release pairs with a build that passes the comparison. What
+that upgrade needs was worked out on 0.5.9 (branch
+`worktree-fetcher-camoufox-upgrade`, never merged):
+
+- Fingerprints come from `fpgen` instead of `browserforge` from 0.5.7. Its model
+  lives inside the `fpgen` package directory, which root owns in the image, and
+  camoufox installs the release it pins the first time it is needed. So the
+  Dockerfile must install it as root at build time (`python -c "from
+  camoufox.fpgen_model import ensure_fpgen_model; ensure_fpgen_model()"` in the
+  lockfile layer) and `install_check` should verify `fpgen_model.is_pinned()`.
+- `camoufox.addons.ADDONS_DIR` is gone: a build bundles uBlock Origin beside its
+  binary, found with `camoufox.addons.get_addon_path`. `install_check` imports the
+  old name.
+- `navigator.hardwareConcurrency` was 32 on every 0.5.9 fingerprint generated on
+  the development machine, where 0.5.6 generated 8 or 12; `launch_options` has a
+  `pin_cpu_cores` option for it.
+- The 0.5.10 betas turn the package into a wrapper around `camoucore`, a separate
+  package first published 2026-11-20.
+- Playwright is capped by camoufox (`playwright<1.63` in both 0.5.6 and 0.5.9).
+- There is no changelog for the Python package. Unpack the wheel and read
+  `browser-pin.json`, `repos.yml` and the functions `src/fetcher/browser.py` and
+  `install_check.py` import.
+
+Build `159.0-beta.43` is about 2.6 GB in the image against 1.3 GB for
+`152.0.4-beta.31`, so the image is about 5.7 GB on disk, up from 3.7 GB.
 
 ## Smoke check
 
@@ -269,6 +321,14 @@ real-browser test. Run it after any browser or package bump:
 Also fetch a bookshop.org page with `"wait_for_selector":"td:has-text(\"EAN/UPC\")"`
 and read the `title` and `selector_found`: "Just a moment…" with `status` 403
 means Cloudflare's challenge did not clear.
+
+And fetch an amazon.com product page (`https://www.amazon.com/dp/<ASIN>`), a few
+times across two or three container starts, since each start is a new fingerprint.
+Read the `title` and the size of `html`: a product title and a page of a megabyte
+or more is a pass; "Amazon.com" and about 3.5 KB is an interstitial, still at
+`status` 200. This is the check that told browser builds apart on 2026-12-08 (see
+"Upgrading the browser"), so run it on the image in use as well and compare. Keep
+it to a handful of fetches.
 
 Then fetch one file (`/fetch_file` needs the same running container):
 
