@@ -70,9 +70,9 @@ which host runs which role now.
 | 110 `ol` | `mini` | Open Library API, dump builds, recommendations trainer | 12 | 24 GB, no ballooning | 32 GB OS disk on `local-zfs`; 300 GB data disk on `rpool2`, ext4, mounted at `/srv/ol-data` | `vmbr0`, LAN |
 | 120 `fetcher` | `ultra` | Camoufox page fetcher | 8 | 16 GB, no ballooning | 40 GB OS disk on `local-zfs` | `vmbr1`, static `10.20.0.10`, gateway `10.20.0.1` |
 | 130 `worldcat` | `mini` | WorldCat exact-lookup API | 2 | 4 GB, no ballooning | 32 GB OS disk on `local-zfs`; 40 GB data disk on `rpool2`, ext4, mounted at `/srv/wc-data` | `vmbr0`, LAN |
-| 150 `wikidata` | `mini` | Wikidata exact-lookup API and its weekly dump build | 8 | 12 GB, no ballooning | 32 GB OS disk on `local-zfs`; 400 GB data disk on `rpool2`, ext4, label `wd-data`, mounted at `/srv/wd-data` | `vmbr0`, LAN |
+| 150 `wikidata` | `mini` | Wikidata exact-lookup API and its weekly dump build | 8 | 16 GB, no ballooning | 32 GB OS disk on `local-zfs`; 400 GB data disk on `rpool2`, ext4, label `wd-data`, mounted at `/srv/wd-data` | `vmbr0`, LAN |
 | 140 `pgverify` | `mini` | Nightly Postgres restore check and dev dump (below) | 4 | 8 GB, no ballooning | 32 GB OS disk on `local-zfs`; 400 GB data disk on `rpool2`, ext4, label `pgverify`, mounted at `/mnt/pgverify` | `vmbr1`, static `10.20.0.20`, gateway `10.20.0.1` |
-| 101 `musicbrainz` | `mini` | MusicBrainz, built by hand. **Stopped** since 2026-11-08 to make room for VM 150's 12 GB, and it stays stopped and untouched: bringing it under `provision` is a separate spec | 8 | 16 GB | 1 TB on `rpool2` | LAN |
+| 101 `musicbrainz` | `mini` | MusicBrainz, built by hand. **Stopped** since 2026-11-08 to make room for VM 150, and it stays stopped and untouched: bringing it under `provision` is a separate spec | 8 | 16 GB | 1 TB on `rpool2` | LAN |
 
 The table is `hosts/mini.env` and `hosts/ultra.env` as committed. The fetcher is listed on `ultra`
 (8 vCPU and 16 GB there, from `FETCHER_CORES` and `FETCHER_MEM` in `hosts/ultra.env`). Until its move is
@@ -114,8 +114,9 @@ service in `docs/features/wikidata-data-service.md`; `wikidata-refresh.timer` (0
 after boot) runs `guest/wikidata-refresh.sh`, a copy of `ol-refresh.sh`'s promote-or-roll-back logic. The
 build downloads the dump itself (about 157 GB, roughly 4.5 hours), so the script holds the build lock for the
 whole run; a second timer firing during it defers, and so does a deploy (it takes the same lock, as on `ol`). It puts an 8 GB swap file on the data disk
-(`/srv/wd-data/swapfile`, not in fstab) once a build is certain. Memory: API `mem_limit` 1 GB, build 10 GB,
-`compose.wikidata.yml`. It writes `current-version`, runs `compose up -d wikidata` and polls `/version` on
+(`/srv/wd-data/swapfile`, not in fstab) once a build is certain. Memory: API `mem_limit` 4 GB, build 10 GB,
+`compose.wikidata.yml`, inside the VM's 16 GB (the API had 1 GB and the VM 12 GB until 2026-12-08; see
+`docs/features/wikidata-data-service.md`, "API memory"). It writes `current-version`, runs `compose up -d wikidata` and polls `/version` on
 8083; if the API does not serve the new date in time it writes the previous date back, and with no previous
 version it removes `current-version` and stops the API. Only passing versions are kept (two, via
 `versions prune`). Until the first build passes there is no `current-version`: `deploy.sh` builds the image,

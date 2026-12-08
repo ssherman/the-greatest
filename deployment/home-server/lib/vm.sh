@@ -31,9 +31,11 @@ vm_spec() {
       NET="virtio,bridge=vmbr0,firewall=1" IPCONFIG="ip=dhcp,ip6=auto" NAMESERVER="" STARTUP="order=3" ;;
     wikidata)
       # The Wikidata exact-lookup API and its weekly build (docs/features/wikidata-data-service.md).
-      # 12 GB: the build holds 8 GB of DuckDB plus swap, the API 1 GB. The 400 GB data disk holds the ~157 GB
-      # dump download and two built versions. MusicBrainz VM 101 is stopped until a second server arrives.
-      VMID=150 NAME=wikidata CORES=8 MEM=12288 OSDISK=32 DATADISK=400
+      # 16 GB: compose.wikidata.yml caps the build at 10 GB and the API at 4 GB, and both can run at once.
+      # It was 12 GB while the API had 1 GB, which was OOM-killed about 75 times an hour under the author
+      # enrichment's load (2026-12-08). The 400 GB data disk holds the ~157 GB dump download and two built
+      # versions.
+      VMID=150 NAME=wikidata CORES=8 MEM=16384 OSDISK=32 DATADISK=400
       NET="virtio,bridge=vmbr0,firewall=1" IPCONFIG="ip=dhcp,ip6=auto" NAMESERVER="" STARTUP="order=5" ;;
     pgverify)
       # The nightly Postgres restore check: real user data on an isolated, outbound-only network
