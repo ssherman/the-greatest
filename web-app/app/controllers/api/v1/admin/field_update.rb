@@ -99,6 +99,10 @@ module Api
           when :enum
             raise ::Api::Page::InvalidParameter, "#{key} must be a string" unless value.is_a?(String)
             value
+          when :enum_or_null
+            return nil if value.nil?
+            raise ::Api::Page::InvalidParameter, "#{key} must be a string or null" unless value.is_a?(String)
+            value
           when :boolean
             raise ::Api::Page::InvalidParameter, "#{key} must be true or false" unless [true, false].include?(value)
             value
@@ -120,7 +124,7 @@ module Api
         # An enum name that does not exist, or a language id with no row.
         def unknown_reference(attrs, enums)
           enums.each do |key, allowed|
-            next unless attrs.key?(key) && !allowed.include?(attrs[key])
+            next unless attrs.key?(key) && !attrs[key].nil? && !allowed.include?(attrs[key])
 
             return "#{key} must be one of #{allowed.join(", ")}."
           end

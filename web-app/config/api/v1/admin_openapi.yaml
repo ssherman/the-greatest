@@ -296,10 +296,10 @@ paths:
       security: [{bearerAuth: ["books:admin:read"]}]
       summary: One author, with every editable field
       description: |
-        The author with exactly the fields that update_author takes (`name`, `sort_name`, `kind`, `birth_year`, `death_year`, `exclude_from_rankings` and `alternate_names`), plus `cleared_fields`: the sorted names of the fields an admin cleared on purpose, which enrichment will not refill. Authors that are provisional are included. An author that does not exist is 404. Requires `books:admin:read`.
+        The author with exactly the fields that update_author takes (`name`, `sort_name`, `kind`, `birth_year`, `death_year`, `gender`, `exclude_from_rankings` and `alternate_names`), plus `cleared_fields`: the sorted names of the fields an admin cleared on purpose, which enrichment will not refill. Authors that are provisional are included. An author that does not exist is 404. Requires `books:admin:read`.
       x-mcp:
         description: >-
-          Returns the author `id` (from search_admin_authors) with exactly the fields update_author takes: `name`, `sort_name`, `kind`, `birth_year`, `death_year`, `exclude_from_rankings` and `alternate_names`.
+          Returns the author `id` (from search_admin_authors) with exactly the fields update_author takes: `name`, `sort_name`, `kind`, `birth_year`, `death_year`, `gender`, `exclude_from_rankings` and `alternate_names`.
           `cleared_fields` lists the fields an admin cleared on purpose. Read it before editing so a PATCH sends only what
           changes. A 404 means no such author.
       parameters:
@@ -337,10 +337,10 @@ paths:
       security: [{bearerAuth: ["books:admin:write"]}]
       summary: Edit an author's fields
       description: |
-        Changes any subset of `name`, `sort_name`, `kind`, `birth_year`, `death_year`, `exclude_from_rankings` and `alternate_names`; fields not sent are untouched. `birth_year` and `death_year` can be cleared by sending `null` (or `""`): that blanks the field and records that a person did so on purpose, so enrichment will not refill it. Setting a value again lifts that. Years are integers from -3000 to 3000. Enum fields take their string names, and the alternate list is replaced as a whole (strings are stripped and blanks dropped). A body with no fields is 400, as is a value of the wrong JSON type. An unknown field or an unknown enum name is 422, as is a failed validation (for example a blank name); nothing is written then. The response is the same author as the read operation, with `changed`: the names of the fields whose value changed. Requires `books:admin:write`, and the token's owner must be allowed to edit the author.
+        Changes any subset of `name`, `sort_name`, `kind`, `birth_year`, `death_year`, `gender`, `exclude_from_rankings` and `alternate_names`; fields not sent are untouched. `birth_year` and `death_year` can be cleared by sending `null` (or `""`): that blanks the field and records that a person did so on purpose, so enrichment will not refill it. Setting a value again lifts that. `gender` can also be `null`, meaning unknown, which enrichment may then fill; unlike the years that is not recorded as cleared. Years are integers from -3000 to 3000. Enum fields take their string names, and the alternate list is replaced as a whole (strings are stripped and blanks dropped). A body with no fields is 400, as is a value of the wrong JSON type. An unknown field or an unknown enum name is 422, as is a failed validation (for example a blank name); nothing is written then. The response is the same author as the read operation, with `changed`: the names of the fields whose value changed. Requires `books:admin:write`, and the token's owner must be allowed to edit the author.
       x-mcp:
         description: >-
-          Edits author `id` (from search_admin_authors): send only the fields to change among `name`, `sort_name`, `kind` (person, organization, pseudonym or collective), `birth_year`, `death_year`, `exclude_from_rankings` and `alternate_names` (the whole list, replacing the old one). Read the author with get_admin_author first. Send `null` to blank `birth_year` or `death_year`: that is recorded as deliberate, so enrichment will not refill it, and it is listed in `cleared_fields`. Setting a value again lifts that. Years are integers from -3000 to 3000. A 422 names the problem and writes nothing. Returns the author and `changed`.
+          Edits author `id` (from search_admin_authors): send only the fields to change among `name`, `sort_name`, `kind` (person, organization, pseudonym or collective), `birth_year`, `death_year`, `gender` (male, female, non_binary or unspecified), `exclude_from_rankings` and `alternate_names` (the whole list, replacing the old one). Read the author with get_admin_author first. Send `null` to blank `birth_year` or `death_year`: that is recorded as deliberate, so enrichment will not refill it, and it is listed in `cleared_fields`. Setting a value again lifts that. `gender` may be `null` (unknown, which enrichment may then fill); that is not recorded as cleared. Years are integers from -3000 to 3000. A 422 names the problem and writes nothing. Returns the author and `changed`.
       parameters:
         - $ref: "#/components/parameters/id"
       requestBody:
@@ -6141,6 +6141,7 @@ components:
           enum: [person, organization, pseudonym, collective]
         birth_year: {type: [integer, "null"], minimum: -3000, maximum: 3000}
         death_year: {type: [integer, "null"], minimum: -3000, maximum: 3000}
+        gender: {type: [string, "null"], enum: [male, female, non_binary, unspecified, null]}
         exclude_from_rankings: {type: boolean}
         alternate_names:
           type: array
@@ -6183,7 +6184,7 @@ components:
       properties:
         data:
           type: object
-          required: [id, slug, name, sort_name, kind, birth_year, death_year, exclude_from_rankings, alternate_names, provisional, cleared_fields]
+          required: [id, slug, name, sort_name, kind, birth_year, death_year, gender, exclude_from_rankings, alternate_names, provisional, cleared_fields]
           properties:
             id: {type: integer}
             slug: {type: string}
@@ -6194,6 +6195,7 @@ components:
               enum: [person, organization, pseudonym, collective]
             birth_year: {type: [integer, "null"]}
             death_year: {type: [integer, "null"]}
+            gender: {type: [string, "null"], enum: [male, female, non_binary, unspecified, null]}
             exclude_from_rankings: {type: boolean}
             alternate_names:
               type: array

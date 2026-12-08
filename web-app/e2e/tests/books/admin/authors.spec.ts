@@ -64,6 +64,19 @@ test.describe("Books admin — authors", () => {
     await expect(page.getByRole("heading", { name: updated, level: 1 })).toBeVisible();
   });
 
+  test("sets an author's gender", async ({ page }) => {
+    const name = `E2E Gender Author ${Date.now()}`;
+    await page.goto("/admin/authors/new");
+    await page.locator('input[name="books_author[name]"]').fill(name);
+    await page.getByRole("button", { name: "Create Author" }).click();
+    await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+
+    await page.getByRole("link", { name: "Edit" }).click();
+    await page.locator('select[name="books_author[gender]"]').selectOption("female");
+    await page.getByRole("button", { name: "Update Author" }).click();
+    await expect(page.getByText("Female", { exact: true })).toBeVisible();
+  });
+
   test("deletes an author", async ({ page }) => {
     const name = `E2E Delete Author ${Date.now()}`;
     await page.goto("/admin/authors/new");
