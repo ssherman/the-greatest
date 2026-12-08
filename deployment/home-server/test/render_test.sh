@@ -216,7 +216,7 @@ t_reboot_reason() {
 }
 t_vm_spec_sizes() {
   vm_spec ol && [ "$CORES $MEM $DATADISK" = "12 24576 300" ] || return 1
-  vm_spec fetcher && [ "$CORES $MEM" = "4 6144" ] || return 1
+  vm_spec fetcher && [ "$CORES $MEM" = "8 12288" ] || return 1
   vm_spec worldcat && [ "$VMID $CORES $MEM $OSDISK $DATADISK $STARTUP" = "130 2 4096 32 40 order=3" ] || return 1
   vm_spec wikidata && [ "$VMID $NAME $CORES $MEM $OSDISK $DATADISK $STARTUP" = "150 wikidata 8 16384 32 400 order=5" ]
 }
