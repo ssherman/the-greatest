@@ -21,12 +21,16 @@ and re-import pass that can no longer find anything. Shane ran the weekly list, 
   StoryGraph export of 1,887 books; legacy imported 1, which is here too. `finish_legacy` skips both
   (legacy says complete). Every legacy import (max 846, 2026-11-26) is loaded; none since the pause.
 - Done since the doc's 2026-11-26 snapshot: the old-site pause, the sync fix, syncs (last 2026-12-05
-  18:56 UTC), the second re-import pass (9 imports, applied 2026-11-27), its sample check, the buy-link
-  steps 25-28, the match decision queue cleanup (step 29), the Discord check and MCP sign-in (Shane,
-  2026-12-06), the voter-count setting (100, exponent 1.5).
+  18:56 UTC), the second re-import pass (9 imports, applied 2026-11-27), its sample check, buy-link steps
+  25 and 27 and step 28's switch, the match decision queue cleanup (step 29), the Discord check and MCP
+  sign-in (Shane, 2026-12-06), the voter-count setting (100, exponent 1.5), and the guidance reload
+  (Shane ran it 2026-12-09 after this was first written: `overwritten: [13, 18]`, nothing mismatched or
+  missing).
+- Not provable from the data: buy-link step 26 (the Amazon refresh makes the same rows) and step 28's
+  page check.
 - Still open: 11 `reimport_author` proposals, the re-import enrichment switch, the re-import gate (still
   on), WorldCat backfill (0 links), the categorize backfill (never started), penalty 13's public text,
-  the guidance reload (13 and 18 differ from the YAML), the cover steps 30-34 (sweep off).
+  the cover steps 30-34 (sweep off).
 
 ## Goals
 
