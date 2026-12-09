@@ -67,7 +67,7 @@ which host runs which role now.
 
 | VM | Host | Role | vCPU | RAM | Disks | Network |
 |---|---|---|---|---|---|---|
-| 110 `ol` | `mini` | Open Library API, dump builds, recommendations trainer | 12 | 24 GB, no ballooning | 32 GB OS disk on `local-zfs`; 300 GB data disk on `rpool2`, ext4, mounted at `/srv/ol-data` | `vmbr0`, LAN |
+| 110 `ol` | `ultra` | Open Library API, dump builds, recommendations trainer | 12 | 24 GB, no ballooning | 32 GB OS disk and 300 GB data disk on `local-zfs`; the data disk is ext4, mounted at `/srv/ol-data` | `vmbr0`, LAN |
 | 120 `fetcher` | `ultra` | Camoufox page fetcher | 8 | 16 GB, no ballooning | 40 GB OS disk on `local-zfs` | `vmbr1`, static `10.20.0.10`, gateway `10.20.0.1` |
 | 130 `worldcat` | `mini` | WorldCat exact-lookup API | 2 | 4 GB, no ballooning | 32 GB OS disk on `local-zfs`; 40 GB data disk on `rpool2`, ext4, mounted at `/srv/wc-data` | `vmbr0`, LAN |
 | 150 `wikidata` | `mini` | Wikidata exact-lookup API and its weekly dump build | 8 | 16 GB, no ballooning | 32 GB OS disk on `local-zfs`; 400 GB data disk on `rpool2`, ext4, label `wd-data`, mounted at `/srv/wd-data` | `vmbr0`, LAN |
@@ -82,7 +82,12 @@ on disk, stopped, as the fallback for a week: see "Moving a service to the other
 for the fetcher as it now runs, and a started VM takes `main`'s compose files within 15 minutes, so give it
 the memory before starting it: `ssh pve-mini 'qm set 120 --memory 12288 --onboot 1 && qm start 120'`.
 
-**The rest of the plan, not yet done.** Open Library moves to `ultra` next; Wikidata, WorldCat and the
+Open Library is listed on `ultra` too. Until its move is finished, the Mini's VM 110 keeps serving as a
+guest `mini` no longer manages: the new VM 110 is created with its tunnel off and builds its own data from
+the dump, which takes hours, and the Mini's is stopped only once the new one answers. It then stays on
+disk, stopped, as the fallback for a week.
+
+**The rest of the plan.** Wikidata, WorldCat and the
 Postgres restore check stay on `mini`, which keeps room for MusicBrainz. The reasons, the sizes and the
 order of work are in
 `docs/superpowers/specs/2026-12-07-second-home-server-design.md`. Each move follows "Moving a service
