@@ -4,21 +4,11 @@ The manual steps for moving thegreatestbooks.org onto this app, in the order to 
 runs on deploy. When a merge leaves a step someone has to run by hand, add it here with a pointer to
 the doc that explains it. Keep this the one list: details belong in the feature docs it points to.
 
-Every command was checked against the code, and every status against production (read-only), on
-2026-11-26. Re-check a status before acting on it.
+Every command was checked against the code, and the statuses in section 2 against production
+(read-only), on 2026-12-09. Re-check a status before acting on it.
 
-> **Do not run `data_migration:sync` until the sync fix is deployed.** The sync fix is the branch
-> `worktree-sync-keeps-reimport` (spec `docs/superpowers/specs/2026-11-26-books-sync-keeps-reimport-design.md`).
-> Without it, a sync puts legacy readers' lists and reviews back the way the old importer left them,
-> which undoes the Goodreads re-import applied on 2026-11-17 to 11-21. The order is:
->
-> 1. The old site's Goodreads upload pause is deployed (section 4, step 1).
-> 2. The sync fix is deployed (section 4, step 2).
-> 3. `bin/rails data_migration:sync_report`, then `bin/rails data_migration:sync`, then
->    `bin/rails data_migration:sync_report` again (section 4, step 3).
->
-> To see whether the fix is in production: `sync_report` (read-only) prints "held for the Goodreads
-> re-import" on its `user_list_items` and `reviews` lines only when it is.
+Section 4 keeps its step numbers: feature docs and code cite them. A finished step stays in its place as
+one line and its details move to section 6.
 
 ## 1. Words used here
 
@@ -29,49 +19,54 @@ Every command was checked against the code, and every status against production 
 - **Hostname switch**: thegreatestbooks.org starts pointing at this app. Books runs at
   `new.thegreatestbooks.org` until then.
 - **Re-import pass**: one run of the Goodreads re-import steps over the legacy imports not yet covered
-  (section 3.2). The first, full pass applied 2026-11-17 to 11-21.
+  (section 3.2). The first, full pass applied 2026-11-17 to 11-21; the second, over 9 imports made since,
+  on 2026-11-27. Goodreads uploads on legacy are paused, so no further pass is expected.
 - **Shane runs with `!`**: the step changes production, DNS or the home server, so an agent does not run it.
 
-## 2. Where things stand (2026-11-26)
+## 2. Where things stand (2026-12-09)
 
-Checked read-only in production on 2026-11-26 at about 03:50 UTC. DONE means the evidence shows it ran.
+Checked read-only in production on 2026-12-09 at about 02:00 UTC, except rows marked "(11-26)", which keep
+the 2026-11-26 evidence because nothing has touched them since. DONE means the evidence shows it ran.
 
 | Area | Status | Evidence |
 |---|---|---|
 | Switch-over (`sync_init`) | DONE 2026-10-10 | Sync watermarks created 2026-10-10 04:44 UTC. |
-| Weekly sync | PAUSED since 2026-11-13 | Last successful sync 2026-11-13 00:43 UTC (watermarks: books 178,056, authors 80,892, book_identifiers 553,842). Legacy has 580 books above the watermark and 10 Goodreads imports since. Waits for section 4, steps 1-3. |
-| Goodreads re-import, first pass | DONE 2026-11-17 to 11-21 | All verdicts applied: 462,166 rows (434,759 keep, 14,758 add, 8,090 copy, 4,559 move), 188,321 matches, 1,668 mixed books, 14,949 strips, 129 guesses, 135 author fixes. 11 `reimport_author` proposals still wait for review. Report `report-20261121T053123Z.md`; snapshot `counts.json` of 2026-11-20 04:28. |
-| Re-import sample check | UNKNOWN | No record found; the result is only in the Sidekiq log, which the 2026-11-26 01:25 deploy reset. Settled by running it (section 4, step 4). |
-| Re-import enrichment (`GOODREADS_REIMPORT_ENRICHMENT`) | NOT RUN | Unset in production. |
-| Re-import gate (`GOODREADS_REIMPORT_ENABLED`) | ON | `true` in production. |
-| Legacy Goodreads imports since the last load | NOT LOADED | 10 legacy imports (ids above 835) are not loaded here. They load after the first fixed sync. |
-| Old site: Goodreads upload paused | NOT DEPLOYED | Branch `goodreads-import-paused` in `the-greatest-books`, not merged. The newest legacy import is from 2026-11-23. |
-| Recommendations model | DONE | Active books model 42, from the 2026-11-25 export. The before-go-live work (section 4, step 17) is open. |
-| Identifier provenance (`identifiers:mark_legacy`) | DONE | 0 books identifiers without a source. |
-| Stored-name normalization | DONE | The read-only report finds 0 books and 0 authors to change. |
-| Verification pass | PARTIAL | Ranked pre-import books and the trusted post-import books are done (21,241 rows; the last on 2026-10-29). Second chance and keep-bigger are done. The post-import pass (`books:verify[all,post_import]`) has not run, and 226 verified books have legacy identifiers newer than their check. |
-| Duplicate queue | ONGOING | 14 pending, 3,533 merged, 786 not duplicates. |
-| Category cleanup | DONE | 64,296 decisions applied. |
-| WorldCat genre data | PARTIAL | Genre cleanup and aliases done (3 audiences; Noir and Hardboiled under Crime Fiction; `apply_aliases` would add 0). The backfill has not run: no category link has source `worldcat`. |
-| Alternate titles cleanup | DONE 2026-10-25, repeating step due | 2,033 findings undone on 2026-10-24/25. The last review decision is from 2026-11-20; 5,190 books have alternate titles not yet judged (most arrived since, from merges and enrichment). |
-| Goodreads rebuild | DONE 2026-11-01, enrichment running | 39,148 of 39,152 approved fixes and 194 of 207 approved book merges applied, the last on 2026-11-01. The fixed books still enrich: 299 Goodreads fetches wait at the in-flight cap. `GOODREADS_DAILY_FETCH_CAP` is unset (default 1,500). |
-| MCP sign-in (OAuth) | PARTIAL | 9 OAuth connections since 2026-11-09, 5 of them to `/api/mcp/admin`, so discovery and admin sign-in work. The docs-only acceptance (section 4, step 15) is not recorded. |
-| Origins and categories (enrichment) | PARTIAL | Judge on (`BOOKS_CATEGORIES_JUDGE_ENABLED=1`), research to the agent queues (`AI_RESEARCH_VIA=queue`). Genre and audience definitions written (a dry run would write 0). Agent queues pending: book facts 213, author facts 70, origin 1,008, categories 580. The paced backfill has not started (no `backfill` runs of the categorize workflow). |
-| Local Wikidata | DONE | Service live; the ranked-author enrichment ran 2026-11-10 to 11-12 (13,574 completed runs). The re-check after refresh is off (an after-launch step). |
-| Ranking archives | DONE | 44 archives: 43 copied from legacy, 1 automatic. |
-| Cover dimensions | DONE | 0 book cover images without a width (12 edition images remain). The Discord check is not recorded. |
-| Publisher intake | PARTIAL | Hachette: one finished run, 1,397 titles, all 1,470 read pages at the current parser version. Penguin Random House is enabled but has no run yet. Macmillan is not enabled. |
-| List audits | ONGOING | 48 audits finished. Penalty consolidation, renames (5, 11) and guidance are done: every guidance row matches the YAML, and no dynamic penalty is attached. |
-| User-added books | PARTIAL | Deployed; 1 submission (added and approved). Both new Sidekiq queues are served, and 2 tokens with `books:admin:merge` exist. The Amazon `get_items` check and the three end-to-end adds are not recorded. |
-| Title notes repair | DONE 2026-11-26 | Ran about 02:39 UTC with #551 deployed (book 11563 changed then). A dry run now finds 0. |
+| Weekly sync | RUNNING | The sync with the Goodreads re-import hold deployed 2026-11-26 and ran that day. Last successful sync 2026-12-05 18:56 UTC (watermarks: books 178,644, authors 81,116, book_identifiers 556,451). Section 3 is the weekly list. |
+| Old site: Goodreads upload paused | DONE 2026-11-26 | `the-greatest-books` PR #16, deployed with #17. The newest legacy import is #846, from 2026-11-26 03:56 UTC; none since. |
+| Legacy Goodreads imports | ALL LOADED | All 846 are loaded here (the last 11 on 2026-11-27). Two legacy calls complete are failed here and closed: #837 and #845 (section 6). |
+| Goodreads re-import, first pass | DONE 2026-11-17 to 11-21 | 462,166 rows (434,759 keep, 14,758 add, 8,090 copy, 4,559 move), 188,321 matches, 1,668 mixed books, 14,949 strips, 129 guesses, 135 author fixes. Report `report-20261121T053123Z.md`; snapshot `counts.json` of 2026-11-20 04:28. |
+| Goodreads re-import, second pass | DONE 2026-11-27 | The 9 imports made 2026-11-13 to 11-26 with rows: 3,888 rows applied, the last verdict applied 2026-11-27 23:41 UTC. Its sample check answered no 3 times: 2 needed book-data fixes and 1 is a reader left for cutover (section 5.1, step 8). Seven moves the first pass lost were repaired 2026-11-28. |
+| Re-import author fixes | 11 PROPOSED | 11 `reimport_author` verdicts wait for review (section 4, step 5). |
+| Re-import enrichment (`GOODREADS_REIMPORT_ENRICHMENT`) | NOT RUN | Unset in production (section 4, step 6). |
+| Re-import gate (`GOODREADS_REIMPORT_ENABLED`) | ON | `true` in production; safe to turn off once step 5's apply has run (section 4, step 7). |
+| Recommendations model | DONE | Active books model 55, from 2026-12-08. The before-go-live work (section 4, step 17) is open. |
+| Identifier provenance (`identifiers:mark_legacy`) | DONE (11-26) | 0 books identifiers without a source. |
+| Stored-name normalization | DONE (11-26) | The read-only report finds 0 books and 0 authors to change. |
+| Verification pass | PARTIAL | 21,240 rows. Ranked pre-import books, the trusted post-import books, second chance and keep-bigger are done. A run on 2026-11-29 (run `cda894f5`) checked 180 books (159 pre-import, 21 post-import); there is no record that its report was read (section 4, step 8). |
+| Duplicate queue | ONGOING | 4 pending, 4,177 merged, 957 not duplicates. |
+| Match decision queue cleanup | DONE 2026-12-05 | `books:authors:clear_decision_queue` applied (section 4, step 29). |
+| Category cleanup | DONE (11-26) | 64,296 decisions applied. |
+| WorldCat genre data | PARTIAL | Genre cleanup and aliases done. The backfill has not run: no category link has source `worldcat` (section 4, step 9). |
+| Alternate titles cleanup | DONE 2026-10-25, repeating step running | The last review decision is from 2026-12-05; 446 alternate titles are not yet judged. Weekly in section 3, step 8. |
+| Goodreads rebuild | DONE 2026-11-01 (11-26) | 39,148 of 39,152 approved fixes and 194 of 207 approved book merges applied. The fixed books enrich under `GOODREADS_DAILY_FETCH_CAP` (unset, default 1,500). |
+| MCP sign-in (OAuth) | DONE | Admin sign-in works (9 OAuth connections); the sign-in check passed (Shane, 2026-12-06). |
+| Origins and categories (enrichment) | PARTIAL | Judge on, research to the agent queues. The book facts, author facts, origin and categories queues are empty (0 pending). The fact check queue has 1,243 pending (section 4, step 10.7). The paced backfill has not started (no workflow run with `backfill`). |
+| Local Wikidata | DONE (11-26) | Service live; the ranked-author enrichment ran 2026-11-10 to 11-12. The re-check after refresh is an after-launch step. |
+| Ranking archives | DONE (11-26) | 44 archives: 43 copied from legacy, 1 automatic. |
+| Cover dimensions and Discord | DONE | 0 book cover images without a width (11-26); the Discord check passed (Shane, 2026-12-06). |
+| Covers (junk, promotion, sweep, agent queue) | NOT RECORDED / OFF | Section 4, steps 30 to 34. `BOOKS_COVER_SWEEP_ENABLED` is unset and no cover agent queue row exists. Whether the junk removal, promotion and Goodreads re-parse (steps 30 to 32) ran is not recorded. |
+| Publisher intake | PARTIAL | Hachette and Penguin Random House enabled; both have finished weekly runs (Penguin Random House first finished 2026-11-27, again 2026-12-04). Macmillan is not enabled (section 4, step 11). |
+| List audits | ONGOING | 813 audits finished, 4 released, the last on 2026-12-06. Guidance reloaded 2026-12-09 (13 and 18 overwritten; every row now matches the YAML). Voters For Full Credit is 100, exponent 1.5. Penalty 13's public description is still the old text (section 4, step 12). |
+| User-added books | PARTIAL | 608 added, 22 waiting for details. The Amazon `get_items` check and the three end-to-end adds are not recorded (section 4, step 14). |
+| Title notes repair | DONE 2026-11-26 | Repeats weekly for the books the sync adds (section 3, step 7). |
+| Affiliate buy links | MOSTLY DONE | 75,240 links carry a legacy Bookshop.org code. `BOOKS_BOOKSHOP_CHECKS_ENABLED=1` (65,938 available, 4,286 unavailable, 44,957 not yet checked) and `BOOKS_AMAZON_REFRESH_ENABLED=1` with `BOOKS_AMAZON_FIRST_PASS_CUTOFF` 2026-11-28T21:00:00Z. The Amazon link backfill (section 4, step 26) and the book-page button check (step 28) are not recorded. |
 | V1 Firebase accounts | NOT RUN | 0 users carry a `tgbv1-` uid. A cutover step. |
 | Membership emails, search indexing | NOT YET (correct) | `MEMBERSHIP_EMAIL_SCOPE` and `BOOKS_PUBLIC_INDEXING` are unset; `BOOKS_DOMAIN` is `new.thegreatestbooks.org`. Hostname-switch steps. |
-| Affiliate buy links | NOT RUN | Code merged, nothing run in production. The legacy Bookshop.org import, the backfill and the two switches are section 4, steps 25 to 28. `docs/features/affiliate-buy-links.md`. |
 | `SIDEKIQ_CONCURRENCY` | 25 | Stays at 25 (Shane, 2026-11-26). |
 
 ## 3. Every week until cutover
 
-Run these in this order, once the first fixed sync (section 4, step 3) has run. Each is safe to repeat.
+Run these in this order. Each is safe to repeat.
 Do not merge to `main` (a merge deploys) while the sync runs.
 
 1. **`bin/rails data_migration:sync_report`.** Read-only. A `MISSING` line means the sync will fail
@@ -94,16 +89,18 @@ Do not merge to `main` (a merge deploys) while the sync runs.
    collisions, the "legacy edits to existing books" line) stay non-zero. All of that is expected.
 4. **`bin/rails books:authors:merge_unknown`.** A dry run. If it lists authors, run it again with
    `APPLY=1`: the sync brings legacy authors over directly, so a new "Anonymous" or "Unknown Author"
-   skips the import finder. It prints "Nothing to merge." when there is nothing (2026-11-26: nothing).
+   skips the import finder. It prints "Nothing to merge." when there is nothing (2026-12-05: nothing).
 5. **`bin/rails books:goodreads_replay:apply`, then `bin/rails books:goodreads_replay:repair_ratings`.**
    The sync overwrites legacy-origin reviews with legacy's truncated integer rating (3 for a 3.75);
    `repair_ratings` puts the quarter-star rating back. `apply` re-runs the replay's approved verdicts,
    each a no-op when already done. Read the tallies they print. Keep running both until several weeks
    in a row show they changed nothing.
-6. **`bin/rails books:goodreads_replay:load`.** Copies the legacy Goodreads imports made since the
-   last load (it needs the `LEGACY_R2_*` variables, which production has). It reuses imports already
-   loaded. If it loaded any new complete import, run a re-import pass (3.2) now, then continue with
-   step 7.
+6. **Goodreads imports: nothing to do while uploads are paused on legacy.** All 846 legacy imports were
+   loaded by 2026-11-27 and the pause stops new ones. To check, `bin/rails runner 'p LegacyBooks::GoodreadsImport.maximum(:id)'`
+   prints legacy's newest import id (846 on 2026-12-09). If it is ever above 846, run
+   `bin/rails books:goodreads_replay:load` (it reuses imports already loaded; it needs the `LEGACY_R2_*`
+   variables, which production has), then a re-import pass (3.2) if it loaded a complete import, then
+   continue with step 7.
 7. **`bin/rails books:titles:repair_notes`.** `DRY_RUN=1` first to see the list. The sync never
    rewrites the title of a book we already have, but the books it adds arrive with legacy's titles,
    series notes included. Idempotent: a second run reports 0.
@@ -112,7 +109,7 @@ Do not merge to `main` (a merge deploys) while the sync runs.
    id, title and subtitle lines and the count (about 2,570 in development on 2026-12-01). Read the
    sample, then run it with `APPLY=1`, which queues `Books::ClearDuplicateSubtitlesJob`; watch the
    worker log for its "cleared N books" line. A second run clears nothing. Titles never change, and a
-   subtitle a person set or cleared is skipped. The first run waits for the deploy that adds this task and the subtitle fill guard.
+   subtitle a person set or cleared is skipped.
 8. **Alternate titles.** `bin/rails "books:alternate_titles:review[all]"` (one AI call per book with
    undecided titles, on the `low` queue; wait for it), then `bin/rails books:alternate_titles:undo_findings`
    (a dry run: read the counts and samples), then `bin/rails "books:alternate_titles:undo_findings[apply]"`.
@@ -131,7 +128,7 @@ Do not merge to `main` (a merge deploys) while the sync runs.
 12. **Rankings.** On the admin page of the books primary ranking configuration, use **Refresh
     Rankings**. It reweighs the lists, ranks the books and requests the author rankings when it lands
     (the 04:00 UTC author cron is the safety net).
-13. **Legacy Bookshop.org links, once section 4 step 25 has run.**
+13. **Legacy Bookshop.org links.**
     `bin/rails "books:buy_links:import_legacy_bookshop[apply]"` (queues a job; the counts are in the
     worker log). It picks up the books the sync added. Idempotent: it only ever adds `legacy_code` to a
     row that already has a code, a pin, a hide or a stock check, and fills `code` only on a row that has
@@ -143,13 +140,15 @@ synced data by themselves.
 ### 3.1 Not weekly
 
 - `firebase:backfill_v1_uids` runs after each sync only once the V1 Firebase import has run. It has
-  not (0 `tgbv1-` uids on 2026-11-26), and it is a cutover step (section 5.1). Before that import, the
+  not (0 `tgbv1-` uids on 2026-12-09), and it is a cutover step (section 5.1). Before that import, the
   backfill would point about 30,000 accounts at Firebase identities that do not exist.
 - `books:verify[all,recheck]` re-verified books that got new legacy identifiers. The sync no longer
   adds legacy identifiers to books we already have, so after the one-off run in section 4 step 8 it has
   nothing new to find.
 
-### 3.2 A re-import pass (when `goodreads_replay:load` brings new imports)
+### 3.2 A re-import pass (only if a new legacy import appears)
+
+Not expected while legacy uploads are paused (section 3, step 6). Kept as the procedure if one does.
 
 Each step queues a Sidekiq job and only takes work not done yet; wait for each to finish before the
 next. The `books:goodreads_reimport:*` tasks abort unless `GOODREADS_REIMPORT_ENABLED=true` (the
@@ -163,8 +162,7 @@ lands: `docs/features/goodreads-reimport.md`. Do not run `books:verify` while a 
    it: without it every row is decided "add", and legacy's entry stays on the reader's shelf beside the
    right one. The Sidekiq log line "link_legacy_books batch" gives linked and unlinked counts; a few
    unlinked rows are normal (legacy never put them on a list). The first pass got this from the old
-   replay's `resolve` (2026-10-14). The 2026-11-26 pass ran steps 1, 2 and 6 before this step existed:
-   run this step, then steps 1, 2 and 6 again.
+   replay's `resolve` (2026-10-14).
 1. **Refresh the survey.** `bin/rails "books:goodreads_rebuild:survey[all,redo]"`. The new legacy
    books are classified; the mixed books are read from it.
 2. **Archive the mixed books.** `bin/rails books:goodreads_reimport:archive_mixed`. It deletes nothing.
@@ -195,7 +193,7 @@ lands: `docs/features/goodreads-reimport.md`. Do not run `books:verify` while a 
 
 Then continue with section 3, step 7.
 
-## 4. Before cutover, once (not yet done)
+## 4. Before cutover, once
 
 In order. Each step says whether it is safe now or what it waits for.
 
@@ -214,42 +212,32 @@ In order. Each step says whether it is safe now or what it waits for.
 - **AI spend**: re-import match, decide, author check and sample; `alternate_titles:review`; the
   categorize backfill; `enrichment_queue:work` (paid research, about 15 cents a row).
 
-1. **Pause Goodreads uploads on the old site. Shane merges and deploys.** Safe now. The change is the
-   branch `goodreads-import-paused` in `the-greatest-books` (spec section 5.3): the upload refuses with
-   a message, the import page and the recommendations card show it instead of the upload button, and
-   imports already running finish. Merging there deploys. Afterwards, open `/goodreads_imports` and
-   `/user_lists` on the old site and check the message shows.
-2. **Deploy the sync fix.** Waits for the dev rehearsal (it replaces the development database, so it
-   needs Shane's go) and for step 1. Then merge the branch `worktree-sync-keeps-reimport` (merging
-   deploys).
-3. **The first sync after the fix.** Waits for steps 1 and 2. `bin/rails data_migration:sync_report`
-   (check it prints the "held for the Goodreads re-import" counts; if not, the fix is not deployed:
-   stop), `bin/rails data_migration:sync`, `bin/rails data_migration:sync_report` (0 changes, held
-   counts printed). Then section 3 from step 4 on; its step 6 loads the 10 legacy imports made since
-   2026-11-13 and any made before step 1 deployed, and the re-import pass (3.2) covers them. From
-   then on, run section 3 every week.
-4. **Re-import: the sample check.** Safe now; read-only, hundreds of AI calls.
-   `bin/rails books:goodreads_reimport:sample`, then find "Goodreads re-import sample check" in the
-   Sidekiq log and write the result down (section 2 lists it as UNKNOWN). Any "no" stops the next pass
-   until its cause is fixed.
+1. **Pause Goodreads uploads on the old site.** Done 2026-11-26; see section 6.
+2. **Deploy the sync fix.** Done 2026-11-26; see section 6.
+3. **The first sync after the fix.** Done 2026-11-26, with the second re-import pass on 2026-11-27; see
+   section 6.
+4. **Re-import: the sample check.** Done 2026-11-27; see section 6.
 5. **Re-import: the 11 proposed author fixes.** Safe now. Admin, Repair verdicts, filtered to
-   `reimport_author` and proposed. Approve or reject each; the next `apply` (in the pass of step 3)
-   carries out the approved ones, or run `bin/rails books:goodreads_reimport:apply` once reviewed,
-   while `GOODREADS_REIMPORT_ENABLED` is on.
+   `reimport_author` and proposed. Approve or reject each, then run `bin/rails books:goodreads_reimport:apply`
+   while `GOODREADS_REIMPORT_ENABLED` is on (so before step 7). Still 11 proposed on 2026-12-09.
 6. **Re-import: enrichment on.** Safe now. Set `GOODREADS_REIMPORT_ENRICHMENT=true` in
    `secrets/.env.production` (SOPS) and merge, which deploys and restarts the worker. The books the
    re-import created then join the rebuild's enrichment queue, after the rebuild's fixes, under the same
    Goodreads fetch cap.
-7. **Re-import: gate off.** Waits for the pass in step 3. With uploads paused on the old site, no
-   further pass is expected. Remove `GOODREADS_REIMPORT_ENABLED` (or set it to `false`) in the SOPS
-   file and merge. While it is off, `archive_mixed`, `match`, `decide`, `apply` and `check_authors`
-   abort. If `goodreads_replay:load` later brings a new import, turn it back on for that pass.
-8. **Verification: the post-import books and the recheck.** Waits for the pass in step 3 (both need
-   the `/resolve` slot). `bin/rails "books:verify[all,post_import,recheck]"`: it verifies the ranked
-   books not yet verified, post-import ones included, and redoes the verified books in its scope that
-   got legacy identifiers after their check (226 such books of every scope on 2026-11-26). Only one
-   verification run works at a time; a deploy puts a running pass back on the queue. Then `bin/rails books:verify_report`. Add `unranked` only if you want the rest of the
-   catalog. Details: `docs/features/book-verification.md`.
+7. **Re-import: gate off.** Safe once step 5's apply has run: legacy uploads are paused and every legacy
+   import is loaded and covered, so no further pass is expected. Remove `GOODREADS_REIMPORT_ENABLED` (or
+   set it to `false`) in the SOPS file and merge. While it is off, `archive_mixed`, `match`, `decide`,
+   `apply` and `check_authors` abort. If a new legacy import ever appears (section 3, step 6), turn it back
+   on for that pass.
+8. **Verification: the post-import books and the recheck.** Safe now (no re-import pass is running; both
+   need the `/resolve` slot). A run on 2026-11-29 (run `cda894f5`) checked 180 books, 159 pre-import and 21
+   post-import; there is no record that its report was read. First `bin/rails books:verify_report`. If it
+   shows ranked books still unverified, or verified books with legacy identifiers newer than their check,
+   run `bin/rails "books:verify[all,post_import,recheck]"`: it verifies the ranked books not yet verified,
+   post-import ones included, and redoes the verified books in its scope that got legacy identifiers after
+   their check. Only one verification run works at a time; a deploy puts a running pass back on the queue.
+   Then `bin/rails books:verify_report` again. Add `unranked` only if you want the rest of the catalog.
+   Details: `docs/features/book-verification.md`.
 9. **WorldCat: the backfill.** Safe now, best after step 8 (it reads verified ISBN-13s, so more books
    qualify after it). If the development rehearsal has not been done (no record of it), do it first:
    `bin/snapshot-dev-db.sh --label pre-worldcat` from the repo root, then with the local WorldCat API
@@ -277,7 +265,8 @@ In order. Each step says whether it is safe now or what it waits for.
        stops moving, then Copy prompt on its row and give it to an agent on the admin MCP server. Check
        Done and Failed afterwards and Re-queue a failed row once its cause is fixed. Work the queues
        before the backfill: once the backfill has planned a run for a book, a fill skips it until the
-       run finishes. Fill again after the re-import pass of step 3, which creates and deletes books.
+       run finishes. All four were at 0 pending on 2026-12-09; fill again when syncs and merges have
+       changed the ranked books.
     2. **Optional, spends money: the paid worker** for rows you would rather pay for than give to an
        agent. `bin/rails "enrichment_queue:work[books.origin,100]"` (any of the four paid kinds, not `books.fact_check`; the limit is
        required). It reaches only pending rows and rows whose claim expired; to send it a row an agent
@@ -288,8 +277,8 @@ In order. Each step says whether it is safe now or what it waits for.
     4. **Re-run the stage 2 rehearsal in development** (`docs/features/books_enrichment.md`), now that
        it covers the categories judgment. The dev Sidekiq process needs `BOOKS_CATEGORIES_JUDGE_ENABLED=1`.
        There is no record that this re-run happened.
-    5. **The paced backfill. Shane runs with `!`.** Waits for 1, 4, the re-import pass of step 3, and no
-       `books:authors:enrich` running (the Wikimedia pace). `bin/rails "books:categorize:backfill[all,all,<label>]"`
+    5. **The paced backfill. Shane runs with `!`.** Waits for 4, and for nothing else on the Wikimedia
+       pace (`books:authors:enrich`, `books:authors:clear_decision_queue`) to be running. `bin/rails "books:categorize:backfill[all,all,<label>]"`
        prints the count and hours; run it again with `APPLY=1`. One book every 8 seconds, ranked books
        first: about 15 days for the whole catalog. With `AI_RESEARCH_VIA=queue` it never researches;
        a book whose judgment wanted research gets a pending row in the origin or categories queue,
@@ -309,12 +298,11 @@ In order. Each step says whether it is safe now or what it waits for.
        research is still queued stay out of this queue until the book facts queue (sub-step 1) is worked.
        After working it, use Refresh Rankings on the books primary ranking configuration, since corrected
        years move year penalties and dynamic year lists.
-11. **Publisher intake. Shane runs with `!`.** Safe now. Penguin Random House is enabled; its first run
-    starts at the 06:20 UTC daily job (or `bin/rails "books:publisher_intake:run[penguin_random_house_us]"`
-    on the worker). It is about 10,000 reads, roughly five days at the default cap. Watch it on
+11. **Publisher intake: add Macmillan. Shane runs with `!`.** Safe now. Hachette and Penguin Random House
+    run weekly (Penguin Random House's first run finished 2026-11-27). Watch runs on
     `/admin/publisher_intake` or with `bin/rails books:publisher_intake:status`. A sitemap file over the
     fetcher's file size cap shows on the run as `unavailable`; the size reason is only in the log, and the
-    remedy is raising the fetcher's `FETCHER_MAX_FILE_BYTES`. Then add Macmillan:
+    remedy is raising the fetcher's `FETCHER_MAX_FILE_BYTES`. To add Macmillan:
     `PUBLISHER_INTAKE_SOURCES=hachette_us,penguin_random_house_us,macmillan_us` in the SOPS file, merge,
     and watch its first (baseline) run's duration: its product sitemap files were never measured, and
     discovery writes one row per URL. After that run finishes, release its baseline titles with
@@ -327,69 +315,24 @@ In order. Each step says whether it is safe now or what it waits for.
     give it to an agent on the admin MCP endpoint with a `books:admin:write` token. **Release** frees a
     list whose lease got stuck. After each batch, Refresh Rankings (section 3, step 12): audits change
     list fields and penalties, never the weight directly. Details: `docs/features/list-audits.md`.
-    1. **Penalty 50 (published in one market).** After the branch that adds it deploys, and before the
-       next audit batch (until then the prompt names 50 but production's guidance for 50, 6 and 15 is
-       the old text): run `bin/rails penalties:load_guidance OVERWRITE=1` (it must print empty
-       `mismatched` and `missing`). In the admin, give penalty 50 a value of 5 on the books primary
-       ranking configuration and the public description "Only books published in one country or
-       language market could be chosen. Translations counted, but great books that never reached that
-       market were not eligible." Re-audit these lists one at a time, with the Copy prompt button on
-       each list's admin page: 794, 431, 951, 957, 356, 1150, 187, 111, 533, 577, 578, 253. Then
-       Refresh Rankings.
-    2. **Crowd voter-penalty waiver.** After the branch that adds it deploys: run
-       `bin/rails penalties:load_guidance OVERWRITE=1` (empty `mismatched` and `missing`), so the
-       guidance for 12 and 18 says they cost nothing on books above 1,000 voters. Then Refresh
-       Rankings: books lists with more than 1,000 voters stop paying "Unknown Names" and "Estimated
-       Count", and their weight card lists both under "Not charged". The Big Read (list 276) should go
-       from 15 to 25. Nothing to re-audit: the flags stay as audits set them. Design:
-       `docs/superpowers/specs/2026-12-01-crowd-voter-penalty-waiver-design.md`.
-    3. **Single-voter location waiver.** After the branch that adds it deploys: run
-       `bin/rails penalties:load_guidance OVERWRITE=1` (empty `mismatched` and `missing`), so the
-       guidance for 8 says it costs nothing on books at one voter. Then Refresh Rankings: books lists
-       with one voter stop paying "Voters: are mostly from a single country/location", and their
-       weight card lists it under "Not charged". List 29 (*The Novel 100*) stays at 5 instead of
-       dropping to 0, and list 479 (*100 Greatest Books of All Time*) stays at 15. Nothing to
-       re-audit. Design: `docs/superpowers/specs/2026-12-03-single-voter-location-penalty-waiver-design.md`.
-    4. **Award lists count one year's panel.** After the branch that adds it deploys: run
-       `bin/rails penalties:load_guidance OVERWRITE=1` (empty `mismatched` and `missing`), so the
-       guidance for 13 and 18 says a list gathered across years counts one edition's panel and calls
-       it confirmed. Then Refresh Rankings. The seven lists corrected by hand on 2026-12-03 (8, 16, 19,
-       24, 31, 545, 1063) need that refresh whether or not this branch has deployed. Nothing to
-       re-audit. List 32 (Pulitzer Biography, 20 = five jurors plus the latest Board) was left alone;
-       counting the Board only, it would be about 14 or 15, and a re-audit with the new prompt
-       (Copy audit prompt on its admin page) should bring it there. Design:
-       `docs/superpowers/specs/2026-12-03-list-audit-award-panel-voter-count-design.md`.
-    5. **Penalty 10 covers anyone who is not a book person.** After the branch that adds it deploys:
-       run `bin/rails penalties:load_guidance OVERWRITE=1` (empty `mismatched` and `missing`), so
-       audits charge 10 on lists chosen mostly by celebrities, public figures, visual artists or an
-       outlet's general staff, and 44 on panels of roughly half book people. The same load teaches 14
-       that a list no person chose (a ranking computed from library holdings, sales or loans) is
-       "Unknown Count". Penalty 10 was attached by hand on 2026-12-04 to lists 143, 148, 150, 228, 288
-       and 342 (and 7 to 143), and list 381 (*The Complete 500: OCLC*) got Unknown Count back; those
-       need a Refresh Rankings whether or not this branch has deployed. The branch also changes the
-       audit prompt's series rule: a source naming every book of a work with an established whole-work
-       record (all three Lord of the Rings volumes) gets one row on that record. It needs no load; it
-       takes effect on deploy. Design:
-       `docs/superpowers/specs/2026-12-04-penalty-10-book-people-design.md`.
-    6. **Penalty 10 at half or more.** After the branch that adds it deploys: run
-       `bin/rails penalties:load_guidance OVERWRITE=1` (empty `mismatched` and `missing`), so audits
-       charge 10 when half or more of a panel are not book people, 44 from about a third up to half,
-       and neither below a third. List 863 (*Five Books to Read on a Desert Island*, 8 of 14 not book
-       people) was moved from 44 to 10 by hand on 2026-12-04 under this rule. Design: the addendum in
-       `docs/superpowers/specs/2026-12-04-penalty-10-book-people-design.md`.
-    7. **Voter-count full-credit number.** After the branch that adds it deploys (the migration adds
-       two columns and changes no weight): run `bin/rails penalties:load_guidance OVERWRITE=1` (empty
-       `mismatched` and `missing`). In the admin, edit penalty 13's public description by hand to
-       "Applied automatically when few people voted. The fewer the voters, the larger the reduction. A
-       poll of five is far easier to skew than a poll of five hundred." Do not use
-       `penalties:backfill`: it rewrites every listed penalty's description and would undo anything
-       edited in the admin since it last ran. Then, on the books primary ranking configuration, set
-       "Voters For Full Credit" to 100 and leave "Voter Count Curve Exponent" at 1.5 (or the value Shane
-       settles on), save, and Refresh Rankings. Check: list 28 stays at 100 and, at 1.5, list 196 goes
-       95 to 90, list 588 90 to 72, list 561 85 to 63. The books year configurations, music and games
-       stay on the median unless a number is set on them. Repeatable: it is a saved setting and a
-       refresh recomputes every weight from it. Design:
-       `docs/superpowers/specs/2026-12-05-voter-count-full-credit-setting-design.md`.
+    1. **After any change to `config/penalties/guidance.yml` deploys**, before the next audit batch:
+       `bin/rails penalties:load_guidance OVERWRITE=1`. It prints the ids it `overwritten`, and
+       `mismatched` and `missing` must be empty (it exits 1 otherwise). Guidance only steers audits, so no
+       refresh is needed for it. Last run 2026-12-09 (13 and 18 overwritten); every row matched the YAML
+       afterwards. The waivers, award-panel counting and penalty 10 rules it carried are done; see
+       section 6.
+    2. **Penalty 13's public description.** In the admin, edit it by hand to "Applied automatically when
+       few people voted. The fewer the voters, the larger the reduction. A poll of five is far easier to
+       skew than a poll of five hundred." On 2026-12-09 it still opened "Applied automatically when fewer
+       people voted than on a typical list", which describes the old median rule. Do not use
+       `penalties:backfill`: it rewrites every listed penalty's description and would undo anything edited
+       in the admin since it last ran. The voter-count setting itself is on (Voters For Full Credit 100,
+       exponent 1.5).
+    3. **Two re-audits.** With the Copy audit prompt button on each list's admin page, then Refresh
+       Rankings. List 794: its last audit (2026-11-30) predates penalty 50; the other eleven penalty 50
+       lists were re-audited on 2026-12-01. List 32 (Pulitzer Biography): its last audit (2026-12-02)
+       predates the award-panel rule, so it still counts five jurors plus the latest Board (20); counting
+       the Board only should bring it to about 14 or 15.
 13. **Duplicates.** Safe now; ongoing. Work the pending pairs in the admin Duplicates queue. A merge is
     recorded as a redirect, so the sync never brings the merged book back.
 14. **User-added books checks.** Safe now. Details: `docs/features/user-added-books.md`.
@@ -409,13 +352,8 @@ In order. Each step says whether it is safe now or what it waits for.
        admin MCP endpoint (a `books:admin:merge` token exists). The defaults of `GOODREADS_PRIORITY_RESERVED` (100),
        `BOOK_SUBMISSION_LOOKUP_RUNS` (100) and `BOOK_SUBMISSION_LOOKUPS_ENABLED` (on; `0` stops the early
        lookups without a deploy) need no setting.
-15. **MCP sign-in acceptance from the docs alone.** Safe now. Following only `/developers`, connect
-    claude.ai, Claude Code and Codex to `https://<books host>/api/mcp` by signing in and ask each one
-    question. Then Revoke each on `/developers/tokens` and confirm each asks to sign in again. Record
-    the result on the acceptance line of `docs/features/mcp-server.md`.
-16. **Cover thumbnails in Discord.** Safe now. Paste a ranked book link and a ranked game link you have
-    not shared before into Discord; both should show a small cover. First check the page's HTML has
-    `og:image` (`curl -s <url> | grep og:image`): pages are edge-cached for up to a day.
+15. **MCP sign-in acceptance.** Done 2026-12-06; see section 6.
+16. **Cover thumbnails in Discord.** Done 2026-12-06; see section 6.
 17. **Recommendations, before books goes live** (code work, safe now). Cap the shelf the collaborative
     signal scores (an 18,534-book shelf takes 1.1 s in the neighbour SQL) and profile the 140-215 ms
     it adds on the 20-99 and 100+ segments. The collaborative list still ignores the quality prior.
@@ -440,8 +378,8 @@ In order. Each step says whether it is safe now or what it waits for.
     legacy's wrong book on the reader's list beside the right one, nearly all for one reader (user 70967, mostly manhwa
     volumes). Measured read-only 2026-11-27. Removing them needs a small reviewed change (each removal recorded on a
     verdict, so the sync's hold keeps it); until then they are harmless extra entries.
-24. **Amazon identifiers skipped for "Last, First" authors. Shane runs with `!`.** Safe now, after the deploy
-    that adds `books:amazon_book_identifiers_repair`. Until 2026-11-27 the Amazon enrichment compared the
+24. **Amazon identifiers skipped for "Last, First" authors. Shane runs with `!`.** Safe now
+    (`books:amazon_book_identifiers_repair` is deployed; no record that it ran). Until 2026-11-27 the Amazon enrichment compared the
     author as Amazon writes it ("Johnson, Daisy") with ours ("Daisy Johnson"), so for most books it kept the
     edition but never put the product's ASIN and ISBNs on the book. The repair re-checks the stored Amazon
     data under the same rules as a live enrichment and asks Amazon nothing. First
@@ -452,42 +390,23 @@ In order. Each step says whether it is safe now or what it waits for.
     duplicate pair for step 13 instead. A rerun writes nothing new. Running it again after step 19 covers the
     editions step 19 adds.
 
-25. **Buy links: import the legacy Bookshop.org links. Shane runs with `!`.** Safe now, and before the
-    legacy database goes offline. `bin/rails "books:buy_links:import_legacy_bookshop[dry_run]"` runs inline
-    and writes nothing: read the counts (`imported`, `skipped_missing_book`, `skipped_bad_url`,
-    `unchanged`). Then `bin/rails "books:buy_links:import_legacy_bookshop[apply]"`, which queues
-    `Books::LegacyBookshopImportJob` on `low`; the counts are in the worker log ("Legacy Bookshop.org
-    import applied"). Safe to re-run: it fills a code only on a row that has never been checked and has
-    no code, pin or hide. Re-run it after each weekly sync (section 3, step 13). Details:
-    `docs/features/affiliate-buy-links.md`.
-26. **Buy links: backfill the Amazon links. Shane runs with `!`.** Safe now, after the deploy, but wait
-    until step 25's apply has finished: look in the worker log for the line "Legacy Bookshop.org import
-    applied: imported=..." (a failure logs "Legacy Bookshop.org import failed"). Running both at once
-    can make one of them hit a duplicate row; the import tolerates it, but do not rely on that. Local
-    data only, no Amazon calls. `bin/rails books:buy_links:backfill` queues a job on `low` that re-enqueues
-    itself 500 books at a time over every book with editions. Safe to re-run.
-27. **Buy links: turn on the Bookshop.org stock checks.** Waits for step 25 (so the imported links show
-    meanwhile) and for step 26. Set `BOOKS_BOOKSHOP_CHECKS_ENABLED=1` in `secrets/.env.production` (SOPS)
-    and merge, which deploys. One book at a time through the page fetcher, ranked books first, every
-    book again after 90 days. Setting it back to unset stops it, and re-enabling is safe.
-28. **Buy links: turn on the Amazon refresh, then check the pages.** Waits for step 26. Set
-    `BOOKS_AMAZON_FIRST_PASS_CUTOFF` to the deploy time in ISO 8601 (for example `2026-12-01T09:00:00Z`;
-    a malformed value is logged as an error and ignored, so check the worker log) and `BOOKS_AMAZON_REFRESH_ENABLED=1` in the SOPS file, and
-    merge. The cutoff makes every book enriched before the deploy due, ranked books first, at about 10 a
-    minute and within `AMAZON_REQUESTS_PER_SECOND` (default 1) shared with music and games. Safe to
-    re-run: a book refreshed in the last day is skipped. Before the hostname switch, open a ranked book
-    page and confirm the box shows both the Bookshop.org and Amazon buttons, that the Amazon href carries
-    the partner tag (a non-empty `tag=` value: `https://www.amazon.com/dp/<ASIN>?tag=<tag>`; an empty or
-    missing tag earns nothing), and that a book card shows the "Buy:" line.
-29. **Clear the match decision queue (once, after the queue-cleanup PR deploys).** Shane runs with `!`.
-    `bin/rails books:authors:clear_decision_queue` is a dry run: check the counts, then run it with
-    `APPLY=1`. It unflags old no-match and superseded Wikidata/VIAF decisions and re-runs the authors whose
-    latest decision is a still-pending AI fallback. Wikidata re-runs start one every 2 s, sharing the
-    Wikimedia pace with `books:authors:enrich` and `books:categorize:backfill`; VIAF re-runs start at once
-    and wait their turn on the VIAF line. Safe to repeat. `bin/rails workflows:stuck` will not list author
-    runs waiting on an OpenAI rate limit (their wake time keeps moving forward), so watch the count of
-    waiting author steps instead.
-30. **Covers: remove the junk images. Shane runs with `!`.** Safe now, after the covers PR deploys.
+25. **Buy links: import the legacy Bookshop.org links.** Done; see section 6. Repeats weekly (section 3,
+    step 13).
+26. **Buy links: backfill the Amazon links. Shane runs with `!`.** Not recorded. 60,641 Amazon links
+    existed on 2026-12-09, but the Amazon refresh (step 28) makes them too, so that does not show the
+    backfill ran. Safe to re-run: `bin/rails books:buy_links:backfill` queues a job on `low` that
+    re-enqueues itself 500 books at a time over every book with editions; local data only, no Amazon calls.
+    Do not run it while a `books:buy_links:import_legacy_bookshop[apply]` job is running (section 3, step 13):
+    wait for that job's "Legacy Bookshop.org import applied" line in the worker log, because the two at once
+    can hit a duplicate row.
+27. **Buy links: turn on the Bookshop.org stock checks.** Done; see section 6.
+28. **Buy links: check the pages.** The Amazon refresh is on (see section 6). Before the hostname switch,
+    open a ranked book page and confirm the box shows both the Bookshop.org and Amazon buttons, that the
+    Amazon href carries the partner tag (a non-empty `tag=` value:
+    `https://www.amazon.com/dp/<ASIN>?tag=<tag>`; an empty or missing tag earns nothing), and that a book
+    card shows the "Buy:" line. Not recorded on 2026-12-09.
+29. **Clear the match decision queue.** Done 2026-12-05; see section 6.
+30. **Covers: remove the junk images. Shane runs with `!`.** Safe now.
     It judges book AND edition images (never music or games). `bin/rails "books:covers:remove_junk[dry_run]"`
     destroys nothing and prints counts by parent type, by size per parent type and by month. Expect, on
     production-sized data: book images about 312 at 60x40 and about 14 at 110x1; edition images about
@@ -504,8 +423,8 @@ In order. Each step says whether it is safe now or what it waits for.
     edition image; expect about 192 of them ranked. Then `[apply]` queues a self-continuing job on `low`
     (500 books at a time, hardcover first) that copies the best edition image onto each book. Safe to
     re-run: a book that already has a good cover is skipped.
-32. **Covers: read the cover from stored Goodreads pages. Shane runs with `!`.** Waits for the covers PR
-    to deploy; run it before the cover sweep is turned on. `bin/rails books:covers:reparse_goodreads_pages`
+32. **Covers: read the cover from stored Goodreads pages. Shane runs with `!`.** Safe now; run it
+    before the cover sweep is turned on. `bin/rails books:covers:reparse_goodreads_pages`
     queues a self-continuing job on `low` (500 pages at a time) that re-reads each stored found page's HTML
     under parser version 3 and fills `cover_url`. It fetches nothing. Safe to re-run: a page already at
     version 3 is skipped.
@@ -541,14 +460,16 @@ In order. Each step says whether it is safe now or what it waits for.
 2. `FINAL=1 bin/rails data_migration:sync_report`, then `FINAL=1 bin/rails data_migration:sync`, then
    `FINAL=1 bin/rails data_migration:sync_report`. `FINAL=1` drops the 24-hour delay, so the last day's
    books come over too.
-3. Section 3, steps 4-13 (step 13, the legacy Bookshop.org import, runs one last time here, while the legacy database can still be read), with a re-import pass (3.2) if `goodreads_replay:load` brought new imports.
+3. Section 3, steps 4-13, while the legacy database can still be read: step 6 is the last chance to load a
+   legacy Goodreads import, and step 13 (the legacy Bookshop.org import) runs for the last time.
 4. **Finish the failed and stuck legacy Goodreads imports.** Only now: they write into legacy users'
    lists, which a sync would rewrite. `DRY_RUN=1 bin/rails books:goodreads_replay:finish_legacy` lists
    what it would do. Then `bin/rails "books:goodreads_replay:finish_legacy[1]"`, one import at a time:
    wait until it is no longer in progress before the next, because running imports are skipped, not
    counted, and four at once overloaded Open Library on 2026-10-06. Each also uses Goodreads fetches.
    Approve or reject each under Books, Goodreads Imports. Details: `docs/features/goodreads-import.md`,
-   "Finishing legacy imports".
+   "Finishing legacy imports". Legacy imports #837 and #845 are not in its scope (legacy calls them
+   complete) and need nothing: see section 6.
 5. **V1 Firebase accounts, once.** Follow "Running it" in `docs/features/v1-user-migration.md`: export,
    import, `firebase:backfill_v1_uids`, then shred the file. Import before backfill. After the final
    sync, because the sync's user overwrite resets `users.auth_uid`. All four domains share one Firebase
@@ -625,7 +546,7 @@ Finished one-off steps, with what someone needs to run them again. Newest areas 
 - **Firebase authorized domains.** Every host the app serves is authorized (Shane, 2026-09-05). All
   domains share one Firebase project.
 - **Recommendations model** (old section 3, steps 1-4). R2 bucket and secrets, the `recommender-train`
-  healthcheck, the home-server timer, the first model. Active: model 42, from the 2026-11-25 export. A
+  healthcheck, the home-server timer, the first model. Active on 2026-12-09: model 55. A
   second export on the same day reuses the day's file name, so a run by hand only helps before 04:00
   UTC. Details: `docs/features/recommendations.md`, "Collaborative signal".
 - **Stored-name normalization** (`books:normalize_names:report`, then `books:normalize_names:apply`). The
@@ -634,14 +555,14 @@ Finished one-off steps, with what someone needs to run them again. Newest areas 
   run prints 0.
 - **Verification pass.** `books:verify[all]` over the ranked pre-import books,
   `books:verify[all,post_import,trusted]`, the unsure second chance (2026-10-26: unsure 4,011 to 2,482),
-  and keep-the-bigger-work (2026-10-27, 278 books). 21,241 rows, the last on 2026-10-29. To undo a route
+  and keep-the-bigger-work (2026-10-27, 278 books). 21,241 rows by 2026-10-29 (21,240 on 2026-12-09, after a 2026-11-29 run; section 4, step 8). To undo a route
   or one book (`books:verify_revert_route`, `books:verify_revert`): `docs/features/book-verification.md`.
 - **Duplicate sweep** (`books:find_duplicates`). 3,533 pairs merged, 786 marked not duplicates. The
   queue keeps filling from other sources (section 4, step 13).
 - **Goodreads replay** (the old section 5, step 5). Loaded, resolved and applied in October. The
   rebuild and the re-import replaced it: its 2,691 relink and 2,091 strip proposals were retired
   unapplied, and its proposal steps (`fix_slugs`, `resolve`, `duplicates`, `junk`) are not run again.
-  `load`, `apply` and `repair_ratings` stay weekly (section 3). Details: `docs/features/goodreads-import.md`.
+  `apply` and `repair_ratings` stay weekly (section 3, step 5); `load` runs only if a new legacy import appears (section 3, step 6). Details: `docs/features/goodreads-import.md`.
 - **Category cleanup** (runbook in `docs/features/books-categories.md`). 64,296 decisions applied. The
   sync's `category_cleanup` step keeps new legacy categories in line; re-run `propose` now and then for
   what that step leaves undecided.
@@ -666,13 +587,13 @@ Finished one-off steps, with what someone needs to run them again. Newest areas 
 - **Goodreads re-import, first pass** (old section 12, steps 1-11). Gate on, survey, archive, match (with
   the one-off `recheck_creates`), review, apply, decide twice, snapshot (`counts.json`, 2026-11-20 04:28
   UTC), apply, author check, apply, report (`report-20261121T053123Z.md`). Numbers in section 2. What
-  remains: section 4, steps 3-7.
+  remains: section 4, steps 5-7.
 - **Two duplicates the re-import created, merged 2026-11-26** through the admin MCP: *Cosmicomics* 251937
   into 250177, *Why We Eat (Too Much)* 253586 into 253135 (redirects recorded 01:53 UTC).
 - **MCP sign-in** (old section 13, steps 1, 2 and 4). The edge rule for `/.well-known/oauth-*` is live,
   `BOOKS_DOMAIN` admits `new.thegreatestbooks.org`, and admin sign-in works: 9 OAuth connections since
-  2026-11-09, 5 of them to `/api/mcp/admin`. Admin approvals need renewing every 30 days. What remains:
-  section 4, step 15, and section 5.2. Details: `docs/features/mcp-server.md`, "Signing in with OAuth".
+  2026-11-09, 5 of them to `/api/mcp/admin`. Admin approvals need renewing every 30 days. Shane
+  confirmed sign-in works on 2026-12-06 (section 4, step 15). What remains: section 5.2. Details: `docs/features/mcp-server.md`, "Signing in with OAuth".
 - **Origins and categories setup** (old section 14, steps 1-4). Author Wikidata enrichment; the genre and
   audience definitions (`books:categories:write_definitions`, a dry run would write 0);
   `BOOKS_CATEGORIES_JUDGE_ENABLED=1`; `AI_RESEARCH_VIA=queue` (set it to `api` to spend through the API
@@ -687,13 +608,13 @@ Finished one-off steps, with what someone needs to run them again. Newest areas 
   aborts with unknown ids, either the sync is behind legacy or a book was removed without callbacks: do
   not force it. Details: `docs/features/ranking-archives.md`.
 - **Cover dimensions** (old section 17, step 1). `images:analyze_missing_dimensions` (production only; in
-  development every download fails). 0 book covers lack a width. What remains: section 4, step 16.
+  development every download fails). 0 book covers lack a width. The Discord check passed (Shane, 2026-12-06).
 - **Publisher intake, Hachette** (old section 18, steps 1-4). The fetcher's `/fetch_file`, Hachette
   enabled, its first run (2026-11-24: 5.5 hours, 2,669 listings, 1,397 titles) and the reparse (every
   read listing at parser version 3). What remains: section 4, step 11.
 - **List audit setup** (old section 19, steps 1-3 and 6-9). `penalties:consolidate` (penalty 21 gone, 44
-  and 46 renamed), the renames of penalties 5 and 11, every guidance reload (all 29 rows match
-  `config/penalties/guidance.yml`), `penalties:detach_dynamic` (none attached). After a later guidance
+  and 46 renamed), the renames of penalties 5 and 11, every guidance reload (every row matched
+  `config/penalties/guidance.yml` after the 2026-12-09 reload), `penalties:detach_dynamic` (none attached). After a later guidance
   edit: `bin/rails penalties:load_guidance OVERWRITE=1`; it exits 1 when a penalty's name differs from
   the file. What remains: section 4, step 12.
 - **User-added books** (old section 20, steps 1 and 4). Both new queues (`goodreads_fetch_priority`,
@@ -703,3 +624,58 @@ Finished one-off steps, with what someone needs to run them again. Newest areas 
   for the books the sync adds (section 3, step 7). About 2,000 titles keep brackets that need judgment
   (publisher series, junk): an agent with the admin MCP, not a rule.
 - **Stale `FIREBASE_PROJECT_ID`.** Not set in the production worker's environment on 2026-11-26.
+- **Goodreads upload pause and the sync's re-import hold** (section 4, steps 1-3), 2026-11-26. The old
+  site's upload refuses with a "new site launching soon" message (`the-greatest-books` PR #16, deployed
+  with #17, which removed the dead database-host deploy step); imports already running finished. The sync
+  leaves alone every reader/book pair the re-import changed (#552, spec
+  `docs/superpowers/specs/2026-11-26-books-sync-keeps-reimport-design.md`). The first sync with it ran
+  the same day: 580 books, 218 authors, list items +10,488/-558 with 14,242 legacy / 28,277 here held,
+  reviews +2,316/-47 with 6,637 held. `sync_report` prints "held for the Goodreads re-import" on its
+  `user_list_items` and `reviews` lines when the hold is deployed. Weekly since: section 3.
+- **Goodreads re-import, second pass** (section 3.2 and section 4, step 4), 2026-11-27. `goodreads_replay:load`
+  brought the 11 legacy imports made 2026-11-13 to 11-26 (#836 to #846); the 9 with rows went through
+  `link_legacy_books` (#553, added for this pass), survey, archive, match, review, apply, decide twice,
+  snapshot, apply, author check, report and sample: 3,888 rows applied. The sample check answered no 3
+  times: 2 needed book-data fixes, and 1 reader is fixed at cutover (section 5.1, step 8). On 2026-11-28,
+  7 moves the first pass had lost (another of the reader's rows moved onto the from-book first) were
+  repaired by a one-off script, recorded on each move verdict as `repair_2026_11_28`; `decide` was fixed
+  so a later pass does not repeat it (#559).
+- **Legacy Goodreads imports #837 and #845: closed, nothing to bring over** (checked 2026-12-05). Legacy
+  marked both complete; `goodreads_replay:load` marked both failed at the header check, with 0 rows, so
+  the re-import never saw them and `finish_legacy` never will (it takes only imports legacy left
+  unfinished). #837 (user 70133) is an 85-row hand-made CSV with no Goodreads `Book Id` column; legacy
+  added 1 item from it, and the reader's 277 list items are the same on both sides. #845 (user 71222) is
+  a StoryGraph export of 1,887 books; legacy imported 1 of them, which is here too. We do not import
+  StoryGraph files (`docs/todo.md`); the reader can upload a Goodreads export after launch. The `waiting`
+  column on `sync_report`'s `user_list_items` line is unrelated: list items on books still inside the
+  sync's 24-hour delay.
+- **MCP sign-in acceptance and the Discord cover check** (section 4, steps 15 and 16). Both confirmed by
+  Shane on 2026-12-06. To repeat the sign-in check: following only `/developers`, connect claude.ai,
+  Claude Code and Codex to `https://<books host>/api/mcp`, ask each one question, Revoke each on
+  `/developers/tokens` and confirm each asks to sign in again. For Discord: paste a ranked book link and a
+  ranked game link not shared before; both should show a small cover (check `og:image` with
+  `curl -s <url> | grep og:image` first; pages are edge-cached up to a day).
+- **Affiliate buy links** (section 4, steps 25 and 27, and step 28's switch). The legacy Bookshop.org import
+  (`books:buy_links:import_legacy_bookshop[dry_run]`, then `[apply]`, which queues
+  `Books::LegacyBookshopImportJob`; counts in the worker log, "Legacy Bookshop.org import applied"):
+  75,240 links carry a legacy code. `BOOKS_BOOKSHOP_CHECKS_ENABLED=1` (one book at a time through the page fetcher, every
+  book again after 90 days; unset stops it). `BOOKS_AMAZON_REFRESH_ENABLED=1` with
+  `BOOKS_AMAZON_FIRST_PASS_CUTOFF=2026-11-28T21:00:00Z`, the deploy time: every book enriched before it
+  became due, ranked books first, at about 10 a minute (a malformed cutoff is logged and ignored). All
+  safe to re-run. What remains: section 4, step 26 (not recorded), step 28's page check, and the weekly import (section 3, step 13).
+  Details: `docs/features/affiliate-buy-links.md`.
+- **Match decision queue cleanup** (section 4, step 29), 2026-12-05. `bin/rails books:authors:clear_decision_queue`
+  is a dry run; `APPLY=1` unflags old no-match and superseded Wikidata/VIAF decisions and re-runs the
+  authors whose latest decision is a still-pending AI fallback (Wikidata re-runs on the Wikimedia pace).
+  Safe to repeat. `bin/rails workflows:stuck` does not list author runs waiting on an OpenAI rate limit;
+  watch the count of waiting author steps instead.
+- **List audit rule changes** (section 4, step 12, old sub-steps 1-7). Penalty 50 (value 5 and its public
+  description on the books primary configuration; 11 of its 12 lists re-audited 2026-12-01), the crowd
+  voter-penalty waiver (12 and 18 free above 1,000 voters), the single-voter location waiver (8 free at
+  one voter), award lists counting one year's panel (13 and 18), penalty 10 for anyone who is not a book
+  person (half or more of the panel; 44 from a third to half; 14 for a list no person chose), and the
+  voter-count full-credit setting (Voters For Full Credit 100, exponent 1.5). The guidance reload of
+  2026-12-09 brought every rule into production. Designs: `docs/superpowers/specs/2026-12-01-crowd-voter-penalty-waiver-design.md`,
+  `2026-12-03-single-voter-location-penalty-waiver-design.md`, `2026-12-03-list-audit-award-panel-voter-count-design.md`,
+  `2026-12-04-penalty-10-book-people-design.md`, `2026-12-05-voter-count-full-credit-setting-design.md`.
+  What remains: section 4, step 12.2 and 12.3.
