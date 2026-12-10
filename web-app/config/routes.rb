@@ -2,6 +2,16 @@ Rails.application.routes.draw do
   # rails_icons preview UI is only useful in development
   mount RailsIcons::Engine, at: "/rails_icons" if Rails.env.development?
 
+  # The app uploads files through its own controllers and never uses Active
+  # Storage's direct uploads, so its two upload endpoints answer 404. These
+  # match first because this file is drawn before Active Storage's routes. The
+  # disk service's GET route and the blob proxy and redirect routes stay.
+  not_found = ->(_env) { [404, {"content-type" => "text/plain"}, ["Not Found"]] }
+  scope ActiveStorage.routes_prefix do
+    match "direct_uploads", to: not_found, via: :all
+    put "disk/:encoded_token", to: not_found
+  end
+
   # Music domain routes (scoped within domain constraint)
   constraints DomainConstraint.new(Rails.application.config.domains[:music]) do
     # All music routes are prefixed with 'music_' for route helpers to avoid
