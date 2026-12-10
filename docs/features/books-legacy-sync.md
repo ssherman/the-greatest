@@ -10,7 +10,7 @@ over only what is new there. Design: `docs/superpowers/specs/2026-10-08-books-le
 |---|---|
 | `data_migration:sync_report` | Read-only. Prints what a sync would do now. Safe in production at any time, before or after `sync_init`. |
 | `data_migration:sync_init` | Once, right after the final `data_migration:all`. Records the watermarks. Refuses if they exist. |
-| `data_migration:sync` | Weekly. New legacy books, authors and their rows (identifiers included), new categories/languages/countries/news posts; users, user lists and items, reading goals, saved searches, recommendation settings, reviews and corrections matched to legacy, except the reader/book pairs the Goodreads re-import changed ("The Goodreads re-import hold" below); then the favorites rebuild. `FINAL=1` drops the 24h delay (the cutover run). |
+| `data_migration:sync` | Weekly. New legacy books, authors and their rows (identifiers included), new categories/languages/countries/news posts; users, user lists and items, reading goals, saved searches, recommendation settings, reviews and corrections matched to legacy (users by their own rules: "Users' data" below), except the reader/book pairs the Goodreads re-import changed ("The Goodreads re-import hold" below); then the favorites rebuild. `FINAL=1` drops the 24h delay (the cutover run). |
 
 After `sync_init`, `data_migration:all`, every catalog task and the user-data tasks the sync replaces (`user_lists`, `user_list_items`, `saved_searches`, `reviews`, `corrections`) abort with "use data_migration:sync".
 
@@ -37,7 +37,7 @@ Details: `docs/features/books-categories.md`.
 
 - `legacy_sync_watermarks` holds the last legacy id processed for `books`, `authors`, `book_identifiers`.
 - A legacy row above its watermark is copied once it is more than 24 hours old, because legacy enriches new books with background jobs first. A row inside the delay holds back every id after it.
-- A successful run advances each watermark to the last id it processed. A failed run moves nothing, and the next run retries; catalog steps are insert-only and user-data steps converge on legacy.
+- A successful run advances each watermark to the last id it processed. A failed run moves nothing, and the next run retries; catalog steps are insert-only, the users step keeps accounts maintained here, and the other user-data steps converge on legacy.
 - Rows of a new book or author come with it: editions, identifiers, categories, countries, attributes, links, descriptions, cover image. Existing books get nothing from legacy, not even new identifiers ("Identifiers" below).
 
 ## Redirects
@@ -59,14 +59,15 @@ sync that meets its id fails and names the legacy row.
 
 ## Users' data
 
-Legacy stays the source of truth for legacy users' data until the cutover. Each run makes the
+Legacy stays the source of truth for legacy users' lists, reviews and other data until the cutover;
+accounts themselves are maintained here (the Users row below). Each run makes the other
 legacy-origin rows (ids below their table's ceiling) match legacy. It never touches lists created
 in this app or other domains' lists. A legacy-origin list is matched as a whole, though: an item
 added to one in this app is deleted when legacy does not have it (18 such items on 2026-11-12).
 
 | Data | Each run |
 |---|---|
-| Users | Overwritten by id. A user legacy deleted is counted, never deleted (the row carries music and games data). |
+| Users | A user new on legacy is inserted with its legacy id and the `user` role; staff roles are granted here. An existing row keeps its sign-in identity (`auth_uid`, `email`, `email_verified`, `external_provider_uid`, `auth_data`, `provider_data`, `external_provider`) and its role. A blank `auth_uid` is filled from legacy only for a `user` row with no email here and none on legacy, since sign-in cannot link those accounts by email. A blank `stripe_customer_id` is filled, never replaced (a legacy subscriber's membership attaches through it). Name, display name, photo, sign-in count, last sign-in and the V1 fields are taken from legacy only when the legacy row changed last. A legacy id at or above the users ceiling (150,000) stops the run. A user legacy deleted is counted, never deleted (the row carries music and games data). |
 | User lists | Overwritten. Books lists legacy deleted are deleted, with their items. |
 | List items | Synced list by list. Each book goes through redirects: a merged book lands on the survivor, two items that land on one book keep the lower position, an item on a deleted book is dropped. Items legacy removed are deleted. Positions are renumbered 1..N on legacy-origin lists only. |
 | Reviews | Overwritten. Two reviews a merge puts on one book keep the newer (higher legacy id). A new-app review of the same book by the same user wins. Reviews legacy deleted are deleted. Review summaries are rebuilt. |
@@ -95,7 +96,9 @@ kept by the hold below instead.)
 **Report.** `sync_report` prints, per table, legacy and here counts and what the sync would insert,
 update, delete, drop and leave waiting, and what it would hold for the Goodreads re-import. List items are compared by a digest per list, and only lists
 that differ are planned item by item, through the same plan the sync applies. `update` (legacy
-`updated_at` newer than here) is a report number only: the sync overwrites every legacy-origin row.
+`updated_at` newer than here) is a report number only for most tables: the sync overwrites every
+legacy-origin row. For users it is exact: the rows whose profile fields the step takes from legacy.
+The users line also counts the blank sign-in ids the step would fill.
 
 ## The Goodreads re-import hold
 
