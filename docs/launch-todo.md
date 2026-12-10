@@ -139,9 +139,10 @@ synced data by themselves.
 
 ### 3.1 Not weekly
 
-- `firebase:backfill_v1_uids` runs after each sync only once the V1 Firebase import has run. It has
-  not (0 `tgbv1-` uids on 2026-12-09), and it is a cutover step (section 5.1). Before that import, the
-  backfill would point about 30,000 accounts at Firebase identities that do not exist.
+- `firebase:backfill_v1_uids` runs once, after the V1 Firebase import (section 5.1 step 5). The sync
+  keeps the uids it writes, so it does not need re-running after each sync. The import has not run
+  (0 `tgbv1-` uids on 2026-12-09). Before it, the backfill would point about 30,000 accounts at
+  Firebase identities that do not exist.
 - `books:verify[all,recheck]` re-verified books that got new legacy identifiers. The sync no longer
   adds legacy identifiers to books we already have, so after the one-off run in section 4 step 8 it has
   nothing new to find.
@@ -471,8 +472,8 @@ In order. Each step says whether it is safe now or what it waits for.
    "Finishing legacy imports". Legacy imports #837 and #845 are not in its scope (legacy calls them
    complete) and need nothing: see section 6.
 5. **V1 Firebase accounts, once.** Follow "Running it" in `docs/features/v1-user-migration.md`: export,
-   import, `firebase:backfill_v1_uids`, then shred the file. Import before backfill. After the final
-   sync, because the sync's user overwrite resets `users.auth_uid`. All four domains share one Firebase
+   import, `firebase:backfill_v1_uids`, then shred the file. Import before backfill. The sync keeps the
+   `auth_uid` it writes, so the order against the final sync does not matter. All four domains share one Firebase
    project, so imported accounts can sign in to music and games at once.
 6. **The empty import-made books (decide).** About 1,700 books the old importer made had no reader
    items and no reviews on 2026-11-26. Measure again, then decide whether to delete them. No design yet.

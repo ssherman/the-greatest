@@ -66,6 +66,16 @@ class Services::BooksMigration::SyncReportTest < ActiveSupport::TestCase
     refute_includes out, "MISSING"
   end
 
+  test "the users line says identity and role are kept here" do
+    out = Services::BooksMigration::SyncReport.new(catalog_report, user_data).render
+    users_line = out.lines.find { |line| line.start_with?("  users ") }
+
+    assert_includes users_line, "update = profile fields only"
+    assert_includes users_line, "sign-in identity and role kept here"
+    refute_includes users_line, "filled"
+    assert_includes users_line, "2 deleted on legacy (counted, not applied)"
+  end
+
   test "says how many rows the Goodreads re-import holds" do
     data = user_data
     data[:user_list_items] = data[:user_list_items].merge(held_legacy: 3, held_here: 2)

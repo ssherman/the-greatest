@@ -4,8 +4,9 @@ module Services
     # the next sync would insert, update, delete and drop. Read-only.
     #
     # Insert and delete compare ids. Update compares updated_at: these migrators
-    # keep legacy's timestamps, so a newer legacy row has changed. It is a report
-    # number only, because the sync overwrites every legacy-origin row anyway. List
+    # keep legacy's timestamps, so a newer legacy row has changed. For most tables
+    # it is a report number only, because the sync overwrites every legacy-origin
+    # row anyway; for users it is the rows whose profile fields the step takes. List
     # items compare a digest per list on both sides, and only the lists that differ
     # go through UserListItemPlan, the same plan the sync applies. Reviews and
     # corrections route and dedupe exactly as their migrators do.
@@ -45,6 +46,8 @@ module Services
       def ceiling(table) = RESERVED_CEILINGS.fetch(table)
 
       # Users are never deleted (spec §6), so a legacy deletion is only counted.
+      # `updated` is the rows whose profile fields the users step takes from
+      # legacy (legacy changed last).
       def users
         counts = versioned(@legacy.user_versions, ::User, "users")
         counts.merge(deleted_on_legacy: counts.delete(:deleted))
