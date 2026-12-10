@@ -118,10 +118,10 @@ rather than skipping it — a skipped row is a user who silently cannot sign in.
 
 ## Re-running it
 
-All of it is designed to be re-run, because legacy users keep coming over until
-the cutover: first through the weekly `data_migration:all`, then through
-`data_migration:sync`. Both overwrite users from legacy, which resets
-`users.auth_uid`, so the backfill is re-run after **every** run.
+All of it is safe to re-run. The backfill only needs to run once, after the
+Firebase import: `data_migration:sync` (and `data_migration:users`) keep an
+`auth_uid` that is already set here, so the `tgbv1-` uids survive every later
+sync. Re-running it only fills cohort rows whose `auth_uid` is still blank.
 
 Two things about the Firebase import specifically:
 

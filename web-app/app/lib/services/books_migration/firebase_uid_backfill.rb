@@ -15,9 +15,9 @@ module Services
     # a user who silently cannot sign in.
     #
     # Run it AFTER the Firebase import in each cycle, so auth_uid never points
-    # at an identity that does not exist yet. It is re-run after every
-    # production data migration, because truncating and re-migrating resets
-    # auth_uid for the whole cohort.
+    # at an identity that does not exist yet. Once is enough: the users step
+    # keeps an auth_uid that is already set here, so later syncs leave these
+    # uids alone.
     class FirebaseUidBackfill
       # The repository's service contract (AGENTS.md), matching
       # reading_goal_verification and news_post_migrator in this namespace.

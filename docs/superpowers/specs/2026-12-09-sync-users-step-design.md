@@ -10,8 +10,7 @@ rewinds what a sign-in here wrote (display name, photo, sign-in count). Legacy s
 authority for an existing account's sign-in identity and role.
 
 Separately, the users step is the one migrator without the reserved-id guard
-(`Services::BooksMigration.raise_if_at_ceiling!`), so a legacy id at or above 150,000 would upsert
-onto an account created here.
+(`Services::BooksMigration.raise_if_at_ceiling!`).
 
 ## Goals
 
@@ -35,7 +34,7 @@ onto an account created here.
 | Column | Rule |
 |---|---|
 | `role`, `email`, `email_verified`, `external_provider_uid`, `auth_data`, `provider_data`, `external_provider`, `created_at` | Never updated. |
-| `auth_uid` | Filled from legacy only when all hold: blank here; no email here; no email on the legacy row; role here is `user`. Never replaced once set. |
+| `auth_uid` | Filled from legacy only when all hold: blank here; no email here; no email on the legacy row; role here is `user`; the row holds no domain role; no other row here holds that uid. Never replaced once set. |
 | `stripe_customer_id` | Filled from legacy only when blank here; never replaced. A legacy subscriber's membership attaches through `users.stripe_customer_id` (`ReconcileCustomer#resolve_user`), so a reader who subscribes on legacy after the first sync still needs it brought over. |
 | `name`, `display_name`, `photo_url`, `sign_in_count`, `last_sign_in_at`, `legacy_v1_data`, `legacy_migrated` | Taken from legacy only when the legacy row's `updated_at` is newer than the row here. Whichever side changed last wins. |
 | `updated_at` | The later of the two. |
