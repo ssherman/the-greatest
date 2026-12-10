@@ -53,10 +53,15 @@ module Services
         counts.merge(deleted_on_legacy: counts.delete(:deleted), uid_fills: uid_fills)
       end
 
+      # The same conditions as UserMigrator's auth_uid fill.
       def uid_fills
-        ::User.where(id: @legacy.email_less_uid_user_ids, role: :user)
+        uids = @legacy.email_less_uids
+        eligible = ::User.where(id: uids.keys, role: :user)
           .where("NULLIF(BTRIM(auth_uid), '') IS NULL AND NULLIF(BTRIM(email), '') IS NULL")
-          .count
+          .where.not(id: ::DomainRole.select(:user_id))
+          .pluck(:id)
+        held = ::User.where(auth_uid: eligible.map { |id| uids[id] }).pluck(:auth_uid).to_set
+        eligible.count { |id| !held.include?(uids[id]) }
       end
 
       def versioned(legacy_versions, model, table)

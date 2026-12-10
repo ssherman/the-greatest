@@ -30,10 +30,11 @@ module Services
 
       def user_versions = LegacyBooks::User.pluck(:id, :updated_at).to_h
 
-      # Legacy users with a sign-in uid and no email: the only rows whose uid the
-      # users step may copy onto a blank one here (UserMigrator).
-      def email_less_uid_user_ids
-        LegacyBooks::User.where("NULLIF(BTRIM(auth_uid), '') IS NOT NULL AND NULLIF(BTRIM(email), '') IS NULL").pluck(:id)
+      # {id => auth_uid} for legacy users with a sign-in uid and no email: the only
+      # rows whose uid the users step may copy onto a blank one here (UserMigrator).
+      def email_less_uids
+        LegacyBooks::User.where("NULLIF(BTRIM(auth_uid), '') IS NOT NULL AND NULLIF(BTRIM(email), '') IS NULL")
+          .pluck(:id, Arel.sql("BTRIM(auth_uid)")).to_h
       end
 
       def user_list_versions = LegacyBooks::UserList.pluck(:id, :updated_at).to_h

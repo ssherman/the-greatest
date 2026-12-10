@@ -213,6 +213,21 @@ class Services::BooksMigration::UserMigratorTest < ActiveSupport::TestCase
     assert_nil User.find(90001).auth_uid
   end
 
+  test "does not fill a blank uid that another account here already holds" do
+    run_migrator([email_less])
+    other = User.create!(id: 150_200, email: "other@example.com", auth_uid: "late-uid")
+    run_migrator([email_less("auth_uid" => "late-uid")])
+    assert_nil User.find(90001).auth_uid
+    assert_equal [other.id], User.where(auth_uid: "late-uid").pluck(:id)
+  end
+
+  test "does not fill a blank uid on a row that holds a domain role" do
+    run_migrator([email_less])
+    DomainRole.create!(user: User.find(90001), domain: :books, permission_level: :viewer)
+    run_migrator([email_less("auth_uid" => "late-uid")])
+    assert_nil User.find(90001).auth_uid
+  end
+
   test "never replaces a uid that is already set here" do
     run_migrator([email_less("auth_uid" => "first-uid")])
     run_migrator([email_less("auth_uid" => "late-uid")])

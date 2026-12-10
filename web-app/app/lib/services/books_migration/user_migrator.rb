@@ -14,9 +14,10 @@ module Services
     # identity (auth_uid, email, email_verified, external_provider_uid, auth_data,
     # provider_data, external_provider) and its role whatever legacy holds
     # (on_duplicate below). Two blanks are filled, never replaced:
-    #   - auth_uid, only for a :user row with no email here and none on legacy.
-    #     Sign-in cannot link those accounts by email, so the uid legacy recorded
-    #     is their only link to the account here.
+    #   - auth_uid, only for a :user row with no domain role, no email here and
+    #     none on legacy, and only with a uid no other row here holds. Sign-in
+    #     cannot link those accounts by email, so the uid legacy recorded is their
+    #     only link to the account here.
     #   - stripe_customer_id. A legacy subscriber's membership attaches through it
     #     (Billing::ReconcileCustomer#resolve_user).
     # Profile fields follow whichever side changed last (updated_at), so what a
@@ -32,6 +33,8 @@ module Services
         [
           "auth_uid = CASE WHEN #{blank["users.auth_uid"]} AND #{blank["users.email"]} AND #{blank["EXCLUDED.email"]} " \
             "AND users.role = #{User.roles.fetch(:user)} " \
+            "AND NOT EXISTS (SELECT 1 FROM domain_roles WHERE domain_roles.user_id = users.id) " \
+            "AND NOT EXISTS (SELECT 1 FROM users holder WHERE holder.auth_uid = BTRIM(EXCLUDED.auth_uid)) " \
             "THEN COALESCE(NULLIF(BTRIM(EXCLUDED.auth_uid), ''), users.auth_uid) ELSE users.auth_uid END",
           "stripe_customer_id = CASE WHEN #{blank["users.stripe_customer_id"]} " \
             "THEN NULLIF(BTRIM(EXCLUDED.stripe_customer_id), '') ELSE users.stripe_customer_id END",
