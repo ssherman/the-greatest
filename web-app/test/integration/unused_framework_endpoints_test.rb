@@ -55,6 +55,11 @@ class UnusedFrameworkEndpointsTest < ActionDispatch::IntegrationTest
     assert_equal file_fixture("test_image.png").binread, response.body
   end
 
+  test "Action Cable is not mounted" do
+    mounted = Rails.application.routes.routes.select(&:internal).map { |route| route.path.spec.to_s }.grep(/cable/)
+    assert_empty mounted
+  end
+
   private
 
   def assert_direct_upload_not_routed
