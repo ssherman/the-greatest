@@ -1,0 +1,19 @@
+<%# GA4 for thegreatestbooks.org. The legacy site fed this same property through a
+    Tag Manager container, so its history carries on here.
+
+    There is deliberately no page-view code: the stream's Enhanced measurement
+    ("page changes based on browser history events") counts Turbo Drive
+    navigations, and sending page_view on turbo:load as well would count every
+    page twice.
+
+    Keep this in <head>. Turbo re-runs inline scripts in <body> on every visit.
+    The consent-mode default (AdSense task) must go BEFORE this, and a Content
+    Security Policy, if one is ever enabled, must allow www.googletagmanager.com
+    and *.google-analytics.com. %>
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-NNXC2XRY9X"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', 'G-NNXC2XRY9X');
+</script>
