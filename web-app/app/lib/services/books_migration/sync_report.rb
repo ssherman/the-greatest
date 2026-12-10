@@ -42,7 +42,10 @@ module Services
         data = @user_data
         [
           format(USER_COLUMNS, "User data", "legacy", "here", "insert", "update", "delete", "dropped", "waiting", ""),
-          user_line("users", data[:users], "#{number(data[:users][:deleted_on_legacy])} deleted on legacy (counted, not applied)"),
+          user_line("users", data[:users],
+            "update = profile fields only; sign-in identity and role kept here; " \
+            "#{number(data[:users][:uid_fills])} blank sign-in ids filled (no email on either side); " \
+            "#{number(data[:users][:deleted_on_legacy])} deleted on legacy (counted, not applied)"),
           user_line("user_lists", data[:user_lists]),
           user_line("user_list_items", data[:user_list_items],
             "#{number(data[:user_list_items][:collisions])} merge collisions, " \

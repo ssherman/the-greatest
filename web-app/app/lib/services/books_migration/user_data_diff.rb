@@ -45,9 +45,18 @@ module Services
       def ceiling(table) = RESERVED_CEILINGS.fetch(table)
 
       # Users are never deleted (spec §6), so a legacy deletion is only counted.
+      # `updated` is the rows whose profile fields the users step takes from
+      # legacy (legacy changed last); uid_fills is the blank auth_uids it fills,
+      # by UserMigrator's rule.
       def users
         counts = versioned(@legacy.user_versions, ::User, "users")
-        counts.merge(deleted_on_legacy: counts.delete(:deleted))
+        counts.merge(deleted_on_legacy: counts.delete(:deleted), uid_fills: uid_fills)
+      end
+
+      def uid_fills
+        ::User.where(id: @legacy.email_less_uid_user_ids, role: :user)
+          .where("NULLIF(BTRIM(auth_uid), '') IS NULL AND NULLIF(BTRIM(email), '') IS NULL")
+          .count
       end
 
       def versioned(legacy_versions, model, table)

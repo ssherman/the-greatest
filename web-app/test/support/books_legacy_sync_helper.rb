@@ -9,7 +9,8 @@ module BooksLegacySyncHelper
       category_ids: [], books_updated_count: 0, max_book_identifier_id: 0,
       user_versions: {}, user_list_versions: {}, saved_search_versions: {}, review_rows: [],
       correction_rows: [], reading_goal_ids: [], recommendation_config_count: 0, user_list_items: [],
-      saved_search_criteria: [], user_list_owners: {}, book_identifier_books: {})
+      saved_search_criteria: [], user_list_owners: {}, book_identifier_books: {}, email_less_uid_user_ids: [])
+      @email_less_uid_user_ids = email_less_uid_user_ids
       @book_identifier_books = book_identifier_books
       @user_list_owners = user_list_owners
       @book_rows = book_rows
@@ -33,7 +34,7 @@ module BooksLegacySyncHelper
 
     attr_reader :category_ids, :max_book_identifier_id, :user_versions, :user_list_versions,
       :saved_search_versions, :review_rows, :correction_rows, :reading_goal_ids, :recommendation_config_count,
-      :saved_search_criteria
+      :saved_search_criteria, :email_less_uid_user_ids
 
     # Same shape and digest as LegacySource's SQL: md5 of the sorted book ids joined by ",".
     def user_list_item_digests
