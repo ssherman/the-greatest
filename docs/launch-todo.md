@@ -519,6 +519,23 @@ In order. Each step says whether it is safe now or what it waits for.
 - **MCP connectors.** Tell members who connected before the switch to remove the connector and add
   `https://thegreatestbooks.org/api/mcp`: claude.ai drops `Authorization` across redirects, so a
   connector on the old hostname cannot get in.
+- **Publish the launch news post.** The draft is news post 32, "The new Greatest Books is here"
+  (`/admin/news_posts/the-new-greatest-books-is-here/edit`). Its claims, sources and how to re-measure
+  each figure are in the private marketing repo's launch fact sheet. Run this only after
+  thegreatestbooks.org serves this app, in this order:
+  1. After the final sync (§5.1 step 2) and the next 05:00 UTC sweep (or `billing:reconcile_all`),
+     run `bin/rails billing:verify_migration`: no active unattached memberships for old-site
+     subscribers. The post says members carry over.
+  2. Confirm §5.1 step 5 (V1 Firebase accounts) has run. The post says readers sign in with their
+     email as before.
+  3. Re-run each figure's source in the fact sheet. Totals that can fall (books checked, users'
+     favorites voters) must still clear the floor the post states; fix the post with
+     `update_news_post` if not.
+  4. Every item the fact sheet marks "at launch" is live; cut any that is not from the post.
+  5. Add anything shipped since the fact sheet's last "Rechecked" date that readers would see.
+  6. Open every link in the post on thegreatestbooks.org.
+  7. Upload the share image at the admin edit page, then publish.
+  8. Then add the front-page callout that links to the post.
 
 ### 5.3 After launch
 
