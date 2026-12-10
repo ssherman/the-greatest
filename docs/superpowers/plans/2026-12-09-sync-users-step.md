@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-09-sync-users-step-design.md`
 
+**Revised 2026-12-10:** the `auth_uid` fill (Task 1) and the report's fill count (Task 2) were dropped after review. A blank `auth_uid` is never filled. The spec has the current rules.
+
 ## Global Constraints
 
 - All Rails commands from `web-app/`. Lint is `bundle exec standardrb`, never `bin/rubocop`. No brakeman.

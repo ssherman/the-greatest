@@ -67,7 +67,7 @@ added to one in this app is deleted when legacy does not have it (18 such items 
 
 | Data | Each run |
 |---|---|
-| Users | A user new on legacy is inserted with its legacy id and the `user` role; staff roles are granted here. An existing row keeps its sign-in identity (`auth_uid`, `email`, `email_verified`, `external_provider_uid`, `auth_data`, `provider_data`, `external_provider`) and its role. A blank `auth_uid` is filled from legacy only for a `user` row with no domain role, no email here and none on legacy, and only with a uid no other row here holds; sign-in cannot link those accounts by email. A blank `stripe_customer_id` is filled, never replaced (a legacy subscriber's membership attaches through it). Name, display name, photo, sign-in count, last sign-in and the V1 fields are taken from legacy only when the legacy row changed last. A legacy id at or above the users ceiling (150,000) stops the run. A user legacy deleted is counted, never deleted (the row carries music and games data). |
+| Users | A user new on legacy is inserted with its legacy id and the `user` role; staff roles are granted here. An existing row keeps its sign-in identity (`auth_uid`, `email`, `email_verified`, `external_provider_uid`, `auth_data`, `provider_data`, `external_provider`) and its role. A blank `auth_uid` stays blank: an account with no email that first signs in on legacy after its row was copied gets a new account here. A blank `stripe_customer_id` is filled, never replaced (a legacy subscriber's membership attaches through it). Name, display name, photo, sign-in count, last sign-in and the V1 fields are taken from legacy only when the legacy row changed last. A legacy id at or above the users ceiling (150,000) stops the run. A user legacy deleted is counted, never deleted (the row carries music and games data). |
 | User lists | Overwritten. Books lists legacy deleted are deleted, with their items. |
 | List items | Synced list by list. Each book goes through redirects: a merged book lands on the survivor, two items that land on one book keep the lower position, an item on a deleted book is dropped. Items legacy removed are deleted. Positions are renumbered 1..N on legacy-origin lists only. |
 | Reviews | Overwritten. Two reviews a merge puts on one book keep the newer (higher legacy id). A new-app review of the same book by the same user wins. Reviews legacy deleted are deleted. Review summaries are rebuilt. |
@@ -98,7 +98,6 @@ update, delete, drop and leave waiting, and what it would hold for the Goodreads
 that differ are planned item by item, through the same plan the sync applies. `update` (legacy
 `updated_at` newer than here) is a report number only for most tables: the sync overwrites every
 legacy-origin row. For users it is exact: the rows whose profile fields the step takes from legacy.
-The users line also counts the blank sign-in ids the step would fill.
 
 ## The Goodreads re-import hold
 

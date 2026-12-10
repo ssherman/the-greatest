@@ -16,8 +16,8 @@ Separately, the users step is the one migrator without the reserved-id guard
 
 - Legacy users that do not exist here are still inserted, every run.
 - On a row that already exists here, the sync never changes `auth_uid`, `email`, `email_verified`,
-  `external_provider_uid`, `role`, `auth_data`, `provider_data` or `external_provider`, with the one
-  `auth_uid` exception below.
+  `external_provider_uid`, `role`, `auth_data`, `provider_data` or `external_provider`. A blank
+  `auth_uid` here stays blank.
 - Beta testers with accounts on both sites keep what they did here.
 - The users step refuses a legacy id at or above `RESERVED_CEILINGS["users"]`.
 
@@ -33,18 +33,22 @@ Separately, the users step is the one migrator without the reserved-id guard
 
 | Column | Rule |
 |---|---|
-| `role`, `email`, `email_verified`, `external_provider_uid`, `auth_data`, `provider_data`, `external_provider`, `created_at` | Never updated. |
-| `auth_uid` | Filled from legacy only when all hold: blank here; no email here; no email on the legacy row; role here is `user`; the row holds no domain role; no other row here holds that uid. Never replaced once set. |
+| `auth_uid`, `role`, `email`, `email_verified`, `external_provider_uid`, `auth_data`, `provider_data`, `external_provider`, `created_at` | Never updated, a blank `auth_uid` included. |
 | `stripe_customer_id` | Filled from legacy only when blank here; never replaced. A legacy subscriber's membership attaches through `users.stripe_customer_id` (`ReconcileCustomer#resolve_user`), so a reader who subscribes on legacy after the first sync still needs it brought over. |
 | `name`, `display_name`, `photo_url`, `sign_in_count`, `last_sign_in_at`, `legacy_v1_data`, `legacy_migrated` | Taken from legacy only when the legacy row's `updated_at` is newer than the row here. Whichever side changed last wins. |
 | `updated_at` | The later of the two. |
 
 "Blank" means NULL or only whitespace, on both sides.
 
-Why the `auth_uid` fill exists: about 20,000 legacy-origin accounts (old Facebook and X sign-ins) have
-no email, so sign-in here cannot link them by email. For those, the identity legacy recorded is the
-only link from a reader's legacy account to their account here. Accounts with an email need nothing
-from legacy: the owner's next sign-in here links by email.
+Why a blank `auth_uid` is not filled either: an earlier version of this design filled it for
+accounts with no email on either side, since sign-in here cannot link those by email. It was dropped
+during review (2026-12-10, Shane's call): legacy's record of an email-less account's identity is not
+reliable enough to decide who owns the account here, and the fill would have made the first value
+permanent. The cost is small. In the dev data every legacy uid on an email-less account was already
+here, and only 3 email-less legacy users signed in during the past year. An email-less reader who
+first signs in on legacy after their row was copied gets a new account here; a later claim step that
+checks the provider id inside the verified sign-in token can reconnect them. Accounts with an email
+need nothing from legacy: the owner's next sign-in here links by email.
 
 New rows (id not here yet) are inserted with every column from legacy, except `role`, which is
 always `user`. Staff roles are granted here by hand.
@@ -61,7 +65,7 @@ The rules apply to every caller of `UserMigrator`: the sync (weekly and `FINAL=1
 - B. Insert new users, then a Ruby pass that reads existing rows and updates them. Rules read more
   easily, but a sign-in between the read and the write is lost unless each update repeats the
   checks in its `WHERE`, which brings A's SQL back. One extra read per batch of ~150,000 rows.
-- C. Insert-only. Simplest, but drops the profile refresh and the email-less `auth_uid` fill.
+- C. Insert-only. Simplest, but drops the profile refresh and the `stripe_customer_id` fill.
 
 Shane picked A.
 
@@ -70,8 +74,7 @@ Shane picked A.
 - **Ceiling guard:** `build_rows` calls `raise_if_at_ceiling!("users", attrs["id"])`. The base class
   turns the raise into a failed result naming the id, and the sync stops on it.
 - **Sync report:** the users line's `update` is now exactly the rows whose profile fields the step
-  refreshes (legacy newer), and its note says identity and role are kept here. The line also counts
-  the blank `auth_uid` values the step would fill.
+  refreshes (legacy newer), and its note says identity and role are kept here.
 - **`firebase:backfill_v1_uids`:** no code change. The sync no longer resets its uids, so it runs once,
   after the V1 Firebase import, and no longer has to follow the final sync.
 - **Docs:** `docs/features/books-legacy-sync.md` (users step and report) and `docs/launch-todo.md`
@@ -89,8 +92,8 @@ In `web-app/test/lib/services/books_migration/user_migrator_test.rb`, reusing `r
 - a legacy row at or above the reserved id fails the run and leaves the account here alone
 - a legacy row below the ceiling leaves an account created here alone (control)
 - a new legacy user is inserted with the user role
-- the `auth_uid` fill: fills when every condition holds; not when an email exists here; not when the
-  legacy row has an email; not when the role here is not `user`; never replaces a set uid
+- `auth_uid`: a blank one is never filled, even on an account with no email; a set one is never
+  replaced
 - `stripe_customer_id`: fills a blank; never replaces
 - profile columns: taken when legacy is newer; kept when the row here is newer
 - the identity-describing columns are never updated
@@ -102,5 +105,4 @@ account (added only where `user_authentication_service_test.rb` lacks the pair).
 
 ## Left to the builder
 
-Exact SQL shape, how the report gathers the fill count (legacy ids with a uid and no email, matched
-against rows here), and the report's wording.
+Exact SQL shape and the report's wording.
