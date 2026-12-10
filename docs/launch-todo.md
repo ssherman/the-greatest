@@ -452,6 +452,13 @@ In order. Each step says whether it is safe now or what it waits for.
     duplicate (those land as pending pairs with source "Agent" on the duplicates page), or skips with what it
     searched. Cover rows from the agent have `provider = 'agent'`. Safe to re-run the fill. Later, the same
     command with `all` queues the unranked books.
+35. **Google Analytics: turn on Enhanced measurement. Shane, in the GA UI. DONE 2026-12-10.** Admin →
+    Data streams → "The Greatest Books" (`G-NNXC2XRY9X`) → Enhanced measurement on. In its gear menu,
+    under Page views → Show advanced settings, "Page changes based on browser history events" stays
+    ticked. Scrolls, outbound clicks, site search and file downloads stay on. Form interactions stays
+    off (noisy, and it fires on the sign-in forms). This matters because the new site navigates with
+    Turbo: with it off, GA counts only the first page of each visit. It is safe for the legacy site,
+    which does full reloads. If the setting is ever reset, redo this step.
 
 ## 5. Cutover, hostname switch, after launch
 
@@ -516,6 +523,10 @@ In order. Each step says whether it is safe now or what it waits for.
 - **Sitemap**, once indexing is on: `https://thegreatestbooks.org/sitemap.xml` returns 200 and
   `/robots.txt` ends with its `Sitemap:` line; purge both from the edge cache or wait 24 hours. Then
   submit `/sitemap.xml` in Google Search Console (`docs/features/sitemaps.md`).
+- **Google Analytics: check Realtime.** Once thegreatestbooks.org serves this app, open GA → Reports →
+  Realtime, click through several books pages, and confirm each page change shows exactly one
+  `page_view`. Only the first page counted means §4 step 35 is undone. Two per page means someone
+  added page-view code on top of Enhanced measurement (see `layouts/books/_google_analytics.html.erb`).
 - **MCP connectors.** Tell members who connected before the switch to remove the connector and add
   `https://thegreatestbooks.org/api/mcp`: claude.ai drops `Authorization` across redirects, so a
   connector on the old hostname cannot get in.

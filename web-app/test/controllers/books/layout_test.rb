@@ -38,5 +38,27 @@ module Books
 
       assert_select ".drawer-side label.drawer-overlay[for=?]", "books-nav-drawer"
     end
+
+    GTAG_SRC = "https://www.googletagmanager.com/gtag/js?id=G-NNXC2XRY9X"
+
+    # In <head>, not <body>: Turbo re-runs inline body scripts on every visit,
+    # which would re-send gtag('config', ...) and double-count page views.
+    test "production loads the GA4 tag once, in the head" do
+      Rails.env.stubs(:production?).returns(true)
+
+      get "/"
+
+      assert_response :success
+      assert_select "head script[src=?]", GTAG_SRC, count: 1
+      assert_select "body script[src=?]", GTAG_SRC, count: 0
+      assert_includes response.body, "gtag('config', 'G-NNXC2XRY9X')"
+    end
+
+    test "the GA4 tag is not rendered outside production" do
+      get "/"
+
+      assert_response :success
+      assert_select "script[src*=?]", "googletagmanager.com", count: 0
+    end
   end
 end
