@@ -47,22 +47,10 @@ module Services
 
       # Users are never deleted (spec §6), so a legacy deletion is only counted.
       # `updated` is the rows whose profile fields the users step takes from
-      # legacy (legacy changed last); uid_fills is the blank auth_uids it fills,
-      # by UserMigrator's rule.
+      # legacy (legacy changed last).
       def users
         counts = versioned(@legacy.user_versions, ::User, "users")
-        counts.merge(deleted_on_legacy: counts.delete(:deleted), uid_fills: uid_fills)
-      end
-
-      # The same conditions as UserMigrator's auth_uid fill.
-      def uid_fills
-        uids = @legacy.email_less_uids
-        eligible = ::User.where(id: uids.keys, role: :user)
-          .where("NULLIF(BTRIM(auth_uid), '') IS NULL AND NULLIF(BTRIM(email), '') IS NULL")
-          .where.not(id: ::DomainRole.select(:user_id))
-          .pluck(:id)
-        held = ::User.where(auth_uid: eligible.map { |id| uids[id] }).pluck(:auth_uid).to_set
-        eligible.count { |id| !held.include?(uids[id]) }
+        counts.merge(deleted_on_legacy: counts.delete(:deleted))
       end
 
       def versioned(legacy_versions, model, table)

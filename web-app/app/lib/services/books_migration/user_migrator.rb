@@ -12,16 +12,13 @@ module Services
     #
     # Accounts are maintained here, so a row that already exists keeps its sign-in
     # identity (auth_uid, email, email_verified, external_provider_uid, auth_data,
-    # provider_data, external_provider) and its role whatever legacy holds
-    # (on_duplicate below). Two blanks are filled, never replaced:
-    #   - auth_uid, only for a :user row with no domain role, no email here and
-    #     none on legacy, and only with a uid no other row here holds. Sign-in
-    #     cannot link those accounts by email, so the uid legacy recorded is their
-    #     only link to the account here.
-    #   - stripe_customer_id. A legacy subscriber's membership attaches through it
-    #     (Billing::ReconcileCustomer#resolve_user).
-    # Profile fields follow whichever side changed last (updated_at), so what a
-    # sign-in here wrote is not rewound by an older legacy row.
+    # provider_data, external_provider) and its role whatever legacy holds: none
+    # of them is in the update list (on_duplicate below), and that includes a
+    # blank auth_uid. One blank is filled, never replaced: stripe_customer_id,
+    # because a legacy subscriber's membership attaches through it
+    # (Billing::ReconcileCustomer#resolve_user). Profile fields follow whichever
+    # side changed last (updated_at), so what a sign-in here wrote is not rewound
+    # by an older legacy row.
     class UserMigrator < BulkUpsertMigrator
       PROFILE_COLUMNS = %w[name display_name photo_url sign_in_count last_sign_in_at legacy_v1_data legacy_migrated].freeze
 
@@ -31,11 +28,6 @@ module Services
           "#{column} = CASE WHEN EXCLUDED.updated_at > users.updated_at THEN EXCLUDED.#{column} ELSE users.#{column} END"
         end
         [
-          "auth_uid = CASE WHEN #{blank["users.auth_uid"]} AND #{blank["users.email"]} AND #{blank["EXCLUDED.email"]} " \
-            "AND users.role = #{User.roles.fetch(:user)} " \
-            "AND NOT EXISTS (SELECT 1 FROM domain_roles WHERE domain_roles.user_id = users.id) " \
-            "AND NOT EXISTS (SELECT 1 FROM users holder WHERE holder.auth_uid = BTRIM(EXCLUDED.auth_uid)) " \
-            "THEN COALESCE(NULLIF(BTRIM(EXCLUDED.auth_uid), ''), users.auth_uid) ELSE users.auth_uid END",
           "stripe_customer_id = CASE WHEN #{blank["users.stripe_customer_id"]} " \
             "THEN NULLIF(BTRIM(EXCLUDED.stripe_customer_id), '') ELSE users.stripe_customer_id END",
           *profile,

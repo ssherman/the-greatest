@@ -182,69 +182,29 @@ class Services::BooksMigration::UserMigratorTest < ActiveSupport::TestCase
     assert_equal "tgbv1-90001", User.find(90001).auth_uid
   end
 
-  # --- Filling a blank auth_uid: only for accounts with no email on either side ---
+  # --- auth_uid on an existing row is never taken from legacy ---
 
   def email_less(overrides = {})
     legacy_attrs({"email" => nil, "auth_uid" => nil}.merge(overrides))
   end
 
-  test "fills a blank uid when neither side has an email and the role is user" do
+  test "never fills a blank uid from legacy, even on an account with no email" do
     run_migrator([email_less])
-    run_migrator([email_less("auth_uid" => "late-uid")])
-    assert_equal "late-uid", User.find(90001).auth_uid
-  end
-
-  test "does not fill a blank uid when the row here has an email" do
-    run_migrator([legacy_attrs("auth_uid" => nil)])
-    run_migrator([legacy_attrs("auth_uid" => "late-uid")])
+    run_migrator([email_less("auth_uid" => "late-uid", "updated_at" => NEWER)])
     assert_nil User.find(90001).auth_uid
   end
 
-  test "does not fill a blank uid when the legacy row has an email" do
+  test "never fills a uid here that is only whitespace" do
     run_migrator([email_less])
-    run_migrator([email_less("auth_uid" => "late-uid", "email" => "x@example.com")])
-    assert_nil User.find(90001).auth_uid
-  end
-
-  test "does not fill a blank uid when the role here is not user" do
-    run_migrator([email_less])
-    User.find(90001).update_columns(role: User.roles[:editor])
-    run_migrator([email_less("auth_uid" => "late-uid")])
-    assert_nil User.find(90001).auth_uid
-  end
-
-  test "does not fill a blank uid that another account here already holds" do
-    run_migrator([email_less])
-    other = User.create!(id: 150_200, email: "other@example.com", auth_uid: "late-uid")
-    run_migrator([email_less("auth_uid" => "late-uid")])
-    assert_nil User.find(90001).auth_uid
-    assert_equal [other.id], User.where(auth_uid: "late-uid").pluck(:id)
-  end
-
-  test "does not fill a blank uid on a row that holds a domain role" do
-    run_migrator([email_less])
-    DomainRole.create!(user: User.find(90001), domain: :books, permission_level: :viewer)
-    run_migrator([email_less("auth_uid" => "late-uid")])
-    assert_nil User.find(90001).auth_uid
+    User.find(90001).update_columns(email: "  ", auth_uid: "")
+    run_migrator([email_less("auth_uid" => "late-uid", "email" => " ")])
+    assert_equal "", User.find(90001).auth_uid
   end
 
   test "never replaces a uid that is already set here" do
     run_migrator([email_less("auth_uid" => "first-uid")])
     run_migrator([email_less("auth_uid" => "late-uid")])
     assert_equal "first-uid", User.find(90001).auth_uid
-  end
-
-  test "a blank legacy uid leaves the row here nil" do
-    run_migrator([email_less])
-    run_migrator([email_less("auth_uid" => "  ")])
-    assert_nil User.find(90001).auth_uid
-  end
-
-  test "whitespace counts as blank" do
-    run_migrator([email_less])
-    User.find(90001).update_columns(email: "  ", auth_uid: "")
-    run_migrator([email_less("auth_uid" => "late-uid", "email" => " ")])
-    assert_equal "late-uid", User.find(90001).auth_uid
   end
 
   # --- stripe_customer_id ---

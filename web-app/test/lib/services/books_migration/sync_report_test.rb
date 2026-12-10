@@ -44,7 +44,7 @@ class Services::BooksMigration::SyncReportTest < ActiveSupport::TestCase
 
   def user_data
     {
-      users: {legacy: 69_602, here: 69_590, inserted: 12, updated: 40, deleted_on_legacy: 2, uid_fills: 3},
+      users: {legacy: 69_602, here: 69_590, inserted: 12, updated: 40, deleted_on_legacy: 2},
       user_lists: {legacy: 10, here: 9, inserted: 2, updated: 3, deleted: 1},
       user_list_items: {legacy: 100, here: 98, inserted: 5, deleted: 3, dropped: 1, waiting: 2, collisions: 1, missing: 0, held_legacy: 0, held_here: 0},
       reviews: {legacy: 20, here: 19, inserted: 1, updated: 2, deleted: 0, dropped: 0, waiting: 0, collisions: 1, held_by_new_app: 0, missing: 0, held: 0},
@@ -66,13 +66,13 @@ class Services::BooksMigration::SyncReportTest < ActiveSupport::TestCase
     refute_includes out, "MISSING"
   end
 
-  test "the users line says identity and role are kept here and counts uid fills" do
+  test "the users line says identity and role are kept here" do
     out = Services::BooksMigration::SyncReport.new(catalog_report, user_data).render
     users_line = out.lines.find { |line| line.start_with?("  users ") }
 
     assert_includes users_line, "update = profile fields only"
     assert_includes users_line, "sign-in identity and role kept here"
-    assert_includes users_line, "3 blank sign-in ids filled (no email on either side)"
+    refute_includes users_line, "filled"
     assert_includes users_line, "2 deleted on legacy (counted, not applied)"
   end
 

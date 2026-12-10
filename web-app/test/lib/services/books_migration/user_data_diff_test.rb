@@ -29,41 +29,7 @@ class Services::BooksMigration::UserDataDiffTest < ActiveSupport::TestCase
     ])
     legacy = FakeLegacySource.new(user_versions: {5_001 => @t, 5_002 => @t + 1.day, 5_004 => @t})
 
-    assert_equal({legacy: 3, here: 3, inserted: 1, updated: 1, deleted_on_legacy: 1, uid_fills: 0}, user_data_diff(legacy)[:users])
-  end
-
-  test "counts the blank uids the users step would fill" do
-    user = User.roles.fetch(:user)
-    User.insert_all([
-      {id: 5_011, email: nil, auth_uid: nil, role: user, created_at: @t, updated_at: @t},
-      {id: 5_012, email: "has@example.com", auth_uid: nil, role: user, created_at: @t, updated_at: @t},
-      {id: 5_013, email: " ", auth_uid: "", role: User.roles.fetch(:editor), created_at: @t, updated_at: @t},
-      {id: 5_014, email: nil, auth_uid: "set-here", role: user, created_at: @t, updated_at: @t},
-      {id: 5_015, email: "  ", auth_uid: " ", role: user, created_at: @t, updated_at: @t}
-    ])
-    legacy = FakeLegacySource.new(email_less_uids: {
-      5_011 => "u11", 5_012 => "u12", 5_013 => "u13", 5_014 => "u14", 5_015 => "u15", 9_999 => "u99"
-    })
-
-    assert_equal 2, user_data_diff(legacy)[:users][:uid_fills]
-  end
-
-  test "does not count a fill the users step would skip for a domain role" do
-    User.insert_all([{id: 5_021, email: nil, auth_uid: nil, role: User.roles.fetch(:user), created_at: @t, updated_at: @t}])
-    DomainRole.create!(user_id: 5_021, domain: :music, permission_level: :viewer)
-    legacy = FakeLegacySource.new(email_less_uids: {5_021 => "u21"})
-
-    assert_equal 0, user_data_diff(legacy)[:users][:uid_fills]
-  end
-
-  test "does not count a fill of a uid another account here already holds" do
-    User.insert_all([
-      {id: 5_031, email: nil, auth_uid: nil, role: User.roles.fetch(:user), created_at: @t, updated_at: @t},
-      {id: 150_031, email: nil, auth_uid: "held", role: User.roles.fetch(:user), created_at: @t, updated_at: @t}
-    ])
-    legacy = FakeLegacySource.new(email_less_uids: {5_031 => "held"})
-
-    assert_equal 0, user_data_diff(legacy)[:users][:uid_fills]
+    assert_equal({legacy: 3, here: 3, inserted: 1, updated: 1, deleted_on_legacy: 1}, user_data_diff(legacy)[:users])
   end
 
   test "counts saved searches and reading goals legacy deleted" do
