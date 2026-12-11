@@ -1,4 +1,6 @@
 class Books::BooksController < ApplicationController
+  ads_eligible only: [:show, :similar]
+
   include Cacheable
 
   layout "books/application"

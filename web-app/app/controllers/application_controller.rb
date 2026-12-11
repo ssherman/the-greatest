@@ -9,6 +9,7 @@ class ApplicationController < ActionController::Base
   include CurrentDomain
   include SessionAuthentication
   include UserStateChangeMarker
+  include AdEligible
 
   rescue_from ActiveRecord::RecordNotFound, with: :render_not_found
   rescue_from Pundit::NotAuthorizedError, with: :user_not_authorized
@@ -50,6 +51,7 @@ class ApplicationController < ActionController::Base
   def render_not_found
     prevent_caching
     @indexable = false
+    @ads_eligible_page = false
     render "errors/not_found", status: :not_found, formats: [:html], layout: DomainLayout.for(Current.domain)
   end
 

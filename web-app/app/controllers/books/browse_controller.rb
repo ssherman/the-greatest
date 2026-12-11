@@ -1,4 +1,6 @@
 class Books::BrowseController < ApplicationController
+  ads_eligible only: [:categories, :countries]
+
   include Pagy::Method
   include Cacheable
   include PathBasedPagination

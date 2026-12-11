@@ -1,4 +1,6 @@
 class Books::ListsController < PublicListsController
+  ads_eligible only: [:index, :show, :users_favorites]
+
   layout "books/application"
 
   def self.ranking_configuration_class

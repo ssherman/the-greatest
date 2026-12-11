@@ -1,4 +1,6 @@
 class Books::AuthorsController < ApplicationController
+  ads_eligible only: [:show, :all_books]
+
   include Pagy::Method
   include Cacheable
   include PathBasedPagination

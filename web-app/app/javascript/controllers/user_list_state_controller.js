@@ -55,6 +55,8 @@ function currentMark() {
 //   - "user-list-state:loaded"  (cache hit, may be stale)
 //   - "user-list-state:updated" (network response or local write superseded cache)
 //   - "user-list-state:cleared" (sign-out detected)
+//   - "user-list-state:checked" (a re-check finished and the entry is fresh,
+//     including a 304 that changed nothing; books--ads waits on it)
 export default class extends Controller {
   static values = {
     url: { type: String, default: "/user_list_state" }
@@ -155,9 +157,8 @@ export default class extends Controller {
     return !!document.querySelector('meta[name="tg-page-request"], [data-tg-page-request]')
   }
 
-  // True when the entry is missing, was last checked more than an hour ago (or
-  // in the future: a clock that moved backwards must not freeze it), or a write
-  // since then moved tg_state_mark.
+  // Whether a page load should re-check the entry now: it needs one
+  // (needsRecheck) and no failed re-check is being backed off from.
   isStale() {
     const entry = this.cache
     if (!entry) return true
@@ -165,6 +166,17 @@ export default class extends Controller {
     // upper bound keeps a clock moved backwards from stretching the wait.
     const wait = (entry.retryAfter || 0) - Date.now()
     if (wait > 0 && wait <= RETRY_AFTER_FAILURE_MS) return false
+    return this.needsRecheck()
+  }
+
+  // True when the entry is missing, was last checked more than an hour ago (or
+  // in the future: a clock that moved backwards must not freeze it), or a write
+  // since then moved tg_state_mark. Unlike isStale(), a back-off does not make
+  // the entry trusted again: books--ads reads this, because a failed re-check
+  // must never let an old "not a member" entry show ads.
+  needsRecheck() {
+    const entry = this.cache
+    if (!entry) return true
     const age = Date.now() - entry.checkedAt
     if (!(age >= 0 && age <= RECHECK_AFTER_MS)) return true
     return currentMark() !== (entry.seenMark ?? null)
@@ -337,6 +349,7 @@ export default class extends Controller {
       this.signedIn = true
       this._updateMyListsNav(true)
       this._dispatch("user-list-state:updated", { state: this.cache })
+      this._dispatch("user-list-state:checked", { state: this.cache })
       break
     case "unchanged": {
       // Nothing new to render: only "last checked" moved. An instance that had
@@ -345,6 +358,8 @@ export default class extends Controller {
       this.cache = outcome.entry
       this.signedIn = true
       if (!hadEntry) this._dispatch("user-list-state:loaded", { state: this.cache })
+      // Consumed by books--ads, which waits out a stale entry; no one else needs it.
+      this._dispatch("user-list-state:checked", { state: this.cache })
       break
     }
     case "unauthenticated":

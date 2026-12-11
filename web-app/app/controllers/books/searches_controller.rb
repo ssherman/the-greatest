@@ -1,4 +1,6 @@
 class Books::SearchesController < ApplicationController
+  ads_eligible only: [:index]
+
   include Cacheable
 
   layout "books/application"
@@ -11,5 +13,8 @@ class Books::SearchesController < ApplicationController
   def index
     @query = params[:q]
     @books = Books::BookSearchQuery.call(@query)
+    # AdSense forbids ads on a screen without publisher content: the bare
+    # search box and "No results found" carry none.
+    @ads_eligible_page = false if @query.blank? || @books.blank?
   end
 end

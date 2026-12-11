@@ -133,3 +133,18 @@
   background-color: var(--color-secondary);
   clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 0.375rem), 0 100%);
 }
+
+/* The grid ad row ships hidden and is revealed by books--ad-slot. Reserve its
+   height once revealed so a filling unit does not shove the cards below it;
+   collapse it entirely when AdSense reports the slot unfilled. */
+.tg-ad-row {
+  min-height: 100px;
+}
+
+ins.adsbygoogle[data-ad-status="unfilled"] {
+  display: none !important;
+}
+
+.tg-ad-row:has(ins.adsbygoogle[data-ad-status="unfilled"]) {
+  display: none;
+}
