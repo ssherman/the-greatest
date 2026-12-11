@@ -510,6 +510,11 @@ In order. Each step says whether it is safe now or what it waits for.
 
 ### 5.2 Hostname switch (thegreatestbooks.org points here)
 
+- **Before DNS moves: `ads.txt` answers on the new site.** Google reads `ads.txt` from the root domain,
+  so it must be live the moment thegreatestbooks.org points here. Before switching DNS, check
+  `https://new.thegreatestbooks.org/ads.txt` returns
+  `google.com, pub-2193700692946691, DIRECT, f08c47fec0942fa0`. It does not depend on
+  `BOOKS_ADS_ENABLED`. If it does not answer, fix that before the switch.
 - **Issue the TLS certificate on the server before merging the hostname change.** Merging deploys. If
   nginx names a certificate that does not exist, it crash-loops, and one nginx container fronts every
   site. The deploy job still shows green.
@@ -539,10 +544,16 @@ In order. Each step says whether it is safe now or what it waits for.
 - **Ads: turn them on.** Set `BOOKS_ADS_ENABLED=1` (`sops secrets/.env.production`) and merge, then purge
   the books cache. Check `https://thegreatestbooks.org/ads.txt` returns the `google.com` line. Open a ranked
   page signed out and check the anchor shows. Open it as a member and check no request goes to
-  `googlesyndication.com`. In a real browser, verify the spec's open questions: the vignette fires on the
-  forced real-load click (wait 3+ minutes, then click) and lands on the right URL, and the anchor returns
-  on each real load. Turn off with the same variable, a deploy and a cache purge
-  (`docs/features/books-ads.md`).
+  `googlesyndication.com`. In a real browser, verify the spec's open questions:
+  - the vignette fires on the forced real-load click (wait 3+ minutes, then click) and lands on the right
+    URL;
+  - the anchor returns on each real load;
+  - click a link before 3 minutes have passed and note whether the vignette's own click interception
+    still causes a real load (harmless, but it changes the effective cadence: record what you see);
+  - open a ranked page, click a book, press Back, and confirm only one anchor ad shows (no duplicate
+    anchor restored from Turbo's cache).
+
+  Turn off with the same variable, a deploy and a cache purge (`docs/features/books-ads.md`).
 - **MCP connectors.** Tell members who connected before the switch to remove the connector and add
   `https://thegreatestbooks.org/api/mcp`: claude.ai drops `Authorization` across redirects, so a
   connector on the old hostname cannot get in.

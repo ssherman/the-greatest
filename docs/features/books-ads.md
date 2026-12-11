@@ -10,7 +10,9 @@ now and how to run it.
 - **Pages.** Ads are opt-in per controller: `ads_eligible` (`AdEligible` concern) marks a page, and the
   books layout then puts `data-tg-ads-page="1"` on `<body>`. Eligible pages are the public browsing
   pages: the ranked grid, categories, countries, curated lists, books, authors, global canon, ranking
-  archives, search, public saved searches and news. Everything else never carries ads: `/my/`,
+  archives, search results, public saved searches and news. A search with no query (the bare search
+  box) or no results carries no ads, because AdSense forbids ads on a screen without publisher content,
+  and neither does a private saved search, even for its owner. Everything else never carries ads: `/my/`,
   profiles, sign-in, contact, list submission, admin, error pages, the API, and every membership,
   checkout and billing page. Selling a membership next to an ad is what this must not do.
 - **A page must also return 2xx.** A 404 on an eligible route never gets the marker.
@@ -33,14 +35,25 @@ Pages are edge-cached and identical for every visitor, so the server cannot deci
 - No `tg_uid` cookie (signed out): show ads.
 - Signed in, cached user state says member: no ads, and `adsbygoogle.js` is never requested.
 - Signed in, cached state says not a member: show ads.
-- Signed in with no cached state yet, or a stale entry: wait. A member seeing an ad is worse than a
-  non-member missing one page.
+- Signed in with no cached state yet, or an entry due for a re-check (older than an hour, or
+  `tg_state_mark` has moved since): wait. A member seeing an ad is worse than a non-member missing one
+  page.
+- A failed re-check (network error, 429, 5xx, a Cloudflare challenge) leaves the entry due, so the
+  visitor keeps waiting: no ads until a re-check succeeds. The staleness check is
+  `needsRecheck()` on the user-list-state controller, which ignores that controller's five-minute
+  back-off after a failure. Its `isStale()`, which honours the back-off, only decides whether a page
+  load spends a request.
 
 The decision re-runs on `user-list-state:loaded`, `:updated`, `:checked`, `:cleared` and
 `auth:signout`. `:checked` fires when a stale-state re-check completes, including a 304, so a signed-in
 non-member whose cache was stale gets ads as soon as the re-check confirms. This controller never
 fetches user state itself; it reads what `user_list_state_controller.js` already keeps. The pure rules
 are in `controllers/books/ads/policy.js`; per-document state is in `ads/runtime.js`.
+
+**If the decision changes after AdSense has loaded** (the visitor joins in another tab, or their entry
+falls due for a re-check), the loaded code cannot be unloaded. From then on that document
+fills no grid row, and the next visit of any kind (a click, a form, `Turbo.visit`, Back) is a real page
+load, which gives a fresh document without ad code.
 
 ## Turbo and the timed real load
 
@@ -54,8 +67,14 @@ non-member's soft navigation keeps working, but every so often a click becomes a
 - A soft visit from an ad page to a page without the marker is forced to a real load, so no page ever
   renders over loaded ad code (membership and account pages in particular).
 - If `sessionStorage` is blocked every click is a real load.
+- **No page of a document with ad code goes into Turbo's snapshot cache.** Google injects the anchor,
+  the vignette and ad-intent links into `<body>`, outside our row, and a snapshot would clone them;
+  Back or a preview would then put them back without Google's script. Once AdSense has loaded,
+  `books--ads` calls `Turbo.cache.exemptPageFromCache()` on every page, so Back fetches the page again
+  (still a soft visit). Members, who never load AdSense, keep the cache.
 
-The grid row is a manual unit, so it fills on every page view, soft or real.
+The grid row is a manual unit, so it fills on every page view, soft or real, while the visitor may
+see ads.
 
 ### Tuning T
 
@@ -71,7 +90,7 @@ the spec, then adjust. The AdSense vignette frequency (3 minutes) should match *
 |---|---|
 | `BOOKS_ADS_ENABLED` | `1` turns ads on in production. Anything else is off. |
 | `BOOKS_ADS_GRID_SLOT` | Slot id of the grid Display unit made in AdSense. |
-| `BOOKS_ADS_REAL_LOAD_AFTER_SECONDS` | *T*, default 180. |
+| `BOOKS_ADS_REAL_LOAD_AFTER_SECONDS` | *T*, default 180. Anything but a whole number of seconds, 0 or more, falls back to 180 (it never fails boot). |
 
 Production values live in `sops secrets/.env.production`. They are read once at boot
 (`config/initializers/books_ads.rb`) and rendered into the page as `meta[name=tg-ads-config]`
@@ -87,7 +106,8 @@ source by design.
 
 Outside production, ads are on only when the cookie `tg_ads_dev=1` is set (Playwright sets it through
 `e2e/helpers/ads.ts`). Production ignores the cookie. The grid slot defaults to a dummy id outside
-production. Specs: `e2e/tests/books/ads.spec.ts`, `member/ads.spec.ts`, `account/ads.spec.ts`.
+production. Specs: `e2e/tests/books/ads.spec.ts` (signed out), `e2e/tests/books/account/ads.spec.ts`
+(signed-in non-member) and `e2e/tests/books/member/ads.spec.ts` (member).
 
 ## Consent
 
