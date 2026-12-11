@@ -6,6 +6,13 @@ module Books
       host! "dev-new.thegreatestbooks.org"
     end
 
+    test "the body runs the books--ads controller" do
+      get "/"
+
+      assert_response :success
+      assert_select "body[data-controller~=?]", "books--ads"
+    end
+
     # The nav links partial is rendered twice -- once in the desktop bar, once
     # in the drawer panel. A plain assert_select passes when one copy is
     # missing, which is exactly the edit this guards against.

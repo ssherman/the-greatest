@@ -1,6 +1,9 @@
 import { application } from "../controllers/application"
 import "./web_shared"
 
+import Books__AdsController from "../controllers/books/ads_controller"
+application.register("books--ads", Books__AdsController)
+
 import Books__BookSubmissionDialogController from "../controllers/books/book_submission_dialog_controller"
 application.register("books--book-submission-dialog", Books__BookSubmissionDialogController)
 
