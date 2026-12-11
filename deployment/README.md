@@ -99,7 +99,7 @@ curl https://thegreatestmovies.org
 - **Features**:
   - SSL termination for 6 domain variants
   - www to non-www redirects
-  - Firebase Auth proxy for /__/auth/* paths
+  - Firebase Auth proxy for /__/auth/* paths (`snippets/firebase-auth-proxy.conf`: upstream certificate verified, no `Cookie` or `Authorization` forwarded)
   - Security headers
 
 ### Redis Service

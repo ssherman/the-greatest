@@ -12,8 +12,14 @@
 #          the upstream, real_ip must apply, host validation must still hold, and AOP must
 #          behave the way snippets/ssl-params.conf currently says (optional -> no-cert 200,
 #          on -> no-cert 400).
+#   run C  "sign-in proxy": the run B snippets, with the /__/auth upstream name pointed at
+#          stubs in the test network (docker --add-host). nginx must refuse an upstream whose
+#          certificate it cannot verify, must accept one that chains to a CA in its trust
+#          bundle, must send SNI and the upstream's own Host, and must not forward the
+#          visitor's Cookie or Authorization header. A last request goes to the real upstream
+#          to prove the image's CA bundle path and verify depth work against the live chain.
 #
-# Needs docker, curl, openssl, jq. Usage (from anywhere): deployment/nginx/test/local-lockdown-test.sh
+# Needs docker, curl, openssl, jq, and outbound HTTPS from docker (for C8). Usage (from anywhere): deployment/nginx/test/local-lockdown-test.sh
 set -uo pipefail
 
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -22,12 +28,16 @@ image="the-greatest-nginx:lockdown-test"
 net="tg-lockdown-test"
 upstream="tg-lockdown-upstream"
 ctr="tg-lockdown-nginx"
+auth_self="tg-lockdown-auth-self-signed"
+auth_ca="tg-lockdown-auth-test-ca"
+auth_host="the-greatest-books.firebaseapp.com"
+auth_snippet="$nginx_dir/snippets/firebase-auth-proxy.conf"
 http_port=18080
 https_port=18443
 work="$(mktemp -d)"
 
 cleanup() {
-  docker rm -f "$ctr" "$upstream" >/dev/null 2>&1 || true
+  docker rm -f "$ctr" "$upstream" "$auth_self" "$auth_ca" >/dev/null 2>&1 || true
   docker network rm "$net" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
@@ -53,6 +63,20 @@ openssl req -newkey rsa:2048 -nodes -subj "/CN=test-client" \
 openssl x509 -req -in "$work/client.csr" -CA "$work/ca.pem" -CAkey "$work/ca.key" \
   -CAcreateserial -days 1 -out "$work/client.pem" 2>/dev/null
 
+# The sign-in upstream stand-ins: one certificate nobody signed, and one signed by a throwaway
+# CA that run C adds to a copy of the image's trust bundle. Both name the real upstream host,
+# so the only difference nginx can see is who signed them.
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$auth_host" \
+  -addext "subjectAltName=DNS:$auth_host" \
+  -keyout "$work/auth-self.key" -out "$work/auth-self.pem" 2>/dev/null
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=test-upstream-ca" \
+  -keyout "$work/upstream-ca.key" -out "$work/upstream-ca.pem" 2>/dev/null
+openssl req -newkey rsa:2048 -nodes -subj "/CN=$auth_host" \
+  -keyout "$work/auth-ca.key" -out "$work/auth-ca.csr" 2>/dev/null
+printf 'subjectAltName=DNS:%s\n' "$auth_host" > "$work/auth-ca.ext"
+openssl x509 -req -in "$work/auth-ca.csr" -CA "$work/upstream-ca.pem" -CAkey "$work/upstream-ca.key" \
+  -CAcreateserial -days 1 -extfile "$work/auth-ca.ext" -out "$work/auth-ca.pem" 2>/dev/null
+
 mkdir -p "$work/snips"
 "$nginx_dir/bin/generate-cloudflare-snippets.sh" "$work/snips" \
   "$nginx_dir/test/fixtures/cloudflare-ips-plus-docker.json" >/dev/null || { echo "generator failed"; exit 1; }
@@ -70,6 +94,25 @@ server {
 EOF
 docker run -d --name "$upstream" --network "$net" --network-alias web \
   -v "$work/upstream.conf:/etc/nginx/conf.d/default.conf:ro" nginx:alpine >/dev/null
+# The sign-in upstream stubs echo what reaches them over TLS, the SNI name included. Fixed
+# addresses so run C can point the upstream name at either one with --add-host.
+cat > "$work/auth-upstream.conf" <<'EOF'
+server {
+    listen 443 ssl default_server;
+    ssl_certificate /stub/cert.pem;
+    ssl_certificate_key /stub/key.pem;
+    default_type text/plain;
+    return 200 "host=$http_host sni=$ssl_server_name cookie=$http_cookie authorization=$http_authorization\n";
+}
+EOF
+docker run -d --name "$auth_self" --network "$net" --ip 10.99.0.50 \
+  -v "$work/auth-upstream.conf:/etc/nginx/conf.d/default.conf:ro" \
+  -v "$work/auth-self.pem:/stub/cert.pem:ro" -v "$work/auth-self.key:/stub/key.pem:ro" \
+  nginx:alpine >/dev/null
+docker run -d --name "$auth_ca" --network "$net" --ip 10.99.0.51 \
+  -v "$work/auth-upstream.conf:/etc/nginx/conf.d/default.conf:ro" \
+  -v "$work/auth-ca.pem:/stub/cert.pem:ro" -v "$work/auth-ca.key:/stub/key.pem:ro" \
+  nginx:alpine >/dev/null
 
 run_nginx() {   # run_nginx [extra docker run args...]
   docker rm -f "$ctr" >/dev/null 2>&1 || true
@@ -82,6 +125,7 @@ run_nginx() {   # run_nginx [extra docker run args...]
     -v "$nginx_dir/the-greatest.conf.template:/etc/nginx/templates/the-greatest.conf.template:ro" \
     -v "$nginx_dir/snippets/ssl-params.conf:/etc/nginx/snippets/ssl-params.conf:ro" \
     -v "$nginx_dir/snippets/proxy-params.conf:/etc/nginx/snippets/proxy-params.conf:ro" \
+    -v "$auth_snippet:/etc/nginx/snippets/firebase-auth-proxy.conf:ro" \
     -v "$nginx_dir/snippets/cloudflare-only.conf:/etc/nginx/snippets/cloudflare-only.conf:ro" \
     -v "$work/live:/etc/letsencrypt/live:ro" \
     -v "$work/ca.pem:/etc/nginx/certs/cloudflare-origin-pull-ca.pem:ro" \
@@ -201,6 +245,55 @@ other_total=$(printf '%s\n' "$other_codes" | grep -c .)
 other_bad=$(printf '%s\n' "$other_codes" | grep -vc '^200$')
 if [ "$other_total" -eq 150 ] && [ "$other_bad" -eq 0 ]; then pass "B8b another visitor through the same edge is unaffected (150 of 150 http 200)"
 else fail "B8b another visitor through the same edge is unaffected" "$other_bad non-200 of $other_total: $(printf '%s\n' "$other_codes" | sort | uniq -c | tr '\n' ' ')"; fi
+
+echo "== run C: the /__/auth sign-in proxy (run B snippets, upstream name pointed at stubs)"
+cf_snips=(-v "$work/snips/cloudflare-real-ip.conf:/etc/nginx/snippets/cloudflare-real-ip.conf:ro"
+  -v "$work/snips/cloudflare-geo.conf:/etc/nginx/snippets/cloudflare-geo.conf:ro")
+# Every run C request carries a visitor's cookie and bearer token, which must stop at nginx.
+auth_req=(-sk --max-time 20 --cert "$work/client.pem" --key "$work/client.key"
+  --resolve "$music:$https_port:127.0.0.1"
+  -H "Cookie: probe_cookie=c00k1e" -H "Authorization: Bearer probe-t0ken")
+auth_url="https://$music:$https_port/__/auth/handler"
+
+# C1: an upstream certificate nobody signed is refused, and the refusal is the verification.
+run_nginx "${cf_snips[@]}" --add-host "$auth_host:10.99.0.50"
+if out=$(docker exec "$ctr" nginx -t 2>&1); then pass "C0 nginx -t passes on the rendered site config"
+else fail "C0 nginx -t passes on the rendered site config" "$out"; fi
+code=$(curl "${auth_req[@]}" -o /dev/null -w '%{http_code}' "$auth_url")
+if [ "$code" = "502" ]; then pass "C1 a self-signed sign-in upstream is refused (http $code)"
+else fail "C1 a self-signed sign-in upstream is refused" "http $code; expected 502"; fi
+if docker logs "$ctr" 2>&1 | grep -q 'upstream SSL certificate verify error'; then
+  pass "C2 the error log names the failed upstream certificate verification"
+else fail "C2 the error log names the failed upstream certificate verification" "$(docker logs "$ctr" 2>&1 | grep -i error | tail -2)"; fi
+
+# C3-C7: an upstream whose certificate chains to a CA in the trust bundle is accepted. The
+# bundle is the image's own with the test CA appended, mounted where the snippet looks.
+bundle_path=$(sed -nE 's/^[[:space:]]*proxy_ssl_trusted_certificate[[:space:]]+([^;]+);.*/\1/p' "$auth_snippet")
+# No path in the snippet means nginx does not verify, so C1 has already failed; mount the
+# copy at the Debian default so the remaining probes still run and show the forwarded headers.
+: "${bundle_path:=/etc/ssl/certs/ca-certificates.crt}"
+docker run --rm --entrypoint cat "$image" /etc/ssl/certs/ca-certificates.crt > "$work/bundle.crt"
+cat "$work/upstream-ca.pem" >> "$work/bundle.crt"
+run_nginx "${cf_snips[@]}" --add-host "$auth_host:10.99.0.51" -v "$work/bundle.crt:$bundle_path:ro"
+auth_body=$(curl "${auth_req[@]}" -w '\nstatus=%{http_code}' "$auth_url")
+if [[ "$auth_body" == *"status=200" ]]; then pass "C3 a sign-in upstream signed by a trusted CA is accepted (http 200)"
+else fail "C3 a sign-in upstream signed by a trusted CA is accepted" "got [$auth_body]"; fi
+if [[ "$auth_body" == "host=$auth_host "* ]]; then pass "C4 the upstream sees its own name as Host"
+else fail "C4 the upstream sees its own name as Host" "got [$auth_body]"; fi
+if [[ "$auth_body" == *" sni=$auth_host "* ]]; then pass "C5 nginx sends the upstream name as SNI"
+else fail "C5 nginx sends the upstream name as SNI" "got [$auth_body]"; fi
+if [[ "$auth_body" == *" cookie= "* ]]; then pass "C6 the visitor's Cookie header is not forwarded"
+else fail "C6 the visitor's Cookie header is not forwarded" "got [$auth_body]"; fi
+if [[ "$auth_body" == *" authorization="$'\n'* ]]; then pass "C7 the visitor's Authorization header is not forwarded"
+else fail "C7 the visitor's Authorization header is not forwarded" "got [$auth_body]"; fi
+
+# C8: no stub, no bundle copy. The real upstream answers the handler through nginx the way it
+# answers it directly (200 text/html), which proves the image's bundle path and the verify
+# depth against the live certificate chain. One ordinary request to the sign-in host.
+run_nginx "${cf_snips[@]}"
+real=$(curl "${auth_req[@]}" -o /dev/null -w '%{http_code} %{content_type}' "$auth_url")
+if [[ "$real" == "200 text/html"* ]]; then pass "C8 the real sign-in upstream answers through nginx ($real)"
+else fail "C8 the real sign-in upstream answers through nginx" "got [$real]; expected 200 text/html; $(docker logs "$ctr" 2>&1 | grep -i error | tail -2)"; fi
 
 echo
 if [ "$failures" -eq 0 ]; then echo "all lockdown probes passed"; else echo "$failures lockdown probe(s) failed"; exit 1; fi

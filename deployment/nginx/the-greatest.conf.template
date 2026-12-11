@@ -68,7 +68,7 @@ server {
     client_max_body_size 20M;
 
     location /__/auth {
-        proxy_pass https://the-greatest-books.firebaseapp.com;
+        include /etc/nginx/snippets/firebase-auth-proxy.conf;
     }
 
     location / {
@@ -109,7 +109,7 @@ server {
     client_max_body_size 20M;
 
     location /__/auth {
-        proxy_pass https://the-greatest-books.firebaseapp.com;
+        include /etc/nginx/snippets/firebase-auth-proxy.conf;
     }
 
     location / {
@@ -150,7 +150,7 @@ server {
     client_max_body_size 20M;
 
     location /__/auth {
-        proxy_pass https://the-greatest-books.firebaseapp.com;
+        include /etc/nginx/snippets/firebase-auth-proxy.conf;
     }
 
     location / {
@@ -177,7 +177,7 @@ server {
     client_max_body_size 20M;
 
     location /__/auth {
-        proxy_pass https://the-greatest-books.firebaseapp.com;
+        include /etc/nginx/snippets/firebase-auth-proxy.conf;
     }
 
     location / {
