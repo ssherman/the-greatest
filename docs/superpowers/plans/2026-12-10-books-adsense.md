@@ -149,6 +149,7 @@ daisyUI 5, Minitest + Mocha, Playwright.
 - Create: `web-app/app/javascript/controllers/books/ads/runtime.js` (per-document shared state and document listeners)
 - Create: `web-app/app/javascript/controllers/books/ads_controller.js` (identifier `books--ads`, on `<body>`)
 - Modify: `web-app/app/javascript/manifests/books_web.js` (register `books--ads`)
+- Modify: `web-app/app/views/layouts/books/application.html.erb` (append `books--ads` as the last token of the body `data-controller`; moved here from Task 1 so the Stimulus manifest lint stays green), `web-app/test/controllers/books/layout_test.rb` (`"the body runs the books--ads controller"`), and the exact data-controller string in `web-app/test/controllers/my_lists_controller_test.rb`
 - Create: `web-app/e2e/helpers/ads.ts`
 - Create: `web-app/e2e/tests/books/ads.spec.ts`, `web-app/e2e/tests/books/account/ads.spec.ts`, `web-app/e2e/tests/books/member/ads.spec.ts`
 
