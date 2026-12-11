@@ -459,6 +459,15 @@ In order. Each step says whether it is safe now or what it waits for.
     off (noisy, and it fires on the sign-in forms). This matters because the new site navigates with
     Turbo: with it off, GA counts only the first page of each visit. It is safe for the legacy site,
     which does full reloads. If the setting is ever reset, redo this step.
+36. **AdSense: dashboard and Privacy & messaging. Shane, in AdSense (site `thegreatestbooks.org`).**
+    Everything here changes the legacy site at once, which is intended. Details in
+    `docs/features/books-ads.md`.
+    - Auto ads on: anchor (bottom only, dynamic) and vignette (frequency 3 minutes, additional triggers
+      off) on; in-page and side rails off; ad intents on.
+    - Create the grid Display unit, put its id in `BOOKS_ADS_GRID_SLOT` (`sops secrets/.env.production`),
+      merge.
+    - Privacy & messaging: publish the European and US state messages and turn on both consent-mode
+      settings.
 
 ## 5. Cutover, hostname switch, after launch
 
@@ -527,6 +536,13 @@ In order. Each step says whether it is safe now or what it waits for.
   Realtime, click through several books pages, and confirm each page change shows exactly one
   `page_view`. Only the first page counted means §4 step 35 is undone. Two per page means someone
   added page-view code on top of Enhanced measurement (see `layouts/books/_google_analytics.html.erb`).
+- **Ads: turn them on.** Set `BOOKS_ADS_ENABLED=1` (`sops secrets/.env.production`) and merge, then purge
+  the books cache. Check `https://thegreatestbooks.org/ads.txt` returns the `google.com` line. Open a ranked
+  page signed out and check the anchor shows. Open it as a member and check no request goes to
+  `googlesyndication.com`. In a real browser, verify the spec's open questions: the vignette fires on the
+  forced real-load click (wait 3+ minutes, then click) and lands on the right URL, and the anchor returns
+  on each real load. Turn off with the same variable, a deploy and a cache purge
+  (`docs/features/books-ads.md`).
 - **MCP connectors.** Tell members who connected before the switch to remove the connector and add
   `https://thegreatestbooks.org/api/mcp`: claude.ai drops `Authorization` across redirects, so a
   connector on the old hostname cannot get in.
@@ -561,6 +577,8 @@ In order. Each step says whether it is safe now or what it waits for.
   (`config/initializers/wikidata.rb`) and deploy. The 06:00 UTC cron then re-checks books and authors
   created in the last 90 days that found no QID, after each new dump. `bin/rails wikidata:recheck` is a
   dry run; `APPLY=1` queues the work. It skips any book whose evidence lists a failed source.
+- **Ads review.** After about two weeks, compare AdSense against the spec's baseline table and tune
+  `BOOKS_ADS_REAL_LOAD_AFTER_SECONDS`. Retire the legacy `in-content-ad-1` and `multiplex-sidebar` units.
 - **The Open Library key and duplicate-key backfill** (list wizard). Not specced yet.
 
 ## 6. Done
