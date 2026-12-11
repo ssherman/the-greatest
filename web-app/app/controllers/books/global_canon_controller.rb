@@ -1,4 +1,6 @@
 class Books::GlobalCanonController < ApplicationController
+  ads_eligible only: [:show]
+
   include Cacheable
 
   layout "books/application"

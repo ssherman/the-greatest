@@ -9,6 +9,8 @@
 #
 # Never cached: these pages are per-user AND write last_executed_at on read.
 class SavedSearchesController < ApplicationController
+  ads_eligible only: [:show]
+
   include Pagy::Method
   include Cacheable
   include PathBasedPagination

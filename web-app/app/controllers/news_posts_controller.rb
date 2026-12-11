@@ -2,6 +2,8 @@
 # of views -- the domain comes from Current.domain and the layout from
 # DomainLayout, exactly like MembershipController and MyListsController.
 class NewsPostsController < ApplicationController
+  ads_eligible only: [:index, :show]
+
   include Pagy::Method
   include Cacheable
   include DomainLayout

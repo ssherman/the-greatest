@@ -1,4 +1,6 @@
 class Books::Authors::RankedItemsController < ApplicationController
+  ads_eligible only: [:index]
+
   include Pagy::Method
   include Cacheable
   include PathBasedPagination

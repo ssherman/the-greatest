@@ -1,0 +1,69 @@
+require "test_helper"
+
+module Books
+  # Which pages carry the ad marker is decided per controller with
+  # `ads_eligible`. Both lists matter: a missing marker loses revenue, a stray
+  # one puts ads on a members or account page.
+  class AdEligibilityTest < ActionDispatch::IntegrationTest
+    setup do
+      host! "dev-new.thegreatestbooks.org"
+      cookies["tg_ads_dev"] = "1"
+    end
+
+    test "public browsing pages carry the ad marker" do
+      book = books_books(:war_and_peace)
+      author = books_authors(:tolstoy)
+      list = Books::List.create!(name: "Guardian 100", source: "The Guardian", status: :active)
+      RankedList.create!(list: list, ranking_configuration: ranking_configurations(:books_global), weight: 80)
+      favorites = Books::List.create!(name: "Our Users' Favorite Books of All Time", status: :active,
+        auto_generated_kind: :user_favorites)
+      saved_search = saved_searches(:books_public)
+      # The saved-search query layer is covered elsewhere; this is about the marker.
+      ::Search::Books::Search::BookAdvanced.stubs(:call)
+        .returns({ids: [book.id], total: 1, total_relation: "eq"})
+
+      paths = [
+        "/", "/rankings", "/categories", "/countries", "/lists", "/lists/#{list.id}", "/lists/users-favorites",
+        "/book/#{book.slug}", "/book/#{book.slug}/similar", "/author/#{author.slug}",
+        "/author/#{author.slug}/all-books", "/authors", "/global-canon", "/rankings/archive",
+        "/search", "/searches/#{saved_search.id}", "/news"
+      ]
+      paths << "/news/#{news_posts(:books_december_update).slug}"
+      assert_equal favorites.id, List.find_by(auto_generated_kind: :user_favorites).id
+
+      paths.each do |path|
+        get path
+        follow_redirect! while response.redirect?
+        assert_response :success, path
+        assert_select "body[data-tg-ads-page=?]", "1", {}, "expected the ad marker on #{path}"
+      end
+    end
+
+    test "task and membership pages never carry the ad marker" do
+      public_list = user_lists(:regular_user_books_favorites)
+      public_list.update!(public: true)
+      goal = books_reading_goals(:public_goal_other_user)
+      profile = books_profiles(:public_profile)
+
+      [
+        "/membership", "/privacy_policy", "/deletion_policy", "/developers", "/lists/new",
+        "/user_lists/#{public_list.id}", "/reading_goals/#{goal.id}", "/profiles/#{profile.id}"
+      ].each { |path| assert_no_ad_marker path }
+
+      sign_in_as(users(:regular_user), stub_auth: true)
+      # /membership/thanks re-reads Stripe for a user with a customer id.
+      Services::Billing::ReconcileCustomer.stubs(:call)
+      ["/members", "/membership/thanks", "/my/profile", "/my/reading-goals", "/my/goodreads-import",
+        "/recommendations"].each { |path| assert_no_ad_marker path }
+    end
+
+    private
+
+    def assert_no_ad_marker(path)
+      get path
+      follow_redirect! while response.redirect?
+      assert_select "body[data-tg-ads-page]", {count: 0}, "unexpected ad marker on #{path}"
+      assert_select "body"
+    end
+  end
+end

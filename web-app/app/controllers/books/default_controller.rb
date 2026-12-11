@@ -1,4 +1,6 @@
 class Books::DefaultController < ApplicationController
+  ads_eligible only: [:rankings]
+
   include Cacheable
 
   layout "books/application"

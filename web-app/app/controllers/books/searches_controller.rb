@@ -1,4 +1,6 @@
 class Books::SearchesController < ApplicationController
+  ads_eligible only: [:index]
+
   include Cacheable
 
   layout "books/application"

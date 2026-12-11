@@ -2,6 +2,8 @@
 # noindex (the books layout does that whenever @indexable is unset) and carry
 # no canonical tag, for the reason Books::RankedItemsController documents.
 class Books::RankingArchivesController < ApplicationController
+  ads_eligible only: [:index, :show]
+
   include Pagy::Method
   include Cacheable
   include PathBasedPagination
