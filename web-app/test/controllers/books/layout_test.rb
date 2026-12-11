@@ -94,6 +94,8 @@ module Books
 
       assert_select "meta[name=tg-ads-config][data-client=?]", "ca-pub-2193700692946691"
       assert_select "meta[name=tg-ads-config][data-real-load-after-ms=?]", "180000"
+      # A <meta name> without content is invalid HTML.
+      assert_select "meta[name=tg-ads-config][content]", count: 1
       assert_select "body[data-tg-ads-page=?]", "1"
     end
 

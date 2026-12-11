@@ -8,5 +8,9 @@ Rails.application.config.x.books_ads = ActiveSupport::OrderedOptions.new.tap do 
   ads.script_url = "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"
   ads.grid_slot = ENV["BOOKS_ADS_GRID_SLOT"].presence || (Rails.env.production? ? nil : "0000000000")
   # Seconds between "real" AdSense loads per visitor; 0 makes every non-member click real.
-  ads.real_load_after_seconds = ENV.fetch("BOOKS_ADS_REAL_LOAD_AFTER_SECONDS", "180").to_i
+  # Anything that is not a whole number of seconds (a typo, a negative) falls back to the
+  # default rather than raising: a boot crash would take down music and games too, and
+  # .to_i would read a typo as 0, the most aggressive setting. Base 10, so "010" is 10.
+  seconds = Integer(ENV.fetch("BOOKS_ADS_REAL_LOAD_AFTER_SECONDS", "180"), 10, exception: false)
+  ads.real_load_after_seconds = (seconds.nil? || seconds.negative?) ? 180 : seconds
 end
