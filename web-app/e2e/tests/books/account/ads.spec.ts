@@ -1,5 +1,8 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { enableAds, stubAdSense } from '../../../helpers/ads';
+
+const nav = (page: Page, name: string) =>
+  page.locator('nav.navbar .navbar-center').getByRole('link', { name, exact: true });
 
 test.describe('Books ads, signed-in non-member', () => {
   test('a signed-in non-member gets ads on the homepage', async ({ page, context }) => {
@@ -39,5 +42,55 @@ test.describe('Books ads, signed-in non-member', () => {
     await page.goto('/');
     expect((await recheck).status()).toBe(304);
     await expect.poll(() => requests.length, { timeout: 15_000 }).toBe(1);
+  });
+
+  // Joining in another tab reaches this one through beginWrite(), which adopts
+  // the stored entry and announces it (user-list-state:updated). The ad code
+  // already in this document cannot be unloaded, so it must stop placing ads
+  // and the next navigation must be a real load.
+  const becomeMember = (page: Page) =>
+    page.evaluate(() => {
+      const key = 'tg:user_list_state:books';
+      const entry = JSON.parse(localStorage.getItem(key)!);
+      entry.membership = { ...entry.membership, member: true };
+      localStorage.setItem(key, JSON.stringify(entry));
+      (window as any).Stimulus.getControllerForElementAndIdentifier(document.body, 'user-list-state').beginWrite();
+    });
+
+  const loadAdsOnAuthors = async (page: Page, requests: string[]) => {
+    await page.goto('/authors');
+    await expect(page.locator('#books-account-menu-button')).toBeVisible({ timeout: 15_000 });
+    await expect.poll(() => requests.length, { timeout: 15_000 }).toBe(1);
+    await page.evaluate(() => ((window as any).__marker = 1));
+  };
+
+  test('a visitor who becomes a member mid-document gets a real load and no ad row on the next click', async ({ page, context }) => {
+    await enableAds(context);
+    const requests = await stubAdSense(page);
+    await loadAdsOnAuthors(page, requests);
+    await becomeMember(page);
+
+    await nav(page, 'Books').click();
+    await expect(page).toHaveURL(/thegreatestbooks\.org\/$/);
+    await page.waitForFunction(() => (window as any).__marker === undefined, null, { timeout: 10_000 });
+    await page.waitForLoadState('load');
+    await page.waitForTimeout(1000);
+    await expect(page.locator('.tg-ad-row')).toBeHidden();
+    expect(requests).toHaveLength(1);
+  });
+
+  test('a visitor who becomes a member mid-document gets a real load on a visit that is not a click', async ({ page, context }) => {
+    await enableAds(context);
+    const requests = await stubAdSense(page);
+    await loadAdsOnAuthors(page, requests);
+    await becomeMember(page);
+
+    await page.evaluate(() => (window as any).Turbo.visit('/'));
+    await expect(page).toHaveURL(/thegreatestbooks\.org\/$/);
+    await page.waitForFunction(() => (window as any).__marker === undefined, null, { timeout: 10_000 });
+    await page.waitForLoadState('load');
+    await page.waitForTimeout(1000);
+    await expect(page.locator('.tg-ad-row')).toBeHidden();
+    expect(requests).toHaveLength(1);
   });
 });

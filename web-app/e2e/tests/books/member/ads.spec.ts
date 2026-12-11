@@ -52,4 +52,36 @@ test.describe('Books ads, member', () => {
     await page.waitForTimeout(2000);
     await expect(page.locator('.tg-ad-row')).toBeHidden();
   });
+
+  // A member whose cached entry still says non-member (they just paid) and is
+  // due for a re-check, on a day the re-check fails (Cloudflare challenge, 429,
+  // 5xx). The failure starts the re-check back-off, which must not make that
+  // old entry trusted again: no ads until a re-check succeeds.
+  test('a failed re-check never shows a member ads', async ({ page, context }) => {
+    await enableAds(context);
+    const requests = await stubAdSense(page);
+    await page.goto('/');
+    await expect(page.locator('#books-account-menu-button')).toBeVisible({ timeout: 15_000 });
+    await page.waitForFunction(() => !!localStorage.getItem('tg:user_list_state:books'));
+    await page.evaluate(() => {
+      const key = 'tg:user_list_state:books';
+      const entry = JSON.parse(localStorage.getItem(key)!);
+      entry.membership = { ...entry.membership, member: false };
+      entry.checkedAt = Date.now() - 2 * 60 * 60 * 1000;
+      delete entry.retryAfter;
+      localStorage.setItem(key, JSON.stringify(entry));
+    });
+    await page.route('**/user_list_state*', (route) => route.fulfill({ status: 503, body: '' }));
+
+    const failed = page.waitForResponse((r) => r.url().includes('/user_list_state'));
+    await page.goto('/');
+    expect((await failed).status()).toBe(503);
+    await nav(page, 'Authors').click();
+    await expect(page).toHaveURL(/\/authors/);
+    await nav(page, 'Books').click();
+    await expect(page).toHaveURL(/thegreatestbooks\.org\/$/);
+    await page.waitForTimeout(1500);
+    expect(requests).toHaveLength(0);
+    await expect(page.locator('.tg-ad-row')).toBeHidden();
+  });
 });

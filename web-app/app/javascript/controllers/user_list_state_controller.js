@@ -157,9 +157,8 @@ export default class extends Controller {
     return !!document.querySelector('meta[name="tg-page-request"], [data-tg-page-request]')
   }
 
-  // True when the entry is missing, was last checked more than an hour ago (or
-  // in the future: a clock that moved backwards must not freeze it), or a write
-  // since then moved tg_state_mark.
+  // Whether a page load should re-check the entry now: it needs one
+  // (needsRecheck) and no failed re-check is being backed off from.
   isStale() {
     const entry = this.cache
     if (!entry) return true
@@ -167,6 +166,17 @@ export default class extends Controller {
     // upper bound keeps a clock moved backwards from stretching the wait.
     const wait = (entry.retryAfter || 0) - Date.now()
     if (wait > 0 && wait <= RETRY_AFTER_FAILURE_MS) return false
+    return this.needsRecheck()
+  }
+
+  // True when the entry is missing, was last checked more than an hour ago (or
+  // in the future: a clock that moved backwards must not freeze it), or a write
+  // since then moved tg_state_mark. Unlike isStale(), a back-off does not make
+  // the entry trusted again: books--ads reads this, because a failed re-check
+  // must never let an old "not a member" entry show ads.
+  needsRecheck() {
+    const entry = this.cache
+    if (!entry) return true
     const age = Date.now() - entry.checkedAt
     if (!(age >= 0 && age <= RECHECK_AFTER_MS)) return true
     return currentMark() !== (entry.seenMark ?? null)

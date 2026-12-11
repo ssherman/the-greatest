@@ -38,7 +38,9 @@ export default class extends Controller {
     const decision = visitorDecision({
       uid,
       state: stateCtrl?.state?.() ?? null,
-      stale: stateCtrl?.isStale?.() ?? true
+      // needsRecheck, not isStale: isStale reads false while a failed re-check
+      // is backed off, and an entry nobody could confirm must not show ads.
+      stale: stateCtrl?.needsRecheck?.() ?? true
     })
     setDecision(decision)
     // The marker is only on eligible 2xx pages. Once loaded, stay loaded: a

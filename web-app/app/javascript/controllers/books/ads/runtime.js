@@ -12,6 +12,11 @@ import { shouldForceRealLoad } from "./policy"
 // survive a Turbo body swap. Within a document we keep navigation soft, and
 // force a real load for the first click after thresholdMs, and for any visit
 // that leaves the ad pages.
+//
+// The decision can change after the script has loaded (the visitor joins in
+// another tab, or their entry becomes due for a re-check). Loaded ad code
+// cannot be unloaded, so from then on this document places no more ads and
+// every visit is a real load: a fresh document without ad code.
 
 const LAST_LOAD_KEY = "tg:ads:last_load"
 
@@ -35,6 +40,7 @@ export function readConfig() {
 
 export function setDecision(next) {
   decision = next
+  runQueue()
 }
 
 export function adsLoaded() {
@@ -60,7 +66,7 @@ export function allow(cfg) {
   // never fires load, so ad UI that depends on it stays hidden.
   script.addEventListener("load", () => {
     scriptLoaded = true
-    queue.splice(0).forEach((callback) => callback())
+    runQueue()
   })
   document.head.appendChild(script)
   try {
@@ -70,11 +76,22 @@ export function allow(cfg) {
   }
 }
 
-// Runs callback once AdSense has loaded in this document. Never runs if the
-// script is blocked or fails, or for visitors who are not allowed ads.
+// Runs callback once AdSense has loaded in this document and the current
+// decision is "show". Never runs if the script is blocked or fails, or while
+// the visitor is not allowed ads (including after the decision changes).
 export function onAllowed(callback) {
-  if (scriptLoaded) callback()
-  else queue.push(callback)
+  queue.push(callback)
+  runQueue()
+}
+
+function runQueue() {
+  if (!scriptLoaded || decision !== "show") return
+  queue.splice(0).forEach((callback) => callback())
+}
+
+// Loaded ad code is in this document but the visitor may no longer see ads.
+function mustLeaveDocument() {
+  return allowed && decision !== "show"
 }
 
 function lastLoadAt() {
@@ -93,6 +110,10 @@ document.addEventListener("turbo:visit", (event) => {
 
 document.addEventListener("turbo:click", (event) => {
   if (!config) return
+  if (mustLeaveDocument()) {
+    event.preventDefault()
+    return
+  }
   const force = shouldForceRealLoad({
     decision,
     adsLoaded: allowed,
@@ -105,9 +126,12 @@ document.addEventListener("turbo:click", (event) => {
 })
 
 // A page without the marker (membership, account pages, errors) must never
-// render over loaded ad code, so that visit becomes a real load.
+// render over loaded ad code, so that visit becomes a real load. So does every
+// visit once the visitor may no longer see ads (mustLeaveDocument), including
+// ones that are not clicks (form submissions, Turbo.visit, Back).
 document.addEventListener("turbo:before-render", (event) => {
-  if (!allowed || event.detail.newBody.dataset.tgAdsPage === "1") return
+  if (!allowed) return
+  if (!mustLeaveDocument() && event.detail.newBody.dataset.tgAdsPage === "1") return
   event.preventDefault()
   window.location.assign(lastVisitUrl || window.location.href)
 })
