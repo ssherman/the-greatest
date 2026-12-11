@@ -18,15 +18,18 @@ module Books
       favorites = Books::List.create!(name: "Our Users' Favorite Books of All Time", status: :active,
         auto_generated_kind: :user_favorites)
       saved_search = saved_searches(:books_public)
-      # The saved-search query layer is covered elsewhere; this is about the marker.
+      # The saved-search and search query layers are covered elsewhere; this is
+      # about the marker.
       ::Search::Books::Search::BookAdvanced.stubs(:call)
         .returns({ids: [book.id], total: 1, total_relation: "eq"})
+      ::Search::Books::Search::BookGeneral.stubs(:call)
+        .returns([{id: book.id.to_s, score: 10.0, source: {"title" => book.title}}])
 
       paths = [
         "/", "/rankings", "/categories", "/countries", "/lists", "/lists/#{list.id}", "/lists/users-favorites",
         "/book/#{book.slug}", "/book/#{book.slug}/similar", "/author/#{author.slug}",
         "/author/#{author.slug}/all-books", "/authors", "/global-canon", "/rankings/archive",
-        "/search", "/searches/#{saved_search.id}", "/news"
+        "/search?q=war", "/searches/#{saved_search.id}", "/news"
       ]
       paths << "/news/#{news_posts(:books_december_update).slug}"
       assert_equal favorites.id, List.find_by(auto_generated_kind: :user_favorites).id
@@ -55,6 +58,25 @@ module Books
       Services::Billing::ReconcileCustomer.stubs(:call)
       ["/members", "/membership/thanks", "/my/profile", "/my/reading-goals", "/my/goodreads-import",
         "/recommendations"].each { |path| assert_no_ad_marker path }
+    end
+
+    # AdSense forbids ads on a screen without publisher content: the bare search
+    # box and "No results found" are both that.
+    test "a search with no query or no results never carries the ad marker" do
+      ::Search::Books::Search::BookGeneral.stubs(:call).returns([])
+
+      ["/search", "/search?q=", "/search?q=zzzznothing"].each { |path| assert_no_ad_marker path }
+    end
+
+    # Spec section 1 lists public saved searches only. The owner can open a
+    # private one at the same route.
+    test "a private saved search never carries the ad marker, even for its owner" do
+      ::Search::Books::Search::BookAdvanced.stubs(:call)
+        .returns({ids: [books_books(:war_and_peace).id], total: 1, total_relation: "eq"})
+      sign_in_as(users(:regular_user), stub_auth: true)
+
+      assert_no_ad_marker "/searches/#{saved_searches(:books_private).id}"
+      assert_response :success
     end
 
     test "missing records on eligible actions are 404s without the ad marker" do

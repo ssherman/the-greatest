@@ -60,6 +60,8 @@ class SavedSearchesController < ApplicationController
     @search = domain_class.visible_to(current_user).find(params[:id])
     authorize @search, :show?, policy_class: SavedSearchPolicy
     @owner = @search.user_id == current_user&.id
+    # Ads only on a public search: a private one is the owner's own screen.
+    @ads_eligible_page = false unless @search.public?
 
     page = [params[:page].to_i, 1].max
 
