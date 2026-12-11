@@ -21,7 +21,7 @@ export default class extends Controller {
     if (document.documentElement.hasAttribute("data-turbo-preview")) return
 
     this._decide = this._decide.bind(this)
-    this.events = ["user-list-state:loaded", "user-list-state:updated", "user-list-state:cleared", "auth:signout"]
+    this.events = ["user-list-state:loaded", "user-list-state:updated", "user-list-state:checked", "user-list-state:cleared", "auth:signout"]
     this.events.forEach((name) => window.addEventListener(name, this._decide))
     this._decide()
   }

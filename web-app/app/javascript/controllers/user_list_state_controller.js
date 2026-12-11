@@ -55,6 +55,8 @@ function currentMark() {
 //   - "user-list-state:loaded"  (cache hit, may be stale)
 //   - "user-list-state:updated" (network response or local write superseded cache)
 //   - "user-list-state:cleared" (sign-out detected)
+//   - "user-list-state:checked" (a re-check finished and the entry is fresh,
+//     including a 304 that changed nothing; books--ads waits on it)
 export default class extends Controller {
   static values = {
     url: { type: String, default: "/user_list_state" }
@@ -337,6 +339,7 @@ export default class extends Controller {
       this.signedIn = true
       this._updateMyListsNav(true)
       this._dispatch("user-list-state:updated", { state: this.cache })
+      this._dispatch("user-list-state:checked", { state: this.cache })
       break
     case "unchanged": {
       // Nothing new to render: only "last checked" moved. An instance that had
@@ -345,6 +348,8 @@ export default class extends Controller {
       this.cache = outcome.entry
       this.signedIn = true
       if (!hadEntry) this._dispatch("user-list-state:loaded", { state: this.cache })
+      // Consumed by books--ads, which waits out a stale entry; no one else needs it.
+      this._dispatch("user-list-state:checked", { state: this.cache })
       break
     }
     case "unauthenticated":
