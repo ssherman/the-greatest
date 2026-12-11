@@ -46,6 +46,12 @@ export default class extends Controller {
     // The marker is only on eligible 2xx pages. Once loaded, stay loaded: a
     // sign-out cannot un-download the script.
     if (decision === "show" && document.body.dataset.tgAdsPage === "1" && !adsLoaded()) allow(this.config)
+    // Google injects the anchor, the vignette and ad-intent links into <body>.
+    // A Turbo snapshot would clone them, and Back or a preview would put them
+    // back without Google's script, so no page of a document with ad code is
+    // ever cached. The setting is a <head> meta Turbo swaps out on the next
+    // render, so it is set again on every page. Members never get here.
+    if (adsLoaded()) window.Turbo?.cache?.exemptPageFromCache?.()
   }
 
   _uid() {

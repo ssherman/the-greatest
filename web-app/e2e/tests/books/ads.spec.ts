@@ -138,8 +138,10 @@ test.describe('Books ads, signed out', () => {
     await page.goBack();
     await expect(page).toHaveURL(/thegreatestbooks\.org\/$/);
     await expect(page.locator('a[href^="/book/"]').first()).toBeVisible();
-    await expect.poll(() => page.evaluate(() => (window as any).__adsPushAttempts), { timeout: 3000 }).toBe(1);
-    expect(await page.evaluate(() => (window as any).__adsPushes)).toBe(1);
+    // Ad pages are never snapshotted, so Back fetches the homepage again and
+    // its fresh, unfilled row is pushed once: a second page view, not a re-push.
+    await expect.poll(() => page.evaluate(() => (window as any).__adsPushAttempts), { timeout: 3000 }).toBe(2);
+    expect(await page.evaluate(() => (window as any).__adsPushes)).toBe(2);
     expect(errors.filter((e) => e.includes('already have ads'))).toEqual([]);
   });
 
@@ -150,5 +152,29 @@ test.describe('Books ads, signed out', () => {
     await page.locator('.tg-ad-row').evaluate((el) => el.previousElementSibling?.scrollIntoView());
     await page.waitForTimeout(1500);
     await expect(page.locator('.tg-ad-row')).toBeHidden();
+  });
+
+  // Google injects the anchor, the vignette container and ad-intent links into
+  // <body>, outside our temporary row. A Turbo snapshot would clone them and a
+  // back or forward visit would put them back without Google's script, so an
+  // ad page is never cached: going back fetches it again.
+  test('going back to an ad page fetches it instead of restoring a snapshot', async ({ page, context }) => {
+    await enableAds(context);
+    await stubAdSense(page);
+    await page.goto('/');
+    await page.waitForFunction(() => (window as any).__adsenseLoads === 1);
+    await page.evaluate(() => ((window as any).__marker = 1));
+
+    await page.locator('nav.navbar .navbar-center').getByRole('link', { name: 'Authors', exact: true }).click();
+    await expect(page).toHaveURL(/\/authors/);
+    const refetch = page.waitForRequest(
+      (r) => new URL(r.url()).pathname === '/' && r.resourceType() === 'fetch',
+      { timeout: 5_000 }
+    );
+    await page.goBack();
+    await refetch;
+    await expect(page).toHaveURL(/thegreatestbooks\.org\/$/);
+    // Still the same document: the back visit was soft, only uncached.
+    expect(await page.evaluate(() => (window as any).__marker)).toBe(1);
   });
 });
