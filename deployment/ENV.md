@@ -313,7 +313,8 @@ Do not add a `FIREBASE_PROJECT_ID` entry back here or to any `.env` file.
   config on books pages in production; anything else renders none. Pages are edge-cached, so after
   changing it, deploy and purge the books cache (or wait up to 24 hours).
 - **Default**: off
-- **Required**: No. Set at launch (`docs/launch-todo.md` §5.2), not before.
+- **Required**: No. Production: `1` since 2026-12-11, to test on `new.thegreatestbooks.org` before launch
+  (`docs/launch-todo.md` §5.2).
 - **Used By**: web
 
 #### BOOKS_ADS_GRID_SLOT
