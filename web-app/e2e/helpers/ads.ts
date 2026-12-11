@@ -11,6 +11,7 @@ export async function enableAds(context: BrowserContext) {
 const STUB = `
 window.__adsenseLoads = (window.__adsenseLoads || 0) + 1;
 window.__adsPushes = window.__adsPushes || 0;
+var queued = Array.isArray(window.adsbygoogle) ? window.adsbygoogle : [];
 window.adsbygoogle = {
   push: function () {
     var ins = document.querySelector('ins.adsbygoogle:not([data-adsbygoogle-status])');
@@ -22,6 +23,8 @@ window.adsbygoogle = {
     window.__adsPushes += 1;
   }
 };
+// Like the real script, drain pushes made before it loaded.
+queued.forEach(function (item) { window.adsbygoogle.push(item); });
 `;
 
 // Replaces Google's script with a stub and blocks every other googlesyndication

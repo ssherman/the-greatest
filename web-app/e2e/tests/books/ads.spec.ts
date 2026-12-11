@@ -83,9 +83,55 @@ test.describe('Books ads, signed out', () => {
 
     await page.locator('nav.navbar .navbar-center').getByRole('link', { name: 'Support', exact: true }).click();
     await expect(page).toHaveURL(/\/membership/);
+    // The soft visit commits first and the real load follows; wait for the new document.
+    await page.waitForFunction(() => (window as any).__marker === undefined);
     await page.waitForLoadState('load');
-    expect(await page.evaluate(() => (window as any).__marker)).toBeUndefined();
     expect(await page.evaluate(() => (window as any).__adsenseLoads)).toBeUndefined();
     expect(requests).toHaveLength(1);
+  });
+  test('one ad row appears after the 60th book and is filled', async ({ page, context }) => {
+    await enableAds(context);
+    await stubAdSense(page);
+    await page.goto('/');
+    const row = page.locator('.tg-ad-row');
+    await expect(row).toBeVisible();
+    await expect(row.locator('ins[data-adsbygoogle-status="done"]')).toHaveCount(1);
+    const prevIsSixtiethCard = await row.evaluate((el) => {
+      const grid = el.parentElement!;
+      const cards = Array.from(grid.children).filter((c) => !c.classList.contains('tg-ad-row'));
+      return el.previousElementSibling === cards[59];
+    });
+    expect(prevIsSixtiethCard).toBe(true);
+    expect(await page.locator('.tg-ad-row:visible').count()).toBe(1);
+  });
+
+  test('an unfilled ad row collapses', async ({ page, context }) => {
+    await enableAds(context);
+    await stubAdSense(page, { fill: 'unfilled' });
+    await page.goto('/');
+    await expect(page.locator('.tg-ad-row ins[data-ad-status="unfilled"]')).toHaveCount(1);
+    const row = page.locator('.tg-ad-row');
+    await expect(row).toBeHidden();
+  });
+
+  test('back navigation does not re-push a filled slot', async ({ page, context }) => {
+    await enableAds(context);
+    await stubAdSense(page);
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
+    await page.goto('/');
+    await expect(page.locator('.tg-ad-row ins[data-adsbygoogle-status="done"]')).toHaveCount(1);
+    await page.locator('a[href^="/book/"]').first().click();
+    await expect(page).toHaveURL(/\/book\//);
+    await page.goBack();
+    await expect(page).toHaveURL(/thegreatestbooks\.org\/$/);
+    await expect(page.locator('a[href^="/book/"]').first()).toBeVisible();
+    await page.waitForTimeout(1000);
+    // The row is data-turbo-temporary, so the restored snapshot has no row to re-push.
+    expect(await page.locator('.tg-ad-row ins[data-adsbygoogle-status="done"]').count()).toBeLessThanOrEqual(1);
+    expect(errors.filter((e) => e.includes('already have ads'))).toEqual([]);
   });
 });

@@ -43,4 +43,13 @@ test.describe('Books ads, member', () => {
     await page.waitForTimeout(2000);
     expect(requests).toHaveLength(0);
   });
+
+  test('members never see an ad row', async ({ page, context }) => {
+    await enableAds(context);
+    await stubAdSense(page);
+    await page.goto('/');
+    await expect(page.locator('#books-account-menu-button')).toBeVisible({ timeout: 15_000 });
+    await page.waitForTimeout(2000);
+    await expect(page.locator('.tg-ad-row')).toBeHidden();
+  });
 });

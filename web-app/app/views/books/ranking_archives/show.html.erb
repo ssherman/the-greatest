@@ -32,6 +32,7 @@
     <div class="<%= Books::CardComponent::GRID_CONTAINER_CLASS %>">
       <% @entries.each_with_index do |entry, index| %>
         <%= render Books::CardComponent.new(book: entry.item, rank: entry.rank, index: index) %>
+        <%= render Books::AdRowComponent.new(index: index) %>
       <% end %>
     </div>
   <% else %>
