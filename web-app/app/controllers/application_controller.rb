@@ -9,6 +9,7 @@ class ApplicationController < ActionController::Base
   include CurrentDomain
   include SessionAuthentication
   include UserStateChangeMarker
+  include AdEligible
 
   rescue_from ActiveRecord::RecordNotFound, with: :render_not_found
   rescue_from Pundit::NotAuthorizedError, with: :user_not_authorized

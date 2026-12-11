@@ -60,5 +60,46 @@ module Books
       assert_response :success
       assert_select "script[src*=?]", "googletagmanager.com", count: 0
     end
+
+    test "no ad config or page marker by default outside production" do
+      get "/"
+
+      assert_select "meta[name=tg-ads-config]", count: 0
+      assert_select "body[data-tg-ads-page]", count: 0
+    end
+
+    test "the tg_ads_dev cookie turns ads on outside production" do
+      cookies["tg_ads_dev"] = "1"
+
+      get "/"
+
+      assert_select "meta[name=tg-ads-config][data-client=?]", "ca-pub-2193700692946691"
+      assert_select "meta[name=tg-ads-config][data-real-load-after-ms=?]", "180000"
+      assert_select "body[data-tg-ads-page=?]", "1"
+    end
+
+    test "production follows BOOKS_ADS_ENABLED and ignores the dev cookie" do
+      Rails.env.stubs(:production?).returns(true)
+      cookies["tg_ads_dev"] = "1"
+      ads = Rails.application.config.x.books_ads
+      original = ads.enabled
+      begin
+        ads.enabled = false
+        get "/"
+        assert_select "meta[name=tg-ads-config]", count: 0
+
+        ads.enabled = true
+        get "/"
+        assert_select "meta[name=tg-ads-config]", count: 1
+      ensure
+        ads.enabled = original
+      end
+    end
+
+    test "the body runs the books--ads controller" do
+      get "/"
+
+      assert_select "body[data-controller~=?]", "books--ads"
+    end
   end
 end

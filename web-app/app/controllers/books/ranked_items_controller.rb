@@ -6,6 +6,8 @@ class Books::RankedItemsController < RankedItemsController
 
   layout "books/application"
 
+  ads_eligible only: :index
+
   before_action :find_ranking_configuration
   before_action :validate_ranking_configuration_type, if: -> { @ranking_configuration.present? }
   before_action :find_collection
