@@ -18,6 +18,7 @@ const LAST_LOAD_KEY = "tg:ads:last_load"
 let config = null
 let decision = "wait"
 let allowed = false
+let scriptLoaded = false
 let lastVisitUrl = null
 const queue = []
 
@@ -55,17 +56,24 @@ export function allow(cfg) {
   script.async = true
   script.crossOrigin = "anonymous"
   script.src = scriptSrc(cfg)
+  // Callbacks wait for the script itself: a blocked or failed adsbygoogle.js
+  // never fires load, so ad UI that depends on it stays hidden.
+  script.addEventListener("load", () => {
+    scriptLoaded = true
+    queue.splice(0).forEach((callback) => callback())
+  })
   document.head.appendChild(script)
   try {
     sessionStorage.setItem(LAST_LOAD_KEY, String(Date.now()))
   } catch (_) {
     // Storage blocked: lastLoadAt reads as null, so every click is a real load.
   }
-  queue.splice(0).forEach((callback) => callback())
 }
 
+// Runs callback once AdSense has loaded in this document. Never runs if the
+// script is blocked or fails, or for visitors who are not allowed ads.
 export function onAllowed(callback) {
-  if (allowed) callback()
+  if (scriptLoaded) callback()
   else queue.push(callback)
 }
 

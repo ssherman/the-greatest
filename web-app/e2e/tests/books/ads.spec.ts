@@ -124,14 +124,31 @@ test.describe('Books ads, signed out', () => {
     });
     await page.goto('/');
     await expect(page.locator('.tg-ad-row ins[data-adsbygoogle-status="done"]')).toHaveCount(1);
+    // Reconnect the controller on the already-filled unit, as a DOM move would.
+    // The stub counts every push attempt, including ones the controller
+    // swallows, so a re-push of a filled unit shows up in the count.
+    await page.evaluate(async () => {
+      const row = document.querySelector('.tg-ad-row')!;
+      row.replaceWith(row.cloneNode(true));
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    await expect(page.locator('.tg-ad-row ins[data-adsbygoogle-status="done"]')).toHaveCount(1);
     await page.locator('a[href^="/book/"]').first().click();
     await expect(page).toHaveURL(/\/book\//);
     await page.goBack();
     await expect(page).toHaveURL(/thegreatestbooks\.org\/$/);
     await expect(page.locator('a[href^="/book/"]').first()).toBeVisible();
-    await page.waitForTimeout(1000);
-    // The row is data-turbo-temporary, so the restored snapshot has no row to re-push.
-    expect(await page.locator('.tg-ad-row ins[data-adsbygoogle-status="done"]').count()).toBeLessThanOrEqual(1);
+    await expect.poll(() => page.evaluate(() => (window as any).__adsPushAttempts), { timeout: 3000 }).toBe(1);
+    expect(await page.evaluate(() => (window as any).__adsPushes)).toBe(1);
     expect(errors.filter((e) => e.includes('already have ads'))).toEqual([]);
+  });
+
+  test('a blocked AdSense script leaves no ad row', async ({ page, context }) => {
+    await enableAds(context);
+    await page.route('**/*googlesyndication.com/**', (route) => route.abort());
+    await page.goto('/');
+    await page.locator('.tg-ad-row').evaluate((el) => el.previousElementSibling?.scrollIntoView());
+    await page.waitForTimeout(1500);
+    await expect(page.locator('.tg-ad-row')).toBeHidden();
   });
 });

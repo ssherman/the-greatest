@@ -14,6 +14,7 @@ class Books::AdRowComponentTest < ViewComponent::TestCase
     assert_selector ".tg-ad-row ins.adsbygoogle[data-ad-slot]", count: 1
     assert_selector ".tg-ad-row[data-controller='books--ad-slot'][data-turbo-temporary]"
     assert_selector "ins.adsbygoogle[data-ad-client='ca-pub-2193700692946691']"
+    assert_selector "ins.adsbygoogle[data-ad-format='horizontal'][data-full-width-responsive='false']"
   end
 
   test "renders nothing at other positions" do

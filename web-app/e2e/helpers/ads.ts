@@ -11,9 +11,11 @@ export async function enableAds(context: BrowserContext) {
 const STUB = `
 window.__adsenseLoads = (window.__adsenseLoads || 0) + 1;
 window.__adsPushes = window.__adsPushes || 0;
+window.__adsPushAttempts = window.__adsPushAttempts || 0;
 var queued = Array.isArray(window.adsbygoogle) ? window.adsbygoogle : [];
 window.adsbygoogle = {
   push: function () {
+    window.__adsPushAttempts += 1;
     var ins = document.querySelector('ins.adsbygoogle:not([data-adsbygoogle-status])');
     if (!ins) {
       throw new Error("All 'ins' elements in the DOM with class=adsbygoogle already have ads in them");
