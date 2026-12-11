@@ -57,6 +57,14 @@ module Books
         "/recommendations"].each { |path| assert_no_ad_marker path }
     end
 
+    test "missing records on eligible actions are 404s without the ad marker" do
+      ["/book/no-such-slug", "/author/no-such-slug", "/lists/999999999", "/news/no-such-slug"].each do |path|
+        get path
+        assert_response :not_found, path
+        assert_select "body[data-tg-ads-page]", {count: 0}, "unexpected ad marker on #{path}"
+      end
+    end
+
     private
 
     def assert_no_ad_marker(path)

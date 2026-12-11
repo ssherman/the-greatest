@@ -15,6 +15,6 @@ module AdEligible
   end
 
   def ads_eligible_page?
-    @ads_eligible_page == true
+    @ads_eligible_page == true && response.successful?
   end
 end
