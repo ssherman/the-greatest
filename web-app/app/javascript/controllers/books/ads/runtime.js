@@ -25,7 +25,16 @@ let decision = "wait"
 let allowed = false
 let scriptLoaded = false
 let lastVisitUrl = null
+let decider = null
 const queue = []
+
+// The page's books--ads controller registers its decision function here, so
+// a click or render can re-decide first. A join in another tab only moves the
+// shared tg_state_mark cookie; no event reaches this tab, so without this the
+// next click would be judged on the decision made when the page connected.
+export function registerDecider(fn) {
+  decider = fn
+}
 
 export function readConfig() {
   const meta = document.querySelector('meta[name="tg-ads-config"]')
@@ -110,6 +119,7 @@ document.addEventListener("turbo:visit", (event) => {
 
 document.addEventListener("turbo:click", (event) => {
   if (!config) return
+  decider?.()
   if (mustLeaveDocument()) {
     event.preventDefault()
     return
@@ -131,6 +141,7 @@ document.addEventListener("turbo:click", (event) => {
 // ones that are not clicks (form submissions, Turbo.visit, Back).
 document.addEventListener("turbo:before-render", (event) => {
   if (!allowed) return
+  decider?.()
   if (!mustLeaveDocument() && event.detail.newBody.dataset.tgAdsPage === "1") return
   event.preventDefault()
   window.location.assign(lastVisitUrl || window.location.href)

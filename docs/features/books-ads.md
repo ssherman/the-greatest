@@ -55,6 +55,11 @@ falls due for a re-check), the loaded code cannot be unloaded. From then on that
 fills no grid row, and the next visit of any kind (a click, a form, `Turbo.visit`, Back) is a real page
 load, which gives a fresh document without ad code.
 
+A join in another tab sends no event to this one: only the shared `tg_state_mark` cookie moves. So
+`runtime.js` re-runs the decision at every `turbo:click` and `turbo:before-render` (the controller
+registers it with `registerDecider`). The first click after the join sees the moved cookie, the entry
+needs a re-check, the decision drops to "wait", and that click is a real load.
+
 ## Turbo and the timed real load
 
 AdSense Auto ads place their units once per document and do not survive a Turbo body swap. So a

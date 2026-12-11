@@ -1,6 +1,6 @@
 import { Controller } from "@hotwired/stimulus"
 import { visitorDecision } from "./ads/policy"
-import { adsLoaded, allow, readConfig, setDecision } from "./ads/runtime"
+import { adsLoaded, allow, readConfig, registerDecider, setDecision } from "./ads/runtime"
 
 // Decides whether this page shows ads and, if so, loads AdSense once for the
 // document (see ads/runtime.js).
@@ -23,6 +23,7 @@ export default class extends Controller {
     this._decide = this._decide.bind(this)
     this.events = ["user-list-state:loaded", "user-list-state:updated", "user-list-state:checked", "user-list-state:cleared", "auth:signout"]
     this.events.forEach((name) => window.addEventListener(name, this._decide))
+    registerDecider(this._decide)
     this._decide()
   }
 

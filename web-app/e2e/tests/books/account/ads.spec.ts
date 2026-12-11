@@ -93,4 +93,25 @@ test.describe('Books ads, signed-in non-member', () => {
     await expect(page.locator('.tg-ad-row')).toBeHidden();
     expect(requests).toHaveLength(1);
   });
+
+  // A purchase in another tab reaches this one only as a moved tg_state_mark
+  // cookie: no event fires here. The click must re-decide before it is judged,
+  // see the cookie has moved, and leave the document with ad code in it.
+  test('a join in another tab makes the next click a real load', async ({ page, context }) => {
+    await enableAds(context);
+    const requests = await stubAdSense(page);
+    await loadAdsOnAuthors(page, requests);
+
+    const existing = (await context.cookies()).find((c) => c.name === 'tg_state_mark');
+    const url = new URL(page.url());
+    await context.addCookies([
+      existing
+        ? { ...existing, value: `other-tab-${Date.now()}` }
+        : { name: 'tg_state_mark', value: `other-tab-${Date.now()}`, domain: url.hostname, path: '/' }
+    ]);
+
+    await nav(page, 'Books').click();
+    await expect(page).toHaveURL(/thegreatestbooks\.org\/$/);
+    await page.waitForFunction(() => (window as any).__marker === undefined, null, { timeout: 10_000 });
+  });
 });
