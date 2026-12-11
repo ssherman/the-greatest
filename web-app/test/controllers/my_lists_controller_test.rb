@@ -437,7 +437,7 @@ class MyListsControllerTest < ActionDispatch::IntegrationTest
     get my_lists_path
     assert_response :success
 
-    assert_includes response.body, 'data-controller="user-list-state membership-state contact--form books--ads"'
+    assert_includes response.body, 'data-controller="user-list-state membership-state contact--form"'
     assert_includes response.body, 'id="navbar_my_books"'
     refute_includes response.body, 'id="navbar_my_lists"'
     assert_includes response.body, 'id="user_list_modal"'

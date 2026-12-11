@@ -95,11 +95,5 @@ module Books
         ads.enabled = original
       end
     end
-
-    test "the body runs the books--ads controller" do
-      get "/"
-
-      assert_select "body[data-controller~=?]", "books--ads"
-    end
   end
 end
