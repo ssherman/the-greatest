@@ -63,7 +63,7 @@ module Books
       assert_operator body.index("gtag('consent', 'default'"), :<, body.index("gtag('config', 'G-NNXC2XRY9X')")
       %w[GB CH DE NO].each { |code| assert_includes body, "'#{code}'" }
       assert_includes body, "wait_for_update"
-      assert_select "head script[data-turbo-track=reload]"
+      assert_select "head script[data-turbo-track=reload]:not([src])", text: /gtag\(.consent./, count: 1
     end
 
     test "the GA4 tag is not rendered outside production" do
