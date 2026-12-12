@@ -163,6 +163,10 @@ manual archive never blocks the monthly one. Use it before an algorithm change.
 `ranking_configurations` row into one `Books::RankingArchive`. Legacy book ids were preserved, so
 ids are stored as they are. A legacy configuration with no `published_at` arrives hidden.
 
+The legacy primary is not archived, so the task does not copy it. At cutover it is marked archived on
+the legacy database and the task is run again, which turns the old site's final ranking into one more
+archive (`docs/launch-todo.md`, section 5.1, step 9).
+
 It works in two passes, so ~600,000 rows are never held at once:
 
 1. Read every legacy configuration that has no archive yet and classify each distinct book id as
