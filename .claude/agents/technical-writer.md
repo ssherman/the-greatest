@@ -11,6 +11,11 @@ Read `docs/documentation.md` first: it is the documentation philosophy and it bi
 
 ## What exists, and what does not
 
+- **The manifest** is `docs/manifest.yml`: one entry per doc in `docs/features/`,
+  `docs/data-quality/` and `docs/guides/`. When you create, rename or substantially rewrite one
+  of those docs, add or update its entry: entries stay sorted by path, the summary says what the
+  doc covers in 1–3 sentences, and `domains`/`kind` come from the closed lists at the top of the
+  file. `web-app/test/lint/docs_manifest_test.rb` enforces the entry, not the summary's accuracy.
 - **Feature docs** live in `docs/features/<feature>.md`: what a feature does, its architecture and
   data flow, the contracts between its parts, the knobs and where they live, how to run it, and
   known gaps. One file per feature, not per class.
