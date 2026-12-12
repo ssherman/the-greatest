@@ -1,0 +1,19 @@
+<% if part == :banner %>
+  <div class="flex justify-center">
+    <p class="inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-box sm:rounded-full bg-base-100 border border-base-300 px-4 py-2 text-sm sm:text-base text-center">
+      <span class="badge badge-accent badge-sm font-bold">NEW</span>
+      <span>The Greatest Books has been rebuilt.</span>
+      <%= link_to "See what changed", helpers.news_post_path(NEWS_POST_SLUG), class: "link link-primary font-medium" %>
+    </p>
+  </div>
+<% else %>
+  <div class="space-y-4">
+    <p class="text-center text-sm uppercase tracking-wider font-semibold text-base-content/70">Ranking books since 2009</p>
+    <p class="max-w-5xl mx-auto text-center text-base sm:text-lg leading-relaxed text-base-content/80">
+      We don't pick the greatest books ourselves. We combine <%= number_with_delimiter(lists_count) %> published lists
+      from critics, authors and readers, and give more weight to the lists we trust more. Books that many good lists
+      agree on rise to the top.
+      <%= link_to "How the ranking works", helpers.books_rankings_path, class: "link link-primary font-medium" %>
+    </p>
+  </div>
+<% end %>

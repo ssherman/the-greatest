@@ -24,6 +24,10 @@ class RankedList < ApplicationRecord
   belongs_to :list
   belongs_to :ranking_configuration
 
+  # The lists a ranking actually counts. Shared by the /rankings page's "Lists
+  # we count" and the books homepage intro so the two numbers cannot disagree.
+  scope :with_active_list, -> { joins(:list).where(lists: {status: :active}) }
+
   # Uniqueness validation
   validates :list_id, uniqueness: {scope: :ranking_configuration_id, message: "can only be added once per ranking configuration"}
 
