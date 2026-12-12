@@ -13,6 +13,7 @@
     <%= render Books::Profiles::ShelfCardComponent.new(kind: :favorites, shelf: data.favorites, audience: audience, data: data) %>
     <%= render Books::Profiles::ShelfCardComponent.new(kind: :recently_read, shelf: data.recently_read, audience: audience, data: data) %>
     <%= render Books::Profiles::GoalCardComponent.new(goals: data.goals, reading_now: data.reading_now, audience: audience, data: data) %>
+    <%= render Books::Profiles::CanonProgressCardComponent.new(progress: data.canon_progress, audience: audience) %>
     <%= render Books::Profiles::TasteCardComponent.new(taste: data.taste, audience: audience) %>
     <%= render Books::Profiles::ReviewsCardComponent.new(reviews: data.recent_reviews, audience: audience) %>
     <%= render Books::Profiles::ShelfCardComponent.new(kind: :top_rated, rated: data.top_rated, audience: audience) %>
