@@ -507,8 +507,29 @@ In order. Each step says whether it is safe now or what it waits for.
    - move user 69160's entries for this row from #83959 to #250214. The user has three items on #83959
      (one on `read`, two on custom lists) and may also have read the Polish collection: check their other
      rows on #83959 before moving all three.
+9. **Archive the old site's ranking.** After step 3, while the legacy database can still be read. The old
+   site's primary ("May 2026", legacy id 68 on 2026-12-12) is the ranking readers know, and it is still
+   recalculated on legacy, so it is copied only once legacy is offline. This app's "May 2026" is a
+   different row, edited for the new site since May. The archive migration copies only archived legacy
+   configurations, so:
+   1. On the **legacy** database, check the primary and mark it archived:
+      `SELECT id, name, "primary", archived FROM ranking_configurations WHERE global AND "primary";`, then
+      `UPDATE ranking_configurations SET archived = true WHERE id = 68;` (the id the check printed). Legacy is
+      offline, so it losing its primary harms nothing.
+   2. `bin/rails data_migration:ranking_archives`. Expect `count: 1` and `unknown: 0`: the 43 earlier
+      archives are skipped. If it aborts with unknown ids, the sync is behind legacy: do not force it.
+   3. In Books admin, Ranking Archives, rename the new "May 2026" archive (for example "The old site's
+      final ranking") and give it a one-line description saying it is the ranking as it stood when the new
+      site launched. The archive's date is legacy's `published_at`, 2026-05-16, and cannot be edited.
+   4. Hide every monthly archive made before launch ("November 2026", "December 2026", and any later one).
+      They are snapshots of this app's work-in-progress ranking, which readers never saw. Hide, do not
+      delete: the daily job recreates a deleted current-month archive.
 
 ### 5.2 Hostname switch (thegreatestbooks.org points here)
+
+- **Rename the books primary ranking configuration before DNS moves.** It is still called "May 2026"
+  (id 8 in development), a name inherited from legacy, but it is the new site's ranking. The old site's
+  ranking is the archive from section 5.1, step 9.
 
 - **Before DNS moves: `ads.txt` answers on the new site.** Google reads `ads.txt` from the root domain,
   so it must be live the moment thegreatestbooks.org points here. Before switching DNS, check
