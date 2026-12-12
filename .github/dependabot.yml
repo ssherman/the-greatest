@@ -1,0 +1,23 @@
+version: 2
+updates:
+  # Keeps the commit pins in .github/workflows current. Security updates for
+  # gems, npm and Python are switched on in the repository settings, so there
+  # are no version-update entries for those ecosystems on purpose.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      # Minor and patch bumps arrive together in one PR. A major bump comes on
+      # its own, because build-web-image.yml runs only on main and a breaking
+      # change there is first exercised at the merge.
+      actions:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+    ignore:
+      # Pinned to an untagged master commit that is newer than the action's
+      # latest release (see deploy-production.yml). Moved by hand.
+      - dependency-name: "appleboy/ssh-action"

@@ -34,5 +34,8 @@
     "firebase": "^13.0.0",
     "sortablejs": "1.15.7",
     "tailwindcss": "^4.1.11"
+  },
+  "resolutions": {
+    "@tailwindcss/typography/postcss-selector-parser": "^6.1.6"
   }
 }
