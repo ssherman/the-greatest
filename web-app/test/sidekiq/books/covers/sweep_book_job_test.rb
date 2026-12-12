@@ -9,6 +9,8 @@ class Books::Covers::SweepBookJobTest < ActiveSupport::TestCase
     @settings = Rails.application.config.x.book_covers
     @original = @settings.sweep_enabled
     @settings.sweep_enabled = true
+    @switch = Services::Books::Covers::Sweep::Switch.new(redis: Books::OpenLibrary::FakeRedis.new)
+    Services::Books::Covers::Sweep::Switch.stubs(:new).returns(@switch)
     @book = Books::Book.create!(title: "Catch-22")
     @fetching = Sweep::Fetching.new(redis: Books::OpenLibrary::FakeRedis.new)
     @parked = Sweep::Parked.new(redis: Books::OpenLibrary::FakeRedis.new)
@@ -90,6 +92,16 @@ class Books::Covers::SweepBookJobTest < ActiveSupport::TestCase
     Sweep::RunBook.expects(:call).with(book: @book, fetched: true, prior: PRIOR).returns(result(:done))
 
     perform(@book.id, true, PRIOR)
+  end
+
+  test "a paused sweep clears the book's marks and runs nothing" do
+    @switch.pause!
+    @fetching.claim(@book.id)
+    Sweep::RunBook.expects(:call).never
+
+    assert_empty perform(@book.id)
+    assert_empty @in_flight.ids
+    assert_empty @fetching.ids
   end
 
   test "while the sweep is off it clears both marks and does nothing" do

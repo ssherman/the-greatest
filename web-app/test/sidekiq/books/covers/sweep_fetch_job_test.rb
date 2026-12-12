@@ -14,6 +14,8 @@ class Books::Covers::SweepFetchJobTest < ActiveSupport::TestCase
     @settings = Rails.application.config.x.book_covers
     @original = @settings.sweep_enabled
     @settings.sweep_enabled = true
+    @switch = Services::Books::Covers::Sweep::Switch.new(redis: Books::OpenLibrary::FakeRedis.new)
+    Services::Books::Covers::Sweep::Switch.stubs(:new).returns(@switch)
     @book = Books::Book.create!(title: "Catch-22")
     @in_flight = Sweep::InFlight.new(redis: Books::OpenLibrary::FakeRedis.new)
     @budget = Sweep::FetchBudget.new(redis: Books::OpenLibrary::FakeRedis.new)

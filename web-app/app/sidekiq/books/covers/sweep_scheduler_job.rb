@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# Runs every minute and is the only pump of the cover sweep. Does nothing unless
-# BOOKS_COVER_SWEEP_ENABLED is set.
+# Runs every minute and is the only pump of the cover sweep. Does nothing while the
+# sweep is off or paused (Sweep::Switch).
 # Takes a short lock first (SchedulerLock): a run that cannot take it does
 # nothing, so overlapping runs never pop the same books. Each run:
 #
@@ -18,7 +18,7 @@ class Books::Covers::SweepSchedulerJob
 
   def perform
     settings = Rails.application.config.x.book_covers
-    return unless settings.sweep_enabled
+    return unless sweep::Switch.running?
 
     sweep::SchedulerLock.new.synchronize { run(settings) }
   end

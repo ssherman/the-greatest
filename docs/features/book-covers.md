@@ -59,9 +59,10 @@ Goodreads pages keep their cover URL (`cover_url`, parser version 3).
 
 ## The sweep
 
-A background pass that finds covers for books that have none, or only a small one. Off unless
-`BOOKS_COVER_SWEEP_ENABLED` is `1` or `true`; turning it off stops everything: queued jobs clear their
-marks and exit.
+A background pass that finds covers for books that have none, or only a small one. On in
+production unless `BOOKS_COVER_SWEEP_ENABLED` is `0` or `false` (off elsewhere unless it is `1` or `true`).
+`bin/rails "books:covers:sweep[pause]"` and `[resume]` stop and start it without a deploy
+(`Services::Books::Covers::Sweep::Switch`, a Redis flag). Off or paused, queued jobs clear their marks and exit.
 
 **Candidates** (`Services::Books::Covers::Sweep::Candidates`): not provisional, titled, with
 `amazon_enriched_at` set (Amazon has been asked), no usable cover (`Rules.needs_cover_sql`), and either

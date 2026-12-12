@@ -100,7 +100,7 @@ books_amazon_refresh_scheduler:
 books_cover_sweep_scheduler:
   class: Books::Covers::SweepSchedulerJob
   cron: "* * * * *"
-  description: "Top up the book_covers queue with the next books the cover sweep should try (does nothing unless BOOKS_COVER_SWEEP_ENABLED is set)"
+  description: "Top up the book_covers queue with the next books the cover sweep should try (does nothing while the sweep is off or paused)"
 
 books_bookshop_check_scheduler:
   class: Books::BookshopCheckSchedulerJob

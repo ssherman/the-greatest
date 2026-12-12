@@ -19,7 +19,7 @@ class Books::Covers::SweepBookJob
   end
 
   def perform(book_id, fetched = false, prior = nil)
-    return clear(book_id) unless Rails.application.config.x.book_covers.sweep_enabled
+    return clear(book_id) unless sweep::Switch.running?
 
     book = ::Books::Book.find_by(id: book_id)
     return clear(book_id) unless book && sweep::Candidates.eligible?(book)

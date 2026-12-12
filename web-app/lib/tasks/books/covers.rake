@@ -45,6 +45,18 @@ namespace :books do
       puts "queued Books::Covers::ReparseGoodreadsPagesJob on the low queue; it re-enqueues itself 500 pages at a time."
     end
 
+    desc "Pause or resume the cover sweep without a deploy: books:covers:sweep[pause|resume]"
+    task :sweep, [:action] => :environment do |_task, args|
+      switch = Services::Books::Covers::Sweep::Switch.new
+      case args[:action]
+      when "pause" then switch.pause!
+      when "resume" then switch.resume!
+      else abort "usage: books:covers:sweep[pause|resume]"
+      end
+      enabled = Rails.application.config.x.book_covers.sweep_enabled
+      puts "cover sweep #{switch.paused? ? "paused" : "resumed"}#{" (but BOOKS_COVER_SWEEP_ENABLED turns it off on this deploy)" unless enabled}"
+    end
+
     desc "Read-only: whether the cover sweep is on and where its pacing stands"
     task sweep_status: :environment do
       settings = Rails.application.config.x.book_covers
@@ -53,7 +65,7 @@ namespace :books do
       parked = sweep::Parked.new
       reopens_at = Books::Goodreads::FetchGate.new.reopens_at
 
-      puts "sweep enabled: #{settings.sweep_enabled ? "yes" : "no"}"
+      puts "sweep enabled: #{settings.sweep_enabled ? "yes" : "no"}#{" (PAUSED: books:covers:sweep[resume] starts it)" if sweep::Switch.new.paused?}"
       puts "goodreads budget today: #{settings.sweep_daily_goodreads_fetches.to_i - budget.remaining} used, #{budget.remaining} remaining"
       puts "goodreads gate: #{reopens_at ? "refusing ordinary turns until #{reopens_at} (the sweep waits by design)" : "open"}"
       puts "fetching slots: #{sweep::Fetching.new.ids.size} of #{settings.sweep_max_waiting_fetches}"

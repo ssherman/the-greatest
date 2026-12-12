@@ -10,6 +10,8 @@ class Books::Covers::SweepSchedulerJobTest < ActiveSupport::TestCase
     @original = @settings.sweep_enabled
     @original_max_parked = @settings.sweep_max_parked
     @settings.sweep_enabled = true
+    @switch = Services::Books::Covers::Sweep::Switch.new(redis: Books::OpenLibrary::FakeRedis.new)
+    Services::Books::Covers::Sweep::Switch.stubs(:new).returns(@switch)
     @in_flight = Sweep::InFlight.new(redis: Books::OpenLibrary::FakeRedis.new)
     Sweep::InFlight.stubs(:new).returns(@in_flight)
     @parked = Sweep::Parked.new(redis: Books::OpenLibrary::FakeRedis.new)
@@ -57,6 +59,13 @@ class Books::Covers::SweepSchedulerJobTest < ActiveSupport::TestCase
 
   test "does nothing while the sweep is off" do
     @settings.sweep_enabled = false
+    Sweep::Candidates.expects(:ids).never
+
+    assert_empty run_scheduler
+  end
+
+  test "does nothing while the sweep is paused" do
+    @switch.pause!
     Sweep::Candidates.expects(:ids).never
 
     assert_empty run_scheduler

@@ -54,7 +54,7 @@ the 2026-11-26 evidence because nothing has touched them since. DONE means the e
 | Local Wikidata | DONE (11-26) | Service live; the ranked-author enrichment ran 2026-11-10 to 11-12. The re-check after refresh is an after-launch step. |
 | Ranking archives | DONE (11-26) | 44 archives: 43 copied from legacy, 1 automatic. |
 | Cover dimensions and Discord | DONE | 0 book cover images without a width (11-26); the Discord check passed (Shane, 2026-12-06). |
-| Covers (junk, promotion, sweep, agent queue) | NOT RECORDED / OFF | Section 4, steps 30 to 34. `BOOKS_COVER_SWEEP_ENABLED` is unset and no cover agent queue row exists. Whether the junk removal, promotion and Goodreads re-parse (steps 30 to 32) ran is not recorded. |
+| Covers (junk, promotion, sweep, agent queue) | NOT RECORDED / OFF | Section 4, steps 30 to 34. The sweep is on in production by default (since the sweep-on PR); no cover agent queue row exists. Whether the junk removal, promotion and Goodreads re-parse (steps 30 to 32) ran is not recorded. |
 | Publisher intake | PARTIAL | Hachette and Penguin Random House enabled; both have finished weekly runs (Penguin Random House first finished 2026-11-27, again 2026-12-04). Macmillan is not enabled (section 4, step 11). |
 | List audits | ONGOING | 813 audits finished, 4 released, the last on 2026-12-06. Guidance reloaded 2026-12-09 (13 and 18 overwritten; every row now matches the YAML). Voters For Full Credit is 100, exponent 1.5. Penalty 13's public description is still the old text (section 4, step 12). |
 | User-added books | PARTIAL | 608 added, 22 waiting for details. The Amazon `get_items` check and the three end-to-end adds are not recorded (section 4, step 14). |
@@ -429,8 +429,10 @@ In order. Each step says whether it is safe now or what it waits for.
     queues a self-continuing job on `low` (500 pages at a time) that re-reads each stored found page's HTML
     under parser version 3 and fills `cover_url`. It fetches nothing. Safe to re-run: a page already at
     version 3 is skipped.
-33. **Covers: turn on the sweep. Shane sets the variable and restarts.** Waits for step 32 to finish
-    (check the `low` queue is empty). Set `BOOKS_COVER_SWEEP_ENABLED=1`. A scheduler job then tops the
+33. **Covers: the sweep (on by default in production).** Nothing to switch on: it runs from the deploy
+    that made it default-on. Steps 30-32 only speed it up (it re-reads stored pages, walks edition covers and
+    replaces junk covers itself). `bin/rails "books:covers:sweep[pause]"` stops it and `[resume]` starts it
+    again, with no deploy. A scheduler job tops the
     `book_covers` queue up every minute with titled, reviewed books that have no usable cover, ranked ones
     first, and takes each one's cover from its own edition images or its Goodreads page. It fetches at most
     1,000 Goodreads pages a UTC day (`BOOKS_COVER_SWEEP_GOODREADS_DAILY`); the ranked tier needs at most
@@ -442,7 +444,7 @@ In order. Each step says whether it is safe now or what it waits for.
     used and remaining, fetching slots, the parked count and the 5 oldest, books in flight and the
     `book_covers` queue size. A Goodreads block (or the day's cap) pauses the sweep by design: the scheduler
     pops nothing until the gate reopens, so a stall that shows a block there is not a fault.
-    Turn it off by unsetting the variable and restarting: jobs already queued clear their marks and stop.
+    Paused (or `BOOKS_COVER_SWEEP_ENABLED=0` on a deploy), jobs already queued clear their marks and stop.
 34. **Covers: work the agent queue. Shane runs with `!`, then pastes the prompt into an agent.** Waits for
     step 33 to finish the ranked tier (the sweep rows stop arriving). `bin/rails
     "enrichment_queue:fill[books.cover,ranked]"` queues the ranked books the sweep tried and left with no
