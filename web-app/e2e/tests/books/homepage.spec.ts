@@ -13,12 +13,16 @@ test.describe('Books ranked grid', () => {
     await expect(page.getByRole('heading', { name: /Greatest Books/i, level: 1 })).toBeVisible();
   });
 
-  test('the hero links to building your own ranking, and page 2 has no hero', async ({ page }) => {
+  test('the intro links to the launch post and the rankings page, and page 2 has neither', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByTestId('build-your-own-ranking')).toHaveAttribute('href', /\/my\/rankings$/);
+    await expect(page.getByRole('link', { name: 'See what changed' })).toHaveAttribute('href', '/news/the-new-greatest-books-is-here');
+    await expect(page.getByRole('link', { name: 'How the ranking works' })).toHaveAttribute('href', '/rankings');
+    await expect(page.getByText('Ranking books since 2009')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Build your own ranking' })).toHaveCount(0);
 
     await page.goto('/page/2');
-    await expect(page.getByTestId('build-your-own-ranking')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'See what changed' })).toHaveCount(0);
+    await expect(page.getByText('Ranking books since 2009')).toHaveCount(0);
   });
 
   test('root uses the books theme and declares a language', async ({ page }) => {
