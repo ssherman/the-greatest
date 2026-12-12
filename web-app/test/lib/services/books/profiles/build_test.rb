@@ -61,6 +61,34 @@ module Services
           end
         end
 
+        test "owner data carries canon progress, even with nothing read" do
+          progress = canon_progress(read: 0)
+          CanonProgress.stubs(:call).returns(canon_result(progress))
+
+          assert_same progress, Build.call(user: @user, audience: :owner).data.canon_progress
+        end
+
+        test "public canon progress is never computed when its switch is off" do
+          profile = books_profiles(:public_profile)
+          profile.update!(show_canon_progress: false)
+          CanonProgress.expects(:call).never
+
+          assert_nil Build.call(user: @user, audience: :public, profile: profile).data.canon_progress
+        end
+
+        test "public canon progress with something read is shown" do
+          progress = canon_progress(read: 3)
+          CanonProgress.stubs(:call).returns(canon_result(progress))
+
+          assert_same progress, Build.call(user: @user, audience: :public, profile: books_profiles(:public_profile)).data.canon_progress
+        end
+
+        test "public canon progress with nothing read is nil" do
+          CanonProgress.stubs(:call).returns(canon_result(canon_progress(read: 0)))
+
+          assert_nil Build.call(user: @user, audience: :public, profile: books_profiles(:public_profile)).data.canon_progress
+        end
+
         test "an unknown audience raises ArgumentError" do
           assert_raises(ArgumentError) { Build.call(user: @user, audience: :admin) }
         end
@@ -101,12 +129,12 @@ module Services
         test "a switched-on but empty section is nil" do
           user = users(:profile_empty_reader)
           profile = books_profiles(:private_profile)
-          profile.update!(show_stats: true, show_favorites: true, show_goals: true, show_reading_now: true,
-            show_taste: true, show_recently_read: true, show_top_rated: true, show_reviews: true)
+          profile.update!(show_stats: true, show_favorites: true, show_goals: true, show_canon_progress: true,
+            show_reading_now: true, show_taste: true, show_recently_read: true, show_top_rated: true, show_reviews: true)
 
           data = Build.call(user: user, audience: :public, profile: profile).data
 
-          %i[stats favorites goals reading_now taste recently_read top_rated recent_reviews].each do |section|
+          %i[stats favorites goals canon_progress reading_now taste recently_read top_rated recent_reviews].each do |section|
             assert_nil data.public_send(section), section.to_s
           end
         end
@@ -170,16 +198,24 @@ module Services
 
         test "with every switch off the data is the header alone" do
           profile = books_profiles(:public_profile)
-          profile.update!(show_stats: false, show_favorites: false, show_goals: false, show_reading_now: false,
-            show_taste: false, show_recently_read: false, show_top_rated: false, show_reviews: false)
+          profile.update!(show_stats: false, show_favorites: false, show_goals: false, show_canon_progress: false,
+            show_reading_now: false, show_taste: false, show_recently_read: false, show_top_rated: false, show_reviews: false)
 
           data = Build.call(user: @user, audience: :public, profile: profile).data
 
           assert_equal "Avid Reader", data.header.name
-          assert_equal [nil] * 9, data.to_h.except(:audience, :header).values
+          assert_equal [nil] * 10, data.to_h.except(:audience, :header).values
         end
 
         private
+
+        def canon_progress(read:)
+          CanonProgress::Data.new(tiers: [CanonProgress::Tier.new(size: 100, read: read, percentile: nil)])
+        end
+
+        def canon_result(progress)
+          CanonProgress::Result.new(success?: true, data: progress, errors: [])
+        end
 
         def add_favorite(user, book)
           add_to(user, :favorites, book)

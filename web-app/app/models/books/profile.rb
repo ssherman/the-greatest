@@ -2,20 +2,21 @@
 #
 # Table name: books_profiles
 #
-#  id                 :bigint           not null, primary key
-#  display_name       :string
-#  public             :boolean          default(FALSE), not null
-#  show_favorites     :boolean          default(FALSE), not null
-#  show_goals         :boolean          default(FALSE), not null
-#  show_reading_now   :boolean          default(FALSE), not null
-#  show_recently_read :boolean          default(FALSE), not null
-#  show_reviews       :boolean          default(FALSE), not null
-#  show_stats         :boolean          default(FALSE), not null
-#  show_taste         :boolean          default(FALSE), not null
-#  show_top_rated     :boolean          default(FALSE), not null
-#  created_at         :datetime         not null
-#  updated_at         :datetime         not null
-#  user_id            :bigint           not null
+#  id                  :bigint           not null, primary key
+#  display_name        :string
+#  public              :boolean          default(FALSE), not null
+#  show_canon_progress :boolean          default(FALSE), not null
+#  show_favorites      :boolean          default(FALSE), not null
+#  show_goals          :boolean          default(FALSE), not null
+#  show_reading_now    :boolean          default(FALSE), not null
+#  show_recently_read  :boolean          default(FALSE), not null
+#  show_reviews        :boolean          default(FALSE), not null
+#  show_stats          :boolean          default(FALSE), not null
+#  show_taste          :boolean          default(FALSE), not null
+#  show_top_rated      :boolean          default(FALSE), not null
+#  created_at          :datetime         not null
+#  updated_at          :datetime         not null
+#  user_id             :bigint           not null
 #
 # Indexes
 #
@@ -26,7 +27,7 @@
 #  fk_rails_...  (user_id => users.id)
 #
 class Books::Profile < ApplicationRecord
-  SECTIONS = %i[stats favorites goals reading_now taste recently_read top_rated reviews].freeze
+  SECTIONS = %i[stats favorites goals canon_progress reading_now taste recently_read top_rated reviews].freeze
 
   belongs_to :user
 
