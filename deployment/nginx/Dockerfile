@@ -28,6 +28,7 @@ RUN chmod +x /usr/local/sbin/generate-cloudflare-snippets.sh && \
 COPY nginx.conf /etc/nginx/nginx.conf
 COPY snippets/ssl-params.conf /etc/nginx/snippets/ssl-params.conf
 COPY snippets/proxy-params.conf /etc/nginx/snippets/proxy-params.conf
+COPY snippets/firebase-auth-proxy.conf /etc/nginx/snippets/firebase-auth-proxy.conf
 
 # Validate nginx.conf and the generated snippets at build time. The site template is
 # rendered at container start and is covered by deployment/nginx/test/local-lockdown-test.sh.

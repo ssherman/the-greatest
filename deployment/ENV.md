@@ -308,6 +308,29 @@ Do not add a `FIREBASE_PROJECT_ID` entry back here or to any `.env` file.
 - **Required**: No
 - **Used By**: Sidekiq (the author enrichment jobs)
 
+#### BOOKS_ADS_ENABLED
+- **Description**: The books AdSense kill switch (`docs/features/books-ads.md`). `1` renders the ad
+  config on books pages in production; anything else renders none. Pages are edge-cached, so after
+  changing it, deploy and purge the books cache (or wait up to 24 hours).
+- **Default**: off
+- **Required**: No. Production: `1` since 2026-12-11, to test on `new.thegreatestbooks.org` before launch
+  (`docs/launch-todo.md` §5.2).
+- **Used By**: web
+
+#### BOOKS_ADS_GRID_SLOT
+- **Description**: AdSense slot id of the `books-grid-row` Display unit, the one ad row in book grids.
+  Unset in production means no grid row. Not a secret (it is in the page HTML).
+- **Value**: `6809364507`
+- **Used By**: web
+
+#### BOOKS_ADS_REAL_LOAD_AFTER_SECONDS
+- **Description**: For visitors who are not members, the first link click this many seconds after
+  AdSense last loaded is a real page load, so Auto ads run again. `0` makes every click a real load.
+  A value that is not a whole number falls back to the default.
+- **Default**: `180`
+- **Required**: No
+- **Used By**: web
+
 ### Stripe Billing
 
 For the full production setup sequence these variables are part of — registering webhook

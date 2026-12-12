@@ -541,8 +541,10 @@ In order. Each step says whether it is safe now or what it waits for.
   Realtime, click through several books pages, and confirm each page change shows exactly one
   `page_view`. Only the first page counted means §4 step 35 is undone. Two per page means someone
   added page-view code on top of Enhanced measurement (see `layouts/books/_google_analytics.html.erb`).
-- **Ads: turn them on.** Set `BOOKS_ADS_ENABLED=1` (`sops secrets/.env.production`) and merge, then purge
-  the books cache. Check `https://thegreatestbooks.org/ads.txt` returns the `google.com` line. Open a ranked
+- **Ads: check them on the apex.** `BOOKS_ADS_ENABLED=1` has been set in production since 2026-12-11 (PR #604),
+  for testing on `new.thegreatestbooks.org` before launch, so nothing needs turning on. If it was turned off
+  after testing, set it to `1` again (`sops secrets/.env.production`) and merge. Either way, purge the books
+  cache once the apex serves this app. Check `https://thegreatestbooks.org/ads.txt` returns the `google.com` line. Open a ranked
   page signed out and check the anchor shows. Open it as a member and check no request goes to
   `googlesyndication.com`. In a real browser, verify the spec's open questions:
   - the vignette fires on the forced real-load click (wait 3+ minutes, then click) and lands on the right
