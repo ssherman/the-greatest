@@ -1,0 +1,650 @@
+# Index of the docs in docs/features/, docs/data-quality/ and docs/guides/: what each one
+# covers, so an agent can pick the right doc without opening them all. Adding, renaming or
+# rewriting one of those docs means adding or updating its entry here, sorted by path.
+# web-app/test/lint/docs_manifest_test.rb fails on a missing or dead entry or an unknown tag.
+
+domains: [books, music, games, shared]
+kinds: [feature, data-service, infrastructure, external-api, testing, data-quality, guide]
+
+docs:
+  - path: docs/data-quality/books-author-disagreements.md
+    title: "Books: author disagreements against Open Library"
+    summary: >-
+      Measurement of how often the author stored on a Books::Book disagrees with every name Open
+      Library holds for the matched work (alternates included), classed agrees, surname_collision
+      and unrelated. Gives the openlibrary.audit.authors script that regenerates it.
+    domains: [books]
+    kind: data-quality
+  - path: docs/data-quality/books-categories.md
+    title: "Books subjects and locations: measurements"
+    summary: >-
+      Usage distribution, junk patterns (truncated names, twin clusters, subjects stored as
+      locations, over-tagged Fictional Location) of books location and subject categories, with
+      the queries that measure them and the 2026-10-15 production cleanup run.
+    domains: [books]
+    kind: data-quality
+  - path: docs/data-quality/books-duplicate-rows.md
+    title: "Books: rows we hold twice, found through Open Library"
+    summary: >-
+      Finds duplicate Books::Book rows by resolving identifiers to the same Open Library work
+      (openlibrary.audit.duplicates), rather than comparing titles. Covers the three duplication
+      mechanisms, the limits, and the import-time version of the check.
+    domains: [books]
+    kind: data-quality
+  - path: docs/data-quality/books-identifier-coverage.md
+    title: "Books: which identifiers actually reach Open Library"
+    summary: >-
+      How often isbn10, isbn13, goodreads and asin identifiers on our books are present in Open
+      Library and reach a work, including orphan editions. Input for matcher design, with the
+      regeneration steps and known limits.
+    domains: [books]
+    kind: data-quality
+  - path: docs/data-quality/books-normalizer-effect.md
+    title: "Books: what the save-time normalizer changes in the stored data"
+    summary: >-
+      Effect of Services::Text::NameNormalizer (NFKC, whitespace folding) on books and authors
+      stored before it existed, and what the books:normalize_names:report and :apply rake tasks
+      do, including collision flagging.
+    domains: [books]
+    kind: data-quality
+  - path: docs/data-quality/books-single-issue-comics.md
+    title: "Books: single-issue comics, and why they should not match"
+    summary: >-
+      Measures titles carrying "#N" (single_issue, series_annotation, collected_range via
+      classify_issue_title), their identifier and Open Library coverage, and why the matcher
+      should abstain on single issues rather than match the collected edition.
+    domains: [books]
+    kind: data-quality
+  - path: docs/data-quality/books-title-defects.md
+    title: "Books: title strings the matcher cannot see past"
+    summary: >-
+      Titles with subtitles, series or noise concatenated into the title string, the
+      normalisation (openlibrary.audit.titles) that recovers candidates, its cost, and cases
+      where one title covers several books. Covers title_fp fingerprints and known limits.
+    domains: [books]
+    kind: data-quality
+  - path: docs/data-quality/ol-matcher-v3-before-after.md
+    title: "Open Library matcher v3: before and after, on list-style queries"
+    summary: >-
+      Before/after readings of the Open Library matcher (v2 to v3) on a 598-case labelled set
+      including list_row cases: acceptance criteria, lost and abstained cases, calibration of
+      the margin, and openlibrary.eval.compare regeneration.
+    domains: [books]
+    kind: data-quality
+  - path: docs/data-quality/recommendations-2026-10-07.md
+    title: "Recommendation engine: first measured tuning pass (2026-10-07)"
+    summary: >-
+      First bin/rails recommendations:eval run against the spec gate: shipped defaults,
+      baselines, one-knob sweeps and combinations on Recommendations::Engine. Verdict is that
+      the gate was not met. Earliest of the four recommendations records.
+    domains: [books]
+    kind: data-quality
+  - path: docs/data-quality/recommendations-2026-10-08.md
+    title: "Recommendation engine: the quality prior inside the query (2026-10-08)"
+    summary: >-
+      Second recommendations:eval pass that adds the quality prior (quality_scale,
+      quality_floor), lift cap and rank_prior_weight knobs, measures them, and ships
+      quality_scale=1000 as the default. Follows recommendations-2026-10-07.
+    domains: [books]
+    kind: data-quality
+  - path: docs/data-quality/recommendations-canon-2026-10-10.md
+    title: "Recommendations: the first live page was the canon (2026-10-10)"
+    summary: >-
+      Production incident record: the live recommendations page returned the all-time top 100
+      for a user. Gives the three causes, the page after the fix, the new defaults, and the
+      cost on the offline harness.
+    domains: [books]
+    kind: data-quality
+  - path: docs/data-quality/recommendations-collaborative-2026-10-10.md
+    title: "Recommendation engine: the collaborative signal against the bar (2026-10-10)"
+    summary: >-
+      Measures the EASE item-neighbour collaborative signal (Python trainer in
+      data-sources/src/recommender, recommendations:export/load/eval) against the spec bar on
+      two samples, with the trainer sweep and verdict.
+    domains: [books]
+    kind: data-quality
+  - path: docs/data-quality/worldcat-genre-mapping.md
+    title: WorldCat genre mapping
+    summary: >-
+      Generated table of the top WorldCat terms from config/worldcat/genre_map.yml with their
+      verdict (genre, subject, drop) and target category, plus the terms with no genre. Output
+      of bin/rails worldcat:report.
+    domains: [books]
+    kind: data-quality
+  - path: docs/features/admin-domain-registry.md
+    title: Admin Domain Registry
+    summary: >-
+      Admin::DomainRouting (record class to domain and admin URL) and Admin::DomainNav (per-domain
+      layout and sidebar), the two registries behind the shared admin, and what a new domain
+      must add to get a working admin.
+    domains: [shared]
+    kind: feature
+  - path: docs/features/affiliate-buy-links.md
+    title: Affiliate buy links
+    summary: >-
+      Books buy box and card links to Bookshop.org and Amazon: the buy_links table, the edition
+      rule, Bookshop stock checks, the two schedulers, shared Amazon limit, per-book lock,
+      admin pin and hide, and adding a store.
+    domains: [books]
+    kind: feature
+  - path: docs/features/ai_agents.md
+    title: AI Agents
+    summary: >-
+      Provider-agnostic LLM framework under Services::Ai: strategies (OpenaiStrategy), BaseTask,
+      Result, task roles, flex processing, request and response logging, and the list-parsing,
+      description, matching and enrichment tasks.
+    domains: [shared]
+    kind: feature
+  - path: docs/features/amazon-creators-api.md
+    title: Amazon Creators API
+    summary: >-
+      Amazon product data client replacing PA-API: enrichment for music albums, games and books
+      via ExternalLink, Services::Amazon::RateLimit shared quota, credentials, failure
+      behaviour, and the Books::AmazonRefreshJob entry points.
+    domains: [music, games, books]
+    kind: external-api
+  - path: docs/features/authentication.md
+    title: Authentication
+    summary: >-
+      Firebase sign-in (Google, Apple, Facebook, X, email/password) exchanged for a server-tracked
+      Rails session: JWT validation, the sessions table and tg_session cookie, provider conflict
+      check, sign-out, and the frontend Stimulus controllers and singleton JS services.
+    domains: [shared]
+    kind: feature
+  - path: docs/features/book-covers.md
+    title: Book covers
+    summary: >-
+      How a book gets a cover image: the single rule path Services::Books::Covers::Attach, the
+      ordered sources, the quality-bar sweep, the agent queue, the admin image tool and rake tasks.
+      Explains what stops a bad cover replacing a good one.
+    domains: [books]
+    kind: feature
+  - path: docs/features/book-verification.md
+    title: Book verification pass
+    summary: >-
+      The four-stage per-book pass: match the Open Library work, take identifiers from its
+      editions, confirm ISBNs against WorldCat, and record signals (wrong identifiers, lumps,
+      omnibuses). Covers second_chance routes, cohorts, the log, reading the report and reverting.
+    domains: [books]
+    kind: feature
+  - path: docs/features/books-ads.md
+    title: Books ads (Google AdSense)
+    summary: >-
+      AdSense on the books site only: which pages are ad-eligible (AdEligible concern), why members
+      never see ads, Turbo-aware timed loading, the kill switch, consent, ads.txt and policy limits.
+    domains: [books]
+    kind: feature
+  - path: docs/features/books-alternate-titles.md
+    title: Books alternate titles
+    summary: >-
+      The alternate_titles table (global AlternateTitle, polymorphic titleable): sources, status and
+      AI verdicts, removal of titles that are not the same work, undoing verification findings that
+      relied on them, the admin card and review page, and rake tasks.
+    domains: [books]
+    kind: feature
+  - path: docs/features/books-author-enrichment.md
+    title: Books author enrichment
+    summary: >-
+      The author_enrichment workflow's content: resolving a Books::Author through Wikidata, then
+      VIAF, never Wikipedia search; what fields get filled, the AI description step, countries,
+      rejecting a link, the MatchDecision ledger and the backfill. Engine mechanics are in
+      enrichment-workflows.
+    domains: [books]
+    kind: feature
+  - path: docs/features/books-categories.md
+    title: Books subjects and locations
+    summary: >-
+      How books subject and location categories are named, organised, merged and cleaned up: naming
+      rules, the location tree, link sources, browse threshold, category index page and the cleanup
+      runbook. Also genre cleanup and audiences (plan files, apply checks, splits).
+    domains: [books]
+    kind: feature
+  - path: docs/features/books-legacy-sync.md
+    title: Books legacy sync
+    summary: >-
+      How books data moves from the legacy site after switch-over: data_migration:sync_report,
+      sync_init and the weekly sync, watermarks, redirects, user data matching, the Goodreads
+      re-import hold, identifiers, and what is not synced.
+    domains: [books]
+    kind: feature
+  - path: docs/features/books-provisional-records.md
+    title: Books provisional records
+    summary: >-
+      The provisional flag on books_books and books_authors for rows created by imports or reader
+      submissions and not yet approved: what sets and clears it (PromoteRecords, merges), and how
+      search, rankings, surfaces and show pages treat them.
+    domains: [books]
+    kind: feature
+  - path: docs/features/books_enrichment.md
+    title: Books AI enrichment
+    summary: >-
+      Services::Books::EnrichBook: one AI job fills a book's missing metadata and description with
+      a web-search fallback, recorded in the enrichments table with per-field confidence. Covers
+      the ledger kinds books.goodreads, evidence, origin and categories, tuning and cost.
+    domains: [books]
+    kind: feature
+  - path: docs/features/contact_form.md
+    title: Contact form
+    summary: >-
+      The footer contact modal on books, music and games: FooterComponent dialog, the contact--form
+      Stimulus controller and uncached contact_state endpoint, spam controls, mail delivery and the
+      admin view.
+    domains: [shared]
+    kind: feature
+  - path: docs/features/csv-exports.md
+    title: CSV exports
+    summary: >-
+      The Download CSV button on rankings, saved searches and user lists: who gets a pre-built file
+      versus an on-demand top 500, why only the unfiltered ranking file is cached, code locations,
+      routes, failure modes and tests.
+    domains: [books, music, games]
+    kind: feature
+  - path: docs/features/daisyui-v5-migration-notes.md
+    title: daisyUI v5 migration notes
+    summary: >-
+      The ten daisyUI v4 classes silently dropped in v5 (table-hover, tabs-boxed, input-disabled and
+      others), their replacements, the daisyui_v4_classes_test lint, leftover bare wrapper elements
+      and follow-up work.
+    domains: [shared]
+    kind: feature
+  - path: docs/features/data_importers.md
+    title: DataImporters
+    summary: >-
+      The importer framework: Importers, Finders and Providers with a strategy pattern, incremental
+      saving, force providers, and the per-domain providers (MusicBrainz, IGDB, CoverArt, Amazon,
+      AI description). Finders return a Match and record a MatchDecision.
+    domains: [shared]
+    kind: feature
+  - path: docs/features/domain-scoped-authorization.md
+    title: Domain-scoped authorization
+    summary: >-
+      Authorization after sign-in: global roles (admin, editor, user), the domain_roles table and
+      DomainRole, the permission hierarchy, the authorization flow, granting and checking access,
+      and the admin UI for domain roles.
+    domains: [shared]
+    kind: feature
+  - path: docs/features/e2e-testing.md
+    title: E2E testing suite (Playwright)
+    summary: >-
+      The Playwright TypeScript suite in web-app/e2e: how it runs against local dev servers with
+      real Firebase test accounts, directory layout, prerequisites, e2e/.env, page objects,
+      data-testid conventions, custom fixtures and troubleshooting.
+    domains: [shared]
+    kind: testing
+  - path: docs/features/email.md
+    title: Email
+    summary: >-
+      ActionMailer foundation: MailDeliverySettings (SendGrid SMTP), per-site branding, delivery
+      per environment, email HTML rules, ENV vars, previews, and the eight membership emails with
+      their guards, eligibility, deliver_later and cutover switch.
+    domains: [shared]
+    kind: feature
+  - path: docs/features/enrichment-queue.md
+    title: Agent enrichment queue
+    summary: >-
+      The enrichment_requests table (EnrichmentRequest) where an AI agent claims records through the
+      admin MCP server, researches them and submits answers: row life cycle, books.* types, tools
+      and routes, Copy prompts, admin page, web-search switch and paid worker.
+    domains: [books]
+    kind: feature
+  - path: docs/features/enrichment-workflows.md
+    title: Enrichment workflows
+    summary: >-
+      The Postgres-backed workflow engine behind books.author_enrichment and books.book_enrichment:
+      runs, steps, edges, the coordinator protocol, recovery, per-step behaviour, the admin
+      Workflows page, workflows:stuck and how to add a step. Engine, not the enrichment content.
+    domains: [books]
+    kind: feature
+  - path: docs/features/global-canon.md
+    title: Global canon
+    summary: >-
+      The /global-canon page: the ranked list capped at N books per country and one per author,
+      Books::GlobalCanonParams, Query, Path and Controller, the selection algorithm, URL grammar and
+      canonicalisation, indexability, genre exclusions and gotchas.
+    domains: [books]
+    kind: feature
+  - path: docs/features/goodreads-import.md
+    title: Goodreads import
+    summary: >-
+      Members importing their Goodreads library export: parsing, data model, edition resolution,
+      Goodreads verification, member import, legacy seed, the legacy replay (paused; replaced by
+      goodreads-rebuild) and truncation repair, and dry run.
+    domains: [books]
+    kind: feature
+  - path: docs/features/goodreads-rebuild.md
+    title: Goodreads rebuild
+    summary: >-
+      Repairing the books legacy Goodreads imports created, using export rows as truth: trusted
+      cohorts, retiring the replay's proposals, the stage-one survey passes (WorldCat and Open
+      Library evidence), and the title/author fixes. Stage two moved to goodreads-reimport.
+    domains: [books]
+    kind: feature
+  - path: docs/features/goodreads-reimport.md
+    title: Goodreads re-import
+    summary: >-
+      Matches every legacy Goodreads CSV row to the exact book it names from scratch and moves each
+      reader's entries there; replaces stage two of the rebuild. Covers the two ENV gates, verdict
+      kinds, reviewing proposed matches and row moves, the report, and the weekly sync interaction.
+    domains: [books]
+    kind: feature
+  - path: docs/features/home-server.md
+    title: Home server
+    summary: >-
+      The two Proxmox boxes (pve-mini, pve-ultra) that run the Open Library, page fetcher,
+      WorldCat and Wikidata APIs behind Cloudflare Tunnels and Access. Covers VM layout,
+      provisioning, pgverify restore check, moving a service between hosts, alerts, the hung-NIC
+      watchdog and the rebuild runbook.
+    domains: [shared]
+    kind: infrastructure
+  - path: docs/features/identifier-provenance.md
+    title: Identifier provenance
+    summary: >-
+      The `identifiers.source` column on books identifiers: the source values (legacy,
+      open_library, worldcat, goodreads_import, amazon, wikidata, viaf), what writes each, and the
+      rejected-identifiers mechanism.
+    domains: [books]
+    kind: feature
+  - path: docs/features/igdb-api-wrapper.md
+    title: IGDB API wrapper
+    summary: >-
+      Ruby client for the IGDB games API: Twitch OAuth2 authentication, distributed rate limiter,
+      BaseClient, search classes, the Apicalypse query builder DSL, cover image URLs, configuration
+      and exception handling.
+    domains: [games]
+    kind: external-api
+  - path: docs/features/image-uploads.md
+    title: Image upload system
+    summary: >-
+      The polymorphic `Image` model with primary-image logic, Active Storage variants, R2/CDN
+      delivery, validation and Avo admin management. Documented for Music::Artist, Music::Album
+      and Music::Release.
+    domains: [music]
+    kind: feature
+  - path: docs/features/import-finder.md
+    title: Import finder
+    summary: >-
+      How every `DataImporters::<Domain>::<Model>::Finder` decides whether something is already
+      in the catalog: the Match contract, the four stages of FinderBase, sources, author name
+      keys, the MatchDecision tables, the audit UI, the duplicate sweep, and adding a domain.
+    domains: [shared]
+    kind: feature
+  - path: docs/features/list-audits.md
+    title: List audits
+    summary: >-
+      Books-only workflow where an admin's AI agent audits each list against its source and records
+      a verdict: the ListAudit queue and services, admin REST/MCP tools, penalty guidance, the
+      list_audit prompt, rake tasks and research rules.
+    domains: [books]
+    kind: feature
+  - path: docs/features/list-submissions.md
+    title: List submissions
+    summary: >-
+      Public `/lists/new` form where any visitor proposes a list for books, games or music: request
+      flow, the type registry, rate limiting, honeypot, edge caching, caps, duplicate detection,
+      owner notification and admin processing of unapproved submitted lists.
+    domains: [books, music, games]
+    kind: feature
+  - path: docs/features/list-wizard.md
+    title: List wizard
+    summary: >-
+      Admin wizards that turn a pasted list into list items. The wizard core
+      (Services::Lists::Wizard::Core, used by books) with row state, buckets and recovery, plus
+      the older music and games wizards and their generic components and controllers.
+    domains: [books, music, games]
+    kind: feature
+  - path: docs/features/mcp-server.md
+    title: MCP server
+    summary: >-
+      The Rails-hosted MCP server (`/api/mcp` and `/api/mcp/admin`): tools generated from x-mcp
+      OpenAPI operations, Mcp::Catalog, scope filtering, OAuth sign-in, and the admin queues for
+      corrections, duplicates, match decisions, repair verdicts, enrichment and series.
+    domains: [books]
+    kind: feature
+  - path: docs/features/membership-billing.md
+    title: Membership and Stripe billing
+    summary: >-
+      How the shipped Stripe membership subsystem works: webhooks as signals, the three membership
+      sources, entitlements, MembershipGate, checkout and donations, webhook endpoints, legacy
+      history import runbooks and email coexistence.
+    domains: [shared]
+    kind: feature
+  - path: docs/features/musicbrainz_series_import.md
+    title: MusicBrainz series import
+    summary: >-
+      Importing album rankings from a MusicBrainz series into Music::Albums::List records: the
+      series ID column, import service and background job, Avo admin action, and error handling.
+    domains: [music]
+    kind: feature
+  - path: docs/features/oauth-providers.md
+    title: OAuth providers
+    summary: >-
+      Adding a social sign-in provider via `config/auth_providers.json` plus the Ruby and JS files
+      it touches. Also what `enabled` gates, trust rules, the Facebook replacement Meta app, Meta
+      data and ad targeting, email-less accounts and Apple.
+    domains: [shared]
+    kind: feature
+  - path: docs/features/open-library-data-service.md
+    title: Open Library data service
+    summary: >-
+      The read-only Open Library API in data-sources/: monthly dumps distilled into ten Parquet
+      tables queried by DuckDB behind FastAPI. Covers building and promoting an artifact, sort
+      order, measured gates and the matcher's calibration versions.
+    domains: [books]
+    kind: data-service
+  - path: docs/features/opensearch-server.md
+    title: OpenSearch server
+    summary: >-
+      The Linode running OpenSearch from deployment/opensearch/compose.yml: logins, build, deploy,
+      verify, adding app servers, password rotation, upgrade, rebuild and reindex, and the
+      switchover from the old server.
+    domains: [shared]
+    kind: infrastructure
+  - path: docs/features/page-fetcher-service.md
+    title: Page fetcher service
+    summary: >-
+      The Camoufox-based service in data-sources/ that returns rendered HTML (and file bytes via
+      `/fetch_file`) for sites that block plain HTTP clients. Covers API, address checks, config,
+      memory, browser upgrades, smoke check and the Rails client.
+    domains: [books]
+    kind: data-service
+  - path: docs/features/postgres-server.md
+    title: Postgres server
+    summary: >-
+      The Linode running PostgreSQL 18 from deployment/postgres/compose.yml: roles, build, first
+      deploy, pgBackRest backups, the 17 to 18 logical-replication move, rollback, alerts and
+      routine operations.
+    domains: [shared]
+    kind: infrastructure
+  - path: docs/features/public-api.md
+    title: Public API
+    summary: >-
+      The versioned JSON API under `/api/v1` and its OpenAPI contract: envelope, Api::Problem
+      errors, score and rank, filters, discovery, authentication and scopes, library and
+      rankings endpoints, admin permissions, rate limits, service accounts and the /developers
+      pages.
+    domains: [books]
+    kind: feature
+  - path: docs/features/publisher-intake.md
+    title: Publisher intake
+    summary: >-
+      Weekly collection of publishers' own catalog pages (via the page fetcher) into three
+      tables with a read-only admin screen. Covers runs, outcomes, holds, adding a source,
+      settings, rake tasks and known gaps; it writes nothing to the catalog.
+    domains: [books]
+    kind: feature
+  - path: docs/features/ranking-archives.md
+    title: Ranking archives
+    summary: >-
+      Frozen single-row copies of a ranking shown at `/rankings/archive`: the record, capture,
+      id resolution at read time, the monthly job, public pages, CSV, admin and legacy
+      migration. Books only, shaped so music and games can add theirs.
+    domains: [books]
+    kind: feature
+  - path: docs/features/rankings.md
+    title: Item Rankings
+    summary: >-
+      How aggregate rankings are computed with the weighted_list_rank gem: ItemRankings::Calculator
+      and its per-domain subclasses, ItemRankings::List and Item, algorithm parameters from
+      RankingConfiguration, and how results are written to ranked_items.
+    domains: [shared]
+    kind: feature
+  - path: docs/features/reader-profile.md
+    title: Reader Profile
+    summary: >-
+      The signed-in reader's /my/profile page and opt-in public /profiles/:id page on the books
+      site: sections (stats, favorites, reading goals, taste), empty-state rules, per-section
+      sharing, caching and purge, and noindex/moderation handling.
+    domains: [books]
+    kind: feature
+  - path: docs/features/recommendations.md
+    title: Book Recommendations
+    summary: >-
+      The taste-profile recommendation engine under app/lib/recommendations/ with the books
+      adapter: pipeline, profile math, OpenSearch query, fusion and explanations, the
+      collaborative signal and trainer hand-off, preferences store, pages, tuning harness and knobs.
+    domains: [books]
+    kind: feature
+  - path: docs/features/record-merge.md
+    title: Record Merge
+    summary: >-
+      How an admin folds a duplicate record into another: the Music Album/Artist/Song mergers,
+      Games::Game::Merger, Books::Author::Merger and Books::Book::Merger, conflict-resolution
+      patterns, transaction boundary, redirects, scalar reconciliation and testing.
+    domains: [music, games, books]
+    kind: feature
+  - path: docs/features/saved_searches.md
+    title: Saved Searches
+    summary: >-
+      The books SavedSearch feature at /searches and /searches/:id: stored filter criteria
+      migrated from the legacy site with ids preserved, why OpenSearch owns filtering and paging,
+      the 10,000-result ceiling, and how to add a domain.
+    domains: [books]
+    kind: feature
+  - path: docs/features/search.md
+    title: OpenSearch Integration
+    summary: >-
+      The hand-rolled opensearch-ruby layer under app/lib/search/: the SearchIndexable concern,
+      SearchIndexRequest queue and Search::IndexerJob, index definitions, analyzers, document
+      shape, query classes and autocomplete for music, games and books.
+    domains: [shared]
+    kind: feature
+  - path: docs/features/sitemaps.md
+    title: Sitemaps
+    summary: >-
+      How each host serves /sitemap.xml and /sitemaps/<source>-<page>.xml: which sources each
+      site lists, the ranked-only rule and books gate, edge caching, the consistency test, adding
+      a source, and Search Console.
+    domains: [shared]
+    kind: feature
+  - path: docs/features/ui-album-rankings.md
+    title: UI Album Rankings
+    summary: >-
+      The music /albums ranked-album browsing pages: controller hierarchy from
+      RankedItemsController, /rc/:id URL structure, DaisyUI grid display, Pagy pagination
+      helpers, routes and query strategy.
+    domains: [music]
+    kind: feature
+  - path: docs/features/user-added-books.md
+    title: User-added books
+    summary: >-
+      How a reader requests a missing book from their list: Services::Books::BookSubmissions,
+      Books::BookSubmission, the processing and Goodreads-priority jobs, retries, admin review,
+      the request_book MCP path, locking order and settings.
+    domains: [books]
+    kind: feature
+  - path: docs/features/user-lists.md
+    title: User Lists
+    summary: >-
+      Personal ordered lists (UserList STI classes per domain, UserListItem): default-list
+      bootstrap, position and manual ordering, the add-to-list widget, the /my/lists dashboard,
+      edit page and public vs private lists.
+    domains: [music, games, books]
+    kind: feature
+  - path: docs/features/user-ranking-configurations.md
+    title: User-Owned Ranking Configurations
+    summary: >-
+      Member-created RankingConfiguration records (books): data model columns, membership gating,
+      refresh throttling and status, penalties and list selection, API and MCP access, search
+      indexing, and switching on another domain.
+    domains: [books]
+    kind: feature
+  - path: docs/features/v1-user-migration.md
+    title: V1 User Migration (Devise to Firebase)
+    summary: >-
+      Importing the pre-Firebase legacy v1 users' bcrypt password hashes into Firebase: the
+      cohort and its counts, running and rehearsing the export/import, auth_uid assignment,
+      re-runs, and who is not covered.
+    domains: [books]
+    kind: feature
+  - path: docs/features/viaf-api-client.md
+    title: VIAF API Client
+    summary: >-
+      Viaf::Client for OCLC's VIAF (AutoSuggest and cluster lookups) used to enrich author
+      identity: Viaf::Gate, rate limits and Cloudflare blocks, caching in external_records, and
+      what VIAF does and does not provide.
+    domains: [books]
+    kind: external-api
+  - path: docs/features/wikidata-data-service.md
+    title: Wikidata Data Service
+    summary: >-
+      The read-only local Wikidata copy in data-sources/, built weekly from the JSON dump into
+      Parquet and served by FastAPI and DuckDB: kept set, tables, API, dev build, weekly refresh
+      on VM 150, PIPELINE_VERSION bumps and the measured build.
+    domains: [books]
+    kind: data-service
+  - path: docs/features/wikimedia-clients.md
+    title: Wikimedia clients
+    summary: >-
+      Wikimedia::Http and the Wikidata::Client and Wikipedia clients used by the books author
+      importer: pacing, maxlag and 429 handling, the local-service switch for Wikidata, no
+      Wikipedia search, caching and verified limits.
+    domains: [books]
+    kind: external-api
+  - path: docs/features/work-queue.md
+    title: Work queue core
+    summary: >-
+      The shared claim-and-lease engine in Services::WorkQueue (Definition, Claim, Lease) that
+      hands agents batches of rows with 30-minute leases; corrections is the first queue built
+      on it.
+    domains: [shared]
+    kind: feature
+  - path: docs/features/worldcat-data-service.md
+    title: WorldCat Data Service
+    summary: >-
+      The read-only ISBN/OCLC lookup service in data-sources/ built from the Anna's Archive
+      WorldCat dump (Parquet, DuckDB, FastAPI), its build stages and gates, HTTP contract,
+      deployment, and the Rails client that links books to genre and subject categories.
+    domains: [books]
+    kind: data-service
+  - path: docs/guides/list-wizard-user-guide.md
+    title: List Wizard User Guide
+    summary: >-
+      Admin walkthrough for creating a list and running the List Wizard for song, album and game
+      lists: list fields, the import, parse, enrich, validate, review and complete steps, and
+      troubleshooting.
+    domains: [music, games]
+    kind: guide
+  - path: docs/guides/openlibrary-case-research-brief.md
+    title: Brief for a research model, matching our books to Open Library works
+    summary: >-
+      Instructions to paste into a web-search research model to decide which single Open Library
+      work a book is: decision procedure, edition tiebreak precedence, known traps, answer format
+      and a worked example. The answers are handled per openlibrary-eval-batch-workflow.
+    domains: [books]
+    kind: guide
+  - path: docs/guides/openlibrary-eval-batch-workflow.md
+    title: Processing a research batch (operator notes)
+    summary: >-
+      Operator loop for checking research-model answers against the Open Library artifact,
+      recording labels and refreshing the dossier; includes state as of 2026-09-12, open items
+      and rulings. Companion to openlibrary-case-research-brief.
+    domains: [books]
+    kind: guide
+  - path: docs/guides/stripe-account-setup.md
+    title: Stripe account setup, production runbook
+    summary: >-
+      Manual runbook for the live Stripe account and Cloudflare: legacy guard check, webhook
+      endpoint registration, price lookup keys, billing_plans seeding and sync, Billing Portal
+      configuration, SendGrid sending domain, and post-deploy verification.
+    domains: [shared]
+    kind: guide
