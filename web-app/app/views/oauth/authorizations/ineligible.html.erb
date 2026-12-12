@@ -2,6 +2,8 @@
   heading, message = case @refusal
   when :admin_required
     ["Admin access needed", "This app is asking for admin access to #{domain_name}, and your account does not have it."]
+  when :redirect_not_allowed
+    ["Address not allowed", "Admin access can only be approved for an app running on this computer, or for an address #{domain_name} allows. #{@redirect_host} is not one of them."]
   when :scope_unavailable
     ["Access not available", "This app asked for access that this address does not offer."]
   else

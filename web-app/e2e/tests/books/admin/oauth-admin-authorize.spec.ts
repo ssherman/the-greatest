@@ -32,4 +32,18 @@ test.describe('OAuth authorize page for admin access', () => {
     expect(landed.searchParams.get('code')).toBeTruthy();
     expect(landed.searchParams.get('state')).toBe(client.state);
   });
+
+  test('a hosted callback that is not on the list is refused, with the address shown and no Approve', async ({ page, request }) => {
+    const hosted = await registerClient(request, 0, {
+      resource: 'https://dev-new.thegreatestbooks.org/api/mcp/admin',
+      scope: 'books:admin:read',
+      redirectUri: 'https://e2e-callback.example/oauth/callback',
+    });
+
+    await page.goto(hosted.authorizeUrl);
+
+    await expect(page.getByRole('heading', { name: 'Address not allowed' })).toBeVisible();
+    await expect(page.getByTestId('oauth-redirect-host')).toHaveText('e2e-callback.example');
+    await expect(page.getByTestId('oauth-approve')).toHaveCount(0);
+  });
 });

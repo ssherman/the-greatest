@@ -24,6 +24,19 @@ module Oauth
       !parsed.nil? && parsed.scheme == "http" && loopback_host?(parsed.host)
     end
 
+    # Whether an approval for the admin endpoint may redirect to `uri`: a
+    # loopback redirect, or https to a host in `allowed_hosts` on the default
+    # port. The host is compared whole, so a look-alike that merely contains a
+    # listed name never matches.
+    def self.admin_approvable?(uri, allowed_hosts: Rails.configuration.x.api.oauth_admin_redirect_hosts)
+      parsed = parse(uri)
+      return false if parsed.nil?
+      return true if loopback?(parsed)
+
+      parsed.scheme == "https" && parsed.userinfo.nil? && parsed.port == parsed.default_port &&
+        Array(allowed_hosts).map { |host| host.to_s.downcase }.include?(parsed.host.to_s.downcase)
+    end
+
     # The dynamic client registration rule (D6): https with a host, or http on
     # a loopback host; never a fragment, never userinfo.
     def self.valid_registration?(string)

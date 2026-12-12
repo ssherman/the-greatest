@@ -15,7 +15,9 @@ module Oauth
   #   5. nothing grantable (no admin role, not a member, or a scope the endpoint
   #      does not offer): the refusal page, whose Return form
   #      is the deny action;
-  #   6. the approval screen.
+  #   6. the admin endpoint, with a redirect that is neither loopback nor on
+  #      config.x.api.oauth_admin_redirect_hosts: the same refusal page;
+  #   7. the approval screen.
   #
   # POST (Approve) runs every one of those checks again and never trusts the
   # hidden fields: the scopes granted are recomputed from what the member may
@@ -106,6 +108,12 @@ module Oauth
       )
       if @scopes.empty?
         @refusal = refusal_reason
+        render :ineligible, status: strict ? :forbidden : :ok
+        return true
+      end
+
+      if @resource.admin && !::Oauth::RedirectUris.admin_approvable?(pre_auth.redirect_uri)
+        @refusal = :redirect_not_allowed
         render :ineligible, status: strict ? :forbidden : :ok
         return true
       end

@@ -32,6 +32,15 @@ Rails.application.configure do
   # Spec: docs/superpowers/specs/2026-11-02-mcp-oauth-design.md D5.
   config.x.api.oauth_admin_approval_lifetime = 30.days
 
+  # Where an approval for the admin endpoint may send the admin back to. A
+  # loopback redirect (a client on the admin's own machine, such as Claude Code
+  # or Codex) is always accepted; any other redirect needs its host here, and is
+  # then accepted over https on the default port only. Checked when the admin
+  # approves, never on a refresh, so taking a host off leaves its existing
+  # connections working until they next need approval. The member endpoint
+  # accepts any registered redirect. Lowercase host names, exact match.
+  config.x.api.oauth_admin_redirect_hosts = []
+
   # A dynamically registered client that nobody approved within this long is
   # deleted by Oauth::PruneJob (spec D6: "no grant after 30 days").
   config.x.api.oauth_unused_client_lifetime = 30.days
