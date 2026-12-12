@@ -1,0 +1,126 @@
+module Services
+  module Lists
+    module Audits
+      class Finish
+        Result = Struct.new(:success?, :data, :errors, keyword_init: true)
+
+        # Our own sites, which show our data back to an agent and often top a
+        # search for a list. The apexes cover the legacy sites and every
+        # subdomain (new., dev., www.), so this does not follow DOMAIN config.
+        OWN_SITE_ROOTS = %w[thegreatestbooks.org thegreatestmusic.org thegreatest.games].freeze
+        ARCHIVE_HOSTS = %w[web.archive.org archive.org archive.ph archive.today].freeze
+
+        # rows_match_source: true clears the list's items_need_revision flag. It is the
+        # only way an agent clears it (AdminUpdate refuses false), so it is tied to a
+        # verified finish with no book request still in flight for the list.
+        def self.call(audit:, user:, verdict:, note:, sources:, rows_match_source: false)
+          new(audit: audit, user: user, verdict: verdict, note: note, sources: sources, rows_match_source: rows_match_source).call
+        end
+
+        def initialize(audit:, user:, verdict:, note:, sources:, rows_match_source: false)
+          @audit = audit
+          @user = user
+          @verdict = verdict.to_s
+          @note = note
+          @sources = sources
+          @rows_match_source = rows_match_source == true
+        end
+
+        def call
+          @audit.with_lock do
+            unless @audit.in_progress? && @audit.user_id == @user.id
+              next failure(["Audit #{@audit.id} is not yours to finish"], conflict: true)
+            end
+
+            problems = validation_errors
+            next failure(problems) if problems.any?
+
+            pending = pending_submissions
+            if @rows_match_source
+              next failure(["rows_match_source needs a verified verdict"]) unless @verdict == "verified"
+              if pending.any?
+                next failure(["rows_match_source cannot be used while book requests for this list are pending: #{pending.join(", ")}"])
+              end
+              @audit.list.update!(items_need_revision: false) if @audit.list.items_need_revision
+            end
+
+            activated = activate?(pending)
+            @audit.list.update!(status: :active, activate_after_audit: false) if activated
+
+            after = Snapshot.call(@audit.list)
+            @audit.update!(
+              verdict: @verdict, note: @note, sources: @sources, after: after,
+              field_changes: Diff.call(before: @audit.before, after: after).merge("pending_submissions" => pending),
+              status: :finished, finished_at: Time.current, lease_expires_at: nil
+            )
+            Result.new(success?: true, data: {audit: @audit, activated: activated}, errors: [])
+          end
+        end
+
+        private
+
+        # A list create_admin_list made goes live only on a finish that says the
+        # research held up: verified, every row in place, no requested book still
+        # on its way. The list row is locked (and re-read) first, so a status changed
+        # by hand mid-audit wins and cannot slip in before the update.
+        def activate?(pending)
+          list = @audit.list
+          list.lock!
+          @verdict == "verified" && list.activate_after_audit && list.unapproved? &&
+            !list.items_need_revision && pending.empty?
+        end
+
+        # Admin requests for new books on this list that are still queued or being
+        # looked up; the audit is not the whole story while they are. A request
+        # that ended needs_details has nobody to move it on, so it is not pending.
+        def pending_submissions
+          ::Books::BookSubmission.origin_admin.where(status: ::Books::BookSubmission::IN_PROGRESS_STATUSES).where(list_id: @audit.list_id).order(:id).pluck(:id)
+        end
+
+        def validation_errors
+          errors = []
+          errors << "verdict must be verified or unverifiable" unless ::ListAudit.verdicts.key?(@verdict)
+          errors << "note is required" if @note.to_s.strip.empty?
+          if !@sources.is_a?(Array) || !@sources.all? { |s| http_url?(s) }
+            errors << "sources must be an array of http(s) URLs"
+          elsif @sources.empty? && @verdict == "verified"
+            errors << "a verified audit needs at least one source"
+          elsif (own = @sources.select { |s| own_site?(s) }).any?
+            errors << "sources must not be our own site or a copy of it: #{own.join(", ")}"
+          end
+          errors
+        end
+
+        # A host on one of our domains, or an archive copy whose path is a URL
+        # on one of them (web.archive.org/web/<stamp>/https://thegreatestbooks.org/...).
+        def own_site?(value)
+          uri = URI.parse(value)
+          host = uri.host.to_s.downcase
+          return true if own_host?(host)
+          return false unless ARCHIVE_HOSTS.any? { |archive| host == archive || host.end_with?(".#{archive}") }
+
+          archived = uri.path.to_s[%r{(?:https?:/{1,2})?([^/]+\.[a-z]+)/?}i, 1]
+          archived.present? && own_host?(archived.downcase.delete_prefix("www."))
+        rescue URI::InvalidURIError
+          false
+        end
+
+        def own_host?(host)
+          OWN_SITE_ROOTS.any? { |root| host == root || host.end_with?(".#{root}") }
+        end
+
+        def http_url?(value)
+          return false unless value.is_a?(String)
+          uri = URI.parse(value)
+          uri.is_a?(URI::HTTP) && uri.host.present?
+        rescue URI::InvalidURIError
+          false
+        end
+
+        def failure(errors, conflict: false)
+          Result.new(success?: false, data: conflict ? {conflict: true} : {}, errors: errors)
+        end
+      end
+    end
+  end
+end

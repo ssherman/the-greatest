@@ -153,7 +153,7 @@ module Books
         RankedItem.create!(item: book, ranking_configuration: @rc, rank: 100 + i, score: 10)
       end
 
-      assert_queries_count(8) { get "/western" }
+      assert_queries_count(9) { get "/western" }
     end
 
     test "collection pages have no turbo-frame trapped links" do
@@ -172,7 +172,7 @@ module Books
           "nav is missing a link to /#{collection.slug} in one or both copies"
       end
       assert_select "a[href=?]", "/the-greatest-books/since/2000", count: 2
-      assert_select "a[href=?]", "/lists/463", count: 2
+      assert_select "a[href=?]", "/lists/users-favorites", count: 2
     end
   end
 end

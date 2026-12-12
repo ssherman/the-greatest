@@ -23,7 +23,7 @@ test.describe('email/password authentication', () => {
     await password.fill(process.env.PLAYWRIGHT_ADMIN_PASSWORD!);
     await modal.getByRole('button', { name: 'Sign In' }).click();
 
-    await expect(page.getByRole('button', { name: 'Logout' })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible({ timeout: 15000 });
   });
 
   test('shows the create-account guidance on a wrong password', async ({ page }) => {
@@ -39,7 +39,7 @@ test.describe('email/password authentication', () => {
     // The migration-specific half: users with no password set here are stranded
     // unless the failure points them at Create account.
     await expect(modal.getByText(/choose Create account with this address/)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Logout' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Account menu' })).toHaveCount(0);
   });
 
   test('the forgot-password form does not reveal whether an account exists', async ({ page }) => {

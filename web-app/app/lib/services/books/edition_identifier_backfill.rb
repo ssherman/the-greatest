@@ -30,11 +30,11 @@ module Services
         written = 0
 
         scope.find_in_batches(batch_size: @batch_size) do |editions|
-          rows = editions.flat_map { |edition| rows_for(edition) }
+          rows = editions.flat_map { |edition| rows_for(edition) }.reject { |row| rejected?(row) }
           next if rows.empty?
 
           rows.uniq! { |row| [row[:identifiable_type], row[:identifier_type], row[:value], row[:identifiable_id]] }
-          Identifier.insert_all(rows, unique_by: LOOKUP_INDEX)
+          Identifier.insert_all(rows, unique_by: LOOKUP_INDEX) # rows carry source: legacy (see #row)
 
           written += rows.size
           Rails.logger.info "EditionIdentifierBackfill: #{written} rows attempted"
@@ -48,6 +48,20 @@ module Services
       def scope
         editions = ::Books::Edition.where("metadata -> 'amazon' IS NOT NULL")
         @book_ids ? editions.where(book_id: @book_ids) : editions
+      end
+
+      # Insert_all skips validations, so a rejected value is filtered here.
+      def rejected?(row)
+        @rejection_index ||= IdentifierRejections::Index.load
+        type = Identifier.identifier_types.key(row[:identifier_type])
+        return false unless @rejection_index.rejected?(
+          identifiable_type: row[:identifiable_type], identifiable_id: row[:identifiable_id],
+          identifier_type: type, value: row[:value]
+        )
+
+        book_id = @rejection_index.book_id_for(identifiable_type: row[:identifiable_type], identifiable_id: row[:identifiable_id])
+        Rails.logger.info "event=identifier_rejected_skip book_id=#{book_id} identifier_type=#{type} value=#{row[:value]}"
+        true
       end
 
       def rows_for(edition)
@@ -85,6 +99,7 @@ module Services
           identifiable_id: edition.id,
           identifier_type: Identifier.identifier_types[identifier_type],
           value: value,
+          source: Identifier.sources[:legacy],
           created_at: now,
           updated_at: now
         }

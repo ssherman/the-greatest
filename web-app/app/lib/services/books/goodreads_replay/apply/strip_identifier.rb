@@ -15,6 +15,9 @@ module Services
         # bare id): when nothing it names is left to remove, the identifier was
         # already replaced or moved elsewhere (a relink took it to the right
         # book), so nothing is added either.
+        #
+        # Added identifiers come from a Goodreads export row, attached by the
+        # replay's own matcher: goodreads_import.
         class StripIdentifier
           Result = Struct.new(:success?, :data, :errors, keyword_init: true)
 
@@ -34,6 +37,12 @@ module Services
 
           def self.change(book:, remove:, add:)
             changed = 0
+            check = ::Services::Books::IdentifierRejections::Check.new(book)
+            add = Array(add).reject do |type, value|
+              rejected = check.rejected?(type, value)
+              Rails.logger.info "event=identifier_rejected_skip book_id=#{book.id} identifier_type=#{type} value=#{value}" if rejected
+              rejected
+            end
             ActiveRecord::Base.transaction do
               Array(remove).each do |type, value|
                 changed += book.identifiers.where(identifier_type: type, value: value).destroy_all.size
@@ -41,7 +50,7 @@ module Services
               Array(add).each do |type, value|
                 next if book.identifiers.exists?(identifier_type: type, value: value)
 
-                ::Identifier.create!(identifiable: book, identifier_type: type, value: value)
+                ::Identifier.create!(identifiable: book, identifier_type: type, value: value, source: :goodreads_import)
                 changed += 1
               end
             end

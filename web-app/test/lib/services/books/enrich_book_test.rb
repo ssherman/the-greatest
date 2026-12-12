@@ -52,6 +52,11 @@ module Services
         end
       end
 
+      def page(description: "A publisher blurb about two rival cartographers charting an unmapped island archipelago.")
+        ::Books::GoodreadsPage.new(title: "A Fresh Book", authors: [{"name" => "Leo Tolstoy", "role" => "Author", "primary" => true}],
+          original_publication_year: 1999, page_count: 300, genres: ["Fiction"], description: description)
+      end
+
       def stub_review(spoilers:, style_violations:, rewritten:, success: true)
         review = mock
         result = if success
@@ -168,6 +173,71 @@ module Services
         assert_equal %w[research], result.data[:enrichments].map(&:mode)
       end
 
+      test "a Goodreads page on a 2026 book runs sourced and never researches" do
+        @book.update!(first_published_year: 2026)
+        expect_facts_runs([:sourced, success_result(facts)])
+
+        result = EnrichBook.call(book: @book, goodreads_page: page)
+
+        assert_equal %w[sourced], result.data[:enrichments].map(&:mode)
+        assert_equal 0, @book.enrichments.research.count
+      end
+
+      test "the page reaches the task as its source" do
+        pg = page
+        task = mock
+        task.stubs(:call).returns(success_result(facts))
+        Services::Ai::Tasks::Books::BookFactsTask.expects(:new).with { |args| args[:source] == pg && args[:mode] == :sourced }.returns(task)
+
+        EnrichBook.call(book: @book, goodreads_page: pg)
+      end
+
+      test "an unrecognized sourced run is recorded and does not fall back to research" do
+        expect_facts_runs([:sourced, success_result(facts(recognized: false))])
+
+        result = EnrichBook.call(book: @book, goodreads_page: page)
+
+        assert_equal %w[sourced], result.data[:enrichments].map(&:mode)
+        assert result.data[:enrichments].first.unrecognized?
+        assert_equal 0, @book.enrichments.research.count
+      end
+
+      test "a low-confidence sourced run applies its facts instead of deferring" do
+        expect_facts_runs([:sourced, success_result(facts(confidence: "low"))])
+
+        result = EnrichBook.call(book: @book, goodreads_page: page)
+
+        assert_equal 1, result.data[:enrichments].size
+        assert result.data[:enrichments].first.applied?
+      end
+
+      test "a sourced description copying 8 words from the page is rejected and not written" do
+        pg = page
+        copied = "#{pg.description} Then more of our own words follow here to pad it out into something longer."
+        expect_facts_runs([:sourced, success_result(facts(description: {value: copied, confidence: "high"}))])
+
+        result = EnrichBook.call(book: @book, goodreads_page: pg)
+
+        assert_equal "rejected", result.data[:enrichments].first.facts.dig("description", "reason")
+        assert_equal 0, @book.descriptions.count
+      end
+
+      test "a sourced description in our own words is written" do
+        expect_facts_runs([:sourced, success_result(facts)])
+
+        EnrichBook.call(book: @book, goodreads_page: page)
+
+        assert_equal 1, @book.descriptions.count
+      end
+
+      test "force_research with a page still researches" do
+        expect_facts_runs([:research, success_result(facts)])
+
+        result = EnrichBook.call(book: @book, goodreads_page: page, force_research: true)
+
+        assert_equal %w[research], result.data[:enrichments].map(&:mode)
+      end
+
       test "force_research goes straight to research" do
         expect_facts_runs([:research, success_result(facts)])
 
@@ -188,6 +258,17 @@ module Services
         assert skipped.research?
         assert_equal "budget_exhausted", skipped.reason
         assert_nil skipped.ai_chat
+      end
+
+      test "origin backfill research rows do not spend the research budget" do
+        Rails.application.config.x.ai.stubs(:research_daily_cap).returns(Enrichment.against_research_cap.count + 1)
+        @book.enrichments.create!(kind: "books.origin", mode: :research, outcome: :applied, facts: {"context" => "backfill"})
+        expect_facts_runs([:knowledge, success_result(facts(recognized: false, confidence: "low"))], [:research, success_result(facts)])
+
+        result = EnrichBook.call(book: @book)
+
+        assert_equal %w[knowledge research], result.data[:enrichments].map(&:mode)
+        refute result.data[:enrichments].last.skipped?
       end
 
       test "force_research ignores the budget" do
@@ -436,6 +517,199 @@ module Services
         row = result.data[:enrichments].first
         assert row.failed?
         assert_equal "dup", row.error
+      end
+
+      def queue_mode! = Rails.application.config.x.ai.stubs(:research_via).returns("queue")
+
+      def book_facts_requests = ::EnrichmentRequest.where(enrichable: @book, kind: "books.book_facts")
+
+      test "queue mode: an unrecognized knowledge run queues the research instead of running it" do
+        queue_mode!
+        expect_facts_runs([:knowledge, success_result(facts(recognized: false, confidence: "low"))])
+
+        result = EnrichBook.call(book: @book)
+
+        assert result.success?
+        knowledge, research = result.data[:enrichments]
+        assert_equal %w[knowledge unrecognized], [knowledge.mode, knowledge.outcome]
+        assert_equal %w[research skipped queued], [research.mode, research.outcome, research.reason]
+        request = book_facts_requests.sole
+        assert_equal %w[pending research_wanted], [request.status, request.reason]
+      end
+
+      test "queue mode: a low-confidence guess is held for the agent" do
+        queue_mode!
+        expect_facts_runs([:knowledge, success_result(facts(confidence: "low"))])
+
+        result = EnrichBook.call(book: @book)
+
+        knowledge, skipped = result.data[:enrichments]
+        assert_equal "nothing_to_apply", knowledge.outcome
+        assert_equal "deferred", knowledge.facts["first_published_year"]["reason"]
+        assert_nil @book.reload.first_published_year
+        assert_equal "queued", skipped.reason
+        assert_equal 1, book_facts_requests.count
+      end
+
+      test "queue mode: a low-confidence guess is held while the book's queue row is submitted" do
+        queue_mode!
+        ::EnrichmentRequest.create!(enrichable: @book, kind: "books.book_facts", reason: "missing", version: 1, priority: 1,
+          sources: [], status: :submitted, answer: {})
+        expect_facts_runs([:knowledge, success_result(facts(confidence: "low"))])
+
+        result = EnrichBook.call(book: @book)
+
+        knowledge, skipped = result.data[:enrichments]
+        assert_equal "nothing_to_apply", knowledge.outcome
+        assert_equal "deferred", knowledge.facts["first_published_year"]["reason"]
+        assert_nil @book.reload.first_published_year
+        assert_equal "queued", skipped.reason
+        assert_equal ["submitted"], book_facts_requests.map(&:status)
+      end
+
+      test "queue mode: a low-confidence guess is applied when the book's queue row is already resolved" do
+        queue_mode!
+        ::EnrichmentRequest.create!(enrichable: @book, kind: "books.book_facts", reason: "missing", version: 1, priority: 1,
+          sources: [], status: :done, outcome: "applied", resolved_at: Time.current)
+        expect_facts_runs([:knowledge, success_result(facts(confidence: "low"))])
+
+        result = EnrichBook.call(book: @book)
+
+        knowledge, skipped = result.data[:enrichments]
+        assert knowledge.applied?
+        assert_equal 1999, @book.reload.first_published_year
+        assert_equal "queued", skipped.reason
+        assert_equal ["done"], book_facts_requests.map(&:status)
+      end
+
+      test "queue mode: a book at or past the cutoff is queued without a model call" do
+        queue_mode!
+        @book.update!(first_published_year: Rails.application.config.x.ai.knowledge_cutoff_year)
+        Services::Ai::Tasks::Books::BookFactsTask.expects(:new).never
+
+        result = EnrichBook.call(book: @book)
+
+        assert result.success?
+        row = result.data[:enrichments].sole
+        assert_equal %w[research skipped queued], [row.mode, row.outcome, row.reason]
+        assert_equal 1, book_facts_requests.count
+      end
+
+      test "queue mode: force_research still researches and queues nothing" do
+        queue_mode!
+        expect_facts_runs([:research, success_result(facts)])
+
+        result = EnrichBook.call(book: @book, force_research: true)
+
+        assert_equal %w[research], result.data[:enrichments].map(&:mode)
+        assert result.data[:enrichments].first.applied?
+        assert_equal 0, book_facts_requests.count
+      end
+
+      test "queue mode: an existing pending row is left as it is" do
+        queue_mode!
+        ::EnrichmentRequest.create!(enrichable: @book, kind: "books.book_facts", reason: "missing", version: 1, priority: 5, sources: [])
+        expect_facts_runs([:knowledge, success_result(facts(recognized: false, confidence: "low"))])
+
+        EnrichBook.call(book: @book)
+
+        request = book_facts_requests.sole
+        assert_equal ["pending", "missing", 5], [request.status, request.reason, request.priority]
+      end
+
+      test "queue mode: a failed queue insert does not fail the run" do
+        queue_mode!
+        ::EnrichmentRequest.stubs(:insert_all).raises(ActiveRecord::StatementInvalid.new("boom"))
+        expect_facts_runs([:knowledge, success_result(facts(recognized: false, confidence: "low"))])
+
+        result = EnrichBook.call(book: @book)
+
+        assert result.success?
+        assert_equal "queued", result.data[:enrichments].last.reason
+        assert_equal 0, book_facts_requests.count
+      end
+
+      test "queue mode: a book with only passed-in author names is skipped as queued and gets a queue row" do
+        queue_mode!
+        @book = ::Books::Book.create!(title: "No Author Link")
+        expect_facts_runs([:knowledge, success_result(facts(recognized: false, confidence: "low"))])
+
+        result = EnrichBook.call(book: @book, author_names: ["Leo Tolstoy"])
+
+        assert result.success?
+        assert_equal "queued", result.data[:enrichments].last.reason
+        request = book_facts_requests.sole
+        assert_equal %w[pending research_wanted], [request.status, request.reason]
+      end
+
+      test "queue mode: a low-confidence guess for a book with only passed-in author names is held and queued" do
+        queue_mode!
+        @book = ::Books::Book.create!(title: "No Author Link")
+        expect_facts_runs([:knowledge, success_result(facts(confidence: "low"))])
+
+        result = EnrichBook.call(book: @book, author_names: ["Leo Tolstoy"])
+
+        knowledge, skipped = result.data[:enrichments]
+        assert_equal "nothing_to_apply", knowledge.outcome
+        assert_nil @book.reload.first_published_year
+        assert_equal "queued", skipped.reason
+        assert_equal 1, book_facts_requests.count
+      end
+
+      test "queue mode: a high-confidence knowledge run never looks at the queue" do
+        queue_mode!
+        Services::EnrichmentQueue::ResearchRoute.expects(:open_for?).never
+        expect_facts_runs([:knowledge, success_result(facts)])
+
+        result = EnrichBook.call(book: @book)
+
+        assert result.success?
+        assert_equal %w[knowledge], result.data[:enrichments].map(&:mode)
+      end
+
+      test "api mode: an exhausted budget queues nothing" do
+        Rails.application.config.x.ai.stubs(:research_daily_cap).returns(0)
+        expect_facts_runs([:knowledge, success_result(facts(recognized: false, confidence: "low"))])
+
+        result = EnrichBook.call(book: @book)
+
+        assert_equal "budget_exhausted", result.data[:enrichments].last.reason
+        assert_equal 0, ::EnrichmentRequest.count
+      end
+
+      test "context is recorded on the row and keeps it out of the import research cap" do
+        expect_facts_runs([:research, success_result(facts)])
+        queue_row = EnrichBook.call(book: @book, force_research: true, context: "queue").data[:enrichments].sole
+        assert_equal({"value" => "queue", "applied" => false, "reason" => "input"}, queue_row.facts["context"])
+
+        other = ::Books::Book.create!(title: "Another Fresh Book")
+        other.book_authors.create!(author: books_authors(:tolstoy), position: 1)
+        task = mock
+        task.stubs(:call).returns(success_result(facts))
+        Services::Ai::Tasks::Books::BookFactsTask.expects(:new).with { |args| args[:parent] == other }.returns(task)
+        plain_row = EnrichBook.call(book: other, force_research: true).data[:enrichments].sole
+
+        scoped = Enrichment.against_research_cap
+        assert_not_includes scoped, queue_row
+        assert_includes scoped, plain_row
+        assert_not plain_row.facts.key?("context")
+      end
+
+      test "a failed forced run carries the context" do
+        expect_facts_runs([:research, failure_result("search down")])
+
+        row = EnrichBook.call(book: @book, force_research: true, context: "queue").data[:enrichments].sole
+
+        assert_equal ["failed", {"value" => "queue", "applied" => false, "reason" => "input"}], [row.outcome, row.facts["context"]]
+      end
+
+      test "a run that raises after the model call carries the context" do
+        expect_facts_runs([:research, success_result(facts)])
+        RecordBookFacts.stubs(:call).raises("write failed")
+
+        row = EnrichBook.call(book: @book, force_research: true, context: "queue").data[:enrichments].sole
+
+        assert_equal ["failed", "queue"], [row.outcome, row.facts.dig("context", "value")]
       end
     end
   end

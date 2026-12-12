@@ -10,7 +10,7 @@
 #  position         :integer
 #  public           :boolean          default(FALSE), not null
 #  type             :string           not null
-#  view_mode        :integer          default(2), not null
+#  view_mode        :integer          default("grid_view"), not null
 #  created_at       :datetime         not null
 #  updated_at       :datetime         not null
 #  user_id          :bigint           not null
@@ -56,6 +56,10 @@ module Books
       [:read]
     end
 
+    def self.completion_labels
+      {read: "Finished"}
+    end
+
     def self.completion_transition_sources
       {read: [:reading]}
     end
@@ -65,7 +69,7 @@ module Books
     end
 
     def self.listable_display_includes
-      [{book_authors: :author}, :categories, :primary_image, :descriptions]
+      [{book_authors: :author}, :categories, :buy_links, {primary_image: {file_attachment: :blob}}]
     end
 
     def self.catalog_items(scope)

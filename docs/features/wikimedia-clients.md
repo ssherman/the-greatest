@@ -12,24 +12,48 @@ Spec: `docs/superpowers/specs/2026-09-27-books-author-importer-design.md` §4.
 a 429 or a `maxlag` error into `Wikimedia::Exceptions::RateLimited`. Nothing calls Faraday
 against a Wikimedia host directly.
 
-`Wikidata::Client` is the set of operations the author steps need:
+`Wikidata::Client` no longer calls Wikidata. It reads the local Wikidata service
+(`docs/features/wikidata-data-service.md`), a copy built from a Wikidata dump. Pacing, `maxlag`
+and the cache below apply to Wikipedia only. Wikidata answers carry the dump's date
+(`Client#dump_date`), and a QID that exists in Wikidata but outside the copy is reported by
+`Client#not_kept` instead of being treated as gone. `WIKIDATA_SERVICE_URL` must be set in production
+(`Wikidata::Configuration` raises `ConfigurationError` rather than defaulting to loopback); development and
+test default to `http://127.0.0.1:8083`. When the service is down the client raises
+`Wikidata::Exceptions::Unavailable`, a `RateLimited`, so jobs and workflow steps wait and retry
+exactly as they do for a Wikipedia rate limit. The operations the author steps need:
 
-- `entities(ids)` -- `wbgetentities`, up to 50 ids per call.
-- `search(name)` -- `wbsearchentities`, English, items, top 10.
-- `by_statements(pairs)` -- one CirrusSearch query for items carrying any of a set of
+- `entities(ids)` -- `POST /items`, up to 50 ids per call; entities come back in `wbgetentities` shape.
+- `search(name)` -- `GET /names`, top 10, person-typed items whose whole normalized name matches (with a
+  retry that drops single-letter middle initials).
+- `by_statements(pairs)` -- `POST /by-external-id` for items carrying any of a set of
   `property=value` pairs (the identifier bridge).
-- `works(item_ids)` -- one SPARQL query returning, per item, the English titles of what it wrote
-  (P50) or is known for (P800).
-- `country_codes(item_ids)` -- one SPARQL query for a country item's ISO code (P297) and English
-  label.
+- `works(item_ids)` -- `POST /linked-from` (P50 read backwards, plus P800), returning per item the English
+  titles of what it wrote or is known for.
+- `country_codes(item_ids)` -- `POST /items`, reading a country item's ISO code (P297, best rank) and English
+  label from the entity.
+- `work_items(author_item_ids)` -- the same `/linked-from` call, returning per author item the work items
+  they wrote (P50) or are known for (P800) as `{"id", "label"}` pairs with the English label (the book
+  evidence resolver matches these on title).
 - `labels(item_ids)` -- English labels for arbitrary items, else the all-languages (`mul`) label
-  many items now carry instead (used for occupation and citizenship labels shown as evidence).
+  many items now carry instead (`POST /labels`, up to 500 ids; used for occupation and citizenship labels shown as evidence).
 
-`Wikipedia::Client` offers only `lead(language:, title:)`: the plain-text lead of one article by
+`Wikipedia::Client#lead(language:, title:)` returns the plain-text lead of one article by
 exact title, following redirects, with the page's Wikidata item and whether it is a
-disambiguation page. There is no search method.
+disambiguation page. `article` (below) is the other method. There is no search method.
+
+`article(language:, title:)` returns a `Wikipedia::Article` (title, url, page_id, lead, plot,
+infobox) or nil for a missing, invalid or disambiguation page. It exists for book evidence: the
+category/origin enrichment reads a book's Wikipedia article through its confirmed Wikidata
+enwiki sitelink. It makes two requests through the same `Wikimedia::Http`: the full plain-text
+extract (lead capped at 2,000 characters; plot is the first Plot/Synopsis/Summary-style section,
+sub-headings dropped, capped at 6,000), then `action=parse` on section 0 for the infobox.
+`Wikipedia::Infobox.fields` keeps only `country`, `language`, `genre`, `subject` and `set_in`,
+stripping refs, links and templates.
 
 ## Pacing and etiquette
+
+This section describes Wikipedia (and the old Wikidata path's shared limiter). Wikidata calls no
+longer pass through it.
 
 - One request a second across every Wikimedia host, through a shared `DistributedRateLimiter` on
   Redis key `wikimedia:api` in `:immediate` mode.
@@ -44,7 +68,12 @@ disambiguation page. There is no search method.
   an email address by default -- the Wikimedia policy accepts a URL, and this codebase never
   sends an email address to a third party without being asked to.
 - All of this is tuned in `config/initializers/wikimedia.rb`: `requests_per_window`,
-  `window_seconds`, `max_inline_wait`, `maxlag`, `contact`.
+  `window_seconds`, `max_inline_wait`, `evidence_max_inline_wait`, `maxlag`, `contact`.
+- The evidence lane (the `evidence` Sidekiq capsule, one step at a time) waits up to
+  `evidence_max_inline_wait` (30 s) for a slot instead of `max_inline_wait` (5 s), so a gather finishes
+  instead of giving up and restarting. `Services::Books::Evidence::Gather` builds its default clients
+  on a `Wikimedia::Http` with a copy of the settings; every other user keeps 5 s. A maxlag refusal
+  still raises `RateLimited` at once.
 
 ## Verified limits (2026-09-27)
 
@@ -86,13 +115,11 @@ that turns a name into a Wikipedia page directly.
 
 ## Caching
 
-`country_codes` and `labels` are cached for 30 days, keyed per item (`wikidata:country:<id>`,
-`wikidata:label:<id>`), in `config.x.external_api_cache` rather than `Rails.cache`. These repeat
-across nearly every author. On a cache miss, `country_codes` runs one SPARQL query for the item's
-ISO code (P297) and English label (the label service falls back to `mul`), and `labels` runs one
-`wbgetentities` call scoped to `props=labels` and `languages=en|mul`. Neither ever fetches a country's whole entity -- a country such as the United
-States is megabytes of statements on its own, and this codebase only ever wants its code and its
-label.
+This applies to Wikipedia only. The Wikidata service is local and is not cached by the client.
+
+`Wikidata::Client` caches nothing: every call goes to the local service, which is fast enough that a
+cache would only add staleness. `config.x.external_api_cache` still serves the VIAF client and the Wikidata
+re-check job.
 
 `config.x.external_api_cache` is a Redis store (namespace `external-api`) that survives deploys,
 which the increment-6 author backfill spans for days. It is kept separate from `Rails.cache`
@@ -109,10 +136,9 @@ explicitly. Only the chosen record is stored, not every candidate a resolution s
 ## Testing
 
 - WebMock tests use trimmed real responses saved as fixture files under
-  `test/fixtures/files/wikidata/` (`wbgetentities_Q7243.json`,
-  `wbsearchentities_leo_tolstoy.json`, `haswbstatement_tolstoy.json`, `sparql_works_Q7243.json`,
-  `sparql_country_codes.json`) and `test/fixtures/files/wikipedia/` (`lead_leo_tolstoy.json`,
-  `lead_john_smith.json`). The base URLs used in tests are the real, non-loopback hosts, because
+  `test/fixtures/files/wikidata/` (`items_Q7243.json`, `items_countries.json`, `labels_countries.json`,
+  `names_leo_tolstoy.json`, `by_external_id_tolstoy.json`, `linked_from_Q7243.json`) and `test/fixtures/files/wikipedia/` (`lead_leo_tolstoy.json`,
+  `lead_john_smith.json`). The Wikipedia base URLs used in tests are the real, non-loopback hosts, because
   WebMock's `disable_net_connect!` allows `localhost` by default and a stub against `localhost`
   would prove nothing about the real host.
 - `FakeWikidataClient` and `FakeWikipediaClient` (both in `test/support/fake_wikidata_client.rb`)

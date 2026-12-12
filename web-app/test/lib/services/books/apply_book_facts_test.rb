@@ -67,6 +67,14 @@ module Services
         end
       end
 
+      test "a subtitle the title already ends with is not filled" do
+        @book.update!(title: "Whatever It Takes: Geoffrey Canada's Quest to Change Harlem and America")
+        result = apply(subtitle: {value: "Geoffrey Canada's Quest to Change Harlem and America", confidence: "high"})
+
+        assert_nil @book.reload.subtitle
+        assert_equal "in_title", result.data[:facts]["subtitle"]["reason"]
+      end
+
       test "a human-cleared subtitle is never refilled" do
         human_clear!("subtitle", "")
 
@@ -75,6 +83,26 @@ module Services
         assert_nil @book.reload.subtitle
         assert_equal "human_cleared", result.data[:facts]["subtitle"]["reason"]
         refute result.data[:facts]["subtitle"]["applied"]
+      end
+
+      test "a cleared original_language_id is never refilled" do
+        ClearedField.create!(clearable: @book, field_name: "original_language_id", cleared_via: :api)
+
+        result = apply(original_language: {value: "english", confidence: "high"})
+
+        assert_nil @book.reload.original_language_id
+        assert_equal "human_cleared", result.data[:facts]["original_language"]["reason"]
+        refute result.data[:facts]["original_language"]["applied"]
+      end
+
+      test "a cleared first_published_year is never refilled" do
+        ClearedField.create!(clearable: @book, field_name: "first_published_year", cleared_via: :admin_ui)
+
+        result = apply
+
+        assert_nil @book.reload.first_published_year
+        assert_equal "human_cleared", result.data[:facts]["first_published_year"]["reason"]
+        refute result.data[:facts]["first_published_year"]["applied"]
       end
 
       test "a null value is recorded as null and not applied" do
@@ -152,6 +180,25 @@ module Services
         assert_equal ["Frisch"], result.data[:facts]["alternate_titles"]["value"]
       end
 
+      test "alternate titles fill through the table" do
+        ::AlternateTitle.create!(titleable: @book, title: "Frisch", source: :legacy, status: :removed)
+
+        result = apply(alternate_titles: {value: ["Neu", "Frisch"], confidence: "medium"})
+
+        row = ::AlternateTitle.find_by!(titleable_type: "Books::Book", titleable_id: @book.id, normalized_title: "neu")
+        assert row.from_ai_enrichment?
+        assert_equal ["Neu"], @book.reload.alternate_titles
+        assert_equal ["Neu"], result.data[:facts]["alternate_titles"]["value"]
+      end
+
+      test "a failing save rolls back the alternate title rows" do
+        @book.stubs(:save!).raises(ActiveRecord::RecordInvalid)
+
+        assert_raises(ActiveRecord::RecordInvalid) { apply }
+
+        assert_equal 0, ::AlternateTitle.where(titleable_type: "Books::Book", titleable_id: @book.id, source: :ai_enrichment).count
+      end
+
       test "alternate titles with nothing new are already_set" do
         @book.update!(alternate_titles: ["Fresh"])
 
@@ -170,49 +217,18 @@ module Services
         refute result.data[:facts]["alternate_titles"]["applied"]
       end
 
-      test "origin countries are added when the book has none" do
-        result = apply
+      test "origin_countries is recorded, not applied" do
+        result = apply(origin_countries: {value: ["French"], confidence: "high"})
 
-        assert_equal [books_countries(:french)], @book.reload.countries.to_a
-        assert_equal "filled", result.data[:facts]["origin_countries"]["reason"]
-        assert_equal [], result.data[:facts]["origin_countries"]["unmatched"]
-      end
-
-      test "origin countries are left alone when the book already has some" do
-        @book.book_countries.create!(country: books_countries(:japanese))
-
-        result = apply
-
-        assert_equal [books_countries(:japanese)], @book.reload.countries.to_a
-        assert_equal "already_set", result.data[:facts]["origin_countries"]["reason"]
-      end
-
-      test "origin countries de-duplicate case-insensitively before matching" do
-        result = apply(origin_countries: {value: ["French", "french", "FRENCH"], confidence: "high"})
-
-        assert_equal [books_countries(:french)], @book.reload.countries.to_a
-        assert_equal 1, @book.book_countries.count
-        assert_equal "filled", result.data[:facts]["origin_countries"]["reason"]
-        assert_equal ["French"], result.data[:facts]["origin_countries"]["value"]
-      end
-
-      test "origin countries with no match record the unmatched names and create nothing" do
-        result = apply(origin_countries: {value: ["USA", "Martian"], confidence: "high"})
-
+        assert_equal [false, "superseded", ["French"]], result.data[:facts]["origin_countries"].values_at("applied", "reason", "value")
         assert_empty @book.reload.countries
-        assert_equal "no_match", result.data[:facts]["origin_countries"]["reason"]
-        assert_equal ["USA", "Martian"], result.data[:facts]["origin_countries"]["unmatched"]
+        refute_includes result.data[:applied], "origin_countries"
       end
 
-      test "origin countries map through the country lookup's aliases" do
-        argentinian = ::Books::Country.create!(name: "Argentinian")
-        book = ::Books::Book.create!(title: "Alias Country Book")
+      test "an empty origin_countries answer is recorded as null" do
+        result = apply(origin_countries: {value: [], confidence: "low"})
 
-        result = Services::Books::ApplyBookFacts.call(book: book, facts: {origin_countries: {value: ["Argentine"], confidence: "high"}})
-
-        assert_equal [argentinian], book.reload.countries.to_a
-        assert_equal({"value" => ["Argentine"], "applied" => true, "reason" => "filled", "unmatched" => []},
-          result.data[:facts]["origin_countries"].except("confidence"))
+        assert_equal "null", result.data[:facts]["origin_countries"]["reason"]
       end
 
       test "book type and series are recorded but not applied" do

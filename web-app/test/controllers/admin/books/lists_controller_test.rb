@@ -62,6 +62,22 @@ module Admin
         assert_response :success
       end
 
+      test "show renders with voter_details" do
+        sign_in_as(@admin_user, stub_auth: true)
+        @list.update!(voter_details: "Jane Doe, critic")
+        get admin_books_list_path(@list)
+        assert_response :success
+      end
+
+      test "create and update save voter_details from the admin form" do
+        sign_in_as(@admin_user, stub_auth: true)
+        post admin_books_lists_path, params: {books_list: {name: "Voters List", status: "unapproved", voter_details: "Jane Doe, critic"}}
+        assert_equal "Jane Doe, critic", ::Books::List.order(:id).last.voter_details
+
+        patch admin_books_list_path(@list), params: {books_list: {voter_details: "John Roe, editor"}}
+        assert_equal "John Roe, editor", @list.reload.voter_details
+      end
+
       test "show renders for an auto-generated list" do
         sign_in_as(@admin_user, stub_auth: true)
         @list.update!(auto_generated_kind: :user_favorites)
@@ -167,6 +183,71 @@ module Admin
 
         assert_response :success
         assert_match(/href="[^"]*submitted=submitted[^"]*"/, response.body)
+      end
+
+      test "index audit=verified returns only the audited list" do
+        sign_in_as(@admin_user, stub_auth: true)
+        get admin_books_lists_path(audit: "verified", status: "all")
+        assert_response :success
+        assert_includes response.body, lists(:books_list).name
+        assert_not_includes response.body, @list.name
+      end
+
+      test "index items_need_revision=1 returns only flagged lists and combines with the audit filter" do
+        sign_in_as(@admin_user, stub_auth: true)
+        lists(:books_list).update!(items_need_revision: true)
+        get admin_books_lists_path(items_need_revision: "1", status: "all")
+        assert_response :success
+        assert_includes response.body, lists(:books_list).name
+        assert_not_includes response.body, @list.name
+
+        get admin_books_lists_path(items_need_revision: "1", audit: "not_audited", status: "all")
+        assert_response :success
+        assert_not_includes response.body, lists(:books_list).name
+      end
+
+      test "the form can set and clear items_need_revision" do
+        sign_in_as(@admin_user, stub_auth: true)
+        patch admin_books_list_path(@list), params: {books_list: {items_need_revision: "1"}}
+        assert @list.reload.items_need_revision
+
+        patch admin_books_list_path(@list), params: {books_list: {items_need_revision: "0"}}
+        assert_not @list.reload.items_need_revision
+      end
+
+      test "index audit=not_audited leaves out the audited list" do
+        sign_in_as(@admin_user, stub_auth: true)
+        get admin_books_lists_path(audit: "not_audited")
+        assert_response :success
+        assert_includes response.body, @list.name
+        assert_not_includes response.body, lists(:books_list).name
+      end
+
+      test "show renders the audits section and the audit prompt button" do
+        sign_in_as(@admin_user, stub_auth: true)
+        get admin_books_list_path(lists(:books_list))
+        assert_response :success
+        assert_select "[data-testid=copy-list-audit-prompt]"
+        assert_select "[data-testid=list-audits]"
+      end
+
+      test "a re-audited list appears under its latest verdict only" do
+        sign_in_as(@admin_user, stub_auth: true)
+        audit = ListAudit.find_by!(list: lists(:books_list))
+        ListAudit.create!(list: audit.list, user: @admin_user, status: :finished, verdict: :unverifiable,
+          started_at: 1.hour.ago, finished_at: 30.minutes.ago, lease_expires_at: 1.hour.from_now, field_changes: {})
+
+        get admin_books_lists_path(audit: "verified")
+        assert_not_includes response.body, lists(:books_list).name
+        get admin_books_lists_path(audit: "unverifiable")
+        assert_includes response.body, lists(:books_list).name
+      end
+
+      test "index ignores an unknown audit value" do
+        sign_in_as(@admin_user, stub_auth: true)
+        get admin_books_lists_path(audit: "bogus")
+        assert_response :success
+        assert_includes response.body, @list.name
       end
     end
   end

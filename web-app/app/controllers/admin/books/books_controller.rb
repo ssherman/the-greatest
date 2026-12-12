@@ -8,7 +8,10 @@ class Admin::Books::BooksController < Admin::Books::BaseController
   end
 
   def search
-    results = ::Search::Books::Search::BookAutocomplete.call(params[:q], size: 20, book_kind: nil, include_provisional: true)
+    # public_only: the merge form of a submission, whose target must be a catalogue book. Its
+    # labels carry the authors and the id, so two books with one title can be told apart.
+    public_only = params[:public_only] == "1"
+    results = ::Search::Books::Search::BookAutocomplete.call(params[:q], size: 20, book_kind: nil, include_provisional: !public_only)
     book_ids = results.map { |r| r[:id].to_i }
     book_ids.delete(params[:exclude_id].to_i) if params[:exclude_id].present?
 
@@ -18,10 +21,16 @@ class Admin::Books::BooksController < Admin::Books::BaseController
     end
 
     books = ::Books::Book.where(id: book_ids).in_order_of(:id, book_ids)
+    if public_only
+      books = books.where(provisional: false).includes(:authors)
+      return render json: books.map { |b| {value: b.id, text: "#{autocomplete_label(b)} by #{b.authors.map(&:name).join(", ").presence || "unknown"} (##{b.id})"} }
+    end
     render json: books.map { |b| {value: b.id, text: autocomplete_label(b)} }
   end
 
   def show
+    # The buy links card lists every row with its edition: load them once.
+    ActiveRecord::Associations::Preloader.new(records: [@book], associations: {buy_links: :variantable}).call
   end
 
   def new
@@ -31,10 +40,19 @@ class Admin::Books::BooksController < Admin::Books::BaseController
 
   def create
     @book = ::Books::Book.new
-    assign_book_attributes(@book)
     authorize @book
+    @submitted_titles = submitted_alternate_titles
+    # Same length checks as an edit. A refusal writes nothing and keeps the
+    # submitted input on the re-rendered form.
+    attrs = Services::Books::AdminUpdate.check_length_fields(@book, book_params.to_h)
+    if @book.errors.any?
+      @book.assign_attributes(book_params)
+      return render :new, status: :unprocessable_entity
+    end
+    @book.assign_attributes(attrs.slice("page_range", "word_count"))
+    @book.assign_attributes(book_params.except(:page_range, :word_count))
 
-    if @book.save
+    if save_with_titles(@book)
       redirect_to admin_books_book_path(@book), notice: "Book created."
     else
       render :new, status: :unprocessable_entity
@@ -45,11 +63,17 @@ class Admin::Books::BooksController < Admin::Books::BaseController
   end
 
   def update
-    assign_book_attributes(@book)
+    @submitted_titles = submitted_alternate_titles
+    attrs = book_params.to_h
+    attrs["alternate_titles"] = @submitted_titles if @submitted_titles
+    result = Services::Books::AdminUpdate.call(book: @book, attrs: attrs, user: current_user, via: "admin_ui", explicit_nulls: [])
 
-    if @book.save
+    if result.success?
       redirect_to admin_books_book_path(@book), notice: "Book updated."
     else
+      # The service refuses a bad length before assigning anything, so keep the
+      # other submitted edits on the re-rendered form.
+      @book.assign_attributes(book_params)
       render :edit, status: :unprocessable_entity
     end
   end
@@ -140,13 +164,35 @@ class Admin::Books::BooksController < Admin::Books::BaseController
   def book_params
     params.require(:books_book).permit(
       :title, :subtitle, :sort_title,
-      :first_published_year, :book_kind, :original_language_id
+      :first_published_year, :book_kind, :original_language_id,
+      :page_range, :word_count
     )
   end
 
-  def assign_book_attributes(record)
-    record.assign_attributes(book_params)
-    raw = params.dig(:books_book, :alternate_titles_string)
-    record.alternate_titles = raw.to_s.split(",").map(&:strip).reject(&:blank?) unless raw.nil?
+  # nil when the form did not post the key, so another form posting to update
+  # leaves the titles alone. Never permitted through book_params: the titles
+  # are written through the alternate_titles table, not assigned.
+  def submitted_alternate_titles
+    return unless params[:books_book].respond_to?(:key?) && params[:books_book].key?(:alternate_titles)
+    Array(params[:books_book][:alternate_titles]).map { |t| t.to_s.strip }.reject(&:blank?)
+  end
+
+  # The book save and the title rows commit together (create needs the id
+  # first). A validation failure writes nothing and leaves the submitted
+  # titles in @submitted_titles so the re-rendered form shows them.
+  def save_with_titles(record)
+    titles = @submitted_titles
+    saved = false
+    ::Books::Book.transaction do
+      unless record.save
+        raise ActiveRecord::Rollback
+      end
+      if titles
+        Services::AlternateTitles::Writer.replace(record: record, titles: titles, source: :admin, user: current_user)
+        record.save! if record.changed?
+      end
+      saved = true
+    end
+    saved
   end
 end

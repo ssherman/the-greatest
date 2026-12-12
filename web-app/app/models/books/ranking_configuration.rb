@@ -27,6 +27,8 @@
 #  secondary_mapped_list_cutoff_limit :integer
 #  type                               :string           not null
 #  user_shared                        :boolean          default(FALSE), not null
+#  voter_count_curve_exponent         :decimal(10, 2)   default(1.5), not null
+#  voter_count_full_credit            :integer
 #  year                               :integer
 #  created_at                         :datetime         not null
 #  updated_at                         :datetime         not null
@@ -59,5 +61,9 @@ module Books
     def supports_year_rollups? = true
 
     def generated_list_class = ::Books::List
+
+    def generated_lists_high_quality? = false
+
+    def ranking_archive_class = ::Books::RankingArchive
   end
 end

@@ -95,6 +95,19 @@ module DataImporters
             assert_includes result.data_populated, "description"
           end
 
+          test "a subtitle fill the title already ends with is not written" do
+            book = ::Books::Book.new(title: "Whatever It Takes: Harlem and America")
+            stub_resolve(resolve_response(verdict: "accept", diff: [
+              diff_entry(field: "subtitle", ours: nil, theirs: "Harlem and America", kind: "fill")
+            ]))
+
+            result = @provider.populate(book, query: nil)
+
+            assert result.success?
+            assert_nil book.subtitle
+            refute_includes result.data_populated, "subtitle"
+          end
+
           # ------------------------------------------------------- conflict/enrichment
 
           test "a conflict on a populated field is left alone and reported as skipped" do
@@ -168,6 +181,50 @@ module DataImporters
             identifiers = book.identifiers.where(identifier_type: :books_work_openlibrary_id)
             assert_equal 1, identifiers.count
             assert_equal "OL262758W", identifiers.first.value
+          end
+
+          test "an accepted work key is written as open_library and query identifiers as goodreads_import" do
+            stub_resolve(resolve_response(verdict: "accept", key: "OL262758W"))
+            book = ::Books::Book.new(title: "War and Peace")
+            query = DataImporters::Books::Book::ImportQuery.new(title: "War and Peace", isbn13: ["9780140449136"], goodreads_id: ["656"])
+
+            assert @provider.populate(book, query: query).success?
+
+            assert book.identifiers.find { |i| i.identifier_type == "books_work_openlibrary_id" }.source_open_library?
+            assert book.identifiers.find { |i| i.identifier_type == "books_work_isbn13" }.source_goodreads_import?
+            assert book.identifiers.find { |i| i.identifier_type == "books_work_goodreads_id" }.source_goodreads_import?
+          end
+
+          test "a provider built with another query_identifier_source gives it to the query identifiers" do
+            stub_resolve(resolve_response(verdict: "accept", key: "OL262758W"))
+            provider = Providers::OpenLibrary.new(client: @client, query_identifier_source: :amazon)
+            book = ::Books::Book.new(title: "War and Peace")
+            query = DataImporters::Books::Book::ImportQuery.new(title: "War and Peace", isbn13: ["9780140449136"])
+
+            assert provider.populate(book, query: query).success?
+
+            assert book.identifiers.find { |i| i.identifier_type == "books_work_isbn13" }.source_amazon?
+          end
+
+          test "an accepted work key the book already holds keeps its source" do
+            book = books_books(:war_and_peace)
+            Identifier.create!(identifiable: book, identifier_type: :books_work_openlibrary_id, value: "OL262758W", source: :legacy)
+            stub_resolve(resolve_response(verdict: "accept", key: "OL262758W"))
+
+            assert @provider.populate(book, query: nil).success?
+            book.save!
+
+            assert Identifier.find_by!(identifiable: book, identifier_type: :books_work_openlibrary_id, value: "OL262758W").source_legacy?
+          end
+
+          test "a trusted work key is written as open_library" do
+            provider = Providers::OpenLibrary.new(client: @client, trust_work_key: true)
+            stub_resolve(resolve_response(verdict: "abstain"))
+            book = ::Books::Book.new(title: "The Chosen")
+
+            provider.populate(book, query: DataImporters::Books::Book::ImportQuery.new(title: "The Chosen", open_library_work_key: "OL7W"))
+
+            assert book.identifiers.find { |i| i.identifier_type == "books_work_openlibrary_id" }.source_open_library?
           end
 
           # ------------------------------------------------------------ description
@@ -473,6 +530,33 @@ module DataImporters
 
             assert result.success?
             assert_equal ["OL7W"], book.identifiers.select { |i| i.identifier_type == "books_work_openlibrary_id" }.map(&:value)
+          end
+
+          test "an accepted work the book rejected fills nothing and fails" do
+            book = books_books(:war_and_peace)
+            book.update_columns(first_published_year: nil)
+            ::Books::IdentifierRejection.create!(book: book, family: :openlibrary_work, value: "OL468431W", note: "wrong", rejected_by: users(:admin_user), removed_rows: [])
+            stub_resolve(resolve_response(verdict: "accept", key: "OL468431W", diff: [
+              diff_entry(field: "first_published_year", ours: nil, theirs: 1869, kind: "fill")
+            ]))
+
+            result = @provider.populate(book, query: nil)
+
+            refute result.success?
+            assert_nil book.first_published_year
+            refute book.identifiers.exists?(value: "OL468431W")
+          end
+
+          test "a trusted work key the book rejected fails without stamping" do
+            provider = Providers::OpenLibrary.new(client: @client, trust_work_key: true)
+            stub_resolve(resolve_response(verdict: "abstain"))
+            book = books_books(:war_and_peace)
+            ::Books::IdentifierRejection.create!(book: book, family: :openlibrary_work, value: "OL7W", note: "wrong", rejected_by: users(:admin_user), removed_rows: [])
+
+            result = provider.populate(book, query: DataImporters::Books::Book::ImportQuery.new(title: book.title, open_library_work_key: "OL7W"))
+
+            refute result.success?
+            refute book.identifiers.exists?(value: "OL7W")
           end
 
           test "a trusted work key is stamped even when /resolve fails" do

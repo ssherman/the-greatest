@@ -52,7 +52,7 @@ docs/                     # project root, NOT web-app/
 Python lives in `data-sources/` at the project root, a **sibling of `web-app/`, never inside
 it**. Run Python commands from `data-sources/` and Rails commands from `web-app/`. Dependencies
 are `uv` with a committed lockfile — development and CI installs use `uv sync --locked --extra
-fetcher --extra recommender` (the Open Library image deliberately does not: its own Dockerfile installs with `--no-dev`
+fetcher --extra recommender --extra worldcat --extra wikidata` (the Open Library image deliberately does not: its own Dockerfile installs with `--no-dev`
 and no `--extra`, so it never carries Camoufox). Every install form fails on drift instead of
 silently resolving something new. The built artifact lives outside the
 repo at `/home/shane/ol-data/versions/<dump-date>/` and is mounted into the service read-only. Four
@@ -60,11 +60,17 @@ boundaries, enforced structurally: it never writes to Rails; it holds nothing th
 rebuildable from a dump; it is never on a public request path; no covers, no public search, no
 serving. See `docs/features/open-library-data-service.md`.
 
-`data-sources/` now holds two services with separate images: the Open Library API
-and the **page fetcher** (`docs/features/page-fetcher-service.md`), which returns
-rendered HTML through one Camoufox browser per fetch. Its dependencies are the
-`fetcher` extra: `uv sync --locked --extra fetcher --extra recommender`, which CI also runs
-(`recommender` is the collaborative-filtering trainer: its own image, never in the OL or fetcher images).
+`data-sources/` now holds four services with separate images: the Open Library API, the
+**page fetcher** (`docs/features/page-fetcher-service.md`), which returns rendered HTML through one
+Camoufox browser per fetch, the **WorldCat lookup API** (`docs/features/worldcat-data-service.md`), and
+the **Wikidata lookup API** with its weekly build (`docs/features/wikidata-data-service.md`).
+The page fetcher's dependencies are the `fetcher` extra. Development and CI install every extra with
+`uv sync --locked --extra fetcher --extra recommender --extra worldcat --extra wikidata`. `recommender` is the
+collaborative-filtering trainer: its own image, never in the OL or fetcher images. `worldcat` is the
+build-only zstd reader for the artifact build; no image installs it. `wikidata` is the build's
+dump reader (isal, orjson, pyyaml) for the Wikidata data service
+(`docs/features/wikidata-data-service.md`); its own image installs it,
+the OL and fetcher images never do.
 
 ## The development database is not disposable
 
@@ -118,10 +124,11 @@ whether or not books has launched.
 - **The legacy books DB (`the_greatest_books_legacy`) is the same script with `--legacy`**
   (both databases) or `--legacy-only` (leave `the_greatest_development` alone). It comes from
   the `postgres_tgb_backup_*` files in the same bucket: ~5 GB down, ~65 GB restored, ~25 minutes.
-  Only the books data migration (`data_migration:*`) reads it. A missing legacy DB is harmless
-  otherwise — except that annotaterb's post-`db:migrate` hook tries to connect to every
-  development database in `database.yml` and errors on it; the script sets
-  `ANNOTATERB_SKIP_ON_DB_TASKS=1` for that reason, and so can you.
+  Only the books data migration (`data_migration:*`) reads it. Annotaterb's post-`db:migrate`
+  hook also connects to every development database in `database.yml`, so a missing legacy DB
+  makes it error. The restore script sets `ANNOTATERB_SKIP_ON_DB_TASKS=1` because a restore runs
+  no migration. Nothing else may set it (see "Schema annotations" below): if the hook errors on
+  a missing legacy DB, restore it with `--legacy-only`.
 
 **The test database is per-checkout.** `config/test_database_name.rb` names the test primary after
 the directory the checkout lives in, so each git worktree gets its own
@@ -175,6 +182,15 @@ checkout (`git worktree list --porcelain | head -1 | cut -d' ' -f2`) or the app 
   `Result = Struct.new(:success?, :data, :errors, keyword_init: true)` (`keyword_init` is kept on
   purpose — a Standard cop is disabled for it).
 - **Rails 8 enum syntax:** `enum :status, { active: 0 }` (colon prefix), never `enum status: {...}`.
+- **Schema annotations: ALWAYS run annotaterb.** Every migration and every new or changed model
+  ships with its annotation update in the same commit. `bin/rails db:migrate` runs annotaterb by
+  itself, and `bundle exec annotaterb models` runs it by hand. Never set
+  `ANNOTATERB_SKIP_ON_DB_TASKS`, never put it in a plan or a subagent brief, and never hand-write
+  a `# == Schema Information` block. Skipped runs pile up into huge one-off annotation PRs, which
+  is exactly what the tool exists to prevent. The dev database is shared between worktrees, so it
+  can hold another branch's columns (`bin/rails db:migrate:status` lists that branch's migrations
+  as `NO FILE`). Check the annotation diff and delete only the lines for columns your branch's
+  `schema.rb` does not have. Never skip the run to avoid them.
 - **Polymorphic associations** use the `_able` suffix (`reviewable`, `listable`). In fixtures use
   `listable: dark_side (Music::Album)` — never set `_type` manually.
 - **DataImporters:** for identifiers always `find_or_initialize_by`, never `build` (avoids dupes on

@@ -1,0 +1,11 @@
+<%= turbo_frame_tag "workflow_runs_list" do %>
+  <% if @runs.empty? %>
+    <p class="text-base-content/60 text-sm">No enrichment runs.</p>
+  <% else %>
+    <div class="flex flex-col gap-6">
+      <% @runs.each do |run| %>
+        <%= render "admin/books/workflow_runs/run", run: run, ledger_by_step: @ledger_by_step, targets: @targets %>
+      <% end %>
+    </div>
+  <% end %>
+<% end %>

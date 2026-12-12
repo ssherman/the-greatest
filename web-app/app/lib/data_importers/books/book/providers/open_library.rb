@@ -17,6 +17,7 @@ module DataImporters
           # Authors are not a diff fill: on accept, a book with no authors gets
           # the accepted work's authors through the author importer
           # (link_open_library_authors). Subjects stay the categories spec's.
+          # These fills do not check Services::Books::HumanClearedFields: safe only because the provider runs on new books; forcing it on an existing book would undo human clears.
           FILLABLE_FIELDS = %w[title subtitle description first_published_year].freeze
 
           IDENTIFIER_TYPE_BY_QUERY_FIELD = {
@@ -26,11 +27,13 @@ module DataImporters
             goodreads_id: :books_work_goodreads_id
           }.freeze
 
-          def initialize(client: nil, new_author_ids: [], provisional: false, trust_work_key: false)
+          def initialize(client: nil, new_author_ids: [], provisional: false, trust_work_key: false,
+            query_identifier_source: :goodreads_import)
             @client = client
             @new_author_ids = new_author_ids
             @provisional = provisional
             @trust_work_key = trust_work_key
+            @query_identifier_source = query_identifier_source
           end
 
           # Lazy: building the default client constructs a CircuitBreaker
@@ -96,8 +99,9 @@ module DataImporters
             candidate = resolution&.candidates&.find { |entry| entry.work_key == key }
             return apply_candidate(book, candidate, query) if candidate
             return failure_result(errors: ["Open Library work #{key} was chosen but the book has no title"]) if book.title.blank?
+            return rejected_key_failure(book, key) if work_key_rejected?(book, key)
 
-            book.identifiers.find_or_initialize_by(identifier_type: :books_work_openlibrary_id, value: key)
+            stamp(book, :books_work_openlibrary_id, key, :open_library)
             persist_query_identifiers(book, query)
             success_result(data_populated: ["open_library_work_key"])
           end
@@ -112,6 +116,8 @@ module DataImporters
           end
 
           def apply_candidate(book, candidate, query)
+            return rejected_key_failure(book, candidate.work_key) if work_key_rejected?(book, candidate.work_key)
+
             filled = apply_fills(book, candidate)
 
             # R113: ImporterBase#run_providers_with_saving skips save! when
@@ -126,10 +132,7 @@ module DataImporters
 
             data_populated = filled + report_skipped(candidate)
 
-            book.identifiers.find_or_initialize_by(
-              identifier_type: :books_work_openlibrary_id,
-              value: candidate.work_key
-            )
+            stamp(book, :books_work_openlibrary_id, candidate.work_key, :open_library)
 
             persist_query_identifiers(book, query)
 
@@ -149,9 +152,38 @@ module DataImporters
 
             IDENTIFIER_TYPE_BY_QUERY_FIELD.each do |query_field, identifier_type|
               Array(query.public_send(query_field)).each do |value|
-                book.identifiers.find_or_initialize_by(identifier_type: identifier_type, value: value)
+                stamp(book, identifier_type, value, @query_identifier_source)
               end
             end
+          end
+
+          # A new row takes `source`; a row the book already holds keeps its own.
+          # A value the book has rejected is not stamped.
+          def stamp(book, identifier_type, value, source)
+            check = identifier_rejection_check(book)
+            if check&.rejected?(identifier_type, value)
+              Rails.logger.info "event=identifier_rejected_skip book_id=#{book.id} identifier_type=#{identifier_type} value=#{value}"
+              return
+            end
+
+            identifier = book.identifiers.find_or_initialize_by(identifier_type: identifier_type, value: value)
+            identifier.source = source if identifier.new_record?
+            identifier
+          end
+
+          def work_key_rejected?(book, key)
+            identifier_rejection_check(book)&.rejected?(:books_work_openlibrary_id, key) || false
+          end
+
+          # A work the book rejected is not this book's: none of its facts are applied.
+          def rejected_key_failure(book, key)
+            Rails.logger.info "event=identifier_rejected_skip book_id=#{book.id} identifier_type=books_work_openlibrary_id value=#{key}"
+            failure_result(errors: ["Open Library work #{key} was rejected for this book"])
+          end
+
+          def identifier_rejection_check(book)
+            @identifier_rejection_checks ||= {}.compare_by_identity
+            @identifier_rejection_checks[book] ||= ::Services::Books::IdentifierRejections::Check.for(book)
           end
 
           # Import-finder redesign §8: on accept, a book with no authors gets
@@ -215,6 +247,7 @@ module DataImporters
                 )
               else
                 next unless book[entry.field].blank?
+                next if entry.field == "subtitle" && ::Services::Books::Titles::Compare.subtitle_in_title?(book.title, entry.theirs)
 
                 book[entry.field] = entry.theirs
               end

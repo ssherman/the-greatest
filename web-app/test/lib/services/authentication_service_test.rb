@@ -165,6 +165,36 @@ class AuthenticationServiceTest < ActiveSupport::TestCase
     assert_equal :authentication_failed, result[:error_code]
   end
 
+  def sign_in_with(sign_in_provider, sub, email)
+    call(FirebaseTokenHelper.token({"sub" => sub, "email" => email, "firebase" => {"sign_in_provider" => sign_in_provider}}))
+  end
+
+  test "a reader moving between Google, Apple and Facebook with the same email keeps one account" do
+    pairs = %w[google.com apple.com facebook.com].permutation(2).to_a
+    assert_equal 6, pairs.size
+
+    pairs.each_with_index do |(first, second), i|
+      email = "pair#{i}@example.com"
+      before = sign_in_with(first, "pair-#{i}-a", email)
+      after = sign_in_with(second, "pair-#{i}-b", email)
+
+      assert before[:success], "#{first}: #{before[:error]}"
+      assert after[:success], "#{second}: #{after[:error]}"
+      assert_equal before[:user].id, after[:user].id, "#{first} then #{second}"
+      assert_equal "pair-#{i}-b", after[:user].reload.auth_uid
+      assert_equal 1, User.where("LOWER(email) = ?", email).count
+    end
+  end
+
+  test "a legacy-origin account with no sign-in id is found by its email" do
+    legacy = User.create!(id: 90_040, email: "legacy-reader@example.com", auth_uid: nil)
+
+    result = sign_in_with("apple.com", "apple-uid-1", "legacy-reader@example.com")
+
+    assert result[:success], result[:error]
+    assert_equal legacy.id, result[:user].id
+  end
+
   # F1. The guard's real question is not "did the token say verified" but
   # "could someone have registered this address at this provider without
   # controlling it". For X the answer is no -- it verifies by confirmation

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_06_055714) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -59,6 +59,32 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
     t.jsonb "parameters"
     t.index ["parent_type", "parent_id"], name: "index_ai_chats_on_parent"
     t.index ["user_id"], name: "index_ai_chats_on_user_id"
+  end
+
+  create_table "alternate_titles", force: :cascade do |t|
+    t.bigint "titleable_id", null: false
+    t.string "title", null: false
+    t.string "normalized_title", null: false
+    t.integer "source", null: false
+    t.integer "status", default: 0, null: false
+    t.integer "verdict"
+    t.integer "category"
+    t.float "confidence"
+    t.text "reason"
+    t.bigint "ai_chat_id"
+    t.integer "decided_by"
+    t.bigint "decided_by_user_id"
+    t.datetime "decided_at"
+    t.datetime "judged_at"
+    t.datetime "undo_checked_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.string "titleable_type", null: false
+    t.index ["ai_chat_id"], name: "index_alternate_titles_on_ai_chat_id"
+    t.index ["decided_by_user_id"], name: "index_alternate_titles_on_decided_by_user_id"
+    t.index ["status"], name: "index_alternate_titles_on_status"
+    t.index ["titleable_type", "titleable_id", "normalized_title"], name: "index_alternate_titles_on_titleable_and_normalized_title", unique: true
+    t.index ["titleable_type", "titleable_id"], name: "index_alternate_titles_on_titleable_type_and_titleable_id"
   end
 
   create_table "api_tokens", force: :cascade do |t|
@@ -171,6 +197,67 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
     t.index ["related_book_id"], name: "index_books_book_relationships_on_related_book_id"
   end
 
+  create_table "books_book_submissions", force: :cascade do |t|
+    t.bigint "user_id"
+    t.bigint "user_list_id"
+    t.bigint "book_id"
+    t.bigint "match_decision_id"
+    t.bigint "user_list_item_id"
+    t.integer "input_method", null: false
+    t.text "raw_input"
+    t.string "typed_title"
+    t.jsonb "typed_author_names", default: []
+    t.bigint "goodreads_book_id"
+    t.string "asin"
+    t.string "isbn13"
+    t.string "isbn10"
+    t.string "resolved_title"
+    t.jsonb "resolved_author_names", default: []
+    t.jsonb "supplied"
+    t.jsonb "lookup", default: {}
+    t.string "signature"
+    t.string "fingerprint"
+    t.integer "status", default: 0, null: false
+    t.integer "review_status", default: 0, null: false
+    t.boolean "created_book", default: false, null: false
+    t.text "error"
+    t.datetime "processing_started_at"
+    t.datetime "next_attempt_at"
+    t.datetime "announced_at"
+    t.datetime "dismissed_at"
+    t.bigint "reviewed_by_id"
+    t.integer "reviewed_via"
+    t.datetime "reviewed_at"
+    t.text "review_note"
+    t.jsonb "review_sources", default: []
+    t.string "lease_token"
+    t.datetime "lease_expires_at"
+    t.bigint "claimed_by_id"
+    t.integer "attempts", default: 0, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.integer "blocked_fetches", default: 0, null: false
+    t.integer "sweeps", default: 0, null: false
+    t.integer "fetch_errors", default: 0, null: false
+    t.integer "claims", default: 0, null: false
+    t.integer "origin", default: 0, null: false
+    t.bigint "list_id"
+    t.integer "list_position"
+    t.bigint "list_item_id"
+    t.index ["book_id"], name: "index_books_book_submissions_on_book_id"
+    t.index ["claimed_by_id"], name: "index_books_book_submissions_on_claimed_by_id"
+    t.index ["list_id"], name: "index_books_book_submissions_on_list_id"
+    t.index ["list_item_id"], name: "index_books_book_submissions_on_list_item_id"
+    t.index ["match_decision_id"], name: "index_books_book_submissions_on_match_decision_id"
+    t.index ["reviewed_by_id"], name: "index_books_book_submissions_on_reviewed_by_id"
+    t.index ["signature"], name: "index_books_book_submissions_on_signature"
+    t.index ["status", "review_status"], name: "index_books_book_submissions_on_status_and_review_status"
+    t.index ["user_id", "created_at"], name: "index_books_book_submissions_on_user_id_and_created_at"
+    t.index ["user_list_id"], name: "index_books_book_submissions_on_user_list_id"
+    t.index ["user_list_item_id"], name: "index_books_book_submissions_on_user_list_item_id"
+    t.check_constraint "user_list_id IS NULL OR list_id IS NULL", name: "book_submissions_one_list_target"
+  end
+
   create_table "books_books", force: :cascade do |t|
     t.string "title", null: false
     t.string "subtitle"
@@ -189,6 +276,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
     t.integer "word_count"
     t.datetime "amazon_enriched_at"
     t.boolean "provisional", default: false, null: false
+    t.integer "user_list_users_count", default: 0, null: false
     t.index "lower((title)::text)", name: "index_books_books_on_lower_title"
     t.index ["alternate_titles"], name: "index_books_books_on_alternate_titles", using: :gin
     t.index ["book_kind"], name: "index_books_books_on_book_kind"
@@ -197,6 +285,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
     t.index ["original_language_id"], name: "index_books_books_on_original_language_id"
     t.index ["provisional"], name: "index_books_books_on_provisional", where: "provisional"
     t.index ["slug"], name: "index_books_books_on_slug", unique: true
+    t.index ["user_list_users_count"], name: "index_books_books_on_user_list_users_count"
   end
 
   create_table "books_countries", force: :cascade do |t|
@@ -223,6 +312,21 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
     t.index ["author_id", "role"], name: "index_books_credits_on_author_id_and_role"
     t.index ["author_id"], name: "index_books_credits_on_author_id"
     t.index ["creditable_type", "creditable_id"], name: "index_books_credits_on_creditable"
+  end
+
+  create_table "books_edition_candidates", force: :cascade do |t|
+    t.bigint "book_id", null: false
+    t.string "edition_key", null: false
+    t.string "work_key"
+    t.string "title"
+    t.string "subtitle"
+    t.string "language_code"
+    t.integer "publish_year"
+    t.jsonb "identifiers", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["book_id", "edition_key"], name: "index_books_edition_candidates_on_book_id_and_edition_key", unique: true
+    t.index ["book_id"], name: "index_books_edition_candidates_on_book_id"
   end
 
   create_table "books_editions", force: :cascade do |t|
@@ -311,6 +415,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
     t.bigint "legacy_book_id"
     t.index ["goodreads_edition_id"], name: "index_books_goodreads_import_rows_on_goodreads_edition_id"
     t.index ["import_id", "row_number"], name: "index_books_goodreads_import_rows_on_import_id_and_row_number", unique: true
+    t.index ["legacy_book_id"], name: "index_books_goodreads_import_rows_on_legacy_book_id"
     t.index ["replay_finding"], name: "index_books_goodreads_import_rows_on_replay_finding"
   end
 
@@ -359,29 +464,126 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
     t.string "asin"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.text "description"
+    t.integer "page_count"
+    t.string "format"
+    t.bigint "best_book_id"
+    t.jsonb "genres", default: [], null: false
+    t.string "cover_url"
     t.index ["goodreads_book_id"], name: "index_books_goodreads_pages_on_goodreads_book_id", unique: true
   end
 
-  create_table "books_open_library_backfills", force: :cascade do |t|
-    t.bigint "book_id", null: false
+  create_table "books_goodreads_searches", force: :cascade do |t|
+    t.string "query", null: false
     t.integer "outcome", null: false
-    t.integer "lookup"
-    t.string "old_keys", default: [], null: false, array: true
-    t.string "new_key"
-    t.string "duplicate_keys", default: [], null: false, array: true
-    t.bigint "pair_book_id"
-    t.jsonb "author_changes", default: {}, null: false
-    t.string "dump_date"
-    t.integer "matcher_version"
-    t.string "run_id", null: false
-    t.integer "attempts", default: 1, null: false
-    t.text "error"
+    t.datetime "fetched_at", null: false
+    t.integer "http_status"
+    t.integer "parser_version"
+    t.jsonb "rows", default: [], null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
-    t.boolean "confirmed_on_abstain", default: false, null: false
-    t.index ["book_id"], name: "index_books_open_library_backfills_on_book_id", unique: true
-    t.index ["outcome"], name: "index_books_open_library_backfills_on_outcome"
-    t.index ["run_id"], name: "index_books_open_library_backfills_on_run_id"
+    t.index ["query"], name: "index_books_goodreads_searches_on_query", unique: true
+  end
+
+  create_table "books_identifier_rejections", force: :cascade do |t|
+    t.bigint "book_id", null: false
+    t.integer "family", null: false
+    t.string "value", null: false
+    t.text "note", null: false
+    t.bigint "rejected_by_id", null: false
+    t.jsonb "removed_rows", default: [], null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["book_id", "family", "value"], name: "idx_on_book_id_family_value_90ab4730d1", unique: true
+    t.index ["book_id"], name: "index_books_identifier_rejections_on_book_id"
+    t.index ["rejected_by_id"], name: "index_books_identifier_rejections_on_rejected_by_id"
+  end
+
+  create_table "books_profiles", force: :cascade do |t|
+    t.bigint "user_id", null: false
+    t.boolean "public", default: false, null: false
+    t.string "display_name"
+    t.boolean "show_stats", default: false, null: false
+    t.boolean "show_favorites", default: false, null: false
+    t.boolean "show_goals", default: false, null: false
+    t.boolean "show_reading_now", default: false, null: false
+    t.boolean "show_taste", default: false, null: false
+    t.boolean "show_recently_read", default: false, null: false
+    t.boolean "show_top_rated", default: false, null: false
+    t.boolean "show_reviews", default: false, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["user_id"], name: "index_books_profiles_on_user_id", unique: true
+  end
+
+  create_table "books_publisher_intake_runs", force: :cascade do |t|
+    t.string "source", null: false
+    t.integer "kind", default: 0, null: false
+    t.integer "status", default: 0, null: false
+    t.boolean "baseline", default: false, null: false
+    t.datetime "started_at", null: false
+    t.datetime "finished_at"
+    t.text "error"
+    t.jsonb "counts", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["source", "started_at"], name: "index_books_publisher_intake_runs_on_source_and_started_at"
+  end
+
+  create_table "books_publisher_listings", force: :cascade do |t|
+    t.string "source", null: false
+    t.string "url", null: false
+    t.string "external_key"
+    t.integer "state", default: 1, null: false
+    t.string "signal"
+    t.integer "outcome"
+    t.integer "http_status"
+    t.integer "parser_version"
+    t.integer "last_attempt_outcome"
+    t.datetime "last_attempt_at"
+    t.integer "attempts", default: 0, null: false
+    t.datetime "queued_at"
+    t.datetime "first_seen_at", null: false
+    t.datetime "last_seen_at", null: false
+    t.datetime "read_at"
+    t.bigint "publisher_title_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["publisher_title_id"], name: "index_books_publisher_listings_on_publisher_title_id"
+    t.index ["source", "external_key"], name: "index_books_publisher_listings_on_source_and_external_key"
+    t.index ["source", "state"], name: "index_books_publisher_listings_on_source_and_state"
+    t.index ["source", "url"], name: "index_books_publisher_listings_on_source_and_url", unique: true
+  end
+
+  create_table "books_publisher_titles", force: :cascade do |t|
+    t.string "source", null: false
+    t.string "source_key"
+    t.string "isbn13s", default: [], null: false, array: true
+    t.string "title"
+    t.string "subtitle"
+    t.jsonb "contributors", default: [], null: false
+    t.date "on_sale_on"
+    t.jsonb "formats", default: [], null: false
+    t.string "imprint_name"
+    t.string "publisher_name"
+    t.string "language"
+    t.jsonb "genres", default: [], null: false
+    t.string "series_name"
+    t.string "series_position"
+    t.string "age_range"
+    t.text "description"
+    t.string "cover_url"
+    t.integer "status", default: 0, null: false
+    t.integer "hold_reason"
+    t.datetime "first_read_at"
+    t.datetime "last_read_at"
+    t.integer "parser_version"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["isbn13s"], name: "index_books_publisher_titles_on_isbn13s", using: :gin
+    t.index ["on_sale_on"], name: "index_books_publisher_titles_on_on_sale_on"
+    t.index ["source", "source_key"], name: "index_books_publisher_titles_on_source_and_source_key", unique: true, where: "(source_key IS NOT NULL)"
+    t.index ["source", "status"], name: "index_books_publisher_titles_on_source_and_status"
   end
 
   create_table "books_reading_goals", force: :cascade do |t|
@@ -400,6 +602,38 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
     t.check_constraint "target_count > 0", name: "books_reading_goals_target_count_positive"
   end
 
+  create_table "books_rebuild_book_surveys", force: :cascade do |t|
+    t.bigint "book_id", null: false
+    t.integer "classification", null: false
+    t.integer "edition_count", default: 0, null: false
+    t.integer "row_count", default: 0, null: false
+    t.jsonb "groups", default: [], null: false
+    t.boolean "title_agrees"
+    t.boolean "authors_agree"
+    t.boolean "wrong_book", default: false, null: false
+    t.datetime "surveyed_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["book_id"], name: "index_books_rebuild_book_surveys_on_book_id", unique: true
+    t.index ["classification"], name: "index_books_rebuild_book_surveys_on_classification"
+    t.index ["wrong_book"], name: "index_books_rebuild_book_surveys_on_wrong_book"
+  end
+
+  create_table "books_rebuild_edition_evidences", force: :cascade do |t|
+    t.bigint "goodreads_book_id", null: false
+    t.string "signature", null: false
+    t.string "isbn13"
+    t.integer "world_cat", null: false
+    t.string "world_cat_title"
+    t.string "world_cat_creator"
+    t.integer "world_cat_year"
+    t.string "ol_work_keys", default: [], null: false, array: true
+    t.datetime "checked_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["goodreads_book_id", "signature"], name: "index_books_rebuild_edition_evidences_on_natural_key", unique: true
+  end
+
   create_table "books_repair_verdicts", force: :cascade do |t|
     t.integer "kind", null: false
     t.string "subject_key", null: false
@@ -415,6 +649,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
     t.text "error"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.datetime "superseded_at"
+    t.integer "reviewed_via"
+    t.index "((payload ->> 'book_id'::text))", name: "index_books_repair_verdicts_on_reimport_match_book", where: "(kind = 7)"
+    t.index "((payload ->> 'created_book_id'::text))", name: "index_books_repair_verdicts_on_reimport_match_created_book", where: "(kind = 7)"
+    t.index "((payload ->> 'from_book_id'::text))", name: "index_books_repair_verdicts_on_reimport_row_source", where: "(kind = 8)"
+    t.index "((payload ->> 'target_id'::text))", name: "index_books_repair_verdicts_on_merge_target", where: "(kind = 1)"
+    t.index "((payload ->> 'to_book_id'::text))", name: "index_books_repair_verdicts_on_reimport_row_destination", where: "(kind = 8)"
+    t.index "((payload ->> 'user_id'::text))", name: "index_books_repair_verdicts_on_reimport_row_user", where: "(kind = 8)"
     t.index ["kind", "subject_key"], name: "index_books_repair_verdicts_on_kind_and_subject_key", unique: true
     t.index ["status", "kind"], name: "index_books_repair_verdicts_on_status_and_kind"
   end
@@ -426,6 +668,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
     t.bigint "representative_book_id"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.boolean "deleted", default: false, null: false
+    t.bigint "merged_into_id"
+    t.index ["deleted"], name: "index_books_series_on_deleted"
+    t.index ["merged_into_id"], name: "index_books_series_on_merged_into_id"
     t.index ["representative_book_id"], name: "index_books_series_on_representative_book_id"
     t.index ["slug"], name: "index_books_series_on_slug", unique: true
     t.index ["title"], name: "index_books_series_on_title"
@@ -444,6 +690,85 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
     t.index ["series_id"], name: "index_books_series_books_on_series_id"
   end
 
+  create_table "books_verification_findings", force: :cascade do |t|
+    t.bigint "verification_id", null: false
+    t.bigint "book_id", null: false
+    t.integer "kind", null: false
+    t.integer "identifier_type", null: false
+    t.string "value", null: false
+    t.bigint "identifier_id"
+    t.integer "source"
+    t.integer "previous_source"
+    t.bigint "other_book_id"
+    t.string "work_key"
+    t.jsonb "evidence", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.datetime "undone_at"
+    t.integer "undo_action"
+    t.index ["book_id"], name: "index_books_verification_findings_on_book_id"
+    t.index ["kind"], name: "index_books_verification_findings_on_kind"
+    t.index ["other_book_id"], name: "index_books_verification_findings_on_other_book_id"
+    t.index ["verification_id", "kind", "identifier_type", "value"], name: "index_books_verification_findings_unique", unique: true
+    t.index ["verification_id"], name: "index_books_verification_findings_on_verification_id"
+  end
+
+  create_table "books_verifications", force: :cascade do |t|
+    t.bigint "book_id", null: false
+    t.integer "work_outcome", null: false
+    t.integer "lookup"
+    t.string "old_keys", default: [], null: false, array: true
+    t.string "new_key"
+    t.string "duplicate_keys", default: [], null: false, array: true
+    t.bigint "pair_book_id"
+    t.jsonb "author_changes", default: {}, null: false
+    t.string "dump_date"
+    t.integer "matcher_version"
+    t.string "run_id", null: false
+    t.integer "attempts", default: 1, null: false
+    t.text "error"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.boolean "confirmed_on_abstain", default: false, null: false
+    t.integer "cohort", default: 0, null: false
+    t.integer "stage", default: 0, null: false
+    t.text "stage_error"
+    t.integer "added_count", default: 0, null: false
+    t.integer "confirmed_count", default: 0, null: false
+    t.integer "candidate_count", default: 0, null: false
+    t.integer "wrong_count", default: 0, null: false
+    t.boolean "lump_suspect", default: false, null: false
+    t.string "worldcat_dump_date"
+    t.datetime "checked_at"
+    t.datetime "second_chance_at"
+    t.integer "prior_outcome"
+    t.string "prior_keys", default: [], null: false, array: true
+    t.index ["book_id"], name: "index_books_verifications_on_book_id", unique: true
+    t.index ["lump_suspect"], name: "index_books_verifications_on_lump_suspect"
+    t.index ["run_id"], name: "index_books_verifications_on_run_id"
+    t.index ["stage"], name: "index_books_verifications_on_stage"
+    t.index ["work_outcome"], name: "index_books_verifications_on_work_outcome"
+  end
+
+  create_table "buy_links", force: :cascade do |t|
+    t.string "purchasable_type", null: false
+    t.bigint "purchasable_id", null: false
+    t.integer "store", null: false
+    t.string "code"
+    t.integer "status", default: 0, null: false
+    t.datetime "checked_at"
+    t.string "legacy_code"
+    t.string "pinned_code"
+    t.boolean "hidden", default: false, null: false
+    t.string "variantable_type"
+    t.bigint "variantable_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["purchasable_type", "purchasable_id", "store"], name: "index_buy_links_on_purchasable_and_store", unique: true
+    t.index ["store", "status", "checked_at"], name: "index_buy_links_on_store_and_status_and_checked_at"
+    t.index ["variantable_type", "variantable_id"], name: "index_buy_links_on_variantable_type_and_variantable_id"
+  end
+
   create_table "categories", force: :cascade do |t|
     t.string "type", null: false
     t.string "name", null: false
@@ -457,13 +782,44 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
     t.bigint "parent_id"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.bigint "merged_into_id"
     t.index ["category_type"], name: "index_categories_on_category_type"
     t.index ["deleted"], name: "index_categories_on_deleted"
+    t.index ["merged_into_id"], name: "index_categories_on_merged_into_id"
     t.index ["name"], name: "index_categories_on_name"
     t.index ["parent_id"], name: "index_categories_on_parent_id"
     t.index ["slug"], name: "index_categories_on_slug"
     t.index ["type", "slug"], name: "index_categories_on_type_and_slug"
     t.index ["type"], name: "index_categories_on_type"
+  end
+
+  create_table "category_cleanup_decisions", force: :cascade do |t|
+    t.bigint "category_id", null: false
+    t.string "run", null: false
+    t.string "stage", null: false
+    t.integer "action", null: false
+    t.integer "decided_by", null: false
+    t.integer "status", default: 0, null: false
+    t.string "new_name"
+    t.bigint "target_category_id"
+    t.string "parent_chain", default: [], null: false, array: true
+    t.integer "new_category_type"
+    t.string "place_kind"
+    t.boolean "ambiguous", default: false, null: false
+    t.text "reason"
+    t.bigint "ai_chat_id"
+    t.jsonb "category_snapshot", default: {}, null: false
+    t.text "error"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.bigint "extra_target_ids", default: [], null: false, array: true
+    t.jsonb "split_assignments", default: {}, null: false
+    t.index ["ai_chat_id"], name: "index_category_cleanup_decisions_on_ai_chat_id"
+    t.index ["category_id"], name: "index_category_cleanup_decisions_on_category_id"
+    t.index ["run", "category_id"], name: "index_category_cleanup_decisions_on_run_and_category_id"
+    t.index ["run", "stage"], name: "index_category_cleanup_decisions_on_run_and_stage"
+    t.index ["run", "status"], name: "index_category_cleanup_decisions_on_run_and_status"
+    t.index ["target_category_id"], name: "index_category_cleanup_decisions_on_target_category_id"
   end
 
   create_table "category_items", force: :cascade do |t|
@@ -472,9 +828,22 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
     t.bigint "item_id", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.integer "source", default: 0, null: false
     t.index ["category_id", "item_type", "item_id"], name: "index_category_items_on_category_id_and_item_type_and_item_id", unique: true
     t.index ["category_id"], name: "index_category_items_on_category_id"
     t.index ["item_type", "item_id"], name: "index_category_items_on_item_type_and_item_id"
+  end
+
+  create_table "cleared_fields", force: :cascade do |t|
+    t.string "clearable_type", null: false
+    t.bigint "clearable_id", null: false
+    t.string "field_name", null: false
+    t.bigint "cleared_by_id"
+    t.integer "cleared_via", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["clearable_type", "clearable_id", "field_name"], name: "index_cleared_fields_on_clearable_and_field_name", unique: true
+    t.index ["cleared_by_id"], name: "index_cleared_fields_on_cleared_by_id"
   end
 
   create_table "contact_messages", force: :cascade do |t|
@@ -517,6 +886,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
     t.string "submitter_ip"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "lease_token"
+    t.datetime "lease_expires_at"
+    t.integer "claims", default: 0, null: false
+    t.bigint "claimed_by_id"
+    t.index ["claimed_by_id"], name: "index_corrections_on_claimed_by_id"
     t.index ["correctable_type", "correctable_id"], name: "index_corrections_on_correctable"
     t.index ["resolved_by_id"], name: "index_corrections_on_resolved_by_id"
     t.index ["status", "created_at"], name: "index_corrections_on_status_and_created_at"
@@ -599,12 +973,44 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
     t.text "resolution_note"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.integer "resolved_via"
     t.index ["item_type", "item_a_id", "item_b_id"], name: "index_duplicate_candidates_on_pair", unique: true
     t.index ["item_type", "item_b_id"], name: "index_duplicate_candidates_on_type_and_b"
     t.index ["match_decision_id"], name: "index_duplicate_candidates_on_match_decision_id"
     t.index ["resolved_by_id"], name: "index_duplicate_candidates_on_resolved_by_id"
     t.index ["status", "created_at"], name: "index_duplicate_candidates_on_status_and_created_at"
     t.check_constraint "item_a_id < item_b_id", name: "duplicate_candidates_a_before_b"
+  end
+
+  create_table "enrichment_requests", force: :cascade do |t|
+    t.string "enrichable_type", null: false
+    t.bigint "enrichable_id", null: false
+    t.string "kind", null: false
+    t.integer "version", default: 1, null: false
+    t.integer "status", default: 0, null: false
+    t.integer "priority", default: 1000000, null: false
+    t.string "reason", null: false
+    t.string "fingerprint"
+    t.string "outcome"
+    t.text "note"
+    t.jsonb "answer"
+    t.text "error"
+    t.jsonb "sources", default: [], null: false
+    t.bigint "enrichment_id"
+    t.string "lease_token"
+    t.datetime "lease_expires_at"
+    t.integer "attempts", default: 0, null: false
+    t.bigint "claimed_by_id"
+    t.bigint "resolved_by_id"
+    t.integer "resolved_via"
+    t.datetime "resolved_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["claimed_by_id"], name: "index_enrichment_requests_on_claimed_by_id"
+    t.index ["enrichable_type", "enrichable_id", "kind"], name: "index_enrichment_requests_one_per_record_and_kind", unique: true
+    t.index ["enrichment_id"], name: "index_enrichment_requests_on_enrichment_id"
+    t.index ["kind", "status", "priority", "id"], name: "idx_on_kind_status_priority_id_ac9b960249"
+    t.index ["resolved_by_id"], name: "index_enrichment_requests_on_resolved_by_id"
   end
 
   create_table "enrichments", force: :cascade do |t|
@@ -625,12 +1031,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.bigint "match_decision_id"
+    t.bigint "workflow_step_id"
     t.index ["ai_chat_id"], name: "index_enrichments_on_ai_chat_id"
     t.index ["enrichable_type", "enrichable_id"], name: "index_enrichments_on_enrichable"
     t.index ["kind"], name: "index_enrichments_on_kind"
     t.index ["match_decision_id"], name: "index_enrichments_on_match_decision_id"
     t.index ["mode", "created_at"], name: "index_enrichments_on_mode_and_created_at"
     t.index ["outcome"], name: "index_enrichments_on_outcome"
+    t.index ["workflow_step_id"], name: "index_enrichments_on_workflow_step_id"
   end
 
   create_table "external_links", force: :cascade do |t|
@@ -758,6 +1166,18 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
     t.index ["slug"], name: "index_games_series_on_slug", unique: true
   end
 
+  create_table "human_set_fields", force: :cascade do |t|
+    t.string "settable_type", null: false
+    t.bigint "settable_id", null: false
+    t.string "field_name", null: false
+    t.bigint "set_by_id"
+    t.integer "set_via", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["set_by_id"], name: "index_human_set_fields_on_set_by_id"
+    t.index ["settable_type", "settable_id", "field_name"], name: "index_human_set_fields_on_settable_and_field_name", unique: true
+  end
+
   create_table "identifiers", force: :cascade do |t|
     t.string "identifiable_type", null: false
     t.bigint "identifiable_id", null: false
@@ -765,6 +1185,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
     t.string "value", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.integer "source"
     t.index ["identifiable_type", "identifiable_id"], name: "index_identifiers_on_identifiable"
     t.index ["identifiable_type", "identifier_type", "value", "identifiable_id"], name: "index_identifiers_on_lookup_unique", unique: true
     t.index ["identifiable_type", "value"], name: "index_identifiers_on_type_and_value"
@@ -809,6 +1230,27 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["key"], name: "index_legacy_sync_watermarks_on_key", unique: true
+  end
+
+  create_table "list_audits", force: :cascade do |t|
+    t.bigint "list_id", null: false
+    t.bigint "user_id"
+    t.integer "status", default: 0, null: false
+    t.integer "verdict"
+    t.datetime "lease_expires_at"
+    t.datetime "started_at"
+    t.datetime "finished_at"
+    t.jsonb "before"
+    t.jsonb "after"
+    t.jsonb "field_changes"
+    t.text "note"
+    t.jsonb "sources", default: [], null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["list_id"], name: "index_list_audits_on_list_id"
+    t.index ["list_id"], name: "index_list_audits_one_open_per_list", unique: true, where: "(status = 0)"
+    t.index ["status", "finished_at"], name: "index_list_audits_on_status_and_finished_at"
+    t.index ["user_id"], name: "index_list_audits_on_user_id"
   end
 
   create_table "list_items", force: :cascade do |t|
@@ -870,6 +1312,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
     t.string "submitter_email"
     t.string "submitter_ip"
     t.integer "auto_generated_year"
+    t.text "voter_details"
+    t.boolean "items_need_revision", default: false, null: false
+    t.boolean "activate_after_audit", default: false, null: false
     t.index ["activated_at"], name: "index_lists_on_activated_at"
     t.index ["submitted_at"], name: "index_lists_on_submitted_at"
     t.index ["submitted_by_id"], name: "index_lists_on_submitted_by_id"
@@ -899,6 +1344,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.integer "verdict"
+    t.integer "reviewed_via"
     t.index ["ai_chat_id"], name: "index_match_decisions_on_ai_chat_id"
     t.index ["created_at"], name: "index_match_decisions_on_created_at"
     t.index ["finder"], name: "index_match_decisions_on_finder"
@@ -1167,6 +1613,69 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
     t.index ["domain", "slug"], name: "index_news_topics_on_domain_and_slug", unique: true
   end
 
+  create_table "oauth_access_grants", force: :cascade do |t|
+    t.bigint "resource_owner_id", null: false
+    t.bigint "application_id", null: false
+    t.string "token", null: false
+    t.integer "expires_in", null: false
+    t.text "redirect_uri", null: false
+    t.string "scopes", default: "", null: false
+    t.datetime "created_at", null: false
+    t.datetime "revoked_at"
+    t.string "code_challenge"
+    t.string "code_challenge_method"
+    t.bigint "connection_id", null: false
+    t.index ["application_id"], name: "index_oauth_access_grants_on_application_id"
+    t.index ["connection_id"], name: "index_oauth_access_grants_on_connection_id"
+    t.index ["resource_owner_id"], name: "index_oauth_access_grants_on_resource_owner_id"
+    t.index ["token"], name: "index_oauth_access_grants_on_token", unique: true
+  end
+
+  create_table "oauth_access_tokens", force: :cascade do |t|
+    t.bigint "resource_owner_id"
+    t.bigint "application_id", null: false
+    t.string "token", null: false
+    t.string "refresh_token"
+    t.integer "expires_in"
+    t.string "scopes"
+    t.datetime "created_at", null: false
+    t.datetime "revoked_at"
+    t.string "previous_refresh_token", default: "", null: false
+    t.bigint "connection_id", null: false
+    t.index ["application_id"], name: "index_oauth_access_tokens_on_application_id"
+    t.index ["connection_id"], name: "index_oauth_access_tokens_on_connection_id"
+    t.index ["refresh_token"], name: "index_oauth_access_tokens_on_refresh_token", unique: true
+    t.index ["resource_owner_id"], name: "index_oauth_access_tokens_on_resource_owner_id"
+    t.index ["token"], name: "index_oauth_access_tokens_on_token", unique: true
+  end
+
+  create_table "oauth_applications", force: :cascade do |t|
+    t.string "name", null: false
+    t.string "uid", null: false
+    t.string "secret"
+    t.text "redirect_uri", null: false
+    t.string "scopes", default: "", null: false
+    t.boolean "confidential", default: true, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["uid"], name: "index_oauth_applications_on_uid", unique: true
+  end
+
+  create_table "oauth_connections", force: :cascade do |t|
+    t.bigint "user_id", null: false
+    t.bigint "oauth_application_id", null: false
+    t.string "resource", null: false
+    t.string "scopes", default: [], null: false, array: true
+    t.datetime "approved_at", null: false
+    t.datetime "last_used_at"
+    t.datetime "revoked_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["oauth_application_id"], name: "index_oauth_connections_on_oauth_application_id"
+    t.index ["user_id", "oauth_application_id", "resource"], name: "index_oauth_connections_on_user_app_resource", unique: true
+    t.index ["user_id"], name: "index_oauth_connections_on_user_id"
+  end
+
   create_table "penalties", force: :cascade do |t|
     t.string "type", null: false
     t.string "name", null: false
@@ -1176,6 +1685,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
     t.datetime "updated_at", null: false
     t.integer "dynamic_type"
     t.integer "category"
+    t.text "guidance"
     t.index ["category"], name: "index_penalties_on_category"
     t.index ["type"], name: "index_penalties_on_type"
     t.index ["user_id"], name: "index_penalties_on_user_id"
@@ -1219,6 +1729,29 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
     t.index ["ranking_configuration_id"], name: "index_ranked_lists_on_ranking_configuration_id"
   end
 
+  create_table "ranking_archives", force: :cascade do |t|
+    t.string "type", null: false
+    t.string "name", null: false
+    t.string "slug", null: false
+    t.text "description"
+    t.bigint "item_ids", default: [], null: false, array: true
+    t.integer "positions", default: [], null: false, array: true
+    t.decimal "scores", precision: 10, scale: 2, default: [], null: false, array: true
+    t.integer "items_count", default: 0, null: false
+    t.datetime "captured_at", null: false
+    t.date "period"
+    t.bigint "ranking_configuration_id"
+    t.integer "legacy_ranking_configuration_id"
+    t.boolean "hidden", default: false, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["legacy_ranking_configuration_id"], name: "index_ranking_archives_on_legacy_config", unique: true, where: "(legacy_ranking_configuration_id IS NOT NULL)"
+    t.index ["ranking_configuration_id", "period"], name: "index_ranking_archives_on_config_and_period", unique: true, where: "(period IS NOT NULL)"
+    t.index ["ranking_configuration_id"], name: "index_ranking_archives_on_ranking_configuration_id"
+    t.index ["type", "hidden", "captured_at"], name: "index_ranking_archives_on_type_and_hidden_and_captured_at"
+    t.index ["type", "slug"], name: "index_ranking_archives_on_type_and_slug", unique: true
+  end
+
   create_table "ranking_configurations", force: :cascade do |t|
     t.string "type", null: false
     t.string "name", null: false
@@ -1251,6 +1784,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
     t.datetime "refresh_requested_at"
     t.datetime "last_refreshed_at"
     t.text "last_refresh_error"
+    t.integer "voter_count_full_credit"
+    t.decimal "voter_count_curve_exponent", precision: 10, scale: 2, default: "1.5", null: false
     t.index ["inherited_from_id"], name: "index_ranking_configurations_on_inherited_from_id"
     t.index ["primary_mapped_list_id"], name: "index_ranking_configurations_on_primary_mapped_list_id"
     t.index ["secondary_mapped_list_id"], name: "index_ranking_configurations_on_secondary_mapped_list_id"
@@ -1295,6 +1830,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["item_type", "from_id"], name: "index_record_redirects_on_item_type_and_from_id", unique: true
+    t.index ["item_type", "to_id"], name: "index_record_redirects_on_item_type_and_to_id"
   end
 
   create_table "review_summaries", force: :cascade do |t|
@@ -1357,6 +1893,16 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
     t.index ["created_at"], name: "index_search_index_requests_on_created_at"
     t.index ["parent_type", "parent_id"], name: "index_search_index_requests_on_parent"
     t.index ["parent_type", "parent_id"], name: "index_search_index_requests_on_parent_type_and_parent_id"
+  end
+
+  create_table "sessions", force: :cascade do |t|
+    t.bigint "user_id", null: false
+    t.string "user_agent"
+    t.string "ip_address"
+    t.datetime "last_active_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["user_id"], name: "index_sessions_on_user_id"
   end
 
   create_table "stripe_events", force: :cascade do |t|
@@ -1443,9 +1989,70 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
     t.index ["stripe_customer_id"], name: "index_users_on_stripe_customer_id"
   end
 
+  create_table "workflow_dependencies", force: :cascade do |t|
+    t.bigint "step_id", null: false
+    t.bigint "prerequisite_step_id", null: false
+    t.integer "kind", default: 0, null: false
+    t.datetime "satisfied_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["prerequisite_step_id"], name: "index_workflow_dependencies_on_prerequisite_step_id"
+    t.index ["prerequisite_step_id"], name: "index_workflow_dependencies_open_on_prerequisite_step_id", where: "(satisfied_at IS NULL)"
+    t.index ["step_id", "prerequisite_step_id"], name: "index_workflow_dependencies_on_step_and_prerequisite", unique: true
+  end
+
+  create_table "workflow_runs", force: :cascade do |t|
+    t.string "workflow", null: false
+    t.integer "definition_version", null: false
+    t.string "enrichable_type", null: false
+    t.bigint "enrichable_id", null: false
+    t.integer "status", default: 0, null: false
+    t.jsonb "options", default: {}, null: false
+    t.string "initiated_by", null: false
+    t.bigint "parent_run_id"
+    t.datetime "started_at"
+    t.datetime "finished_at"
+    t.text "error_summary"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["enrichable_type", "enrichable_id"], name: "index_workflow_runs_on_enrichable"
+    t.index ["parent_run_id"], name: "index_workflow_runs_on_parent_run_id"
+    t.index ["status"], name: "index_workflow_runs_on_status"
+    t.index ["workflow", "enrichable_type", "enrichable_id"], name: "index_workflow_runs_one_active", unique: true, where: "(status = 0)"
+  end
+
+  create_table "workflow_steps", force: :cascade do |t|
+    t.bigint "workflow_run_id", null: false
+    t.string "key", null: false
+    t.integer "state", default: 0, null: false
+    t.string "outcome"
+    t.datetime "released_at"
+    t.datetime "run_after"
+    t.integer "attempts", default: 0, null: false
+    t.integer "max_attempts", default: 3, null: false
+    t.string "lease_token"
+    t.integer "lease_seconds", null: false
+    t.datetime "lease_expires_at"
+    t.datetime "dispatched_at"
+    t.integer "dispatch_count", default: 0, null: false
+    t.string "queue", null: false
+    t.jsonb "result", default: {}, null: false
+    t.text "error"
+    t.datetime "started_at"
+    t.datetime "finished_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["state", "dispatched_at"], name: "index_workflow_steps_on_state_and_dispatched_at"
+    t.index ["state", "lease_expires_at"], name: "index_workflow_steps_on_state_and_lease_expires_at"
+    t.index ["state", "run_after"], name: "index_workflow_steps_on_state_and_run_after"
+    t.index ["workflow_run_id", "key"], name: "index_workflow_steps_on_workflow_run_id_and_key", unique: true
+  end
+
   add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
   add_foreign_key "active_storage_variant_records", "active_storage_blobs", column: "blob_id"
   add_foreign_key "ai_chats", "users"
+  add_foreign_key "alternate_titles", "ai_chats", on_delete: :nullify
+  add_foreign_key "alternate_titles", "users", column: "decided_by_user_id", on_delete: :nullify
   add_foreign_key "api_tokens", "users"
   add_foreign_key "books_author_countries", "books_authors", column: "author_id"
   add_foreign_key "books_author_countries", "books_countries", column: "country_id"
@@ -1457,9 +2064,19 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
   add_foreign_key "books_book_countries", "books_countries", column: "country_id"
   add_foreign_key "books_book_relationships", "books_books", column: "book_id"
   add_foreign_key "books_book_relationships", "books_books", column: "related_book_id"
+  add_foreign_key "books_book_submissions", "books_books", column: "book_id", on_delete: :nullify
+  add_foreign_key "books_book_submissions", "list_items", on_delete: :nullify
+  add_foreign_key "books_book_submissions", "lists", on_delete: :nullify
+  add_foreign_key "books_book_submissions", "match_decisions", on_delete: :nullify
+  add_foreign_key "books_book_submissions", "user_list_items", on_delete: :nullify
+  add_foreign_key "books_book_submissions", "user_lists", on_delete: :nullify
+  add_foreign_key "books_book_submissions", "users", column: "claimed_by_id", on_delete: :nullify
+  add_foreign_key "books_book_submissions", "users", column: "reviewed_by_id", on_delete: :nullify
+  add_foreign_key "books_book_submissions", "users", on_delete: :nullify
   add_foreign_key "books_books", "books_editions", column: "default_edition_id", on_delete: :nullify
   add_foreign_key "books_books", "languages", column: "original_language_id"
   add_foreign_key "books_credits", "books_authors", column: "author_id"
+  add_foreign_key "books_edition_candidates", "books_books", column: "book_id", on_delete: :cascade
   add_foreign_key "books_editions", "books_books", column: "book_id"
   add_foreign_key "books_editions", "languages"
   add_foreign_key "books_goodreads_editions", "books_books", column: "book_id", on_delete: :nullify
@@ -1470,25 +2087,44 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
   add_foreign_key "books_goodreads_import_rows", "books_goodreads_imports", column: "import_id", on_delete: :cascade
   add_foreign_key "books_goodreads_imports", "users"
   add_foreign_key "books_goodreads_imports", "users", column: "reviewed_by_id"
-  add_foreign_key "books_open_library_backfills", "books_books", column: "book_id", on_delete: :cascade
-  add_foreign_key "books_open_library_backfills", "books_books", column: "pair_book_id", on_delete: :nullify
+  add_foreign_key "books_identifier_rejections", "books_books", column: "book_id"
+  add_foreign_key "books_identifier_rejections", "users", column: "rejected_by_id"
+  add_foreign_key "books_profiles", "users"
+  add_foreign_key "books_publisher_listings", "books_publisher_titles", column: "publisher_title_id", on_delete: :nullify
   add_foreign_key "books_reading_goals", "users"
+  add_foreign_key "books_rebuild_book_surveys", "books_books", column: "book_id", on_delete: :cascade
   add_foreign_key "books_series", "books_books", column: "representative_book_id", on_delete: :nullify
+  add_foreign_key "books_series", "books_series", column: "merged_into_id", on_delete: :nullify
   add_foreign_key "books_series_books", "books_books", column: "book_id"
   add_foreign_key "books_series_books", "books_series", column: "series_id"
+  add_foreign_key "books_verification_findings", "books_books", column: "book_id", on_delete: :cascade
+  add_foreign_key "books_verification_findings", "books_books", column: "other_book_id", on_delete: :cascade
+  add_foreign_key "books_verification_findings", "books_verifications", column: "verification_id", on_delete: :cascade
+  add_foreign_key "books_verifications", "books_books", column: "book_id", on_delete: :cascade
+  add_foreign_key "books_verifications", "books_books", column: "pair_book_id", on_delete: :nullify
+  add_foreign_key "categories", "categories", column: "merged_into_id"
   add_foreign_key "categories", "categories", column: "parent_id"
+  add_foreign_key "category_cleanup_decisions", "ai_chats"
+  add_foreign_key "category_cleanup_decisions", "categories"
+  add_foreign_key "category_cleanup_decisions", "categories", column: "target_category_id"
   add_foreign_key "category_items", "categories"
+  add_foreign_key "cleared_fields", "users", column: "cleared_by_id", on_delete: :nullify
   add_foreign_key "contact_messages", "users"
   add_foreign_key "correction_fields", "corrections"
   add_foreign_key "corrections", "users"
+  add_foreign_key "corrections", "users", column: "claimed_by_id"
   add_foreign_key "corrections", "users", column: "resolved_by_id"
   add_foreign_key "csv_exports", "ranking_configurations"
   add_foreign_key "domain_roles", "users"
   add_foreign_key "donations", "users"
   add_foreign_key "duplicate_candidates", "match_decisions", on_delete: :nullify
   add_foreign_key "duplicate_candidates", "users", column: "resolved_by_id", on_delete: :nullify
+  add_foreign_key "enrichment_requests", "enrichments", on_delete: :nullify
+  add_foreign_key "enrichment_requests", "users", column: "claimed_by_id", on_delete: :nullify
+  add_foreign_key "enrichment_requests", "users", column: "resolved_by_id", on_delete: :nullify
   add_foreign_key "enrichments", "ai_chats", on_delete: :nullify
   add_foreign_key "enrichments", "match_decisions", on_delete: :nullify
+  add_foreign_key "enrichments", "workflow_steps", on_delete: :nullify
   add_foreign_key "external_links", "users", column: "submitted_by_id"
   add_foreign_key "games_game_companies", "games_companies", column: "company_id"
   add_foreign_key "games_game_companies", "games_games", column: "game_id"
@@ -1496,6 +2132,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
   add_foreign_key "games_game_platforms", "games_platforms", column: "platform_id"
   add_foreign_key "games_games", "games_games", column: "parent_game_id"
   add_foreign_key "games_games", "games_series", column: "series_id"
+  add_foreign_key "human_set_fields", "users", column: "set_by_id", on_delete: :nullify
+  add_foreign_key "list_audits", "lists"
+  add_foreign_key "list_audits", "users", on_delete: :nullify
   add_foreign_key "list_items", "lists"
   add_foreign_key "list_penalties", "lists"
   add_foreign_key "list_penalties", "penalties"
@@ -1522,11 +2161,20 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
   add_foreign_key "news_post_topics", "news_posts"
   add_foreign_key "news_post_topics", "news_topics"
   add_foreign_key "news_posts", "users"
+  add_foreign_key "oauth_access_grants", "oauth_applications", column: "application_id"
+  add_foreign_key "oauth_access_grants", "oauth_connections", column: "connection_id"
+  add_foreign_key "oauth_access_grants", "users", column: "resource_owner_id"
+  add_foreign_key "oauth_access_tokens", "oauth_applications", column: "application_id"
+  add_foreign_key "oauth_access_tokens", "oauth_connections", column: "connection_id"
+  add_foreign_key "oauth_access_tokens", "users", column: "resource_owner_id"
+  add_foreign_key "oauth_connections", "oauth_applications"
+  add_foreign_key "oauth_connections", "users"
   add_foreign_key "penalties", "users"
   add_foreign_key "penalty_applications", "penalties"
   add_foreign_key "penalty_applications", "ranking_configurations"
   add_foreign_key "ranked_items", "ranking_configurations"
   add_foreign_key "ranked_lists", "ranking_configurations"
+  add_foreign_key "ranking_archives", "ranking_configurations", on_delete: :nullify
   add_foreign_key "ranking_configurations", "lists", column: "primary_mapped_list_id"
   add_foreign_key "ranking_configurations", "lists", column: "secondary_mapped_list_id"
   add_foreign_key "ranking_configurations", "ranking_configurations", column: "inherited_from_id"
@@ -1535,6 +2183,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_11_060037) do
   add_foreign_key "recommendation_item_neighbors", "recommendation_models"
   add_foreign_key "reviews", "users"
   add_foreign_key "saved_searches", "users"
+  add_foreign_key "sessions", "users"
   add_foreign_key "user_list_items", "user_lists"
   add_foreign_key "user_lists", "users"
+  add_foreign_key "workflow_dependencies", "workflow_steps", column: "prerequisite_step_id", on_delete: :cascade
+  add_foreign_key "workflow_dependencies", "workflow_steps", column: "step_id", on_delete: :cascade
+  add_foreign_key "workflow_runs", "workflow_runs", column: "parent_run_id", on_delete: :nullify
+  add_foreign_key "workflow_steps", "workflow_runs"
 end

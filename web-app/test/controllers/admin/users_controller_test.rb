@@ -110,6 +110,20 @@ class Admin::UsersControllerTest < ActionDispatch::IntegrationTest
     assert_redirected_to admin_users_url
   end
 
+  test "should destroy a user who submitted, reviewed and claimed a book submission" do
+    user = User.create!(email: "submission-person@example.com", role: :user, email_verified: false)
+    submission = Books::BookSubmission.create!(
+      user: user, reviewed_by: user, claimed_by: user, input_method: :goodreads, goodreads_book_id: 5107
+    )
+
+    assert_difference("User.count", -1) do
+      delete admin_user_url(user)
+    end
+    assert_redirected_to admin_users_url
+    submission.reload
+    assert_equal [nil, nil, nil], [submission.user_id, submission.reviewed_by_id, submission.claimed_by_id]
+  end
+
   test "destroy purges cached public reading goals belonging to the user" do
     user_to_delete = User.create!(
       email: "reading-goal-owner-to-delete@example.com",
@@ -224,6 +238,28 @@ class Admin::UsersControllerTest < ActionDispatch::IntegrationTest
     # Deleted with the account: news_posts.user_id is NOT NULL, so the post
     # cannot outlive its author.
     assert_empty NewsPost.where(id: post.id)
+  end
+
+  test "should destroy user with an oauth connection" do
+    user_to_delete = User.create!(email: "oauthowner@example.com", role: :user, email_verified: false)
+    connection = OauthConnection.create!(
+      user: user_to_delete, application: oauth_applications(:claude_code),
+      resource: "mcp", scopes: ["books:read"], approved_at: Time.current
+    )
+    issue_oauth_token(connection)
+    OauthAccessGrant.create!(
+      application: oauth_applications(:claude_code), resource_owner_id: user_to_delete.id,
+      connection_id: connection.id, token: "grant-secret", expires_in: 600,
+      redirect_uri: "http://localhost/callback"
+    )
+
+    assert_difference("User.count", -1) do
+      delete admin_user_url(user_to_delete)
+    end
+    assert_redirected_to admin_users_url
+    assert_not OauthConnection.exists?(connection.id)
+    assert_empty OauthAccessToken.where(connection_id: connection.id)
+    assert_empty OauthAccessGrant.where(connection_id: connection.id)
   end
 
   test "should destroy user with a saved search" do

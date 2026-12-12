@@ -15,6 +15,9 @@
           published "best books" lists from critics, authors, and readers, then weighs each list by its
           quality, credibility, and scope to produce a single consensus ranking.
         </p>
+        <p class="mt-3">
+          <%= link_to "Build your own ranking", my_ranking_configurations_path, class: "link link-primary font-medium", data: {testid: "build-your-own-ranking"} %>
+        </p>
       </div>
     </div>
   <% end %>
@@ -37,6 +40,7 @@
     <div class="<%= Books::CardComponent::GRID_CONTAINER_CLASS %>">
       <% @ranked_books.each_with_index do |ranked_item, index| %>
         <%= render Books::CardComponent.new(book: ranked_item.item, rank: ranked_item.rank, index: index, ranking_configuration: @ranking_configuration) %>
+        <%= render Books::AdRowComponent.new(index: index) %>
       <% end %>
     </div>
 
@@ -46,9 +50,14 @@
     <p class="text-center text-sm text-base-content/70">
       Page <%= number_with_delimiter(@pagy.page) %> of <%= number_with_delimiter(@pagy.last) %>
     </p>
+    <% if params[:ranking_configuration_id].blank? %>
+      <p class="text-center text-sm">
+        <%= link_to "Past rankings", books_ranking_archives_path, class: "link" %>
+      </p>
+    <% end %>
   <% else %>
     <div class="text-center py-16">
-      <div class="text-6xl mb-4">📚</div>
+      <%= image_tag "/icons/books/logo.svg", width: 64, height: 64, alt: "", class: "mx-auto mb-4" %>
       <h2 class="text-2xl font-bold mb-2">No books found</h2>
       <p class="text-base-content/70">
         <% if @filtered %>
@@ -67,5 +76,6 @@
       year_start: @year_start,
       year_end: @year_end,
       ranking_configuration: @ranking_configuration,
-      collection: @collection
+      collection: @collection,
+      total_count: @pagy.count
     ) %>

@@ -4,9 +4,7 @@ module Books
   # engine here (OpenSearch id-set, materialized view) without touching views.
   class RankedBooksQuery
     def self.call(ranking_configuration:, categories: [], countries: [], year_start: nil, year_end: nil, collection: nil)
-      relation = RankedItem
-        .where(ranking_configuration_id: ranking_configuration.id, item_type: "Books::Book")
-        .where.not(rank: nil)
+      relation = ranked_books(ranking_configuration)
 
       Array(categories).each do |category|
         relation = relation.where(
@@ -25,9 +23,48 @@ module Books
       relation = with_year_bounds(relation, year_start, year_end)
 
       relation
-        .includes(item: [{book_authors: :author}, {primary_image: {file_attachment: :blob}}])
+        .includes(item: [:buy_links, {book_authors: :author}, {primary_image: {file_attachment: :blob}}])
         .order(:rank)
     end
+
+    # {category_id => ranked books carrying it} for many categories in one
+    # query: the same count `call(categories: [category])` gives one at a time.
+    # A category with none has no key.
+    def self.counts_by_category(ranking_configuration:, category_ids:)
+      ranked_books(ranking_configuration)
+        .joins("INNER JOIN category_items ON category_items.item_id = ranked_items.item_id AND category_items.item_type = 'Books::Book'")
+        .where(category_items: {category_id: category_ids})
+        .group("category_items.category_id")
+        .count
+    end
+
+    # {country_id => distinct ranked books of that country}: the same count
+    # `call(countries: [country])` gives. Counts are per country group, and
+    # (book, country) is unique, so DISTINCT is only a safeguard.
+    def self.counts_by_country(ranking_configuration:)
+      ranked_books(ranking_configuration)
+        .joins("INNER JOIN books_book_countries ON books_book_countries.book_id = ranked_items.item_id")
+        .group("books_book_countries.country_id")
+        .count("DISTINCT ranked_items.item_id")
+    end
+
+    # {[category_id, country_id] => distinct ranked books carrying both}: the same
+    # count `call(categories: [category], countries: [country])` gives.
+    def self.counts_by_category_and_country(ranking_configuration:, category_ids:)
+      ranked_books(ranking_configuration)
+        .joins("INNER JOIN category_items ON category_items.item_id = ranked_items.item_id AND category_items.item_type = 'Books::Book'")
+        .joins("INNER JOIN books_book_countries ON books_book_countries.book_id = ranked_items.item_id")
+        .where(category_items: {category_id: category_ids})
+        .group("category_items.category_id", "books_book_countries.country_id")
+        .count("DISTINCT ranked_items.item_id")
+    end
+
+    def self.ranked_books(ranking_configuration)
+      RankedItem
+        .where(ranking_configuration_id: ranking_configuration.id, item_type: "Books::Book")
+        .where.not(rank: nil)
+    end
+    private_class_method :ranked_books
 
     # A collection's `filter` is opaque to the shared registry -- this is the only
     # place in the app that knows what its keys mean.

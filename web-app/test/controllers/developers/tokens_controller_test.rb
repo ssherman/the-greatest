@@ -27,7 +27,7 @@ module Developers
     end
 
     test "a signed-in non-member is redirected to the membership page" do
-      sign_in_as(users(:books_viewer_user), stub_auth: true)
+      sign_in_as(users(:user_with_expired_membership), stub_auth: true)
 
       get developers_tokens_path
 
@@ -88,7 +88,7 @@ module Developers
       assert_select "form[action=?]", developers_tokens_path do
         assert_select "input[name='api_token[name]']", 1
         Api::Scopes.mintable_by(users(:editor_user)).each do |scope|
-          assert_select "input[type=checkbox][name='api_token[scopes][]'][value=?][checked]", scope, 1
+          assert_select "input[type=checkbox][name='api_token[scopes][]'][value=?][checked]", scope, ((Api::Scopes.admin?(scope) || Api::Scopes.writes?(scope)) ? 0 : 1)
         end
         assert_select "input[type=checkbox][name='api_token[scopes][]']", Api::Scopes.mintable_by(users(:editor_user)).size
         assert_select "select[name='api_token[expires_in]'] option", 4
@@ -124,6 +124,88 @@ module Developers
       assert_select "[data-testid=token-cap-reached]", 1
     end
 
+    # --- connected apps and the widened gate ------------------------------------
+
+    def connect(user, revoked_at: nil)
+      OauthConnection.create!(user: user, application: oauth_applications(:claude_ai), resource: "mcp",
+        scopes: ["books:read"], approved_at: 2.days.ago, revoked_at: revoked_at)
+    end
+
+    test "a lapsed member with a live connection sees the page" do
+      user = users(:user_with_expired_membership)
+      connection = connect(user)
+      sign_in_as(user, stub_auth: true)
+
+      get developers_tokens_path
+
+      assert_response :success
+      assert_select "#developers_connections ##{ActionView::RecordIdentifier.dom_id(connection)}", 1
+      assert_select "#developers_token_form", 0
+      assert_select "#developers_tokens", 0
+    end
+
+    test "a lapsed member whose only connection is revoked is still redirected" do
+      user = users(:user_with_expired_membership)
+      connect(user, revoked_at: 1.day.ago)
+      sign_in_as(user, stub_auth: true)
+
+      get developers_tokens_path
+
+      assert_redirected_to membership_path
+    end
+
+    test "a lapsed member with a live connection still cannot create a token" do
+      user = users(:user_with_expired_membership)
+      connect(user)
+
+      assert_no_difference -> { ApiToken.count } do
+        create_token({name: "laptop", scopes: ["books:read"], expires_in: ""}, user: user)
+      end
+      assert_redirected_to membership_path
+    end
+
+    test "a member sees only their own live connections" do
+      sign_in_as(users(:regular_user), stub_auth: true)
+      revoked = connect(users(:regular_user), revoked_at: 1.day.ago)
+
+      get developers_tokens_path
+
+      assert_select "#developers_connections tbody tr", 1
+      assert_select "##{ActionView::RecordIdentifier.dom_id(oauth_connections(:member_mcp))}", 1
+      assert_select "##{ActionView::RecordIdentifier.dom_id(revoked)}", 0
+      assert_select "##{ActionView::RecordIdentifier.dom_id(oauth_connections(:admin_mcp))}", 0
+    end
+
+    test "an admin sees their admin connection" do
+      sign_in_as(users(:admin_user), stub_auth: true)
+
+      get developers_tokens_path
+
+      assert_response :success
+      assert_select "#developers_connections ##{ActionView::RecordIdentifier.dom_id(oauth_connections(:admin_mcp))}", 1
+    end
+
+    test "a member with no live connections sees the section with no rows" do
+      oauth_connections(:member_mcp).update_columns(revoked_at: 1.day.ago)
+      sign_in_as(users(:regular_user), stub_auth: true)
+
+      get developers_tokens_path
+
+      assert_response :success
+      assert_select "#developers_connections", 1
+      assert_select "#developers_connections table", 0
+    end
+
+    test "a connection whose resource left the registry still renders" do
+      oauth_connections(:member_mcp).update_column(:resource, "retired")
+      sign_in_as(users(:regular_user), stub_auth: true)
+
+      get developers_tokens_path
+
+      assert_response :success
+      assert_select "##{ActionView::RecordIdentifier.dom_id(oauth_connections(:member_mcp))}", 1
+    end
+
     # --- create -----------------------------------------------------------------
 
     def create_token(params, user: users(:editor_user))
@@ -132,6 +214,58 @@ module Developers
     end
 
     def secret_in_body = response.body[/tg_[A-Za-z0-9]{40}/]
+
+    test "an admin with no membership sees the page" do
+      admin = users(:admin_user)
+      admin.memberships.destroy_all
+      sign_in_as(admin, stub_auth: true)
+
+      get developers_tokens_path
+
+      assert_response :success
+    end
+
+    test "an admin's form leaves admin scopes unchecked and ticks the rest" do
+      admin = users(:admin_user)
+      admin.memberships.destroy_all
+      sign_in_as(admin, stub_auth: true)
+
+      get developers_tokens_path
+
+      assert_select "input[type=checkbox][value='books:admin:merge']", 1
+      assert_select "input[type=checkbox][value='books:admin:merge'][checked]", 0
+      assert_select "input[type=checkbox][value='books:admin:read'][checked]", 0
+      assert_select "input[type=checkbox][value='books:read'][checked]", 1
+    end
+
+    test "the form never pre-ticks a scope that writes, but does pre-tick the library read" do
+      sign_in_as(users(:regular_user), stub_auth: true)
+
+      get developers_tokens_path
+
+      assert_select "input[type=checkbox][value='books:library:write']", 1
+      assert_select "input[type=checkbox][value='books:library:write'][checked]", 0
+      assert_select "input[type=checkbox][value='books:library:read'][checked]", 1
+      assert_select "input[type=checkbox][value='books:rankings:write']", 1
+      assert_select "input[type=checkbox][value='books:rankings:write'][checked]", 0
+    end
+
+    test "an admin cannot create an admin-scoped token without an expiry" do
+      assert_no_difference -> { ApiToken.count } do
+        create_token({name: "ops", scopes: ["books:admin:merge"], expires_in: ""}, user: users(:admin_user))
+      end
+
+      assert_response :unprocessable_entity
+      assert_includes response.body, "must be set for tokens with admin scopes"
+    end
+
+    test "an admin creates an admin-scoped token with an expiry" do
+      assert_difference -> { ApiToken.count }, 1 do
+        create_token({name: "ops", scopes: ["books:admin:merge"], expires_in: "30"}, user: users(:admin_user))
+      end
+
+      assert_response :success
+    end
 
     test "a member creates a token and the secret is in the stream exactly once" do
       assert_difference -> { users(:editor_user).api_tokens.count }, 1 do
@@ -240,7 +374,7 @@ module Developers
 
     test "a non-member cannot create a token" do
       assert_no_difference -> { ApiToken.count } do
-        create_token({name: "nope", scopes: ["books:read"], expires_in: ""}, user: users(:books_viewer_user))
+        create_token({name: "nope", scopes: ["books:read"], expires_in: ""}, user: users(:user_with_expired_membership))
       end
 
       assert_redirected_to membership_path

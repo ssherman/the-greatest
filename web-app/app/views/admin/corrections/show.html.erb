@@ -59,8 +59,8 @@
                   <% stale = current.to_s != field.old_value.to_s %>
                   <tr data-testid="correction-field-row" data-field="<%= field.field_name %>">
                     <td>
-                      <%= check_box_tag "accepted_fields[]", field.field_name, @correction.pending?,
-                            class: "checkbox", disabled: !@correction.pending? %>
+                      <%= check_box_tag "accepted_fields[]", field.field_name, @correction.unresolved?,
+                            class: "checkbox", disabled: !@correction.unresolved? %>
                     </td>
                     <td><%= definition.label %></td>
                     <td class="text-sm text-base-content/70 [overflow-wrap:anywhere]"><%= field.old_value.inspect %></td>
@@ -100,14 +100,14 @@
                               <div class="join w-full">
                                 <%= text_field_tag "accepted[#{field.field_name}][]", value,
                                       id: nil, class: "input join-item w-full",
-                                      disabled: !@correction.pending? %>
+                                      disabled: !@correction.unresolved? %>
                                 <button type="button" class="btn join-item"
                                         data-action="shared--form-token#removeListItem"
-                                        <%= "disabled" unless @correction.pending? %>>Remove</button>
+                                        <%= "disabled" unless @correction.unresolved? %>>Remove</button>
                               </div>
                             <% end %>
                           </div>
-                          <% if @correction.pending? %>
+                          <% if @correction.unresolved? %>
                             <button type="button" class="btn btn-sm mt-2"
                                     data-field="<%= field.field_name %>"
                                     data-action="shared--form-token#addListItem">
@@ -117,10 +117,10 @@
                         </div>
                       <% elsif definition.type == :text %>
                         <%= text_area_tag "accepted[#{field.field_name}]", field.new_value, rows: 4,
-                              class: "textarea w-full", disabled: !@correction.pending? %>
+                              class: "textarea w-full", disabled: !@correction.unresolved? %>
                       <% else %>
                         <%= text_field_tag "accepted[#{field.field_name}]", field.new_value,
-                              class: "input input-sm w-full", disabled: !@correction.pending? %>
+                              class: "input input-sm w-full", disabled: !@correction.unresolved? %>
                       <% end %>
                     </td>
                   </tr>
@@ -129,7 +129,7 @@
             </table>
           </div>
 
-          <% if @correction.pending? %>
+          <% if @correction.unresolved? %>
             <div class="card-actions mt-4">
               <%= submit_tag "Apply checked fields", class: "btn btn-primary",
                     data: {testid: "apply-correction"} %>
@@ -140,7 +140,16 @@
     <% end %>
   <% end %>
 
-  <% if @correction.pending? %>
+  <% if @correction.needs_human? && @correction.resolution_notes.present? %>
+    <div class="alert alert-warning" data-testid="handed-to-a-person">
+      <div>
+        <p class="font-semibold">Handed to a person</p>
+        <p><%= @correction.resolution_notes %></p>
+      </div>
+    </div>
+  <% end %>
+
+  <% if @correction.unresolved? %>
     <div class="flex flex-wrap gap-2">
       <%= form_with url: resolve_correction_path(@correction), method: :post do %>
         <%= submit_tag "Mark resolved", class: "btn", data: {testid: "resolve-correction"} %>

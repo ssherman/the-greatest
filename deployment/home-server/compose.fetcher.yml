@@ -1,0 +1,20 @@
+# The `fetcher` VM's production settings (docs/features/page-fetcher-service.md),
+# merged over data-sources/docker-compose.yml by guest/compose.sh. Sized for an
+# 8-vCPU VM with 12 GB or more (lib/vm.sh): six browsers at once, two of them
+# reserved for interactive fetches, so bulk work runs on at most four. Four is
+# what Rails can send: the goodreads_fetch, publisher_fetch, bookshop_check and
+# book_covers capsules have one thread each (web-app/config/initializers/sidekiq.rb).
+#
+# 9216m keeps the 1536 MB a browser that docker-compose.yml's 4608m gives three.
+# Measured on this VM 2026-12-08: memory.peak 2949 MB with three browsers at
+# once (two bulk and one interactive), about 1 GB each including page cache.
+# /dev/shm stayed empty, so shm_size is the base file's.
+#
+# These numbers and the VM's size go together: a host that runs this role
+# needs a VM that holds the limit.
+services:
+  fetcher:
+    mem_limit: 9216m
+    environment:
+      FETCHER_MAX_CONCURRENCY: "6"
+      FETCHER_INTERACTIVE_RESERVED: "2"

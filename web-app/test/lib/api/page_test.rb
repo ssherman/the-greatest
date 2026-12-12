@@ -78,12 +78,36 @@ module Api
       )
     end
 
+    test "links carry extra query params after page and per_page, encoded" do
+      page = Page.from_params(params(page: "1", per_page: "10"), total_count: 35)
+
+      links = page.links("https://x.test/api/v1/admin/books", query: {q: "war & peace"})
+
+      assert_equal "https://x.test/api/v1/admin/books?page=2&per_page=10&q=war+%26+peace", links[:next]
+      assert_equal "https://x.test/api/v1/admin/books?page=1&per_page=10&q=war+%26+peace", links[:self]
+    end
+
     test "links carry nulls, not missing keys, when there is no next or prev" do
       links = Page.from_params(params, total_count: 3).links("https://x.test/api/v1/books")
 
       assert links.key?(:next)
       assert_nil links[:next]
       assert_nil links[:prev]
+    end
+
+    test "max_page caps total_pages, next_page and the last link" do
+      page = Page.new(page: 334, per_page: 30, total_count: 100_000, max_page: 334)
+
+      assert_equal 334, page.total_pages
+      assert_nil page.next_page
+      assert_includes page.links("https://x.test/p")[:last], "page=334"
+    end
+
+    test "without max_page total_pages is unchanged" do
+      page = Page.new(page: 334, per_page: 30, total_count: 100_000)
+
+      assert_equal 3334, page.total_pages
+      assert_equal 335, page.next_page
     end
   end
 end

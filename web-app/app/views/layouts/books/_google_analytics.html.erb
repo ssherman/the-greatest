@@ -1,0 +1,28 @@
+<%# GA4 for thegreatestbooks.org. The legacy site fed this same property through a
+    Tag Manager container, so its history carries on here.
+
+    There is deliberately no page-view code: the stream's Enhanced measurement
+    ("page changes based on browser history events") counts Turbo Drive
+    navigations, and sending page_view on turbo:load as well would count every
+    page twice.
+
+    Keep this in <head>. Turbo re-runs inline scripts in <body> on every visit.
+    The consent-mode default sits right after gtag() is defined and BEFORE
+    'config', so it is in force from the first hit. AdSense ships a Google CMP
+    that updates consent for EEA/UK/CH visitors (hence the region list and the
+    500 ms wait_for_update); everywhere else the default is granted. The inline
+    script is data-turbo-track="reload" so a change to it forces a full reload.
+    A Content Security Policy, if one is ever enabled, must allow www.googletagmanager.com
+    and *.google-analytics.com. %>
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-NNXC2XRY9X"></script>
+<script data-turbo-track="reload">
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('consent', 'default', {
+    ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied',
+    region: ['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE','IS','LI','NO','GB','CH'],
+    wait_for_update: 500
+  });
+  gtag('js', new Date());
+  gtag('config', 'G-NNXC2XRY9X');
+</script>

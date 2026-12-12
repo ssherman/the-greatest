@@ -14,41 +14,54 @@
 #  type              :string           not null
 #  created_at        :datetime         not null
 #  updated_at        :datetime         not null
+#  merged_into_id    :bigint
 #  parent_id         :bigint
 #
 # Indexes
 #
-#  index_categories_on_category_type  (category_type)
-#  index_categories_on_deleted        (deleted)
-#  index_categories_on_name           (name)
-#  index_categories_on_parent_id      (parent_id)
-#  index_categories_on_slug           (slug)
-#  index_categories_on_type           (type)
-#  index_categories_on_type_and_slug  (type,slug)
+#  index_categories_on_category_type   (category_type)
+#  index_categories_on_deleted         (deleted)
+#  index_categories_on_merged_into_id  (merged_into_id)
+#  index_categories_on_name            (name)
+#  index_categories_on_parent_id       (parent_id)
+#  index_categories_on_slug            (slug)
+#  index_categories_on_type            (type)
+#  index_categories_on_type_and_slug   (type,slug)
 #
 # Foreign Keys
 #
+#  fk_rails_...  (merged_into_id => categories.id)
 #  fk_rails_...  (parent_id => categories.id)
 #
 class Category < ApplicationRecord
   extend FriendlyId
 
   # FriendlyId configuration with scoping by STI type and finders for find() support
-  friendly_id :name, use: [:slugged, :scoped, :finders], scope: :type
+  # :history keeps every old slug in friendly_id_slugs, so a rename no longer
+  # breaks the old URL (Books::CategorySlugResolver serves the filter URLs and the legacy redirect).
+  friendly_id :name, use: [:slugged, :scoped, :finders, :history], scope: :type
 
   # Rails 8 enum syntax
   # genre/location/subject: all domains
   # theme: games, movies, books (Action, Fantasy, Open world)
   # game_mode: games only (Single player, Multiplayer, Co-operative)
   # player_perspective: games only (First person, Third person, VR)
-  enum :category_type, {genre: 0, location: 1, subject: 2, theme: 3, game_mode: 4, player_perspective: 5}
+  enum :category_type, {genre: 0, location: 1, subject: 2, theme: 3, game_mode: 4, player_perspective: 5, audience: 6}
   enum :import_source, {amazon: 0, open_library: 1, openai: 2, goodreads: 3, musicbrainz: 4, igdb: 5}
 
   # Associations
   belongs_to :parent, class_name: "Category", optional: true
+  # Set when this category was merged into another. Always paired with
+  # deleted: true, and flattened by Categories::Merger so it never chains.
+  belongs_to :merged_into, class_name: "Category", optional: true
   has_many :child_categories, class_name: "Category", foreign_key: :parent_id, dependent: :nullify
   has_many :category_items, dependent: :destroy, inverse_of: :category
   has_many :ai_chats, as: :parent, dependent: :destroy
+  # Cleanup decisions are working records for a run; a hard destroy takes them
+  # with it, including decisions on other categories that targeted this one
+  # (nullifying would leave a merge decision with no target).
+  has_many :category_cleanup_decisions, dependent: :delete_all
+  has_many :targeted_cleanup_decisions, class_name: "CategoryCleanupDecision", foreign_key: :target_category_id, dependent: :delete_all
 
   # Search indexing: requeue this category's items when the category row itself
   # changes in a way as_indexed_json reads. CategoryItem covers adding and removing
@@ -72,6 +85,7 @@ class Category < ApplicationRecord
   # Scopes
   scope :active, -> { where(deleted: false) }
   scope :soft_deleted, -> { where(deleted: true) }
+  scope :merged, -> { where.not(merged_into_id: nil) }
   scope :sorted_by_name, -> { order(:name) }
   scope :sorted_by_item_count, -> { order(item_count: :desc) }
   scope :search, ->(query) { where("name ILIKE ?", "%#{query}%") }
@@ -86,6 +100,26 @@ class Category < ApplicationRecord
       WHERE lower(unnested) = ?
     )", name.downcase)
   }
+
+  # Ids with every merged one swapped for its target, order kept, duplicates
+  # dropped. Ids that are not merged (active, or deleted as junk) pass through
+  # unchanged so callers keep their existing behaviour for them.
+  def self.replace_merged_ids(ids)
+    ids = Array(ids)
+    return ids if ids.empty?
+
+    targets = where(id: ids).merged.pluck(:id, :merged_into_id).to_h
+    ids.map { |id| targets.fetch(id, id) }.uniq
+  end
+
+  # The category a reader should use in place of this one: itself when active,
+  # its merge target when merged into an active category, nil otherwise.
+  def canonical
+    return self unless deleted?
+    return nil if merged_into.nil? || merged_into.deleted?
+
+    merged_into
+  end
 
   # Soft delete the category (sets deleted: true instead of destroying)
   def soft_delete!

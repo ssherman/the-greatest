@@ -5,12 +5,15 @@
 
 # converge_host_zfs: cap ZFS's cache (the ARC) on a host that runs ZFS, so it
 # cannot crowd out the VMs (spec §12). A host without ZFS is left alone.
+# The default is 6 GiB, lowered from 8 GiB on 2026-11-30 to make room for VM 120
+# going from 4 to 6 GB: the host has 62 GB, running VMs take 54 GB (balloon off),
+# and 54 GB + 6 GiB ARC = 60 of 62 GB in the worst case.
 converge_host_zfs() {
   local rc=0
   on_host "[ -d /sys/module/zfs ]" || rc=$?
   [ "$rc" != 255 ] || die "lost the host while checking for ZFS"
   [ "$rc" = 0 ] || return 0
-  local arc="${ARC_MAX_BYTES:-8589934592}" tmp file_changed=0
+  local arc="${ARC_MAX_BYTES:-6442450944}" tmp file_changed=0
   [[ "$arc" =~ ^[0-9]+$ ]] || die "ARC_MAX_BYTES must be a number of bytes, got '$arc'"
   new_tmpdir tmp
   printf 'options zfs zfs_arc_max=%s\n' "$arc" >"$tmp/zfs.conf"
@@ -75,9 +78,9 @@ converge_host_packages() {
   put_host "$HS_DIR/host/apt/52unattended-upgrades-home-server" /etc/apt/apt.conf.d/52unattended-upgrades-home-server
 
   on_host "apt-get update -q >/dev/null" || die "apt-get update failed on the host"
-  if ! on_host "dpkg -s jq unattended-upgrades >/dev/null 2>&1"; then
-    on_host "DEBIAN_FRONTEND=noninteractive apt-get install -y -q jq unattended-upgrades >/dev/null"
-    note_change "installed jq unattended-upgrades"
+  if ! on_host "dpkg -s jq unattended-upgrades ethtool >/dev/null 2>&1"; then
+    on_host "DEBIAN_FRONTEND=noninteractive apt-get install -y -q jq unattended-upgrades ethtool >/dev/null"
+    note_change "installed jq unattended-upgrades ethtool"
   fi
   if [ "${VERIFY:-0}" = 1 ]; then
     log "skipping upgrade under --verify"
@@ -116,7 +119,7 @@ converge_host_packages() {
   running="$(on_host "uname -r")"
   newest="$(on_host "ls /boot/vmlinuz-* | sed 's|/boot/vmlinuz-||' | sort -V | tail -1")"
   if [ "$running" != "$newest" ]; then
-    log "NOTE: kernel $newest is installed but $running is running; the host never reboots itself"
+    log "NOTE: kernel $newest is installed but $running is running; provision never reboots the host"
   fi
 }
 
@@ -212,6 +215,30 @@ assert_nat_rules_single() {
   [ "$ct" = 1 ] || die "expected one raw CT zone rule, found $ct"
 }
 
+# host_vmbr0_ipv4: the `address` of the host's `iface vmbr0 inet ...` stanza in /etc/network/interfaces, as
+# written there (CIDR form). Prints nothing when there is no such stanza; fails when the host cannot be read.
+host_vmbr0_ipv4() {
+  on_host "awk '/^iface vmbr0 inet /{f=1;next} /^iface|^auto|^source/{f=0} f && \$1==\"address\" {print \$2}' /etc/network/interfaces"
+}
+
+# assert_host_identity: dies unless the machine SSH reached is the host that was named. An SSH alias or a
+# PVE_HOST_<HOST> that points at the other box would otherwise have provision act on the wrong server. It
+# runs before anything is changed, and prints neither address: a die message is logged.
+assert_host_identity() {
+  local suffix have
+  suffix="${HOST_NAME:-}"
+  suffix="${suffix^^}"
+  suffix="${suffix//-/_}"
+  [ -n "${PVE_LAN_IPV4:-}" ] || die "set PVE_LAN_IPV4_$suffix in secrets/home-server.env"
+  have="$(host_vmbr0_ipv4)" || die "could not read /etc/network/interfaces on the host to check which host it is"
+  if [ -z "$have" ]; then
+    log "identity check skipped: vmbr0 has no static IPv4 yet"
+    return 0
+  fi
+  [ "$have" = "$PVE_LAN_IPV4" ] ||
+    die "${PVE_HOST:-the host} is not ${HOST_NAME:-}: its vmbr0 address does not match PVE_LAN_IPV4_$suffix; nothing was changed"
+}
+
 converge_host_network() {
   # GitHub and ghcr.io have no IPv6, so the host and guests need IPv4 (spec §1).
   # Static, not DHCP: ifupdown2 treats an interface with an `inet dhcp` stanza as
@@ -224,7 +251,7 @@ converge_host_network() {
     network_change "vmbr0 gains static IPv4 $PVE_LAN_IPV4" add_vmbr0_ipv4
   else
     local have
-    have="$(on_host "awk '/^iface vmbr0 inet /{f=1;next} /^iface|^auto|^source/{f=0} f && \$1==\"address\" {print \$2}' /etc/network/interfaces")"
+    have="$(host_vmbr0_ipv4)" || die "could not read /etc/network/interfaces on the host"
     [ "$have" = "$PVE_LAN_IPV4" ] || die "vmbr0 has IPv4 ${have:-<none>}, secrets say $PVE_LAN_IPV4; fix by hand"
   fi
   if ! host_file_matches "$HS_DIR/host/network/vmbr1" /etc/network/interfaces.d/vmbr1 || ! interfaces_has_source; then
@@ -241,6 +268,137 @@ converge_host_network() {
 
   [ "$(on_host "sysctl -n net.ipv4.ip_forward")" = 1 ] || die "ip_forward is off; vmbr1's post-up did not run"
   [ "$(on_host "sysctl -n net.ipv6.conf.all.forwarding")" = 0 ] || die "IPv6 forwarding is on; the fetcher must have no IPv6 path"
+}
+
+# bridge_nic: stdin is /etc/network/interfaces; prints vmbr0's one bridge-ports
+# value. Fails on none or several: the watchdog must not guess which card to reset.
+bridge_nic() {
+  local ports
+  ports="$(awk '/^iface /{f = ($2 == "vmbr0")} f && $1 == "bridge-ports" {for (i = 2; i <= NF; i++) print $i}')"
+  [ -n "$ports" ] && [ "$(printf '%s\n' "$ports" | wc -l)" = 1 ] || return 1
+  printf '%s\n' "$ports"
+}
+
+# offload_line <nic>: the interfaces(5) line that keeps TSO and GSO off, which
+# the host's Intel card needs to avoid hanging under load.
+offload_line() { printf 'post-up /usr/sbin/ethtool -K %s tso off gso off\n' "$1"; }
+
+# nic_stanza_has_offload <nic>: stdin is /etc/network/interfaces.
+nic_stanza_has_offload() {
+  local want
+  want="$(offload_line "$1")"
+  awk -v nic="$1" -v want="$want" '
+    /^(iface|auto|allow-|source|mapping)/ {f = ($1 == "iface" && $2 == nic && $3 == "inet" && $4 == "manual"); next}
+    f {line = $0; sub(/^[ \t]+/, "", line); sub(/[ \t]+$/, "", line); if (line == want) found = 1}
+    END {exit !found}'
+}
+
+# host_nic_has_offload <nic>: the same rule converge uses, read from the host.
+# The read is captured first, so a failed read fails instead of passing.
+host_nic_has_offload() {
+  local file
+  file="$(on_host "cat /etc/network/interfaces")" || return 1
+  nic_stanza_has_offload "$1" <<<"$file"
+}
+
+# The mutate function for network_change; reads NIC.
+add_offload_line() {
+  local tab=$'\t' line
+  line="$(offload_line "$NIC")"
+  on_host "sed -i '/^iface $NIC inet manual\$/a\\${tab}$line' /etc/network/interfaces &&
+    grep -qxF '${tab}$line' /etc/network/interfaces"
+}
+
+# converge_host_nic: finds the uplink card (sets and exports NIC; the watchdog needs it on every
+# host). With the nic_offload_off quirk it also keeps TSO/GSO off for it in the interfaces file
+# (survives a reboot) and on the running card.
+converge_host_nic() {
+  local file
+  file="$(on_host "cat /etc/network/interfaces")" || die "could not read /etc/network/interfaces on the host"
+  NIC="$(bridge_nic <<<"$file")" || die "could not find exactly one bridge-ports value under vmbr0 in /etc/network/interfaces"
+  export NIC
+  host_has_quirk nic_offload_off || return 0
+  grep -qx "iface $NIC inet manual" <<<"$file" ||
+    die "/etc/network/interfaces has no 'iface $NIC inet manual' stanza; add the offload line by hand"
+  if ! nic_stanza_has_offload "$NIC" <<<"$file"; then
+    network_change "TSO/GSO off for $NIC in /etc/network/interfaces" add_offload_line
+  fi
+  # The runtime setting needs no ifreload, so no revert window.
+  local feat
+  feat="$(on_host "ethtool -k $NIC")" || die "could not read the offload settings of $NIC"
+  if grep -qE '^(tcp|generic)-segmentation-offload: on' <<<"$feat"; then
+    on_host "/usr/sbin/ethtool -K $NIC tso off gso off" || die "could not turn TSO/GSO off on $NIC"
+    note_change "TSO/GSO off on running $NIC"
+  fi
+}
+
+# converge_host_ssh: key-only SSH on every host. The drop-in is checked with sshd -t before the
+# running sshd reads it: a file sshd rejects is removed again, so a bad drop-in cannot lock the
+# host out at the next reload or reboot. The root password still works at the console.
+converge_host_ssh() {
+  local before=${#CHANGES[@]}
+  put_host "$HS_DIR/host/ssh/10-key-only.conf" /etc/ssh/sshd_config.d/10-key-only.conf
+  [ "${#CHANGES[@]}" -gt "$before" ] || return 0
+  if ! on_host "sshd -t"; then
+    on_host "rm -f /etc/ssh/sshd_config.d/10-key-only.conf"
+    die "sshd rejected 10-key-only.conf; removed it"
+  fi
+  on_host "systemctl reload ssh" || die "systemctl reload ssh failed on the host"
+}
+
+# converge_host_thunderbolt: the MS-02 Ultra's idle Thunderbolt controller floods the kernel log
+# with AER errors while its driver is loaded, and this server uses no Thunderbolt. Only a host with
+# the thunderbolt_blacklist quirk. Unloading the driver needs no reboot unless something holds it;
+# then it is only logged, since provision never reboots.
+converge_host_thunderbolt() {
+  host_has_quirk thunderbolt_blacklist || return 0
+  local before=${#CHANGES[@]}
+  put_host "$HS_DIR/host/modprobe/blacklist-thunderbolt.conf" /etc/modprobe.d/blacklist-thunderbolt.conf
+  if [ "${#CHANGES[@]}" -gt "$before" ]; then
+    on_host "update-initramfs -u -k all >/dev/null 2>&1" || die "update-initramfs failed after blacklisting thunderbolt"
+    note_change "initramfs rebuilt for the Thunderbolt blacklist"
+  fi
+  if on_host "[ -d /sys/module/thunderbolt ]"; then
+    if on_host "modprobe -r thunderbolt_net thunderbolt"; then
+      note_change "thunderbolt unloaded"
+    else
+      log "could not unload thunderbolt; reboot the host when convenient (provision never reboots)"
+    fi
+  fi
+}
+
+# converge_host_watchdog: needs NIC, which converge_host_nic sets. A host with
+# HOST_NIC_WATCHDOG_LOG_ONLY=1 runs the watchdog without letting it reset the card.
+converge_host_watchdog() {
+  [ -n "${NIC:-}" ] || die "converge_host_watchdog needs NIC; run converge_host_nic first"
+  put_host "$HS_DIR/host/sbin/nic-watchdog" /usr/local/sbin/nic-watchdog 0755
+  local before=${#CHANGES[@]} tmp
+  put_host "$HS_DIR/host/systemd/nic-watchdog.service" /etc/systemd/system/nic-watchdog.service
+  put_host "$HS_DIR/host/systemd/nic-watchdog.timer" /etc/systemd/system/nic-watchdog.timer
+  if [ "${#CHANGES[@]}" -gt "$before" ]; then
+    on_host "systemctl daemon-reload" || die "systemctl daemon-reload failed on the host"
+  fi
+  # The env file may hold the ping URL: rendered only in a removed-on-exit temp dir.
+  new_tmpdir tmp
+  printf 'NIC=%s\nHC_NIC_WATCHDOG=%s\n' "$NIC" "${HC_NIC_WATCHDOG:-}" >"$tmp/nic-watchdog.env"
+  put_host "$tmp/nic-watchdog.env" "$HOST_STATE/nic-watchdog.env" 0600
+  # Log-only mode is a file the watchdog script reads; the host's setting decides whether it exists.
+  # It is settled before the timer is enabled: a started timer may fire at once, and a log-only
+  # host must never run its first check enforcing.
+  local flag="$HOST_STATE/nic-watchdog-log-only"
+  if [ "${HOST_NIC_WATCHDOG_LOG_ONLY:-0}" = 1 ]; then
+    if [ "$(on_host "test -e $flag && echo yes || echo no")" != yes ]; then
+      on_host "touch $flag" || die "could not create $flag"
+      note_change "nic-watchdog log-only on"
+    fi
+  elif [ "$(on_host "test -e $flag && echo yes || echo no")" = yes ]; then
+    on_host "rm -f $flag" || die "could not remove $flag"
+    note_change "nic-watchdog log-only off"
+  fi
+  if ! on_host "systemctl is-enabled --quiet nic-watchdog.timer && systemctl is-active --quiet nic-watchdog.timer"; then
+    on_host "systemctl enable --now nic-watchdog.timer >/dev/null 2>&1" || die "could not enable nic-watchdog.timer"
+    note_change "nic-watchdog.timer enabled"
+  fi
 }
 
 # render_cluster_fw <out>: the datacenter file with this house's LAN ranges.
@@ -278,23 +436,54 @@ render_fetcher_fw() {
   HOUSE_PUBLIC_IPV4="$2" envsubst '${HOUSE_PUBLIC_IPV4}' <"$HS_DIR/host/firewall/120.fw.tmpl" >"$1"
 }
 
+# render_pgverify_fw <out> <house public IPv4>: VM 140's rules. It holds real user data, so nothing
+# may reach it but SSH from the host (the jump for provision), and it may send nothing to a private
+# destination or the house's own public address, like the fetcher. Everything else outbound is
+# allowed: R2, healthchecks.io, Docker Hub and the Debian mirrors are all public HTTPS.
+render_pgverify_fw() {
+  [[ "$2" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || return 1
+  # shellcheck disable=SC2016 # envsubst takes the variable list literally
+  HOUSE_PUBLIC_IPV4="$2" envsubst '${HOUSE_PUBLIC_IPV4}' <"$HS_DIR/host/firewall/140.fw.tmpl" >"$1"
+}
+
+# firewall_pairs: one <file>:<destination> per line, in write order. The host's roles decide which VM
+# files exist; a role whose VM was moved away is simply not listed, and its old file is never removed
+# (provision destroys nothing). cluster.fw is last: it is the file that turns the firewall on.
+firewall_pairs() {
+  local role vmid
+  echo "host.fw:/etc/pve/local/host.fw"
+  # Ascending VMID, not roles-file order, so a host writes its files in the same order on every run.
+  for role in ${HOST_ROLES:-}; do role_vmid "$role"; done | sort -n | while read -r vmid; do
+    echo "$vmid.fw:/etc/pve/firewall/$vmid.fw"
+  done
+  echo "cluster.fw:/etc/pve/firewall/cluster.fw"
+}
+
 converge_host_firewall() {
   # The rendered files hold the host's /64 and the house's public IPv4; remove
   # them on any exit, die included.
   new_tmpdir FW_RENDERED
   render_cluster_fw "$FW_RENDERED/cluster.fw"
+  cp "$HS_DIR/host/firewall/host.fw" "$FW_RENDERED/"
   # Re-read every run, so a new address from the ISP is picked up here (and
-  # caught by --verify's egress probe until then).
-  local house_ip
-  house_ip="$(house_public_ipv4)" ||
-    die "could not read the house's public IPv4 on the host (curl -4 https://1.1.1.1/cdn-cgi/trace); refusing to write 120.fw without it"
-  render_fetcher_fw "$FW_RENDERED/120.fw" "$house_ip" || die "could not render 120.fw"
-  cp "$HS_DIR/host/firewall/host.fw" "$HS_DIR/host/firewall/110.fw" "$FW_RENDERED/"
+  # caught by --verify's egress probe until then). Only the vmbr1 roles use it,
+  # so a host without them never asks.
+  local house_ip="" role vmid
+  if host_has_role fetcher || host_has_role pgverify; then
+    house_ip="$(house_public_ipv4)" ||
+      die "could not read the house's public IPv4 on the host (curl -4 https://1.1.1.1/cdn-cgi/trace); refusing to write 120.fw or 140.fw without it"
+  fi
+  for role in ${HOST_ROLES:-}; do
+    vmid="$(role_vmid "$role")"
+    case "$role" in
+      fetcher) render_fetcher_fw "$FW_RENDERED/$vmid.fw" "$house_ip" || die "could not render $vmid.fw" ;;
+      pgverify) render_pgverify_fw "$FW_RENDERED/$vmid.fw" "$house_ip" || die "could not render $vmid.fw" ;;
+      *) cp "$HS_DIR/host/firewall/$vmid.fw" "$FW_RENDERED/" ;;
+    esac
+  done
 
-  # cluster.fw is last: it is the file that turns the firewall on.
-  local pairs=("host.fw:/etc/pve/local/host.fw" "110.fw:/etc/pve/firewall/110.fw"
-    "120.fw:/etc/pve/firewall/120.fw" "cluster.fw:/etc/pve/firewall/cluster.fw")
-  local pair stale=()
+  local pair stale=() pairs=()
+  while IFS= read -r pair; do pairs+=("$pair"); done < <(firewall_pairs)
   for pair in "${pairs[@]}"; do
     host_file_matches "$FW_RENDERED/${pair%%:*}" "${pair#*:}" || stale+=("$pair")
   done
@@ -322,4 +511,16 @@ converge_host_firewall() {
   fi
   # A pve-firewall restart must leave vmbr1's NAT and CT rules alone (spec §4).
   assert_nat_rules_single
+}
+
+# converge_host: every host-level step, in the order the run and --verify's idempotence check share.
+converge_host() {
+  converge_host_dns
+  converge_host_packages
+  converge_host_ssh
+  converge_host_thunderbolt
+  converge_host_network
+  converge_host_nic
+  converge_host_firewall
+  converge_host_watchdog
 }

@@ -20,6 +20,7 @@
   <div class="<%= Books::CardComponent::GRID_CONTAINER_CLASS %>">
     <% @similar_books.each_with_index do |similar_book, index| %>
       <%= render Books::CardComponent.new(book: similar_book, index: index) %>
+      <%= render Books::AdRowComponent.new(index: index) %>
     <% end %>
   </div>
 <% else %>

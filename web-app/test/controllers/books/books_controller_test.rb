@@ -8,9 +8,85 @@ module Books
       @book = books_books(:war_and_peace)
     end
 
+    def attach_cover(record, metadata)
+      image = Image.new(parent: record, primary: true)
+      image.file.attach(ActiveStorage::Blob.create_and_upload!(
+        io: File.open(file_fixture("test_image.png")), filename: "c.png",
+        content_type: "image/png", metadata: metadata
+      ))
+      image.save!
+      image
+    end
+
+    test "a qualifying cover becomes og:image with the title as alt" do
+      image = attach_cover(@book, {width: 300, height: 450, analyzed: true})
+
+      get "/book/#{@book.slug}"
+
+      assert_response :success
+      cdn = Rails.application.config.domain_settings[:books][:images_cdn][:default]
+      assert_equal "#{cdn}/#{image.file.key}", css_select("meta[property='og:image']").first["content"]
+      assert_select "meta[property='og:image:alt'][content=?]", @book.title
+      assert_select "meta[name='twitter:card'][content=summary]"
+    end
+
+    test "og:title is title by authors with no site suffix" do
+      names = @book.book_authors.map { |ba| ba.author.name }.join(", ")
+      assert_predicate names, :present?
+
+      get "/book/#{@book.slug}"
+
+      assert_select "meta[property='og:title'][content=?]", "#{@book.title} by #{names}"
+    end
+
+    test "og:title is the bare title for a book with no authors" do
+      @book.book_authors.destroy_all
+
+      get "/book/#{@book.slug}"
+
+      assert_response :success
+      assert_select "meta[property='og:title'][content=?]", @book.title
+    end
+
+    test "a book without a cover has no og:image" do
+      @book.images.destroy_all
+
+      get "/book/#{@book.slug}"
+
+      assert_response :success
+      assert_select "meta[property='og:image']", 0
+      assert_select "meta[property='og:image:alt']", 0
+    end
+
+    test "a cover without measured dimensions has no og:image" do
+      @book.images.destroy_all
+      attach_cover(@book, {identified: true})
+
+      get "/book/#{@book.slug}"
+
+      assert_response :success
+      assert_select "meta[property='og:image']", 0
+    end
+
     test "renders a book by slug" do
       get "/book/#{@book.slug}"
       assert_response :success
+    end
+
+    test "the location group shows each direct location once, as a trail" do
+      book = books_books(:war_and_peace)
+      book.category_items.destroy_all
+      na = ::Books::Category.create!(name: "North America", category_type: :location)
+      us = ::Books::Category.create!(name: "United States", category_type: :location, parent: na)
+      chicago = ::Books::Category.create!(name: "Chicago", category_type: :location, parent: us)
+      CategoryItem.create!(category: chicago, item: book)
+      Categories::AncestorReconciler.call(item_ids: [book.id])
+
+      get "/book/#{book.slug}"
+
+      assert_response :success
+      assert_select "[data-testid='location-trail']", 1
+      assert_select("[data-testid='location-trail']") { |el| refute_includes el.text.squish, " ," }
     end
 
     test "404s for an unknown slug" do
@@ -68,7 +144,89 @@ module Books
 
       assert_response :success
       assert_nil @controller.view_assigns["ranked_item"]
+      assert_nil @controller.view_assigns["ranked_count"]
       refute @controller.view_assigns["indexable"]
+    end
+
+    def add_fed_list(book, name:, weight:, position: 1, rc: @rc)
+      list = Books::List.create!(name: name, status: :active)
+      RankedList.create!(list: list, ranking_configuration: rc, weight: weight)
+      ListItem.create!(list: list, listable: book, position: position)
+      list
+    end
+
+    test "show assigns the book's lists heaviest first" do
+      light = add_fed_list(@book, name: "Light", weight: 20)
+      heavy = add_fed_list(@book, name: "Heavy", weight: 90)
+      none = add_fed_list(@book, name: "Aardvark", weight: nil)
+
+      get "/book/#{@book.slug}"
+
+      listings = @controller.view_assigns["listings"]
+      assert_equal [heavy.id, light.id, none.id], listings.map(&:list_id)
+      assert_equal [90, 20], listings.first(2).map { |l| l.weight.to_i }
+      assert_nil listings.last.weight
+    end
+
+    test "show assigns batched item counts for the lists" do
+      list = add_fed_list(@book, name: "Counted", weight: 50)
+      ListItem.create!(list: list, listable: books_books(:crime_and_punishment), position: 2)
+
+      get "/book/#{@book.slug}"
+
+      assert_equal({list.id => 2}, @controller.view_assigns["list_item_counts"])
+    end
+
+    test "a ranked book assigns the configuration's ranked count" do
+      RankedItem.create!(item: @book, ranking_configuration: @rc, rank: 1, score: 10)
+
+      get "/book/#{@book.slug}"
+
+      expected = @rc.ranked_items.where.not(rank: nil).count
+      assert_equal expected, @controller.view_assigns["ranked_count"]
+      assert_select "[data-testid='rank-stats']"
+    end
+
+    test "an unranked book assigns no ranked count" do
+      get "/book/#{@book.slug}"
+
+      assert_nil @controller.view_assigns["ranked_count"]
+      assert_select "[data-testid='rank-stats']", 0
+    end
+
+    test "under another configuration the lists and weights are that configuration's" do
+      rc = ranking_configurations(:books_inherited)
+      other = add_fed_list(@book, name: "Only on inherited", weight: 70, rc: rc)
+      RankedItem.create!(item: @book, ranking_configuration: @rc, rank: 1, score: 10)
+      inherited_item = RankedItem.create!(item: @book, ranking_configuration: rc, rank: 2, score: 77.5)
+
+      get "/rc/#{rc.id}/book/#{@book.slug}"
+
+      assert_equal inherited_item, @controller.view_assigns["ranked_item"]
+      assert_equal rc.ranked_items.where.not(rank: nil).count, @controller.view_assigns["ranked_count"]
+      assert_select "a[href=?]", "/rc/#{rc.id}/lists/#{other.id}"
+
+      listing = @controller.view_assigns["listings"].find { |l| l.list_id == other.id }
+      assert_equal 70, listing.weight.to_i
+
+      get "/book/#{@book.slug}"
+
+      assert_not_includes @controller.view_assigns["listings"].map(&:list_id), other.id
+      assert_select "a[href=?]", "/lists/#{other.id}", 0
+    end
+
+    test "rendering many lists costs the same number of queries" do
+      book = books_books(:crime_and_punishment)
+      add_fed_list(book, name: "List 0", weight: 10)
+
+      get "/book/#{book.slug}"
+      baseline = count_queries { get "/book/#{book.slug}" }
+
+      (1..29).each { |i| add_fed_list(book, name: "List #{i}", weight: 10 + i) }
+      with_more = count_queries { get "/book/#{book.slug}" }
+
+      assert_select "[data-testid='book-list-row']", 30
+      assert_equal baseline, with_more, "rendering lists must not issue a query per list"
     end
 
     test "list names on the book page link to the list" do
@@ -250,6 +408,17 @@ module Books
         @controller.view_assigns["categories_by_type"].map(&:first)
     end
 
+    test "an audience group sits between genres and subjects" do
+      CategoryItem.create!(category: categories(:books_france_location), item: @book)
+      CategoryItem.create!(category: categories(:books_politics_subject), item: @book)
+      CategoryItem.create!(category: Books::Category.create!(name: "Young Adult", category_type: :audience), item: @book)
+
+      get "/book/#{@book.slug}"
+
+      assert_equal %w[genre audience subject location],
+        @controller.view_assigns["categories_by_type"].map(&:first)
+    end
+
     test "renders the category groups in the order the controller assigned" do
       CategoryItem.create!(category: categories(:books_france_location), item: @book)
       CategoryItem.create!(category: categories(:books_politics_subject), item: @book)
@@ -352,7 +521,7 @@ module Books
       ::Services::Books::SimilarBooks.stubs(:call).returns(
         ::Services::Books::SimilarBooks::Result.new(
           success?: true,
-          data: {books: [books_books(:war_and_peace)], more_available: false},
+          data: {books: [::Books::Book.includes(:buy_links).find(books_books(:war_and_peace).id)], more_available: false},
           errors: []
         )
       )
@@ -365,6 +534,15 @@ module Books
 
     test "show renders when the similarity search fails" do
       ::Search::Books::Search::BookSimilar.stubs(:call).raises(StandardError, "opensearch down")
+
+      get book_url(slug: books_books(:crime_and_punishment).slug)
+
+      assert_response :success
+      assert_empty @controller.view_assigns["similar_books"]
+    end
+
+    test "the book page still renders when the similarity search is down" do
+      ::Search::Books::Search::BookSimilar.stubs(:call).raises(Faraday::ConnectionFailed, "down")
 
       get book_url(slug: books_books(:crime_and_punishment).slug)
 
@@ -399,7 +577,7 @@ module Books
       ::Services::Books::SimilarBooks.stubs(:call).returns(
         ::Services::Books::SimilarBooks::Result.new(
           success?: true,
-          data: {books: [books_books(:war_and_peace)], more_available: false},
+          data: {books: [::Books::Book.includes(:buy_links).find(books_books(:war_and_peace).id)], more_available: false},
           errors: []
         )
       )
@@ -484,7 +662,7 @@ module Books
 
       similar_books = ::Books::Book
         .where(id: [books_books(:got).id, books_books(:clash).id])
-        .includes(book_authors: :author)
+        .includes(:buy_links, book_authors: :author)
         .includes(primary_image: {file_attachment: {blob: {variant_records: {image_attachment: :blob}}}})
         .to_a
 
@@ -561,7 +739,7 @@ module Books
       ::Services::Books::SimilarBooks.stubs(:call).returns(
         ::Services::Books::SimilarBooks::Result.new(
           success?: true,
-          data: {books: [books_books(:war_and_peace)], more_available: false},
+          data: {books: [::Books::Book.includes(:buy_links).find(books_books(:war_and_peace).id)], more_available: false},
           errors: []
         )
       )

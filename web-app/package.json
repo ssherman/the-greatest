@@ -31,7 +31,11 @@
     "@tailwindcss/cli": "^4.1.11",
     "@tarekraafat/autocomplete.js": "^10.2.9",
     "daisyui": "^5.0.43",
-    "firebase": "^12.0.0",
+    "firebase": "^13.0.0",
+    "sortablejs": "1.15.7",
     "tailwindcss": "^4.1.11"
+  },
+  "resolutions": {
+    "@tailwindcss/typography/postcss-selector-parser": "^6.1.6"
   }
 }

@@ -13,8 +13,10 @@ module Services
     class ApplyBookFacts
       Result = Struct.new(:success?, :data, :errors, keyword_init: true)
 
-      PAGE_RANGE = /\A\d+(-\d+)?\z/
+      PAGE_RANGE = ::Books::BookLength::PAGE_RANGE
       RECORDED_ONLY = %w[book_type series_name series_number].freeze
+      # Recorded with a reason of their own: the origin step decides these now.
+      SUPERSEDED = %w[origin_countries].freeze
 
       def self.call(book:, facts:, citations: [], description: nil)
         new(book: book, facts: facts, citations: citations, description: description).call
@@ -29,18 +31,21 @@ module Services
         @applied = []
       end
 
+      # One transaction: Writer.add inserts rows immediately, so a failing save
+      # must not leave them behind with a stale array copy.
       def call
-        apply_first_published_year
-        apply_original_language
-        apply_word_count
-        apply_page_range
-        apply_subtitle
-        apply_alternate_titles
-        apply_origin_countries
-        record_only_facts
-        apply_description
+        ::Books::Book.transaction do
+          apply_first_published_year
+          apply_original_language
+          apply_word_count
+          apply_page_range
+          apply_subtitle
+          apply_alternate_titles
+          record_only_facts
+          apply_description
 
-        book.save!
+          book.save!
+        end
         Result.new(success?: true, data: {facts: ledger, applied: applied}, errors: [])
       end
 
@@ -91,12 +96,7 @@ module Services
       end
 
       def human_cleared_fields
-        @human_cleared_fields ||= CorrectionField.applied
-          .joins(:correction)
-          .where(corrections: {correctable_type: "Books::Book", correctable_id: book.id})
-          .pluck(:field_name, :new_value)
-          .select { |_name, value| value.blank? }
-          .map(&:first)
+        @human_cleared_fields ||= HumanClearedFields.for(book)
       end
 
       def apply_first_published_year
@@ -114,6 +114,7 @@ module Services
         value = f[:value].to_s.strip
         return record(:original_language, f, applied: false, reason: "null") if value.blank?
         return record(:original_language, f, applied: false, reason: "already_set") if book.original_language_id.present?
+        return record(:original_language, f, applied: false, reason: "human_cleared") if human_cleared?(:original_language_id)
 
         language = find_language(value)
         return record(:original_language, f, applied: false, reason: "no_match") if language.nil?
@@ -141,6 +142,11 @@ module Services
       end
 
       def apply_subtitle
+        value = fact(:subtitle)[:value]
+        if !blank_fact_value?(value) && Titles::Compare.subtitle_in_title?(book.title, value)
+          return record(:subtitle, fact(:subtitle), applied: false, reason: "in_title")
+        end
+
         fill_scalar(:subtitle, column: :subtitle, cast: ->(v) { v.to_s.strip })
       end
 
@@ -150,36 +156,20 @@ module Services
         return record(:alternate_titles, f, applied: false, reason: "null", value: []) if incoming.empty?
         return record(:alternate_titles, f, applied: false, reason: "human_cleared", value: []) if human_cleared?(:alternate_titles)
 
-        existing = Array(book.alternate_titles)
-        taken = (existing + [book.title]).map(&:downcase)
-        new_titles = incoming.reject { |t| taken.include?(t.downcase) }.uniq(&:downcase)
-        return record(:alternate_titles, f, applied: false, reason: "already_set", value: []) if new_titles.empty?
+        added = ::Services::AlternateTitles::Writer.add(record: book, titles: incoming, source: :ai_enrichment).data[:added]
+        return record(:alternate_titles, f, applied: false, reason: "already_set", value: []) if added.empty?
 
-        book.alternate_titles = existing + new_titles
-        record(:alternate_titles, f, applied: true, reason: "filled", value: new_titles)
-      end
-
-      def apply_origin_countries
-        f = fact(:origin_countries)
-        names = Array(f[:value]).map { |n| n.to_s.strip }.reject(&:blank?).uniq(&:downcase)
-        return record(:origin_countries, f, applied: false, reason: "null", value: [], unmatched: []) if names.empty?
-        return record(:origin_countries, f, applied: false, reason: "already_set", unmatched: []) if book.book_countries.exists?
-
-        lookup = CountryLookup.from_text(names)
-        lookup.countries.each { |country| book.book_countries.build(country: country) }
-        matched = names - lookup.unmatched
-
-        if lookup.countries.any?
-          record(:origin_countries, f, applied: true, reason: "filled", value: matched, unmatched: lookup.unmatched)
-        else
-          record(:origin_countries, f, applied: false, reason: "no_match", unmatched: lookup.unmatched)
-        end
+        record(:alternate_titles, f, applied: true, reason: "filled", value: added)
       end
 
       def record_only_facts
         RECORDED_ONLY.each do |name|
           f = fact(name.to_sym)
           record(name, f, applied: false, reason: f[:value].nil? ? "null" : "not_applied_yet")
+        end
+        SUPERSEDED.each do |name|
+          f = fact(name.to_sym)
+          record(name, f, applied: false, reason: f[:value].blank? ? "null" : "superseded")
         end
       end
 

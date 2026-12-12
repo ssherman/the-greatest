@@ -3,6 +3,13 @@ require "test_helper"
 module Admin
   module Books
     class BooksControllerTest < ActionDispatch::IntegrationTest
+      include BookSubmissionReviewHelper
+
+      def user_added_submission
+        stub_review_side_effects
+        reviewable_submission
+      end
+
       setup do
         @admin_user = users(:admin_user)
         @editor_user = users(:editor_user)
@@ -87,6 +94,19 @@ module Admin
         assert_includes body.first["text"], @book.title
       end
 
+      test "search for a submission's merge form leaves out provisional books and labels author and id" do
+        sign_in_as(@admin_user, stub_auth: true)
+        provisional = ::Books::Book.create!(title: "Provisional War", provisional: true)
+        ::Search::Books::Search::BookAutocomplete.expects(:call).with("war", size: 20, book_kind: nil, include_provisional: false)
+          .returns([{id: provisional.id.to_s, score: 1.0, source: {}}, {id: @book.id.to_s, score: 1.0, source: {}}])
+        get search_admin_books_books_path(q: "war", public_only: "1")
+
+        body = JSON.parse(response.body)
+        assert_equal [@book.id], body.map { |entry| entry["value"] }
+        assert_includes body.first["text"], "##{@book.id}"
+        assert_includes body.first["text"], " by "
+      end
+
       test "search returns an empty array when nothing matches" do
         sign_in_as(@admin_user, stub_auth: true)
         ::Search::Books::Search::BookAutocomplete.stubs(:call).returns([])
@@ -113,6 +133,25 @@ module Admin
         assert_response :success
       end
 
+      test "show badges a book a reader's request created, linking to its submissions" do
+        row = user_added_submission
+        sign_in_as(@admin_user, stub_auth: true)
+        get admin_books_book_path(row.book)
+
+        assert_select "[data-testid=user-added-badge][href=?]", admin_books_book_submissions_path(tab: "all", book_id: row.book_id), text: /User-added/
+      end
+
+      test "show does not badge a catalog book or one that absorbed a user-added duplicate" do
+        sign_in_as(@admin_user, stub_auth: true)
+        get admin_books_book_path(@book)
+        assert_select "[data-testid=user-added-badge]", count: 0
+
+        row = user_added_submission
+        row.update_columns(book_id: @book.id, review_status: ::Books::BookSubmission.review_statuses[:merged])
+        get admin_books_book_path(@book)
+        assert_select "[data-testid=user-added-badge]", count: 0
+      end
+
       test "show redirects a regular user" do
         sign_in_as(@regular_user, stub_auth: true)
         get admin_books_book_path(@book)
@@ -135,11 +174,21 @@ module Admin
         assert_redirected_to admin_books_book_path(::Books::Book.order(:created_at).last)
       end
 
-      test "create splits comma-separated alternate titles into the array column" do
+      test "create writes admin rows for each title" do
         sign_in_as(@admin_user, stub_auth: true)
-        post admin_books_books_path, params: {books_book: {title: "Alt Title Book", book_kind: "standalone", alternate_titles_string: "First Alt,  Second Alt , "}}
+        post admin_books_books_path, params: {books_book: {title: "Alt Title Book", book_kind: "standalone", alternate_titles: ["", "First Alt", "Second Alt"]}}
         book = ::Books::Book.find_by(title: "Alt Title Book")
-        assert_equal ["First Alt", "Second Alt"], book.alternate_titles
+        assert_equal ["First Alt", "Second Alt"], book.reload.alternate_titles
+        rows = AlternateTitle.where(titleable: book)
+        assert_equal [["First Alt", "admin", "kept"], ["Second Alt", "admin", "kept"]], rows.order(:id).map { |r| [r.title, r.source, r.status] }
+      end
+
+      test "create with an invalid book writes no title rows" do
+        sign_in_as(@admin_user, stub_auth: true)
+        assert_no_difference("AlternateTitle.count") do
+          post admin_books_books_path, params: {books_book: {title: "", book_kind: "standalone", alternate_titles: ["X"]}}
+        end
+        assert_response :unprocessable_entity
       end
 
       test "create rejects an invalid book" do
@@ -173,18 +222,125 @@ module Admin
         assert_equal "War and Peace (Revised)", @book.reload.title
       end
 
-      test "update leaves alternate_titles untouched when the field is absent" do
-        @book.update!(alternate_titles: ["Voyna i mir"])
+      test "create refuses a bad page_range with 422 and writes nothing" do
         sign_in_as(@admin_user, stub_auth: true)
-        patch admin_books_book_path(@book), params: {books_book: {title: @book.title}}
-        assert_equal ["Voyna i mir"], @book.reload.alternate_titles
+        assert_no_difference "::Books::Book.count" do
+          post admin_books_books_path, params: {books_book: {title: "Bad Range", page_range: "about 400", word_count: "-5"}}
+        end
+        assert_response :unprocessable_entity
       end
 
-      test "update clears alternate_titles when the field is submitted empty" do
-        @book.update!(alternate_titles: ["Voyna i mir"])
+      test "create refuses a word_count past the column with 422, not a 500" do
         sign_in_as(@admin_user, stub_auth: true)
-        patch admin_books_book_path(@book), params: {books_book: {title: @book.title, alternate_titles_string: ""}}
+        assert_no_difference "::Books::Book.count" do
+          post admin_books_books_path, params: {books_book: {title: "Huge Count", word_count: "99999999999"}}
+        end
+        assert_response :unprocessable_entity
+      end
+
+      test "create saves a valid word_count and page_range and derives the length" do
+        sign_in_as(@admin_user, stub_auth: true)
+        post admin_books_books_path, params: {books_book: {title: "Length Book", word_count: "216000", page_range: "400"}}
+        book = ::Books::Book.find_by!(title: "Length Book")
+        assert_redirected_to admin_books_book_path(book)
+        assert_equal [216_000, "400", "moderate"], [book.word_count, book.page_range, book.book_length]
+      end
+
+      test "create stores a blank page_range as nil" do
+        sign_in_as(@admin_user, stub_auth: true)
+        post admin_books_books_path, params: {books_book: {title: "Blank Range", page_range: "", word_count: ""}}
+        book = ::Books::Book.find_by!(title: "Blank Range")
+        assert_nil book.page_range
+        assert_nil book.word_count
+      end
+
+      test "update saves word_count and page_range from the form" do
+        sign_in_as(@admin_user, stub_auth: true)
+        patch admin_books_book_path(@book), params: {books_book: {word_count: "216000", page_range: "400"}}
+        assert_redirected_to admin_books_book_path(@book)
+        assert_equal [216_000, "400"], [@book.reload.word_count, @book.page_range]
+      end
+
+      test "update re-renders with 422 for a bad page_range" do
+        sign_in_as(@admin_user, stub_auth: true)
+        patch admin_books_book_path(@book), params: {books_book: {page_range: "about 400"}}
+        assert_response :unprocessable_entity
+      end
+
+      test "a 422 for a bad page_range leaves the title and page_range unchanged" do
+        sign_in_as(@admin_user, stub_auth: true)
+        @book.update!(page_range: "300")
+        original_title = @book.title
+        patch admin_books_book_path(@book), params: {books_book: {title: "New Title", page_range: "about 400"}}
+        assert_response :unprocessable_entity
+        assert_equal [original_title, "300"], [@book.reload.title, @book.page_range]
+      end
+
+      test "emptying word_count in the form records a cleared field" do
+        sign_in_as(@admin_user, stub_auth: true)
+        @book.update!(word_count: 286_000)
+        patch admin_books_book_path(@book), params: {books_book: {word_count: ""}}
+        assert_nil @book.reload.word_count
+        assert @book.cleared_fields.exists?(field_name: "word_count")
+      end
+
+      test "update blanking the year writes an admin_ui cleared row" do
+        sign_in_as(@admin_user, stub_auth: true)
+        patch admin_books_book_path(@book), params: {books_book: {title: @book.title, first_published_year: ""}}
+        assert_nil @book.reload.first_published_year
+        row = @book.cleared_fields.find_by!(field_name: "first_published_year")
+        assert_equal ["admin_ui", @admin_user], [row.cleared_via, row.cleared_by]
+      end
+
+      test "update leaving an already-blank year blank writes no cleared row" do
+        sign_in_as(@admin_user, stub_auth: true)
+        @book.update!(first_published_year: nil)
+        patch admin_books_book_path(@book), params: {books_book: {title: @book.title, first_published_year: ""}}
+        assert_equal 0, @book.cleared_fields.count
+      end
+
+      test "update keeps a comma title whole" do
+        sign_in_as(@admin_user, stub_auth: true)
+        patch admin_books_book_path(@book), params: {books_book: {title: @book.title, alternate_titles: ["", "Good Night, Mr. Tom"]}}
+        rows = AlternateTitle.where(titleable: @book, status: :kept)
+        assert_equal [["Good Night, Mr. Tom", "admin"]], rows.map { |r| [r.title, r.source] }
+        assert_nil AlternateTitle.find_by(titleable: @book, title: "Good Night")
+        assert_equal ["Good Night, Mr. Tom"], @book.reload.alternate_titles
+      end
+
+      test "update marks a dropped title removed" do
+        Services::AlternateTitles::Writer.replace(record: @book, titles: ["A", "B"], source: :admin, user: @admin_user)
+        @book.save!
+        sign_in_as(@admin_user, stub_auth: true)
+        patch admin_books_book_path(@book), params: {books_book: {title: @book.title, alternate_titles: ["", "A"]}}
+        b = AlternateTitle.find_by!(titleable: @book, title: "B")
+        assert b.removed?
+        assert b.decided_by_admin?
+        assert_equal @admin_user.id, b.decided_by_user_id
+        assert_equal ["A"], @book.reload.alternate_titles
+      end
+
+      test "update clears every title when only the blank is submitted" do
+        sign_in_as(@admin_user, stub_auth: true)
+        patch admin_books_book_path(@book), params: {books_book: {title: @book.title, alternate_titles: [""]}}
         assert_equal [], @book.reload.alternate_titles
+        assert AlternateTitle.where(titleable: @book).all?(&:removed?)
+      end
+
+      test "update without the key changes no titles" do
+        before = AlternateTitle.where(titleable: @book).order(:id).pluck(:id, :title, :status)
+        copy = @book.alternate_titles
+        sign_in_as(@admin_user, stub_auth: true)
+        patch admin_books_book_path(@book), params: {books_book: {title: @book.title}}
+        assert_equal [before, copy], [AlternateTitle.where(titleable: @book).order(:id).pluck(:id, :title, :status), @book.reload.alternate_titles]
+      end
+
+      test "update that fails validation writes no rows" do
+        sign_in_as(@admin_user, stub_auth: true)
+        assert_no_difference("AlternateTitle.count") do
+          patch admin_books_book_path(@book), params: {books_book: {title: "", alternate_titles: ["Brand New"]}}
+        end
+        assert_response :unprocessable_entity
       end
 
       test "update rejects invalid data" do

@@ -10,7 +10,7 @@
 #  position         :integer
 #  public           :boolean          default(FALSE), not null
 #  type             :string           not null
-#  view_mode        :integer          default(2), not null
+#  view_mode        :integer          default("grid_view"), not null
 #  created_at       :datetime         not null
 #  updated_at       :datetime         not null
 #  user_id          :bigint           not null
@@ -55,12 +55,16 @@ module Movies
       [:watched]
     end
 
+    def self.completion_labels
+      {watched: "Watched"}
+    end
+
     def self.ranking_configuration_class
       Movies::RankingConfiguration
     end
 
     def self.listable_display_includes
-      [:primary_image, :descriptions]
+      [:primary_image]
     end
   end
 end

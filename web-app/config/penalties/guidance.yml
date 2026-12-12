@@ -1,0 +1,91 @@
+---
+- id: 1
+  name: 'List: Creator of the list, sells the items on the list'
+  guidance: 'The organisation that published the list sells the books on it: a bookseller (Amazon, Barnes & Noble, Waterstones, a bookshop), a publisher ranking its own titles, a book club ranking its picks. A newspaper or magazine that only carries affiliate links does not count. Nor does a list an independent panel chose when the seller only ran the poll (writers or critics polled by a book club or a newspaper group that owns a bookshop): the seller did not pick the books.'
+- id: 2
+  name: 'List: contains over 500 items(Quantity over Quality)'
+  guidance: 'The source list has more than 500 entries. Count the source, not how many we imported.'
+- id: 3
+  name: 'List: criteria is not just best/favorite'
+  guidance: 'The list ranks by something other than quality or love: most influential, most important, most read, best-selling, most challenged, most underrated, "books that changed the world". The site ranks the greatest books, and influence and importance measure impact, which a terrible book can have. Ask whether a book nobody thinks is good could top this list because of its impact (Mein Kampf on a "most influential" list): if so, it takes this. "Best and most important" (or "best and most central") asks for quality too and does not. "Essential", "must read" and "greatest" count as best and do not take this. Prefer 7 when the angle is a gimmick. Lists of the books that mattered most to the voters, moved or affected them most, desert-island picks, and books everyone should read count as best or favourite and do not take this.'
+- id: 4
+  name: 'List: is a follow up/honorable mention to a different list'
+  guidance: 'The list is the overflow or sequel of another list ("100 more", "honourable mentions", "the ones that didn''t make the cut").'
+- id: 5
+  name: 'List: only covers creators of one group (gender, race, ethnicity, etc.)'
+  guidance: 'Only books by authors of one gender, race, ethnicity, sexual orientation, religion or similar group were eligible ("best books by women", "books by Black authors"). Attach it once, even when the list limits authors in two of these ways. A limit to authors from one place is the `location_specific` flag (15) instead, and books about a group or theme, whoever wrote them, are 26. A result that merely skews one way does not count.'
+- id: 6
+  name: 'List: only covers 1 specific language'
+  guidance: 'Eligibility is limited to books originally written in one language ("best Spanish-language novels", "best novels in English"). An English-language outlet whose picks happen to be mostly English does not count. A requirement that an edition exists in a language, with translations allowed, is not a language limit: that is penalty 50.'
+- id: 7
+  name: 'List: only covers items with a weird criteria'
+  guidance: 'The selection is built around a concept unrelated to quality (books with dogs in them, best first lines, books set on trains, cover colours). Ordinary alternative criteria such as influence take 3 instead.'
+- id: 8
+  name: 'Voters: are mostly from a single country/location'
+  guidance: 'Most of the people who chose the books live in one country: a national newspaper''s critics, one country''s readers'' poll. Not for a genuinely international panel. Most single-outlet lists take this. On books it costs nothing when `number_of_voters` is 1: the voter-count penalty (13) already charges one voter the most it can, and one person always lives in one country. Still attach it when it is true, so it starts to count if a later audit corrects the count to a panel.'
+- id: 9
+  name: 'Voters: diversity of voters is very low'
+  guidance: 'The voters are conspicuously alike in who they are (for example almost entirely older white men, as on the Modern Library''s 1998 board), so the list reflects one demographic''s taste. The source, or well-documented criticism of the list, must show it; do not infer it from voters'' names or photos. Being the staff of one publication, the faculty of one university or the members of one prize jury is not enough: that is how most lists are made. Being from one country is penalty 8. Rare: about ten books lists carry it, mostly older ones.'
+- id: 10
+  name: 'Voters: not critics, authors, or experts'
+  guidance: 'Half or more of the people who chose the books are not book people. Book people are book critics, authors of books (people known for their writing; a public figure who has also published a memoir is still a public figure), literary scholars and teachers, librarians, booksellers, and editors and publishers of books; for a list on one subject, experts in that subject count too (philosophy teachers choosing philosophy books). Everyone else is not: the general public (reader polls, public votes, Goodreads-style voting), celebrities and public figures (actors, musicians, athletes, politicians, business leaders), visual artists, and an outlet''s general staff outside its books coverage. A newspaper''s books desk counts as book people; its photo editors, beauty writers and finance editors do not. Being famous, or an expert in something other than the list''s subject, does not make someone a book person. Judge the panel as a whole, by head count where the source names them. Half or more of the panel are not book people: attach this. From about a third up to half not book people, or the public ranking a shortlist that book people chose: use 44 instead. Fewer than about a third not book people: neither. The public description of this penalty may read narrower, because it is shared with music and games; on books this guidance decides.'
+- id: 11
+  name: 'Voters: limited to one demographic group (gender, race, age, etc.)'
+  guidance: 'Who could *vote* was limited by who the voters are (only women, only Black writers, only LGBTQ readers, only schoolchildren), not by what they do. A profession (librarians, critics, novelists, booksellers, academics, one publication''s staff) never takes this: whether the voters know books is penalty 10''s question, and book people choosing books is how most good lists are made. Nor does where the voters live, which country they were drawn from or kept out of, or the language they write in; mostly one country is 8. Limits on which *books* were eligible are not 11. Rare.'
+- id: 12
+  name: 'Voters: Unknown Names'
+  guidance: 'Set `voter_names_unknown: true` when the source does not say who chose the books, or names only the author or editor of the piece among an unnamed staff or panel. False when the source names the voters, or a substantial part of the panel. On books it costs nothing when `number_of_voters` is above 1,000: at that size, names would not change how far we trust the list. Still set it when it is true.'
+- id: 13
+  name: 'Voters: Voter Count'
+  guidance: 'Set `number_of_voters` to the number of people who chose the books, as the source states it, or the number of voters the source names when it names them all. When the source states no number and does not name every voter, estimate it and set `voter_count_estimated: true`: for a group described without a number ("our editors", "the staff", "a panel of critics"), estimate its size from what you can find (a masthead, the books desk''s staff page, the contributors credited on the list itself) and take the lower-middle of it, so a large outlet such as The New York Times gets a realistic figure; only when nothing about the group''s size can be found is it 3, and the estimate is never below the number of voters the source names. 1 for a single critic. At 1 the penalty is the maximum; it shrinks to 0 at the ranking''s full-credit voter count: a fixed number where the ranking sets one, otherwise the median of its lists. Null means no penalty from this curve, so never leave it null when a count or estimate exists. Keep a recorded count unless a source contradicts it; a source you could not open is not a contradiction. When our own record says the kept count was a guess or only a minimum, it is an estimate (18). Raise a recorded count only when it is below the number of voters the source names. For a list that gathers several editions of a recurring award or yearly list (every Booker Prize winner), the count is one edition''s panel: the average panel size across the editions, rounded, never the different people who served across all of them, and the voters the source names means one edition''s panel. It is confirmed when the source states the panel size or names each edition''s panel, even though panels vary from year to year. When a jury only shortlists and a separate body picks the winner, count that body''s voting members. A recorded count that adds people across editions, or counts a jury that only shortlists, is contradicted by the source: replace it with one edition''s panel.'
+- id: 14
+  name: 'Voters: Unknown Count'
+  guidance: 'Set `voter_count_unknown: true` (and leave `number_of_voters` null) in two cases. First, when no count was ever recorded and the source gives no idea who chose the books, not even whether it was one person or a group. Second, for a list that no person chose: a ranking computed from counts of library holdings, sales or loans (not a vote or a rating, which people cast: a public vote is 10). Nobody judged those books, so there is no count to estimate: leave `number_of_voters` null and `voter_count_estimated` false, say in `voter_details` how the ranking was computed, and still attach 3 when it ranks by something other than quality (most held, best-selling). A group described without a number ("our editors", "a panel of critics") is an estimate under penalty 13, not unknown. Never replace a recorded count with this flag because you could not confirm it: keep the count and leave `voter_count_estimated` as it is, unless our own record says the count was a guess or only a minimum (18). It costs as much as a single voter. A stated count or a page naming each contributor is a confirmed count, not an estimate.'
+- id: 15
+  name: 'List: only covers 1 specific location'
+  guidance: 'Set `location_specific: true` when the list limits which books were eligible by place: books from or about one country, a group of countries, a continent, a state or a city ("best Australian novels", "best African books", "best Southern novels"). Do not set it for limits that are not a place (language, translation, gender, ethnicity, religion): those have their own penalties. If the place is smaller than a country, also attach penalty 46. Setting the flag also exempts the list from the western-canon penalty (23). Where the voters live is a different question (penalty 8). A requirement about where a book was published or sold (for example "published in the US", translations allowed) is not a limit by place, because books from anywhere qualified: that is penalty 50, not this flag.'
+- id: 16
+  name: 'List: only covers 1 specific genre'
+  guidance: 'Set `category_specific: true` when eligibility is one genre or form (crime, science fiction, poetry, children''s books, graphic novels) or one non-fiction subject (history, science). Several genres of genre fiction together (science fiction, fantasy and horror) also count. Literary fiction as a whole, or "novels", is not a genre for this purpose.'
+- id: 17
+  name: 'List: number of years covered'
+  guidance: 'Set `num_years_covered` to the span of publication years that were eligible: 1 for a yearly award or "best of 2023", 10 for a decade, 25 for "the 21st century so far" (count to the list''s year), 100 for a century. Leave it null for an all-time list; null means no time penalty.'
+- id: 18
+  name: 'Voters: Estimated Count'
+  guidance: 'Set `voter_count_estimated: true` only when you estimated `number_of_voters` yourself because the source states no number and does not name every voter (including a group described without a number, and raising a count to the number of voters named). A count the source states, or the number of voters it names when it names them all, is confirmed, not estimated, and keeping a recorded count you could not confirm does not make it estimated. The exception is a kept count that our own record (the `description` or `voter_details` as you found them) says was worked out, guessed or only a minimum ("we can deduce between 40 and 120, so I am going with 40", "at least 250 voters"): when the source states no number and does not name every voter, set it true. On books it costs nothing when `number_of_voters` is above 1,000: no error in an estimate that large could bring it near the count where the voter penalty starts. Still set it when it is true. For a list that gathers several editions of an award or yearly list, the average size of one edition''s panel is confirmed, not estimated, when the source states the panel size or names each edition''s panel, even though panels vary from year to year: set this only when the source never says how many people chose.'
+- id: 22
+  name: 'Voters: Voters seem to have an agenda/bias of some kind'
+  guidance: 'The people choosing are promoting a viewpoint (a religious, political or advocacy organisation''s list) rather than judging quality.'
+- id: 23
+  name: 'List: only covers mostly "Western Canon" books'
+  guidance: 'Computed from the list''s books when the list is not `location_specific`: a list that presents itself as general but is 90% or more western takes it. Nothing to set; it explains why `location_specific` matters.'
+- id: 25
+  name: 'List: The selection involves selecting a favorite book per year'
+  guidance: 'One book was chosen for each year ("the best book of every year since 1900").'
+- id: 26
+  name: 'List: has a focus on a specific theme(religion, etc) but is not definite'
+  guidance: 'The list is organised around a theme (religion, politics, war, nature, food) that is broader than a genre. A single genre is the `category_specific` flag instead.'
+- id: 34
+  name: 'List: Very hard to find any official information on the list'
+  guidance: 'After a real search we could not find who made the list or how. Usually goes with an `unverifiable` audit verdict.'
+- id: 43
+  name: 'List: only covers translated or foreign books than where voters are from'
+  guidance: 'Eligibility is limited to translated books, or books from outside the voters'' country ("best translated fiction", the International Booker).'
+- id: 44
+  name: 'Voters: a mix of experts and the public'
+  guidance: 'Book people and people who are not (as penalty 10 defines them) both shaped the list: from about a third up to half of the panel were not book people, or the public voted from a shortlist that book people chose. If half or more of the panel were not book people, or only the public chose with no expert vetting, use 10 instead.'
+- id: 45
+  name: 'List: Covers aggregated lists that might already be included on the site'
+  guidance: 'The list is compiled from other lists or polls, some of which we may already count, so it risks counting the same opinions twice.'
+- id: 46
+  name: 'List: only covers an area smaller than a country (a state, city or region)'
+  guidance: 'Attach together with the `location_specific` flag when the eligible place is smaller than a country: a state or province, a city, or a region inside a country (the American South, Atlantic Canada, the Highlands). Not for a whole country, a group of countries or a continent: the flag alone covers those.'
+- id: 47
+  name: 'List: Only covers Series'''
+  guidance: 'Only books in a series were eligible.'
+- id: 49
+  name: 'List: Podcast/Etc that covers 1 book a week/month'
+  guidance: 'A podcast, column or club featuring one book at a time; the picks are discussion topics, not a ranking.'
+- id: 50
+  name: 'List: only covers books published in 1 specific country/language market'
+  guidance: 'The source states that a book had to be published, or have an edition, in one country or one language market, and books from elsewhere qualified once they reached it (translations allowed): Aladin''s poll of books published in Korean, the New York Times'' "English-language edition published in the United States", "any novel published in English, including translations". It is a weaker guide because great books that were never translated or published there could not be chosen. Not for books from or about a place (the `location_specific` flag, 15) or books originally written in one language (6), and never together with either for the same limit. Attach it alongside 15 or 6 only when the market differs from the origin they already limit: Chinese books that also had to be available in English have two limits and can take both, but American authors published in the US, or novels written in English and published in English, have one, so leave 50 off. "First published in" a country or language, when a translation does not count, limits books by origin: that is 15 or 6, not 50. When a book''s first edition in that language counts (a translation first published in English in 1950), it is 50. A translated-books list (43) whose translations had to be published in one market takes 43 only: the market is part of that limit. Not for a market the source does not state (a newspaper''s "best books of 2023" that tacitly covers one country''s releases). Where the voters live is 8, which this does not replace. It does not exempt the list from the western-canon penalty (23).'

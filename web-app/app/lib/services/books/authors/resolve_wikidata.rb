@@ -73,7 +73,19 @@ module Services
           return nil if ids.empty?
 
           gather(ids, "held_id")
-          held = persons.find { |candidate| candidate.sources.include?("held_id") && corroborated?(candidate) }
+          held_persons = persons.select { |candidate| candidate.sources.include?("held_id") }
+          # An id an admin set is authoritative: no name or years check, and it
+          # wins over any other held id, so a re-run neither drops it nor
+          # matches a second person beside it. Compared after a Wikidata
+          # merge: the admin's id may now redirect to the surviving item.
+          admin_ids = admin_identifier_values(QID).map { |id| @redirects.fetch(id, id) }
+          admin = held_persons.find { |candidate| admin_ids.include?(candidate.entity.id) }
+          if admin
+            return Verdict.new(outcome: :matched, candidate: admin, decided_by: :identifier, confidence: :certain,
+              reason: "The Wikidata id an admin set, #{admin.entity.id}.")
+          end
+
+          held = held_persons.find { |candidate| corroborated?(candidate) }
           return nil unless held
 
           Verdict.new(outcome: :matched, candidate: held, decided_by: :identifier, confidence: :certain,
@@ -121,13 +133,14 @@ module Services
             parent: author, source_name: "Wikidata", entity_noun: "author",
             query_line: @profile.line, candidate_lines: lines, guidance: GUIDANCE
           ).call
+          raise ::Services::Ai::RateLimited, result.error if result.rate_limited?
           return ai_failed(result.error, result.ai_chat) unless result.success?
 
           index = result.data[:selected_index]
           chosen = index.positive? ? shown[index - 1] : nil
           Verdict.new(outcome: chosen ? :matched : :unmatched, candidate: chosen, decided_by: :ai,
             confidence: result.data[:confidence].to_sym, reason: result.data[:reasoning].to_s, ai_chat: result.ai_chat)
-        rescue ::Wikimedia::Exceptions::RateLimited
+        rescue ::Wikimedia::Exceptions::RateLimited, ::Services::Ai::RateLimited
           raise
         rescue => e
           ai_failed("#{e.class}: #{e.message}", nil)
@@ -245,8 +258,16 @@ module Services
         # ---- our side -------------------------------------------------------
 
         def identifier_values(type)
+          held_identifiers(type).map(&:value)
+        end
+
+        def admin_identifier_values(type)
+          held_identifiers(type).select(&:source_admin?).map(&:value)
+        end
+
+        def held_identifiers(type)
           @identifiers ||= author.identifiers.to_a
-          @identifiers.select { |identifier| identifier.identifier_type == type }.map(&:value)
+          @identifiers.select { |identifier| identifier.identifier_type == type }
         end
 
         def bridge_pairs
@@ -326,8 +347,9 @@ module Services
             reason: verdict.reason,
             ai_chat: verdict.ai_chat,
             sources_failed: @sources_failed,
-            needs_review: verdict.decided_by == :fallback || %i[medium low].include?(confidence)
+            needs_review: verdict.decided_by == :fallback || (verdict.outcome == :matched && %i[medium low].include?(confidence))
           )
+          ::Services::MatchDecisions::Supersede.call(decision: decision)
           stored = (verdict.outcome == :matched) ? store(verdict.candidate.entity) : nil
           Result.new(
             success?: true,

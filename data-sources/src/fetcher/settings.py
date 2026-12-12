@@ -26,10 +26,14 @@ class ConfigurationError(RuntimeError):
 
 @dataclass(frozen=True)
 class Settings:
-    max_concurrency: int = 2
+    max_concurrency: int = 3
+    # Slots only an interactive (admin) fetch may take, so a bulk run never
+    # leaves a person waiting. Must stay below max_concurrency.
+    interactive_reserved: int = 1
     host_interval_ms: int = 2000
     max_launch_failures: int = 3
     max_html_bytes: int = 5_242_880
+    max_file_bytes: int = 10_485_760
     default_timeout_ms: int = 30_000
     max_timeout_ms: int = 60_000
     locale: str = "en-US"
@@ -42,17 +46,26 @@ class Settings:
             raise ConfigurationError(f"FETCHER_LOCALE={locale!r} must look like en-US")
         settings = cls(
             max_concurrency=_int(env, "FETCHER_MAX_CONCURRENCY", cls.max_concurrency, 1),
+            interactive_reserved=_int(
+                env, "FETCHER_INTERACTIVE_RESERVED", cls.interactive_reserved, 0
+            ),
             host_interval_ms=_int(env, "FETCHER_HOST_INTERVAL_MS", cls.host_interval_ms, 0),
             max_launch_failures=_int(
                 env, "FETCHER_MAX_LAUNCH_FAILURES", cls.max_launch_failures, 1
             ),
             max_html_bytes=_int(env, "FETCHER_MAX_HTML_BYTES", cls.max_html_bytes, 1),
+            max_file_bytes=_int(env, "FETCHER_MAX_FILE_BYTES", cls.max_file_bytes, 1),
             default_timeout_ms=_int(
                 env, "FETCHER_DEFAULT_TIMEOUT_MS", cls.default_timeout_ms, MIN_TIMEOUT_MS
             ),
             max_timeout_ms=_int(env, "FETCHER_MAX_TIMEOUT_MS", cls.max_timeout_ms, MIN_TIMEOUT_MS),
             locale=locale,
         )
+        if settings.interactive_reserved >= settings.max_concurrency:
+            raise ConfigurationError(
+                f"FETCHER_INTERACTIVE_RESERVED={settings.interactive_reserved} must be below "
+                f"FETCHER_MAX_CONCURRENCY={settings.max_concurrency}"
+            )
         if settings.default_timeout_ms > settings.max_timeout_ms:
             raise ConfigurationError(
                 f"FETCHER_DEFAULT_TIMEOUT_MS={settings.default_timeout_ms} exceeds "

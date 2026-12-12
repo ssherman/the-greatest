@@ -21,17 +21,29 @@ module Books
         description original_language_id default_edition_id
       ].freeze
 
+      # Text that belongs to one title in one language. A source under another title is usually a translation
+      # merged into the English book, and its subtitle or description ("Einheitsübersetzung", "Finde dein
+      # perfektes Match") would be wrong there, so these fill only from a source with the same title.
+      TITLE_BOUND = %i[subtitle sort_title description].freeze
+
       attr_reader :source_book, :target_book, :stats, :affected_ranking_configurations
 
-      def self.call(source:, target:, defer_rankings: false)
-        new(source: source, target: target, defer_rankings: defer_rankings).call
+      def self.call(source:, target:, defer_rankings: false, precondition: nil)
+        new(source: source, target: target, defer_rankings: defer_rankings, precondition: precondition).call
       end
 
       # defer_rankings: a bulk caller (the Goodreads replay's apply step) merges
       # many books in one run and queues each ranking recalculation and the
       # favorites rebuild once at the end, from affected_ranking_configurations,
       # instead of once per merge.
-      def initialize(source:, target:, defer_rankings: false)
+      # precondition: an optional callable, given (source, target) right after
+      # both rows are locked and inside the transaction. A String it returns is
+      # the reason the merge must not go ahead: nothing is changed and the
+      # result is a failure whose data is {precondition: true}. A caller that
+      # decided on stale reads (a reviewer racing another) uses it to decide
+      # again under the lock.
+      def initialize(source:, target:, defer_rankings: false, precondition: nil)
+        @precondition = precondition
         @source_book = source
         @target_book = target
         @defer_rankings = defer_rankings
@@ -64,14 +76,22 @@ module Books
 
         ActiveRecord::Base.transaction do
           lock_books
+          @precondition_failure = @precondition&.call(source_book, target_book)
+          raise ActiveRecord::Rollback if @precondition_failure
+
           collect_affected_ranking_configurations
           merge_all_associations
           reconcile_scalars
+          close_submissions
           target_book.save! if target_book.changed?
           resolve_duplicate_candidates
           record_redirect
           destroy_source_book
           @transaction_body_completed = true
+        end
+
+        if @precondition_failure
+          return Result.new(success?: false, data: {precondition: true}, errors: [@precondition_failure])
         end
 
         run_post_commit_steps
@@ -129,11 +149,14 @@ module Books
 
       def merge_all_associations
         capture_gate_state
+        merge_identifier_rejections
         merge_editions
         merge_goodreads_editions
         merge_external_links
+        merge_buy_links
         merge_ai_chats
         merge_enrichments
+        merge_enrichment_requests
         merge_images
         merge_identifiers
         merge_book_countries
@@ -149,6 +172,53 @@ module Books
         repoint_series_representative
         merge_book_authors
         merge_credits
+        merge_submissions
+      end
+
+      # A reader's submission follows the book it was made for. The ids are read
+      # before the move, because afterwards the survivor's own rows and the moved
+      # ones sit under one book_id. Inside the transaction (and the survivor and
+      # source are locked), so a rollback changes nothing here.
+      def merge_submissions
+        @source_provisional = source_book.provisional?
+        @target_provisional = target_book.provisional?
+        @moved_submission_ids = source_book.submissions.pluck(:id)
+        @own_submission_ids = target_book.submissions.pluck(:id)
+        @stats[:submissions] = ::Books::BookSubmission.where(id: @moved_submission_ids).update_all(book_id: target_book.id)
+      end
+
+      # After reconcile_scalars, which settles whether the survivor is public. A
+      # provisional survivor leaves every row as it was. A public one closes the
+      # moved rows as merged (the survivor is where their book went) and, if it
+      # only became public through this merge, its own rows as approved. A
+      # matched not_needed row shares the fate of a provisional book it sat on,
+      # never of a catalog one.
+      def close_submissions
+        closed = 0
+        unless target_book.provisional?
+          if @target_provisional
+            closed += close_submission_rows(@own_submission_ids, :approved, @target_provisional)
+          end
+          closed += close_submission_rows(@moved_submission_ids, :merged, @source_provisional)
+          closed += mark_moved_approved_rows_merged
+        end
+        @stats[:submissions_closed] = closed
+      end
+
+      # An approved user-added row keeps its created_book flag, so left approved it
+      # would make the public survivor look user-added. Only the status changes;
+      # who approved it, how, when and on what sources stay. CloseForBook keeps its
+      # rule (open rows only), so this is the merger's own write. Rows already on
+      # the survivor keep approved.
+      def mark_moved_approved_rows_merged
+        ::Books::BookSubmission.where(id: @moved_submission_ids, review_status: :approved)
+          .update_all(review_status: ::Books::BookSubmission.review_statuses.fetch("merged"), updated_at: Time.current)
+      end
+
+      def close_submission_rows(ids, review_status, include_matched)
+        ::Services::Books::BookSubmissions::CloseForBook.call(
+          book_ids: [target_book.id], submission_ids: ids, review_status: review_status, include_matched: include_matched
+        )
       end
 
       # books_editions has no unique index on book_id, so there is no collision
@@ -177,12 +247,41 @@ module Books
         @stats[:external_links] = source_book.external_links.update_all(parent_id: target_book.id)
       end
 
+      # One row per (book, store): stores the target lacks move over, the rest
+      # are dropped with the source -- except that a source Bookshop.org row's
+      # legacy_code is carried onto the target's row when that row has none, and
+      # onto its code too when the row is still an unchecked, unpinned, unhidden
+      # blank (the legacy-code render rule then shows it). Sync runs after commit.
+      def merge_buy_links
+        have = target_book.buy_links.pluck(:store)
+        carry_legacy_bookshop_code
+        @stats[:buy_links] = source_book.buy_links.where.not(store: have).update_all(purchasable_id: target_book.id)
+        @stats[:buy_links_dropped] = source_book.buy_links.delete_all
+      end
+
+      def carry_legacy_bookshop_code
+        source_row = source_book.buy_links.find_by(store: :bookshop_org)
+        target_row = target_book.buy_links.find_by(store: :bookshop_org)
+        return unless source_row&.legacy_code.present? && target_row && target_row.legacy_code.blank?
+
+        target_row.legacy_code = source_row.legacy_code
+        if target_row.code.blank? && target_row.unchecked? && target_row.pinned_code.blank? && !target_row.hidden?
+          target_row.code = source_row.legacy_code
+          target_row.checked_at = nil
+        end
+        target_row.save!
+      end
+
       def merge_ai_chats
         @stats[:ai_chats] = source_book.ai_chats.update_all(parent_id: target_book.id)
       end
 
       def merge_enrichments
         @stats[:enrichments] = source_book.enrichments.update_all(enrichable_id: target_book.id)
+      end
+
+      def merge_enrichment_requests
+        @stats[:enrichment_requests] = ::Services::EnrichmentQueue::CarryOver.call(source: source_book, target: target_book).data[:moved]
       end
 
       def merge_images
@@ -200,6 +299,78 @@ module Books
         @stats[:images] = count
       end
 
+      # Runs before any identifier or edition moves, so the Identifier backstop
+      # never meets a rejection the merge contradicts. A rejection whose key the
+      # other book (or its editions) holds is dropped and reported; the source's
+      # remaining rejections move to the survivor. When both rejected the same
+      # key the survivor keeps one row, with both notes and both sets of removed
+      # rows. Must happen before destroy_source_book,
+      # whose dependent: :destroy would otherwise delete them unreported.
+      def merge_identifier_rejections
+        source_keys = identifier_keys_for(source_book)
+        target_keys = identifier_keys_for(target_book)
+        dropped = []
+
+        source_book.identifier_rejections.to_a.each do |rejection|
+          next unless target_keys.include?([rejection.family, rejection.value])
+          dropped << drop_rejection(rejection)
+        end
+        target_book.identifier_rejections.to_a.each do |rejection|
+          next unless source_keys.include?([rejection.family, rejection.value])
+          dropped << drop_rejection(rejection)
+        end
+
+        moved = 0
+        ::Books::IdentifierRejection.where(book_id: source_book.id).find_each do |rejection|
+          removed_rows = rows_on_target(rejection.removed_rows)
+          existing = ::Books::IdentifierRejection.find_by(book_id: target_book.id, family: rejection.family, value: rejection.value)
+          if existing
+            note = (existing.note == rejection.note) ? existing.note : "#{existing.note}\n#{rejection.note}"
+            existing.update!(note: note, removed_rows: existing.removed_rows + removed_rows)
+            rejection.destroy!
+          else
+            rejection.update!(book_id: target_book.id, removed_rows: removed_rows)
+            moved += 1
+          end
+        end
+
+        # The loaded associations still hold the pre-move rows, and the source's
+        # dependent: :destroy would walk that stale target and delete moved rows.
+        source_book.identifier_rejections.reset
+        target_book.identifier_rejections.reset
+
+        @stats[:identifier_rejections_dropped] = dropped
+        @stats[:identifier_rejections_moved] = moved
+      end
+
+      # The Goodreads replay merges without reading stats, so the log line is
+      # the only trace of a dropped rejection there.
+      def drop_rejection(rejection)
+        Rails.logger.info "event=identifier_rejection_dropped book_id=#{rejection.book_id} family=#{rejection.family} " \
+          "value=#{rejection.value} merged_into=#{target_book.id}"
+        rejection.destroy!
+        {family: rejection.family, value: rejection.value, from_book_id: rejection.book_id}
+      end
+
+      # The source's book-level rows belong on the survivor once the source is
+      # gone, or Restore would skip them as "holder no longer exists". Edition
+      # rows keep their holder: the editions move with the merge.
+      def rows_on_target(rows)
+        rows.map do |row|
+          next row unless row["holder_type"] == "Books::Book" && row["holder_id"] == source_book.id
+
+          row.merge("holder_id" => target_book.id)
+        end
+      end
+
+      def identifier_keys_for(book)
+        ::Identifier.where(identifiable_type: "Books::Book", identifiable_id: book.id)
+          .or(::Identifier.where(identifiable_type: "Books::Edition", identifiable_id: ::Books::Edition.where(book_id: book.id).select(:id)))
+          .pluck(:identifier_type, :value)
+          .filter_map { |type, value| ::Services::Books::IdentifierRejections::Key.call(type, value) }
+          .to_set
+      end
+
       def merge_identifiers
         count = 0
         source_book.identifiers.find_each do |identifier|
@@ -208,7 +379,12 @@ module Books
             value: identifier.value
           )
 
+          # Two rows for one value: the survivor takes the more trusted source
+          # (identifier provenance spec, section 1).
           if existing
+            if ::Identifier.trust_rank(identifier.source) > ::Identifier.trust_rank(existing.source)
+              existing.update!(source: identifier.source)
+            end
             identifier.destroy!
           else
             identifier.update!(identifiable_id: target_book.id)
@@ -247,17 +423,23 @@ module Books
         @stats[:series_books] = count
       end
 
-      # Copy-or-skip rather than move: a CategoryItem carries no state worth
-      # preserving beyond the link itself, so the source's own row simply dies
-      # with it. This is the music pattern. Counted like the other stats: only
+      # Copy-or-skip rather than move: the source's own rows die with it. Direct
+      # links carry their source across (an inherited row on the target is
+      # upgraded); inherited links are not copied, the reconciler rebuilds them
+      # from the survivor's direct locations. Counted like the other stats: only
       # when the target didn't already have this category (see @stats above).
       def merge_category_items
         count = 0
-        source_book.category_items.find_each do |category_item|
-          already_present = target_book.category_items.exists?(category_id: category_item.category_id)
-          target_book.category_items.find_or_create_by!(category_id: category_item.category_id)
-          count += 1 unless already_present
+        source_book.category_items.direct.find_each do |category_item|
+          existing = target_book.category_items.find_by(category_id: category_item.category_id)
+          if existing.nil?
+            target_book.category_items.create!(category_id: category_item.category_id, source: category_item.source)
+            count += 1
+          elsif existing.source_inherited?
+            existing.update!(source: category_item.source)
+          end
         end
+        ::Categories::AncestorReconciler.call(item_ids: [target_book.id])
         @stats[:category_items] = count
       end
 
@@ -451,10 +633,19 @@ module Books
       # an author's books. So the transfer happens only onto a book that has no
       # authors at all. Merging the duplicate AUTHOR first makes this moot, because
       # book_authors then dedupe on author_id automatically.
+      #
+      # Only a source author the survivor does not already have is reported as
+      # not transferred: the same person on both books is the ordinary duplicate,
+      # and reporting it made every merge look like it had lost something.
       def merge_book_authors
+        @stats[:dropped_authors] = []
+
         if @target_had_authors
+          kept = target_book.book_authors.pluck(:author_id)
+          dropped = source_book.book_authors.includes(:author).order(:position).reject { |ba| kept.include?(ba.author_id) }
           @stats[:book_authors] = 0
-          @stats[:book_authors_not_transferred] = source_book.book_authors.count
+          @stats[:dropped_authors] = dropped.map { |ba| {id: ba.author_id, name: ba.author.name} }
+          @stats[:book_authors_not_transferred] = dropped.size
           return
         end
 
@@ -469,11 +660,17 @@ module Books
       end
 
       # Gated independently of authors: a book can legitimately have authors but no
-      # credits, or the reverse.
+      # credits, or the reverse. A credit counts as already on the survivor only
+      # when the same author holds it in the same role.
       def merge_credits
+        @stats[:dropped_credits] = []
+
         if @target_had_credits
+          kept = target_book.credits.pluck(:author_id, :role)
+          dropped = source_book.credits.includes(:author).order(:position).reject { |c| kept.include?([c.author_id, c.role]) }
           @stats[:credits] = 0
-          @stats[:credits_not_transferred] = source_book.credits.count
+          @stats[:dropped_credits] = dropped.map { |c| {id: c.author_id, name: c.author.name, role: c.role} }
+          @stats[:credits_not_transferred] = dropped.size
           return
         end
 
@@ -486,6 +683,23 @@ module Books
         reconcile_first_published_year
         absorb_alternate_titles
         reconcile_provisional
+        merge_cleared_fields
+        merge_human_set_fields
+      end
+
+      # A human's clear is a promise that the field stays blank. The source's row
+      # follows it to the survivor only when the survivor's field is still blank
+      # (after the blank-fill above, so a value the merge just filled wins); a
+      # survivor with a value, or with a row of its own, drops it. Runs before
+      # the source is destroyed, so no row outlives its record.
+      def merge_cleared_fields
+        @stats[:cleared_fields] = ::ClearedField.carry_over(source: source_book, target: target_book)
+      end
+
+      # A person's set row follows only when the survivor ends with the same value,
+      # so this runs last in reconcile_scalars, against final values.
+      def merge_human_set_fields
+        @stats[:human_set_fields] = ::HumanSetField.carry_over(source: source_book, target: target_book)
       end
 
       # The merged book is provisional only if both halves were. Folding a real book
@@ -502,8 +716,13 @@ module Books
       def fill_blank_fields
         filled = []
 
+        same_title = same_title?
+        cleared = target_book.cleared_fields.pluck(:field_name)
         BLANK_FILLABLE.each do |field|
           next if target_book.public_send(field).present?
+          # The survivor's own clear wins over a value the source holds.
+          next if cleared.include?(field.to_s)
+          next if TITLE_BOUND.include?(field) && !same_title
 
           value = source_book.public_send(field)
           next if value.blank?
@@ -515,9 +734,19 @@ module Books
         @stats[:filled_fields] = filled
       end
 
+      def same_title?
+        key = ::Services::Books::Verification::Check.title_key(target_book.title)
+        key.present? && key == ::Services::Books::Verification::Check.title_key(source_book.title)
+      end
+
+      # The survivor takes the source's earlier year, unless a person decided the
+      # survivor's year: a cleared row (left blank on purpose) or a human_set row
+      # (set on purpose) both win over the source.
       def reconcile_first_published_year
         source_year = source_book.first_published_year
         return if source_year.blank?
+        return if target_book.cleared_fields.exists?(field_name: "first_published_year")
+        return if target_book.human_set_fields.exists?(field_name: "first_published_year")
 
         target_year = target_book.first_published_year
         return if target_year.present? && target_year <= source_year
@@ -530,17 +759,9 @@ module Books
       # feeds as_indexed_json, so the search index picks this up on the target's
       # post-commit reindex.
       def absorb_alternate_titles
-        existing = Array(target_book.alternate_titles)
-        incoming = ([source_book.title] + Array(source_book.alternate_titles))
-          .map { |value| value.to_s.strip }
-          .compact_blank
-
-        merged = (existing + incoming).uniq - [target_book.title]
-        @stats[:alternate_titles_added] = []
-        return if merged == existing
-
-        @stats[:alternate_titles_added] = merged - existing
-        target_book.alternate_titles = merged
+        @stats[:alternate_titles_added] = ::Services::AlternateTitles::Writer.move(
+          source: source_book, target: target_book
+        )
       end
 
       # Ordering constraint 1: runs first, before any association is touched. Once
@@ -564,6 +785,7 @@ module Books
       def run_post_commit_steps
         run_existing_post_commit_steps
         purge_reading_goal_cached_pages
+        sync_buy_links
       rescue => error
         record_post_commit_error(error)
       end
@@ -578,6 +800,17 @@ module Books
         end
       rescue => error
         record_post_commit_error(error)
+      end
+
+      # The moved editions may now give the target an Amazon pick it lacked. A
+      # buy-link problem must never fail a merge, so this logs and carries on.
+      def sync_buy_links
+        result = ::Services::Books::BuyLinks::Sync.call(book: target_book)
+        return if result.success?
+
+        Rails.logger.error("Books::Book::Merger: buy link sync for book #{target_book.id} failed: #{result.errors.join(", ")}")
+      rescue => error
+        Rails.logger.error("Books::Book::Merger: buy link sync for book #{target_book.id} raised: #{error.class}: #{error.message}")
       end
 
       def record_post_commit_error(error)

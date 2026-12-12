@@ -4,6 +4,8 @@
 
 The Item Rankings feature calculates aggregate rankings across all media types (albums, books, movies, games, songs) using the `weighted_list_rank` gem. This feature allows users to see master rankings that combine multiple curated lists with weighted scoring.
 
+Frozen monthly copies of the books ranking are described in `docs/features/ranking-archives.md`.
+
 ## Architecture
 
 The system uses a service object pattern with type-specific calculators:
@@ -45,6 +47,8 @@ Uses configurable parameters from `RankingConfiguration`:
 - `apply_list_dates_penalty` - Whether to apply date-based penalties (default: true)
 - `max_list_dates_penalty_age` - Maximum age for penalties (default: 50 years)
 - `max_list_dates_penalty_percentage` - Maximum penalty percentage (default: 80%)
+- `voter_count_full_credit` - Voter count at which the voter-count penalty reaches zero (default: blank, meaning the median of the ranking's lists)
+- `voter_count_curve_exponent` - How quickly that penalty fades as panels grow (default: 1.5)
 
 ### ItemRankings::List
 
@@ -160,6 +164,19 @@ With `max_age: 50` and `max_penalty_percentage: 80`:
 - Album from 2020 on list from 2010: 80% penalty (anachronistic)
 - Album from 1970 on list from 2000: ~40% penalty (30 years old)
 - Album from 1950 on list from 2000: No penalty (too old to penalize)
+
+### Penalty guidance and null curves (books)
+
+- `penalties.guidance` is the agent-facing rule for applying a penalty; `description` is the reader blurb. See `docs/features/list-audits.md`.
+- A null `number_of_voters` or `num_years_covered` means **no** penalty from that curve. Null is right for an all-time list's years; an unknown voter count should instead carry `voter_count_unknown`.
+- The voter-count penalty has two modes, on every domain's rankings (not only books), chosen per ranking configuration by `voter_count_full_credit` (integer 2..1,000,000, nullable). **Blank (the default): the median rule**, unchanged: the penalty fades out at the median `number_of_voters` of the ranking's lists (50 when there are none) with `max * (1 - voters/median)^2`. **Set to N: a fixed log curve**, `max * (1 - ln(voters) / ln(N))^k`, clamped to `0..max`, where `k` is `voter_count_curve_exponent` (decimal, default 1.5, > 0 and <= 10; ignored while the number is blank). A list with N or more voters pays 0; one voter or fewer pays the maximum in both modes; a null count pays nothing in both. The fixed mode never queries the median. `RankingConfiguration#voter_count_rule` hands the calculator the mode; `WeightCalculatorV1#voter_count_penalty` applies it and records `full_credit_voter_count`, `exponent` and `log_ratio` in the stored details (median mode keeps `median_voter_count` and `ratio`). Design: `docs/superpowers/specs/2026-12-05-voter-count-full-credit-setting-design.md`.
+- `high_quality_source` multiplies the list's total penalty by 2/3.
+- A books list with more than 1,000 voters (`WeightCalculatorV1::BOOKS_CROWD_VOTER_THRESHOLD`) pays neither `voter_names_unknown` (12) nor `voter_count_estimated` (18), even when the flag is true. The calculator records each skipped one under `calculated_weight_details["waived_penalties"]` (with `would_have_cost` and the reason), never under `"penalties"`, so the "N things lower it" line and the public API's `penalties` count only what lowered the weight. The list page's weight card shows them under "Not charged". Music and games keep charging both.
+- A books list with one voter (`number_of_voters` 1 or less) pays nothing for penalty 8, "Voters: are mostly from a single country/location" (`WeightCalculatorV1::BOOKS_SINGLE_VOTER_LOCATION_PENALTY_ID`), even when it is attached. One person always comes from one country, and the voter-count curve already charges its maximum at one voter. That is why a configuration that does not charge the voter-count penalty (a member can switch it off) keeps charging 8. It is recorded under `"waived_penalties"` with reason `single_voter` and shown under "Not charged" on the list page. Music and games keep charging it. Design: `docs/superpowers/specs/2026-12-03-single-voter-location-penalty-waiver-design.md`.
+- Some penalties have no application on the books primary configuration and cost nothing there. A null `value_on_primary` in `get_admin_list` or `list_admin_penalties` shows which.
+- `creator_specific` has no books penalty row.
+- Geography on books is the `location_specific` flag (penalty 15, 20 on the books configurations) plus penalty 46 (15) when the place is smaller than a country. The per-place penalties no longer exist; see `docs/features/list-audits.md`.
+- Editing a list's fields or penalties never changes its weight; refresh the ranking configuration.
 
 ## Background Processing
 
@@ -296,6 +313,8 @@ end
 - `apply_list_dates_penalty`: true (enable date penalties)
 - `max_list_dates_penalty_age`: 50 years
 - `max_list_dates_penalty_percentage`: 80%
+- `voter_count_full_credit`: blank (median of the ranking's lists)
+- `voter_count_curve_exponent`: 1.5
 
 ## Admin Interface
 

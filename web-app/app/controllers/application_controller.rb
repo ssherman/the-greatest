@@ -7,18 +7,14 @@ class ApplicationController < ActionController::Base
   include Cacheable
   include RankingConfigurationGating
   include CurrentDomain
+  include SessionAuthentication
+  include UserStateChangeMarker
+  include AdEligible
 
   rescue_from ActiveRecord::RecordNotFound, with: :render_not_found
   rescue_from Pundit::NotAuthorizedError, with: :user_not_authorized
 
   helper_method :current_user, :signed_in?
-
-  def current_user
-    user_id = session[:user_id]
-    return nil if user_id.blank?
-
-    @current_user ||= User.find_by(id: user_id)
-  end
 
   def signed_in?
     !!current_user
@@ -28,7 +24,12 @@ class ApplicationController < ActionController::Base
   # JSON-only controllers can call this in a before_action; the JsonErrorResponses
   # concern provides the matching error body shape.
   def require_signed_in!
-    return if current_user
+    if current_user
+      # Heals a valid session whose tg_uid was cleared; the JS widget renders
+      # only from tg_uid. Skipped on edge-cacheable responses (no Set-Cookie).
+      renew_current_session unless request.session_options[:skip]
+      return
+    end
 
     if request.format.json?
       render json: {error: {code: "unauthenticated", message: "Sign in required"}},
@@ -43,9 +44,15 @@ class ApplicationController < ActionController::Base
 
   private
 
+  # The same page ErrorsController serves for an unmatched URL, in the site's
+  # own layout rather than the controller's (an admin page's missing record
+  # still gets the public 404). formats: [:html] because a .json URL here would
+  # otherwise look for not_found.json and turn the 404 into a 500.
   def render_not_found
     prevent_caching
-    render file: "#{Rails.root}/public/404.html", status: :not_found, layout: false
+    @indexable = false
+    @ads_eligible_page = false
+    render "errors/not_found", status: :not_found, formats: [:html], layout: DomainLayout.for(Current.domain)
   end
 
   def user_not_authorized

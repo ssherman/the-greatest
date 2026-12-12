@@ -15,14 +15,49 @@ Sidekiq.configure_server do |config|
   # This ensures jobs requiring serial processing (like API rate limiting) run one at a time
   config.capsule("serial") do |cap|
     cap.concurrency = 1
-    cap.queues = %w[serial]
+    cap.queues = %w[serial_priority serial]
   end
 
   # Goodreads page fetches, one at a time across the app (production runs one
   # Sidekiq process), paced by Books::Goodreads::FetchGate.
   config.capsule("goodreads_fetch") do |cap|
     cap.concurrency = 1
-    cap.queues = %w[goodreads_fetch]
+    cap.queues = %w[goodreads_fetch_priority goodreads_fetch]
+  end
+
+  # Publisher intake page fetches, one at a time, paced by the intake's own gate.
+  config.capsule("publisher_fetch") do |cap|
+    cap.concurrency = 1
+    cap.queues = %w[publisher_fetch]
+  end
+
+  # Evidence gathering (Wikidata, Wikipedia, WorldCat), one step at a time. Every
+  # Wikimedia request shares a 1 request/second pace, so steps running in parallel
+  # lose their slot, give up and restart from scratch. A single file lane lets each
+  # one finish (Services::Books::Evidence::Gather waits longer for a slot here).
+  config.capsule("evidence") do |cap|
+    cap.concurrency = 1
+    cap.queues = %w[evidence]
+  end
+
+  # Bookshop.org stock checks, one at a time: holds at most one of the page fetcher's two browsers.
+  config.capsule("bookshop_check") do |cap|
+    cap.concurrency = 1
+    cap.queues = %w[bookshop_check]
+  end
+
+  # Amazon refresh of already-enriched books, one at a time, paced by its own limiter
+  # so the import jobs keep the rest of the Creators API quota.
+  config.capsule("amazon_refresh") do |cap|
+    cap.concurrency = 1
+    cap.queues = %w[amazon_refresh]
+  end
+
+  # Cover sweep jobs (edition walk, Goodreads cover download), one at a time, so the
+  # sweep's downloads never take threads from members' jobs and stay off goodreads_fetch.
+  config.capsule("book_covers") do |cap|
+    cap.concurrency = 1
+    cap.queues = %w[book_covers]
   end
 
   # Load cron jobs

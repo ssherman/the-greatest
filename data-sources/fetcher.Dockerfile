@@ -48,7 +48,11 @@ USER fetcher
 # install directory -- and the pin with it. install_check verifies the
 # install, because fetch exits 0 on failure. The browser lands in
 # ~fetcher/.cache/camoufox.
-ARG CAMOUFOX_BROWSER=official/stable/152.0.4-beta.31
+#
+# Which build: docs/features/page-fetcher-service.md, "Upgrading the browser".
+# Builds differ in how sites answer them, so a new one is chosen by running
+# the smoke check against the image in use, not by taking the newest.
+ARG CAMOUFOX_BROWSER=official/stable/159.0-beta.43
 ENV CAMOUFOX_BROWSER=${CAMOUFOX_BROWSER}
 RUN camoufox fetch "$CAMOUFOX_BROWSER" \
  && python -m fetcher.install_check

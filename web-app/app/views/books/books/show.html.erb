@@ -5,6 +5,12 @@
   authors = @book.book_authors.map(&:author)
   author_names = authors.map(&:name).join(", ")
   content_for :page_title, "#{@book.title}#{" by #{author_names}" if author_names.present?} | The Greatest Books"
+  content_for :og_title, "#{@book.title}#{" by #{author_names}" if author_names.present?}"
+  share_image = share_image_url(@book.primary_image)
+  if share_image
+    content_for :og_image, share_image
+    content_for :og_image_alt, @book.title
+  end
   content_for :meta_description, "Read about #{@book.title}#{" by #{author_names}" if author_names.present?}, its ranking, categories, and the best-books lists it appears on."
 %>
 
@@ -14,22 +20,15 @@
   <div class="lg:col-span-1">
     <div class="card bg-base-100 shadow-xl sticky top-20" data-testid="book-sidebar-card">
       <figure class="p-4 lg:p-6">
-        <% if @book.primary_image&.file&.attached? %>
-          <%= image_tag rails_public_blob_url(@book.primary_image.file),
-              alt: "Cover of #{@book.title}",
-              loading: "eager", fetchpriority: "high", decoding: "async",
-              class: "w-full max-w-[180px] sm:max-w-[240px] lg:max-w-none h-auto mx-auto rounded-lg shadow-md" %>
-        <% else %>
-          <div class="w-full max-w-[180px] sm:max-w-[240px] lg:max-w-none mx-auto aspect-[2/3] bg-base-300 rounded-lg flex items-center justify-center" aria-hidden="true">
-            <span class="text-5xl opacity-40">📖</span>
-          </div>
-        <% end %>
+        <%= render Books::CoverComponent.new(book: @book) %>
       </figure>
       <% if @book.first_published_year %>
         <div class="card-body pt-0">
           <div class="badge badge-primary">First published <%= @book.first_published_year %></div>
         </div>
       <% end %>
+      <%# Plain links, not a form: this page is edge-cached. %>
+      <%= render BuyLinks::BoxComponent.new(purchasable: @book) %>
     </div>
   </div>
 
@@ -52,15 +51,7 @@
               }, ", ") %>
         </p>
       <% end %>
-      <% if @ranked_item %>
-        <p class="text-base-content/70 mt-3">
-          <% if @ranked_item.rank == 1 %>
-            The <strong>greatest</strong> book of all time
-          <% else %>
-            The <strong><%= @ranked_item.rank.ordinalize %></strong> greatest book of all time
-          <% end %>
-        </p>
-      <% end %>
+      <%= render Books::RankStatsComponent.new(ranked_item: @ranked_item, ranked_count: @ranked_count, list_count: @listings.size) %>
       <%# Stable Turbo Stream target. It must exist even when the component renders
           nothing, or the first rating on an unrated book has nothing to replace. %>
       <div id="review_summary_line">
@@ -118,9 +109,22 @@
                     no type restriction, so genre, subject and location all route through
                     the same grammar. FilterPath adds the /rc/ prefix when one applies. %>
                 <% categories.each do |category| %>
-                  <%= link_to category.name,
-                        Books::FilterPath.call(categories: [category], ranking_configuration: @ranking_configuration),
-                        class: "badge badge-ghost hover:badge-primary" %>
+                  <% if category_type == "location" %>
+                    <%# One inline child inside the badge: the badge is inline-flex, so separate
+                        text runs would become flex items with a gap around each comma. %>
+                    <% place_links = @location_trails.fetch(category.id, [category]).map do |place|
+                         link_to place.name,
+                           Books::FilterPath.call(categories: [place], ranking_configuration: @ranking_configuration),
+                           class: "hover:underline"
+                       end %>
+                    <span class="badge badge-ghost h-auto py-1 max-w-full" data-testid="location-trail">
+                      <span class="whitespace-normal [overflow-wrap:anywhere]"><%= safe_join(place_links, ", ") %></span>
+                    </span>
+                  <% else %>
+                    <%= link_to category.name,
+                          Books::FilterPath.call(categories: [category], ranking_configuration: @ranking_configuration),
+                          class: "badge badge-ghost hover:badge-primary" %>
+                  <% end %>
                 <% end %>
               </div>
             </div>
@@ -158,18 +162,7 @@
       </div>
     <% end %>
 
-    <% if @list_items.any? %>
-      <div class="card bg-base-100 shadow-md">
-        <div class="card-body">
-          <h2 class="card-title text-xl">Appears on <%= pluralize(@list_items.size, "list") %></h2>
-          <ul class="space-y-1">
-            <% @list_items.each do |list_item| %>
-              <li><%= link_to list_item.list.name, books_list_path(list_item.list_id), class: "link link-hover" %></li>
-            <% end %>
-          </ul>
-        </div>
-      </div>
-    <% end %>
+    <%= render Books::ListAppearancesComponent.new(listings: @listings, item_counts: @list_item_counts) %>
 
     <%# Stable Turbo Stream target. It must exist even when the component renders
         nothing, or the first rating on a previously-unrated book has nothing to

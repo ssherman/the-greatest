@@ -40,15 +40,21 @@ module Api
       raise InvalidParameter, "#{name} must be an integer #{range}"
     end
 
-    def initialize(page:, per_page:, total_count:)
+    def initialize(page:, per_page:, total_count:, max_page: nil)
       @page = page
       @per_page = per_page
       @total_count = total_count
+      @max_page = max_page
     end
 
     def offset = (page - 1) * per_page
 
-    def total_pages = [(total_count.to_f / per_page).ceil, 1].max
+    # `max_page` is a ceiling a backing store imposes (OpenSearch's result window):
+    # the total is still exact, but pages past the ceiling cannot be read.
+    def total_pages
+      computed = [(total_count.to_f / per_page).ceil, 1].max
+      @max_page ? [computed, @max_page].min : computed
+    end
 
     def next_page = (page < total_pages) ? page + 1 : nil
 
@@ -56,18 +62,23 @@ module Api
 
     def meta = {page: page, per_page: per_page, total_count: total_count, total_pages: total_pages}
 
-    def links(base_url)
+    # `query` is extra params every link must carry (a search's q), appended
+    # after page and per_page so the public links are unchanged without it.
+    def links(base_url, query: {})
+      extra = query.to_query
       {
-        self: url(base_url, page),
-        next: next_page && url(base_url, next_page),
-        prev: prev_page && url(base_url, prev_page),
-        first: url(base_url, 1),
-        last: url(base_url, total_pages)
+        self: url(base_url, page, extra),
+        next: next_page && url(base_url, next_page, extra),
+        prev: prev_page && url(base_url, prev_page, extra),
+        first: url(base_url, 1, extra),
+        last: url(base_url, total_pages, extra)
       }
     end
 
     private
 
-    def url(base_url, number) = "#{base_url}?page=#{number}&per_page=#{per_page}"
+    def url(base_url, number, extra)
+      "#{base_url}?page=#{number}&per_page=#{per_page}#{"&#{extra}" if extra.present?}"
+    end
   end
 end

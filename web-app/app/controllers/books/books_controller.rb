@@ -1,4 +1,6 @@
 class Books::BooksController < ApplicationController
+  ads_eligible only: [:show, :similar]
+
   include Cacheable
 
   layout "books/application"
@@ -12,7 +14,7 @@ class Books::BooksController < ApplicationController
   # routinely led with Location. A type outside this list sorts to the end rather
   # than disappearing, and the secondary sort on the name itself keeps that tail
   # deterministic (Ruby's sort_by is not stable).
-  CATEGORY_TYPE_ORDER = %w[genre subject location].freeze
+  CATEGORY_TYPE_ORDER = %w[genre audience subject location].freeze
 
   def self.ranking_configuration_class
     Books::RankingConfiguration
@@ -23,32 +25,37 @@ class Books::BooksController < ApplicationController
     # primary keys, so 137 books with purely numeric slugs would otherwise be
     # ambiguous with a book id.
     @book = Books::Book
-      .includes(:categories, :descriptions, :review_summary, :countries, :original_language, {book_authors: :author})
+      .includes(:categories, :descriptions, :review_summary, :countries, :original_language, :buy_links, {book_authors: :author})
       .includes(primary_image: {file_attachment: {blob: {variant_records: {image_attachment: :blob}}}})
       .find_by!(slug: params[:slug])
 
     # Scoped to a non-null rank: rank is nullable, and an unranked RankedItem would
-    # otherwise mark the page indexable and reach `rank.ordinalize` in the view.
+    # otherwise mark the page indexable, and RankStatsComponent would render "#" with a nil rank.
     @ranked_item = if @ranking_configuration
       @ranking_configuration.ranked_items.where.not(rank: nil).find_by(item: @book)
     end
     # A provisional book is reachable by URL but stays out of search engines until
     # an admin approves its import (Goodreads import spec §9).
     @indexable = @ranked_item.present? && !@book.provisional?
+    # Locations show only the places the book is linked to directly; their
+    # inherited ancestors appear inside each trail instead of as badges.
+    direct_ids = @book.category_items.direct.pluck(:category_id).to_set
+    shown = @book.categories.active.reject { |category| category.location? && !direct_ids.include?(category.id) }
+    @location_trails = Books::LocationTrails.call(shown.select(&:location?))
     # An array of [category_type, categories] pairs rather than a Hash -- the view
     # only iterates it, and an array is the only way to pin the order.
-    @categories_by_type = @book.categories.active
+    @categories_by_type = shown
       .sort_by { |category| category.name.to_s.downcase }
       .group_by(&:category_type)
       .sort_by { |type, _| [CATEGORY_TYPE_ORDER.index(type) || CATEGORY_TYPE_ORDER.size, type.to_s] }
     @description = @book.primary_description
 
-    @list_items = @book.list_items
-      .joins(:list)
-      .where(list_id: @ranking_configuration.ranked_lists.select(:list_id))
-      .where(lists: {status: :active})
-      .includes(:list)
-      .order(Arel.sql("list_items.position ASC NULLS LAST"), "lists.name")
+    # Lists the configuration feeds, heaviest first, each carrying its weight. An
+    # Array so the view's size and the card's slicing never re-query.
+    @listings = ::Books::BookListingsQuery.call(book: @book, ranking_configuration: @ranking_configuration, fed_only: true).to_a
+    @list_item_counts = ::Books::BookListingsQuery.item_counts(@listings.map(&:list_id))
+    # The "of N books" in the rank box; only queried for a ranked book.
+    @ranked_count = @ranking_configuration.ranked_items.where.not(rank: nil).count if @ranked_item
 
     # Preloaded above, so this is not a query. Nil for the 72,659 books nobody has
     # rated -- both review components render nothing in that case.

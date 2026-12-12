@@ -47,7 +47,7 @@ class FooterComponent < ViewComponent::Base
     case domain
     when :books
       [["Authors", helpers.books_authors_path],
-        ["Genres", helpers.books_genres_path],
+        ["Categories", helpers.books_categories_path],
         ["Origins", helpers.books_countries_path],
         ["Lists", helpers.books_lists_path]]
     when :music
@@ -66,19 +66,29 @@ class FooterComponent < ViewComponent::Base
   # Contact is NOT here. It is a button that opens the contact dialog, not a
   # link, so the template renders it separately -- see the Site column.
   # "API" is the public API's documentation; the footer and the /members card
-  # are its only links in (spec D14: no header nav item).
+  # are its only links in (spec D14: no header nav item). On a site with an MCP
+  # server the label says so, because nothing else on the site does.
   def site_links
     links = [["News", helpers.news_path]]
     links << ["Ranking Details", rankings_path] if rankings_path
     links << ["Support", helpers.membership_path]
-    links << ["API", helpers.developers_path]
+    links << [api_label, helpers.developers_path]
     links
   end
+
+  def api_label = ::Mcp::ToolDirectory.public_tools?(domain) ? "API & MCP" : "API"
 
   def legal_links
     [["Privacy Policy", helpers.privacy_policy_path],
       ["Deletion Policy", helpers.deletion_policy_path]]
   end
+
+  AFFILIATE_DISCLOSURE = "We earn a commission when you buy through links on this site. " \
+    "As an Amazon Associate we earn from qualifying purchases. " \
+    "Bookshop.org purchases support independent bookstores."
+
+  # Only the books site carries buy links.
+  def affiliate_disclosure? = domain == :books
 
   def social_links = (domain == :books) ? SOCIAL_LINKS : []
 

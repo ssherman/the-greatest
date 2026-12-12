@@ -77,6 +77,28 @@ module Admin
         end
       end
 
+      test "update stores the voter-count full-credit number and curve exponent" do
+        sign_in_as(@admin_user, stub_auth: true)
+        patch admin_books_ranking_configuration_path(@rc), params: {ranking_configuration: {voter_count_full_credit: "100", voter_count_curve_exponent: "2.0"}}
+        @rc.reload
+        assert_equal 100, @rc.voter_count_full_credit
+        assert_equal 2.0, @rc.voter_count_curve_exponent.to_f
+      end
+
+      test "update with a blank full-credit number stores nil" do
+        sign_in_as(@admin_user, stub_auth: true)
+        @rc.update_columns(voter_count_full_credit: 100)
+        patch admin_books_ranking_configuration_path(@rc), params: {ranking_configuration: {voter_count_full_credit: ""}}
+        assert_nil @rc.reload.voter_count_full_credit
+      end
+
+      test "update rejects a full-credit number below 2 and stores nothing" do
+        sign_in_as(@admin_user, stub_auth: true)
+        patch admin_books_ranking_configuration_path(@rc), params: {ranking_configuration: {voter_count_full_credit: "1"}}
+        assert_response :unprocessable_entity
+        assert_nil @rc.reload.voter_count_full_credit
+      end
+
       test "permits year and secondary cutoff on update" do
         config = ranking_configurations(:books_year_2025)
         sign_in_as(@admin_user, stub_auth: true)
@@ -147,6 +169,66 @@ module Admin
         post execute_action_admin_books_ranking_configuration_path(@rc, action_name: "RegenerateCsvExport")
 
         assert_redirected_to books_root_path
+      end
+
+      test "ArchiveRanking archives the ranking under the typed name for an admin" do
+        RankedItem.create!(item: books_books(:war_and_peace), ranking_configuration: @rc, rank: 1, score: 100)
+        sign_in_as(@admin_user, stub_auth: true)
+
+        assert_difference -> { ::Books::RankingArchive.count }, 1 do
+          post execute_action_admin_books_ranking_configuration_path(@rc, action_name: "ArchiveRanking"),
+            params: {name: "Manual"}
+        end
+
+        assert_redirected_to admin_books_ranking_configuration_path(@rc)
+        assert_equal "Manual", ::Books::RankingArchive.order(:id).last.name
+      end
+
+      test "ArchiveRanking creates nothing for a books viewer" do
+        RankedItem.create!(item: books_books(:war_and_peace), ranking_configuration: @rc, rank: 1, score: 100)
+        @regular_user.domain_roles.create!(domain: :books, permission_level: :viewer)
+        sign_in_as(@regular_user, stub_auth: true)
+
+        assert_no_difference -> { ::Books::RankingArchive.count } do
+          post execute_action_admin_books_ranking_configuration_path(@rc, action_name: "ArchiveRanking"),
+            params: {name: "Manual"}
+        end
+      end
+
+      test "an unlisted action name is still rejected" do
+        sign_in_as(@admin_user, stub_auth: true)
+
+        assert_no_difference -> { ::Books::RankingArchive.count } do
+          post execute_action_admin_books_ranking_configuration_path(@rc, action_name: "ArchiveRankingX"),
+            params: {name: "Manual"}
+        end
+        assert_response :bad_request
+      end
+
+      test "show offers the archive form to an admin on a global books configuration" do
+        sign_in_as(@admin_user, stub_auth: true)
+        get admin_books_ranking_configuration_path(@rc)
+
+        assert_select "form[action=?]", execute_action_admin_books_ranking_configuration_path(@rc, action_name: "ArchiveRanking") do
+          assert_select "input[name=name][required]"
+        end
+      end
+
+      test "show omits the archive form for a viewer" do
+        @regular_user.domain_roles.create!(domain: :books, permission_level: :viewer)
+        sign_in_as(@regular_user, stub_auth: true)
+        get admin_books_ranking_configuration_path(@rc)
+
+        assert_response :success
+        assert_select "form[action=?]", execute_action_admin_books_ranking_configuration_path(@rc, action_name: "ArchiveRanking"), count: 0
+      end
+
+      test "show answers for a global ranking, which has a prompt, and a member's, which has none" do
+        sign_in_as(@admin_user, stub_auth: true)
+        get admin_books_ranking_configuration_path(@rc)
+        assert_response :success
+        get admin_books_ranking_configuration_path(ranking_configurations(:books_user))
+        assert_response :success
       end
     end
   end

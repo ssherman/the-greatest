@@ -18,9 +18,12 @@
 
   <%= stylesheet_link_tag chrome[:stylesheet], "data-turbo-track": "reload" %>
   <%= javascript_include_tag "admin", "data-turbo-track": "reload" %>
+  <%= yield :head %>
 
   <script>
-    window.addEventListener('auth:signout', function() {
+    // auth:signout-settled, not auth:signout: the latter fires before the
+    // Firebase cleanup runs, and navigating then would abort it.
+    window.addEventListener('auth:signout-settled', function() {
       window.location.href = '/';
     });
   </script>

@@ -66,7 +66,7 @@ module Api
           assert_api_conform(status: 200)
 
           heavy = json[:data].first
-          assert_equal %i[id name source year_published yearly_award number_of_voters item_count weight activated_at url api_url items_api_url], heavy.keys
+          assert_equal %i[id name source year_published yearly_award number_of_voters item_count weight activated_at url api_url items_api_url penalty_tags], heavy.keys
           assert_equal 2, heavy[:item_count], "item_count must exclude the row with no listable"
           assert_equal "https://dev-new.thegreatestbooks.org/lists/#{@heavy.id}", heavy[:url]
           assert_equal "https://dev-new.thegreatestbooks.org/api/v1/lists/#{@heavy.id}", heavy[:api_url]
@@ -133,6 +133,138 @@ module Api
           assert_equal one.size, three.size, "query count grew with page size:\n#{three.join("\n")}"
         end
 
+        # --- sort and q ----------------------------------------------------------
+
+        test "sort=newest orders by activation date, newest first" do
+          @heavy.update_columns(activated_at: Time.utc(2024, 1, 1))
+          @mid_a.update_columns(activated_at: Time.utc(2023, 1, 1))
+          @mid_b.update_columns(activated_at: Time.utc(2025, 1, 1))
+
+          get "/api/v1/lists?sort=newest", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+
+          assert_equal [@mid_b.id, @heavy.id, @mid_a.id], json[:data].map { |row| row[:id] }
+          assert_equal [50, 90, 50], json[:data].map { |row| row[:weight] }
+        end
+
+        test "sort=weight is the default order" do
+          get "/api/v1/lists?sort=weight", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+
+          assert_equal [@heavy.id, @mid_a.id, @mid_b.id], json[:data].map { |row| row[:id] }
+        end
+
+        test "q narrows to lists whose name, source or url contains it, case-insensitively" do
+          @mid_b.update_columns(source: "Reading Circle")
+
+          {"HEAVY" => [@heavy], "circle" => [@mid_b], "EXAMPLE.com/mid-a" => [@mid_a],
+           "  mid  " => [@mid_a, @mid_b], "nothing matches this" => []}.each do |q, expected|
+            get "/api/v1/lists", params: {q: q}, headers: bearer(ApiTokenSecrets::MEMBER)
+            assert_api_conform(status: 200)
+
+            assert_equal expected.map(&:id), json[:data].map { |row| row[:id] }, q
+            assert_equal expected.size, json[:meta][:total_count], q
+          end
+        end
+
+        test "q does not reach lists off the configuration" do
+          get "/api/v1/lists", params: {q: "Year only"}, headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+
+          assert_equal [], json[:data]
+        end
+
+        test "sort and q ride on the paging links, and under a configuration the links stay nested" do
+          @heavy.update_columns(activated_at: Time.utc(2024, 1, 1))
+          @mid_a.update_columns(activated_at: Time.utc(2023, 1, 1))
+          @mid_b.update_columns(activated_at: Time.utc(2025, 1, 1))
+
+          [["/api/v1/lists", "/api/v1/lists"],
+            ["/api/v1/ranking_configurations/#{@primary.id}/lists", "/api/v1/ranking_configurations/#{@primary.id}/lists"]].each do |request_path, link_path|
+            get request_path, params: {sort: "newest", q: "mid", per_page: 1}, headers: bearer(ApiTokenSecrets::MEMBER)
+            assert_api_conform(status: 200)
+
+            assert_equal [@mid_b.id], json[:data].map { |row| row[:id] }
+            assert_equal 2, json[:meta][:total_count]
+            nxt = URI.parse(json[:links][:next])
+            assert_equal link_path, nxt.path
+            assert_equal({"sort" => "newest", "q" => "mid", "page" => "2", "per_page" => "1"}, Rack::Utils.parse_query(nxt.query))
+            assert_equal "newest", Rack::Utils.parse_query(URI.parse(json[:links][:self]).query)["sort"]
+
+            get json[:links][:next], headers: bearer(ApiTokenSecrets::MEMBER)
+            assert_api_conform(status: 200)
+
+            assert_equal [@mid_a.id], json[:data].map { |row| row[:id] }
+            prev = URI.parse(json[:links][:prev])
+            assert_equal link_path, prev.path
+            assert_equal "newest", Rack::Utils.parse_query(prev.query)["sort"]
+            assert_equal "mid", Rack::Utils.parse_query(prev.query)["q"]
+          end
+        end
+
+        test "an unknown sort is a 400 naming sort" do
+          get "/api/v1/lists?sort=oldest", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_response_conform(status: 400)
+
+          assert_response :bad_request
+          assert_equal "invalid_parameter", json[:code]
+          assert_equal "sort must be one of weight, newest", json[:detail]
+        end
+
+        test "a blank q is a 400 naming q" do
+          ["/api/v1/lists?q=", "/api/v1/lists?q=%20", "/api/v1/ranking_configurations/#{@primary.id}/lists?q=%20%20"].each do |path|
+            get path, headers: bearer(ApiTokenSecrets::MEMBER)
+            assert_api_response_conform(status: 400)
+
+            assert_response :bad_request, path
+            assert_equal "invalid_parameter", json[:code]
+            assert_equal "q must not be blank", json[:detail]
+          end
+        end
+
+        test "an array q is a 400" do
+          get "/api/v1/lists?q[]=war", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_response_conform(status: 400)
+
+          assert_response :bad_request
+          assert_equal "q must be a single value", json[:detail]
+        end
+
+        test "a q containing a null byte is a 400 naming q" do
+          get "/api/v1/lists?q=a%00b", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_response_conform(status: 400)
+
+          assert_response :bad_request
+          assert_equal ["invalid_parameter", "q must not contain a null byte"], [json[:code], json[:detail]]
+        end
+
+        test "q over 200 characters is a 400" do
+          get "/api/v1/lists", params: {q: "a" * 201}, headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_response_conform(status: 400)
+
+          assert_response :bad_request
+          assert_equal "q must be at most 200 characters", json[:detail]
+
+          get "/api/v1/lists", params: {q: "a" * 200}, headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+        end
+
+        test "no sort and no q returns exactly today's body" do
+          get "/api/v1/lists", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+
+          assert_equal [@heavy.id, @mid_a.id, @mid_b.id], json[:data].map { |row| row[:id] }
+          assert_equal "https://dev-new.thegreatestbooks.org/api/v1/lists?page=1&per_page=50", json[:links][:self]
+          json[:links].each_value { |link| refute_match(/sort=|q=/, link.to_s) }
+        end
+
+        test "an unknown configuration is a 404 even when sort is bad" do
+          get "/api/v1/ranking_configurations/999999999/lists?sort=bogus&q=", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_response_conform(status: 404)
+
+          assert_equal "not_found", json[:code]
+        end
+
         # --- nested under a ranking configuration --------------------------------
 
         test "the nested index on the primary returns the same rows with nested links" do
@@ -178,11 +310,11 @@ module Api
           assert_equal "https://dev-new.thegreatestbooks.org/api/v1/ranking_configurations/#{@primary.id}/lists?page=1&per_page=2", json[:links][:prev]
         end
 
-        test "the nested index never serves a user-owned, archived or author configuration" do
+        test "the nested index never serves another medium's, archived or author configuration" do
           archived = ranking_configurations(:books_inherited)
           archived.update!(archived: true)
 
-          [archived, ranking_configurations(:books_user), ranking_configurations(:books_user_shared),
+          [archived, ranking_configurations(:music_albums_user_shared),
             ranking_configurations(:books_authors_global)].each do |configuration|
             get "/api/v1/ranking_configurations/#{configuration.id}/lists", headers: bearer(ApiTokenSecrets::MEMBER)
             assert_api_conform(status: 404)
@@ -224,12 +356,91 @@ module Api
           assert_api_conform(status: 200)
 
           assert_response :success
-          assert_equal %i[id name source year_published yearly_award number_of_voters item_count weight activated_at url api_url items_api_url description source_url], json[:data].keys
+          assert_equal %i[id name source year_published yearly_award number_of_voters item_count weight activated_at url api_url items_api_url penalty_tags description voter_details source_url penalties], json[:data].keys
           assert_equal @heavy.id, json[:data][:id]
           assert_equal 90, json[:data][:weight]
           assert_equal 2, json[:data][:item_count]
           assert_equal "About Heavy", json[:data][:description]
           assert_equal "https://example.com/heavy", json[:data][:source_url]
+        end
+
+        test "show carries voter_details: null when empty, the text when set" do
+          get "/api/v1/lists/#{@heavy.id}", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert json[:data].key?(:voter_details)
+          assert_nil json[:data][:voter_details]
+
+          @heavy.update!(voter_details: "Jane Doe, critic")
+          get "/api/v1/lists/#{@heavy.id}", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_response_conform(status: 200)
+          assert_equal "Jane Doe, critic", json[:data][:voter_details]
+        end
+
+        test "show carries the public penalties in effect from the ranked list's details" do
+          pen = penalties(:books_penalty)
+          @heavy.ranked_lists.first.update_columns(calculated_weight_details: {"penalties" => [{"penalty_id" => pen.id, "value" => 10}]})
+
+          get "/api/v1/lists/#{@heavy.id}", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+
+          assert_equal [{id: pen.id, name: pen.name, category: pen.category, category_title: ::Penalty.category_title(pen.category), description: pen.description}], json[:data][:penalties]
+        end
+
+        test "a user-owned static penalty never appears in a list's penalty_tags" do
+          owned = ::Books::Penalty.create!(name: "Mine only", description: "m", user: users(:regular_user))
+          ListPenalty.create!(list: @heavy, penalty: owned)
+
+          get "/api/v1/lists", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+          rows = json[:data].index_by { |row| row[:id] }
+          assert_equal [], rows[@heavy.id][:penalty_tags]
+        end
+
+        test "index and show carry the list's own penalty tags in name order, and show's penalties are unchanged" do
+          tag_b = ::Books::Penalty.create!(name: "Zeta tag", description: "z")
+          tag_a = ::Books::Penalty.create!(name: "Alpha tag", description: "a")
+          ListPenalty.create!(list: @heavy, penalty: tag_b)
+          ListPenalty.create!(list: @heavy, penalty: tag_a)
+
+          get "/api/v1/lists", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+          rows = json[:data].index_by { |row| row[:id] }
+          assert_equal [{id: tag_a.id, name: "Alpha tag"}, {id: tag_b.id, name: "Zeta tag"}], rows[@heavy.id][:penalty_tags]
+          assert_equal [], rows[@mid_a.id][:penalty_tags]
+
+          get "/api/v1/lists/#{@heavy.id}", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+          assert_equal [{id: tag_a.id, name: "Alpha tag"}, {id: tag_b.id, name: "Zeta tag"}], json[:data][:penalty_tags]
+          assert_equal [], json[:data][:penalties]
+        end
+
+        test "a page of lists runs the same number of queries whatever its size" do
+          ListPenalty.create!(list: @heavy, penalty: ::Books::Penalty.create!(name: "Some tag", description: "t"))
+          headers = bearer(ApiTokenSecrets::MEMBER)
+          get "/api/v1/lists?per_page=1", headers: headers # warm caches
+
+          one = capture_sql { get "/api/v1/lists?per_page=1", headers: headers }
+          three = capture_sql { get "/api/v1/lists?per_page=3", headers: headers }
+          assert_equal one.size, three.size
+        end
+
+        test "show has no penalties without a ranked list or without details" do
+          get "/api/v1/lists/#{@orphan.id}", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+          assert_equal [], json[:data][:penalties]
+
+          @heavy.ranked_lists.first.update_columns(calculated_weight_details: nil)
+          get "/api/v1/lists/#{@heavy.id}", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+          assert_equal [], json[:data][:penalties]
+        end
+
+        test "nested show reads the named configuration's penalties" do
+          pen = penalties(:books_penalty)
+          RankedList.create!(list: @heavy, ranking_configuration: @year, weight: 5, calculated_weight_details: {"penalties" => [{"penalty_id" => pen.id}]})
+
+          get "/api/v1/ranking_configurations/#{@year.id}/lists/#{@heavy.id}", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+          assert_equal [pen.name], json[:data][:penalties].map { |p| p[:name] }
         end
 
         test "show answers for an active list off the primary with a null weight" do
@@ -241,6 +452,59 @@ module Api
             assert json[:data].key?(:weight), list.name
             assert_nil json[:data][:weight]
           end
+        end
+
+        # --- show, nested under a ranking configuration -----------------------------
+
+        test "nested show carries that configuration's weight" do
+          RankedList.create!(list: @heavy, ranking_configuration: @year, weight: 5)
+
+          get "/api/v1/ranking_configurations/#{@year.id}/lists/#{@heavy.id}", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+
+          assert_equal @heavy.id, json[:data][:id]
+          assert_equal 5, json[:data][:weight], "the year configuration's weight, not the primary's 90"
+          assert_equal 2, json[:data][:item_count]
+          assert json[:data].key?(:description), "still the full shape"
+
+          get "/api/v1/ranking_configurations/#{@primary.id}/lists/#{@heavy.id}", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+          assert_equal 90, json[:data][:weight]
+        end
+
+        test "nested show of a list the configuration does not feed has weight null" do
+          get "/api/v1/ranking_configurations/#{@year.id}/lists/#{@heavy.id}", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+
+          assert json[:data].key?(:weight)
+          assert_nil json[:data][:weight], "weighted 90 on the primary but not fed by the year configuration"
+        end
+
+        test "nested show of an inactive or unknown list is a 404" do
+          get "/api/v1/ranking_configurations/#{@primary.id}/lists/#{@approved.id}", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 404)
+          assert_equal "not_found", json[:code]
+
+          get "/api/v1/ranking_configurations/#{@primary.id}/lists/999999999", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 404)
+        end
+
+        test "a bad configuration beats an unknown list" do
+          archived = ranking_configurations(:books_inherited)
+          archived.update!(archived: true)
+
+          [archived.id, ranking_configurations(:music_albums_user_shared).id, ranking_configurations(:books_authors_global).id, 999_999_999].each do |id|
+            get "/api/v1/ranking_configurations/#{id}/lists/999999999", headers: bearer(ApiTokenSecrets::MEMBER)
+            assert_api_conform(status: 404)
+
+            assert_equal "No ranking configuration at that address", json[:detail], id
+          end
+        end
+
+        test "a non-numeric nested list id is a routing 404" do
+          get "/api/v1/ranking_configurations/#{@primary.id}/lists/abc", headers: bearer(ApiTokenSecrets::MEMBER)
+
+          assert_response :not_found
         end
 
         test "show with no primary ranking configuration has a null weight" do

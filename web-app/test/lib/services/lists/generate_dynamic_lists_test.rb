@@ -311,7 +311,7 @@ module Services
           assert_equal false, list.voter_count_unknown
           assert_equal false, list.voter_count_estimated
           assert_equal true, list.voter_names_unknown
-          assert_equal true, list.high_quality_source
+          assert_equal false, list.high_quality_source
           assert_equal false, list.category_specific
           assert_equal false, list.location_specific
           assert_equal false, list.creator_specific
@@ -335,19 +335,32 @@ module Services
 
       # This is the 2024/2023 shape from production: penalties totalled 190%, capped
       # at 100%, and the list weighed 0 while holding 1,114 items.
-      test "repairs a list left with unknown voter count and no quality flag" do
+      test "repairs a list left with unknown voter count" do
         rank(@books)
         broken = ::Books::List.create!(
           name: "Hand-made overflow", status: :active,
           auto_generated_kind: :year_honorable_mention, auto_generated_year: 2025,
-          voter_count_unknown: true, high_quality_source: false
+          voter_count_unknown: true
         )
 
         generate
 
-        broken.reload
-        assert_equal false, broken.voter_count_unknown
-        assert_equal true, broken.high_quality_source
+        assert_equal false, broken.reload.voter_count_unknown
+      end
+
+      # Books dropped the high-quality boost on 2026-12-04. A books list that
+      # still carries the flag from earlier runs loses it on the next one.
+      test "clears the high-quality flag on a books list that still carries it" do
+        rank(@books)
+        flagged = ::Books::List.create!(
+          name: "Earlier top list", status: :active,
+          auto_generated_kind: :year_top, auto_generated_year: 2025,
+          high_quality_source: true
+        )
+
+        generate
+
+        assert_equal false, flagged.reload.high_quality_source
       end
 
       # Real data: 50 books lists carry a `url` with a leading space, which fails
@@ -373,7 +386,7 @@ module Services
         assert_equal 1, broken.num_years_covered
         assert_equal 2025, broken.year_published
         assert_equal false, broken.voter_count_unknown
-        assert_equal true, broken.high_quality_source
+        assert_equal false, broken.high_quality_source
       end
 
       test "tags only the overflow list as an honorable mention" do

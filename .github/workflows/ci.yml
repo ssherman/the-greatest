@@ -17,10 +17,10 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@v1
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: .ruby-version
           working-directory: web-app
@@ -35,7 +35,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17
+        image: postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -63,14 +63,21 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install --no-install-recommends -y libpq-dev libvips
 
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@v1
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: .ruby-version
           working-directory: web-app
           bundler-cache: true
+
+      # Without this the job runs on whatever Node the runner image ships,
+      # not the one the app (and its dependencies' engines) require.
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: web-app/.node-version
 
       # Before the tests: test:prepare runs a plain `yarn install`, which would
       # rewrite a drifted yarn.lock instead of failing on it.
@@ -111,10 +118,10 @@ jobs:
         working-directory: data-sources
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
         with:
           version: "0.11.17"
           enable-cache: true
@@ -122,9 +129,10 @@ jobs:
       # The fetcher extra brings Playwright's Python package so the browser
       # layer's error translation is tested against its real exception
       # classes. No browser is ever downloaded. The recommender extra is
-      # installed so the collaborative-filtering trainer's tests run.
+      # installed so the collaborative-filtering trainer's tests run, and the
+      # worldcat extra so the WorldCat build's zstandard-backed tests run.
       - name: Install dependencies (fails on lockfile drift)
-        run: uv sync --locked --extra fetcher --extra recommender
+        run: uv sync --locked --extra fetcher --extra recommender --extra worldcat --extra wikidata
 
       - name: Lint
         run: uv run ruff check .
@@ -136,6 +144,47 @@ jobs:
         run: uv run pytest
 
   home-server:
+    # The VMs deploy their own scripts from main, so a broken deploy.sh on main
+    # would stop the next fix from arriving: test them before merge. Only on pull
+    # requests (the push-to-main build re-runs CI before an image, and these tests
+    # say nothing about the image), and only when the PR touches the home-server
+    # tooling or this file. nic_watchdog_test.sh waits on real timers and takes
+    # about 6 minutes, hence 15 (5 cancelled every main build after #458 and so
+    # blocked every deploy).
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The workflow default is web-app/; these paths are from the repo root.
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Did this PR change the home-server tooling?
+        id: changed
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # Every real file the suite reads: the tooling itself, the base Compose file
+          # compose_config_test.sh merges with the VM overlays, the Postgres Dockerfile
+          # whose digest pin it checks, and this workflow. (deploy_test.sh's
+          # data-sources/ paths are commits in a throwaway sandbox repo, not inputs.)
+          if git diff --name-only "$BASE_SHA"...HEAD | grep -qE '^(deployment/home-server/|data-sources/docker-compose\.yml$|deployment/postgres/Dockerfile$|\.github/workflows/ci\.yml$)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No home-server changes; skipping its tests."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Shell tests and shellcheck
+        if: steps.changed.outputs.run == 'true'
+        run: deployment/home-server/test/run.sh
+
+  opensearch:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # The workflow default is web-app/; these paths are from the repo root.
@@ -144,9 +193,25 @@ jobs:
         working-directory: .
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      # The VMs deploy their own scripts from main, so a broken deploy.sh on
-      # main would stop the next fix from arriving. Test them before merge.
-      - name: Shell tests and shellcheck
-        run: deployment/home-server/test/run.sh
+      # The search server deploys these scripts from main, and the firewall ones run at boot.
+      - name: OpenSearch shell tests and shellcheck
+        run: deployment/opensearch/test/run.sh
+
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # The workflow default is web-app/; these paths are from the repo root.
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # The database server deploys these scripts from main, and the firewall ones run at boot.
+      # --fast starts no containers. The Docker-backed migration tests run in postgres-migration-tests.yml, which
+      # is not part of this workflow and never gates a web deploy.
+      - name: Postgres shell tests and shellcheck
+        run: deployment/postgres/test/run.sh --fast

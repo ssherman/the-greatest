@@ -42,6 +42,38 @@ test.describe("Books admin — lists", () => {
     await expect(page).toHaveURL(/\/admin\/lists$/);
   });
 
+  test("flags a list as needing item revision, filters on it, clears it through the form", async ({ page }) => {
+    const name = `E2E Revision List ${Date.now()}`;
+    await page.goto("/admin/lists/new");
+    await page.locator('input[name="books_list[name]"]').fill(name);
+    await page.getByLabel("Items Need Revision").check();
+    await page.getByRole("button", { name: "Create Book List" }).click();
+    await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+    await expect(page.getByTestId("items-need-revision-badge")).toBeVisible();
+    const id = page.url().match(/\/admin\/lists\/(\d+)/)?.[1];
+    try {
+      expect(id).toBeTruthy();
+      await page.goto(`/admin/lists?items_need_revision=1&q=${encodeURIComponent(name)}&status=all`);
+      await expect(page.getByRole("link", { name })).toBeVisible();
+
+      await page.goto(`/admin/lists/${id}/edit`);
+      await page.getByLabel("Items Need Revision").uncheck();
+      await page.getByRole("button", { name: "Update Book List" }).click();
+      await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+      await expect(page.getByTestId("items-need-revision-badge")).toHaveCount(0);
+
+      await page.goto(`/admin/lists?items_need_revision=1&q=${encodeURIComponent(name)}&status=all`);
+      await expect(page.getByRole("link", { name })).toHaveCount(0);
+    } finally {
+      if (id) {
+        await page.goto(`/admin/lists/${id}`);
+        page.on("dialog", (d) => d.accept());
+        await page.getByRole("button", { name: "Delete" }).click();
+        await expect(page).toHaveURL(/\/admin\/lists$/);
+      }
+    }
+  });
+
   test("attaches and detaches a penalty via the modal", async ({ page }) => {
     const name = `E2E Penalty List ${Date.now()}`;
     await page.goto("/admin/lists/new");
@@ -63,5 +95,45 @@ test.describe("Books admin — lists", () => {
     page.on("dialog", (d) => d.accept());
     await frame.getByRole("button", { name: "Delete" }).click();
     await expect(frame.getByText("No penalties attached to this list yet.")).toBeVisible({ timeout: 10000 });
+  });
+
+  test("records who voted and shows it on the admin and public list pages", async ({ page }) => {
+    const name = `E2E Voters List ${Date.now()}`;
+    // Over 600 characters, so the public page folds it into a disclosure.
+    const roster = Array.from({ length: 40 }, (_, i) => `Voter ${i + 1}, critic`).join("\n");
+    await page.goto("/admin/lists/new");
+    await page.locator('input[name="books_list[name]"]').fill(name);
+    await page.locator('textarea[name="books_list[voter_details]"]').fill(roster);
+    // As long as the longest real source, with nowhere to break.
+    await page.locator('input[name="books_list[source]"]').fill("x".repeat(88));
+    await page.locator('input[name="books_list[number_of_voters]"]').fill("1");
+    await page.locator('textarea[name="books_list[description]"]').fill("\n\nFirst paragraph.\n\nSecond paragraph.\n\n");
+    await page.locator('select[name="books_list[status]"]').selectOption("active");
+    await page.getByRole("button", { name: "Create Book List" }).click();
+    await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+    await expect(page.getByTestId("admin-list-voter-details")).toContainText("Voter 40, critic");
+    const id = page.url().match(/\/admin\/lists\/(\d+)/)?.[1];
+    expect(id).toBeTruthy();
+
+    try {
+      await page.goto(`/lists/${id}`);
+      const section = page.getByTestId("list-voter-details");
+      await expect(section.getByRole("heading", { name: "Who voted" })).toBeVisible();
+      await expect(section.getByText("Voter 40, critic")).toBeHidden();
+      await section.getByText("Show voters and how they were chosen").click();
+      await expect(section.getByText("Voter 40, critic")).toBeVisible();
+
+      await expect(page.getByText("1 voter", { exact: true })).toBeVisible();
+      expect(await page.getByText("First paragraph.").innerText()).toMatch(/^First paragraph\.\s*\n+\s*Second paragraph\.$/);
+
+      await page.setViewportSize({ width: 320, height: 800 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      await page.setViewportSize({ width: 1280, height: 720 });
+    } finally {
+      await page.goto(`/admin/lists/${id}`);
+      page.on("dialog", (d) => d.accept());
+      await page.getByRole("button", { name: "Delete" }).click();
+      await expect(page).toHaveURL(/\/admin\/lists$/);
+    }
   });
 });

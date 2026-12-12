@@ -1,8 +1,20 @@
 <%# web-app/app/views/admin/duplicate_candidates_base/index.html.erb %>
 <% content_for :title, "Duplicate Candidates" %>
+<%# Merge and dismiss redirect back to this exact URL, which Turbo treats as a
+    refresh: morph keeps the admin's scroll position as resolved pairs drop out. %>
+<% turbo_refreshes_with method: :morph, scroll: :preserve %>
 
 <div class="space-y-4">
-  <h1 class="text-2xl font-bold">Duplicate Candidates</h1>
+  <div class="flex items-center justify-between gap-4">
+    <h1 class="text-2xl font-bold">Duplicate Candidates</h1>
+    <% if @agent_prompt %>
+      <div data-controller="clipboard-copy">
+        <textarea hidden readonly data-clipboard-copy-target="source"><%= @agent_prompt %></textarea>
+        <button type="button" class="btn btn-sm" data-action="clipboard-copy#copy"
+                data-clipboard-copy-target="button" data-testid="copy-agent-prompt">Copy prompt</button>
+      </div>
+    <% end %>
+  </div>
 
   <div role="tablist" class="tabs tabs-border">
     <% Admin::DuplicateCandidatesBaseController::STATUSES.each do |status| %>
@@ -13,6 +25,27 @@
       <% end %>
     <% end %>
   </div>
+
+  <% if @status == "pending" && (@hidden_rebuilding.positive? || @show_rebuilding) %>
+    <div role="status" class="alert" data-testid="being-rebuilt-notice">
+      <% if @show_rebuilding %>
+        <span>Showing the <%= @hidden_rebuilding %> pairs that name a mixed book the Goodreads re-import is emptying. They can't be judged yet, and close when the re-import deletes the book.</span>
+        <%= link_to "Back to the queue", duplicates_index_path(status: "pending"), class: "btn btn-sm" %>
+      <% else %>
+        <span><%= @hidden_rebuilding %> pairs hidden: they name a mixed book the Goodreads re-import is emptying, so they can't be judged yet.</span>
+        <%= link_to "Show them", duplicates_index_path(status: "pending", rebuilding: "1"), class: "btn btn-sm" %>
+      <% end %>
+    </div>
+  <% end %>
+
+  <% if @status != "pending" %>
+    <div class="join" data-testid="via-filter">
+      <% [["All", nil], ["Admin page", "admin_ui"], ["API", "api"]].each do |label, via| %>
+        <%= link_to label, duplicates_index_path(status: @status, via: via),
+              class: "btn btn-xs join-item #{"btn-active" if @via == via}", data: {testid: "via-#{via || "all"}"} %>
+      <% end %>
+    </div>
+  <% end %>
 
   <% if @pairs.any? %>
     <div class="space-y-4">

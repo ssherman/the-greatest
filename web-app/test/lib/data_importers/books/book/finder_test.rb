@@ -69,6 +69,86 @@ module DataImporters
           stub_request(:post, "#{BASE_URL}/resolve").to_return(status: 200, body: body.to_json)
         end
 
+        # ---- blinded mode -----------------------------------------------------
+
+        test "blinded finder ignores a legacy-held ISBN" do
+          @war_and_peace.identifiers.create!(identifier_type: :books_work_isbn13, value: "9780000000001", source: :legacy)
+          client = mock("open_library_client")
+          client.expects(:resolve).never
+          client.expects(:identifier).never
+          expect_no_ai
+          finder = Finder.new(open_library_client: client, open_library: :none,
+            identifier_sources: Finder::TRUSTED_IDENTIFIER_SOURCES)
+          query = ImportQuery.new(title: "Zzyzx Unrelated Title", author_names: ["Nobody Known"], isbn13: ["9780000000001"])
+
+          match = finder.call(query: query)
+
+          assert match.unmatched?
+        end
+
+        def book_with_alternate_title(alternate, source:, status: :kept)
+          author = ::Books::Author.create!(name: "Robert Greene")
+          book = ::Books::Book.create!(title: "The Concise Test Strategies", alternate_titles: [alternate])
+          ::Books::BookAuthor.create!(book: book, author: author, position: 1)
+          AlternateTitle.create!(titleable: book, title: alternate, source: source, status: status)
+          SEARCH.stubs(:call).returns([hit(book)])
+          book
+        end
+
+        def blinded_finder
+          Finder.new(open_library: :none, identifier_sources: Finder::TRUSTED_IDENTIFIER_SOURCES,
+            alternate_title_sources: Finder::TRUSTED_ALTERNATE_TITLE_SOURCES)
+        end
+
+        test "blinded finder ignores a legacy alternate title" do
+          book = book_with_alternate_title("The Test Strategies", source: :legacy)
+          ::Services::Ai::Tasks::Matching::SelectCandidateTask.stubs(:new).raises("AI unavailable")
+          query = ImportQuery.new(title: "The Test Strategies", author_names: ["Robert Greene"])
+
+          match = blinded_finder.call(query: query)
+
+          # No rule match; the AI is down here, so the finder falls back to unmatched.
+          assert_equal [:unmatched, :fallback], [match.outcome, match.decided_by]
+          assert_empty match.candidates.first.evidence[:alternate_titles]
+
+          # The default finder still trusts the legacy array: behaviour unchanged.
+          expect_no_ai
+          legacy = Finder.new(open_library: :none).call(query: query)
+          assert_equal [book, :rule], [legacy.record, legacy.decided_by]
+        end
+
+        test "blinded finder still counts a kept alternate title from a trusted source" do
+          book = book_with_alternate_title("The Test Strategies", source: :admin)
+          expect_no_ai
+
+          match = blinded_finder.call(query: ImportQuery.new(title: "The Test Strategies", author_names: ["Robert Greene"]))
+
+          assert_equal [book, :rule], [match.record, match.decided_by]
+          assert_equal ["The Test Strategies"], match.candidates.first.evidence[:alternate_titles]
+        end
+
+        test "blinded finder ignores an alternate title written by a merge" do
+          book_with_alternate_title("The Test Strategies", source: :merge)
+          ::Services::Ai::Tasks::Matching::SelectCandidateTask.stubs(:new).raises("AI unavailable")
+
+          match = blinded_finder.call(query: ImportQuery.new(title: "The Test Strategies", author_names: ["Robert Greene"]))
+
+          assert_equal :unmatched, match.outcome
+        end
+
+        test "blinded finder ignores a removed alternate title" do
+          book_with_alternate_title("The Test Strategies", source: :admin, status: :removed)
+          ::Services::Ai::Tasks::Matching::SelectCandidateTask.stubs(:new).raises("AI unavailable")
+
+          match = blinded_finder.call(query: ImportQuery.new(title: "The Test Strategies", author_names: ["Robert Greene"]))
+
+          assert_equal :unmatched, match.outcome
+        end
+
+        test "unknown open_library mode still raises" do
+          assert_raises(ArgumentError) { Finder.new(open_library: :bogus) }
+        end
+
         # ---- AI context (Goodreads import spec §4) ----------------------------
 
         test "the AI is shown the query's series and its other credited names" do
@@ -86,7 +166,7 @@ module DataImporters
           @task.stubs(:call).returns(::Services::Ai::Result.new(success: true, ai_chat: ai_chats(:general_chat),
             data: {selected_index: 0, confidence: "high", reasoning: "no", same_entity_groups: []}))
 
-          @finder.call(query: ImportQuery.new(title: "War and Peace Retold", author_names: ["Leo Tolstoy"],
+          @finder.call(query: ImportQuery.new(title: "War and Peace Reconsidered", author_names: ["Leo Tolstoy"],
             series_name: "Epics", series_number: "2"))
         end
 
@@ -225,6 +305,145 @@ module DataImporters
           candidate = Candidate.new(record: combo, sources: [:exact], evidence: {title: combo.title, book_kind: "collection"})
 
           assert_match(/\| collection\z/, @finder.describe_candidate(candidate))
+        end
+
+        # ---- subtitles ---------------------------------------------------------
+
+        def johnson(title, subtitle = nil, year: nil, author: nil)
+          author ||= ::Books::Author.create!(name: "Hans Trefousse")
+          book = ::Books::Book.create!(title: title, subtitle: subtitle, first_published_year: year)
+          ::Books::BookAuthor.create!(book: book, author: author, position: 1)
+          book
+        end
+
+        def johnson_query(title, subtitle: nil, year: nil)
+          ImportQuery.new(title: title, subtitle: subtitle, author_names: ["Hans Trefousse"], year: year)
+        end
+
+        test "a whole title matches the book that holds it as title and subtitle, by rule" do
+          book = johnson("Andrew Johnson", "A Biography")
+          expect_no_ai
+
+          match = @finder.call(query: johnson_query("Andrew Johnson: A Biography"))
+
+          assert_equal [book, :high, :rule], [match.record, match.confidence, match.decided_by]
+          assert_includes match.candidates.first.sources, :exact
+        end
+
+        test "a title and subtitle match the book that holds them as one title, by rule" do
+          book = johnson("Andrew Johnson: A Biography")
+          expect_no_ai
+
+          match = @finder.call(query: johnson_query("Andrew Johnson", subtitle: "A Biography"))
+
+          assert_equal [book, :rule], [match.record, match.decided_by]
+        end
+
+        test "a whole title still matches a book that holds it whole" do
+          book = johnson("Andrew Johnson: A Biography")
+          expect_no_ai
+
+          assert_equal book, @finder.call(query: johnson_query("Andrew Johnson: A Biography")).record
+        end
+
+        test "sharing only the part before the colon is a candidate for the AI, never a rule match" do
+          book = johnson("Andrew Johnson", "Seventeenth President")
+          stub_ai({selected_index: 0, confidence: "high", reasoning: "Another book.", same_entity_groups: []})
+
+          match = @finder.call(query: johnson_query("Andrew Johnson: A Biography"))
+
+          assert_equal [[book], :unmatched, :ai], [match.candidates.map(&:record), match.outcome, match.decided_by]
+        end
+
+        test "the whole-title match is found among many books that share the part before the colon" do
+          author = ::Books::Author.create!(name: "Hans Trefousse")
+          6.times { |i| johnson("Andrew Johnson", "Part #{i}", author: author) }
+          book = johnson("Andrew Johnson", "A Biography", author: author)
+          expect_no_ai
+
+          assert_equal book, @finder.call(query: johnson_query("Andrew Johnson: A Biography")).record
+        end
+
+        test "a whole-title match still has to agree on the year and the author" do
+          johnson("Andrew Johnson", "A Biography", year: 1950)
+          stub_ai({selected_index: 0, confidence: "high", reasoning: "Another book.", same_entity_groups: []})
+
+          assert_equal :ai, @finder.call(query: johnson_query("Andrew Johnson: A Biography", year: 1990)).decided_by
+          other = @finder.call(query: ImportQuery.new(title: "Andrew Johnson: A Biography", author_names: ["Someone Else"]))
+          assert_equal [], other.candidates
+        end
+
+        test "with no author, the part before the colon finds nothing" do
+          johnson("Andrew Johnson", "Seventeenth President")
+
+          assert_equal [], @finder.call(query: ImportQuery.new(title: "Andrew Johnson: A Biography")).candidates
+        end
+
+        test "a closing series note does not stop an exact match" do
+          book = johnson("Andrew Johnson", "A Biography")
+          expect_no_ai
+
+          match = @finder.call(query: johnson_query("Andrew Johnson: A Biography (American Presidents Book 17)"))
+
+          assert_equal [book, :rule], [match.record, match.decided_by]
+        end
+
+        test "a closing bracket that may name another book is left to the AI" do
+          johnson("Andrew Johnson")
+          stub_ai({selected_index: 0, confidence: "high", reasoning: "A comic.", same_entity_groups: []})
+
+          ["Andrew Johnson (Classics Illustrated)", "Andrew Johnson (Volume 2)"].each do |title|
+            match = @finder.call(query: johnson_query(title))
+            assert_equal [:unmatched, :ai, 1], [match.outcome, match.decided_by, match.candidates.size], title
+          end
+        end
+
+        test "search also looks for the title without its subtitle and brackets, when the query names an author" do
+          book = johnson("Andrew Johnsen")
+          rest = {authors: ["Hans Trefousse"], year: nil, size: 5}
+          SEARCH.expects(:call).with(title: "Andrew Johnson: A Biography (Penguin Lives)", **rest).returns([])
+          SEARCH.expects(:call).with(title: "Andrew Johnson", **rest).returns([hit(book)])
+          stub_ai({selected_index: 0, confidence: "high", reasoning: "No.", same_entity_groups: []})
+
+          match = @finder.call(query: johnson_query("Andrew Johnson: A Biography (Penguin Lives)"))
+
+          assert_equal [book], match.candidates.map(&:record)
+        end
+
+        test "that second search keeps only books whose author agrees, so another author's title costs no AI call" do
+          SEARCH.stubs(:call).with(has_entry(:title, "Andrew Johnson: A Biography")).returns([])
+          SEARCH.stubs(:call).with(has_entry(:title, "Andrew Johnson")).returns([hit(@crime)])
+          expect_no_ai
+
+          match = @finder.call(query: johnson_query("Andrew Johnson: A Biography"))
+
+          assert_equal [:unmatched, []], [match.outcome, match.candidates]
+        end
+
+        test "the first search still offers other authors' books to the AI" do
+          SEARCH.stubs(:call).with(has_entry(:title, "Andrew Johnson: A Biography")).returns([hit(@crime)])
+          SEARCH.stubs(:call).with(has_entry(:title, "Andrew Johnson")).returns([])
+          stub_ai({selected_index: 0, confidence: "high", reasoning: "No.", same_entity_groups: []})
+
+          assert_equal [@crime], @finder.call(query: johnson_query("Andrew Johnson: A Biography")).candidates.map(&:record)
+        end
+
+        test "search runs once for a title with no subtitle or bracket, and for a query with no author" do
+          SEARCH.expects(:call).with(has_entry(:title, "Andrew Johnson")).once.returns([])
+          @finder.call(query: johnson_query("Andrew Johnson"))
+
+          SEARCH.expects(:call).with(has_entry(:title, "Andrew Johnson: A Biography")).once.returns([])
+          @finder.call(query: ImportQuery.new(title: "Andrew Johnson: A Biography"))
+        end
+
+        test "the AI sees subtitles on both sides and is told the shared part may be a series" do
+          book = johnson("Andrew Johnson", "Seventeenth President")
+          candidate = Candidate.new(record: book, sources: [:exact], evidence: @finder.summarize(book))
+
+          assert_match(/Andrew Johnson \| by Hans Trefousse.*\| subtitle: Seventeenth President/, @finder.describe_candidate(candidate))
+          assert_equal "Andrew Johnson | by Hans Trefousse | subtitle: A Biography",
+            @finder.describe_query(johnson_query("Andrew Johnson", subtitle: "A Biography"))
+          assert_match(/subtitle/i, @finder.send(:domain_guidance))
         end
 
         # ---- the negative class -----------------------------------------------
@@ -439,12 +658,120 @@ module DataImporters
           assert_equal [], match.candidates.map(&:record).compact
         end
 
+        test "exclude_ids keeps the listed books out of every source" do
+          author = ::Books::Author.create!(name: "Excl Writer")
+          kept = ::Books::Book.create!(title: "Exclusion Probe")
+          dropped = ::Books::Book.create!(title: "Exclusion Probe")
+          [kept, dropped].each { |book| ::Books::BookAuthor.create!(book: book, author: author, position: 1) }
+          dropped.identifiers.create!(identifier_type: :books_work_isbn13, value: "9780000009991", source: :legacy)
+          SEARCH.stubs(:call).returns([hit(kept), hit(dropped)])
+          finder = Finder.new(open_library_client: @finder.instance_variable_get(:@open_library_client), exclude_ids: Set[dropped.id])
+          stub_ai({selected_index: 1, confidence: "high", reasoning: "Same.", same_entity_groups: []})
+
+          match = finder.call(query: ImportQuery.new(title: "Exclusion Probe", author_names: ["Excl Writer"], isbn13: ["9780000009991"]), verify: true)
+
+          assert_not_includes match.candidates.map(&:record), dropped
+          assert_includes match.candidates.map(&:record), kept
+          assert_not_equal dropped, match.record
+          assert_not ::DuplicateCandidate.where(item_type: "Books::Book", item_a_id: dropped.id).or(::DuplicateCandidate.where(item_type: "Books::Book", item_b_id: dropped.id)).exists?
+        end
+
         test "the subject is recorded on the decision" do
           subject = list_items(:music_albums_item)
 
           match = @finder.call(query: ImportQuery.new(title: "War and Peace", author_names: ["Leo Tolstoy"]), subject: subject)
 
           assert_equal subject, match.decision.subject
+        end
+
+        # ---- adaptations and guides are different books ------------------------
+
+        def book_by(title, author_name, subtitle: nil)
+          author = ::Books::Author.find_or_create_by!(name: author_name)
+          book = ::Books::Book.create!(title: title, subtitle: subtitle)
+          ::Books::BookAuthor.create!(book: book, author: author, position: 1)
+          book
+        end
+
+        test "a graphic novel is never offered as the plain book it adapts, and the AI is not asked" do
+          book_by("Watership Down", "Richard Adams")
+          expect_no_ai
+
+          match = @finder.call(query: ImportQuery.new(title: "Watership Down", subtitle: "The Graphic Novel", author_names: ["James Sturm"]))
+
+          assert match.unmatched?
+          assert_equal [], match.candidates.select(&:local?)
+        end
+
+        test "a plain query never matches the graphic-novel edition of the same title" do
+          book_by("Watership Down", "Richard Adams", subtitle: "The Graphic Novel")
+          expect_no_ai
+
+          match = @finder.call(query: ImportQuery.new(title: "Watership Down", author_names: ["Richard Adams"]))
+
+          assert match.unmatched?
+        end
+
+        test "a search hit that is an adaptation is dropped too" do
+          adaptation = book_by("Hamlet", "William Shakespeare", subtitle: "Screenplay, Introduction And Film Diary")
+          SEARCH.stubs(:call).returns([hit(adaptation)])
+          expect_no_ai
+
+          match = @finder.call(query: ImportQuery.new(title: "Hamlet", author_names: ["William Shakespeare"]))
+
+          assert match.unmatched?
+        end
+
+        test "an identifier-only query still reaches a holder whose title says graphic novel" do
+          book = book_by("Watership Down", "Richard Adams", subtitle: "The Graphic Novel")
+          book.identifiers.create!(identifier_type: :books_work_isbn13, value: "9780000000123", source: :goodreads_import)
+
+          match = @finder.call(query: ImportQuery.new(title: nil, isbn13: ["9780000000123"]))
+
+          assert_equal book, match.record
+        end
+
+        test "two graphic novels of the same title still match" do
+          book = book_by("Watership Down", "Richard Adams", subtitle: "The Graphic Novel")
+
+          match = @finder.call(query: ImportQuery.new(title: "Watership Down", subtitle: "A Graphic Novel", author_names: ["Richard Adams"]))
+
+          assert_equal book, match.record
+        end
+
+        test "a Goodreads-id hit is kept even when the titles carry different markers" do
+          book = book_by("Watership Down", "Richard Adams", subtitle: "The Graphic Novel")
+          book.identifiers.create!(identifier_type: :books_work_goodreads_id, value: "777", source: :goodreads_import)
+
+          match = @finder.call(query: ImportQuery.new(title: "Watership Down", author_names: ["Richard Adams"], goodreads_id: ["777"]))
+
+          assert_equal book, match.record
+        end
+
+        test "an external Open Library work that is an adaptation is dropped" do
+          key = "OL99W"
+          record = work_record(key: key, title: "Watership Down: The Graphic Novel", authors: ["James Sturm"])
+          stub_resolve(resolve_response(verdict: "accept", key: key, candidates: [ol_candidate(key: key, verdict: "accept", score: 0.95, record: record)]))
+          expect_no_ai
+
+          match = @finder.call(query: ImportQuery.new(title: "Watership Down", author_names: ["Richard Adams"]))
+
+          assert_equal [], match.candidates.select(&:external?)
+        end
+
+        test "an external Open Library work whose subtitle field says graphic novel is dropped" do
+          key = "OL98W"
+          record = work_record(key: key, title: "Watership Down", authors: ["James Sturm"]).merge("subtitle" => "The Graphic Novel")
+          stub_resolve(resolve_response(verdict: "accept", key: key, candidates: [ol_candidate(key: key, verdict: "accept", score: 0.95, record: record)]))
+          expect_no_ai
+
+          match = @finder.call(query: ImportQuery.new(title: "Watership Down", author_names: ["Richard Adams"]))
+
+          assert_equal [], match.candidates.select(&:external?)
+        end
+
+        test "the AI is told an adaptation is a different book" do
+          assert_match(/adaptation.*different book/i, @finder.send(:domain_guidance))
         end
 
         # ---- summarize ----------------------------------------------------------

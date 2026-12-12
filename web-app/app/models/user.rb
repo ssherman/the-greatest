@@ -54,9 +54,17 @@ class User < ApplicationRecord
   has_many :reviews, dependent: :destroy
   has_many :memberships, dependent: :nullify
   has_many :books_reading_goals, class_name: "Books::ReadingGoal", dependent: :destroy
+  has_one :books_profile, class_name: "Books::Profile", dependent: :destroy
   has_many :api_tokens, dependent: :destroy
+  has_many :oauth_connections, dependent: :destroy
+  has_many :sessions, dependent: :destroy
   has_many :goodreads_imports, class_name: "Books::GoodreadsImport", dependent: :destroy
   has_many :reviewed_goodreads_imports, class_name: "Books::GoodreadsImport", foreign_key: :reviewed_by_id,
+    dependent: :nullify
+  has_many :book_submissions, class_name: "Books::BookSubmission", dependent: :nullify
+  has_many :reviewed_book_submissions, class_name: "Books::BookSubmission", foreign_key: :reviewed_by_id,
+    dependent: :nullify
+  has_many :claimed_book_submissions, class_name: "Books::BookSubmission", foreign_key: :claimed_by_id,
     dependent: :nullify
 
   # Every foreign key into users needs one of these. Postgres rejects a DELETE
@@ -73,12 +81,16 @@ class User < ApplicationRecord
   # for a not-null one.
   has_many :contact_messages, dependent: :nullify
   has_many :corrections, dependent: :nullify
+  has_many :claimed_corrections, class_name: "Correction", foreign_key: :claimed_by_id, dependent: :nullify, inverse_of: :claimed_by
   has_many :resolved_corrections, class_name: "Correction", foreign_key: :resolved_by_id, dependent: :nullify
   has_many :donations, dependent: :nullify
   has_many :granted_memberships, class_name: "Membership", foreign_key: :granted_by_id, dependent: :nullify
   has_many :reviewed_match_decisions, class_name: "MatchDecision", foreign_key: :reviewed_by_id, dependent: :nullify
   has_many :resolved_duplicate_candidates, class_name: "DuplicateCandidate", foreign_key: :resolved_by_id, dependent: :nullify
+  has_many :claimed_enrichment_requests, class_name: "EnrichmentRequest", foreign_key: :claimed_by_id, dependent: :nullify
+  has_many :resolved_enrichment_requests, class_name: "EnrichmentRequest", foreign_key: :resolved_by_id, dependent: :nullify
   has_many :news_posts, dependent: :destroy
+  has_many :decided_alternate_titles, class_name: "::AlternateTitle", foreign_key: :decided_by_user_id, dependent: :nullify
 
   enum :role, [:user, :admin, :editor]
   enum :external_provider, [:facebook, :twitter, :google, :apple, :password]

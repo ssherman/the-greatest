@@ -3,9 +3,200 @@ require "test_helper"
 module Books
   class Book
     class MergerTest < ActiveSupport::TestCase
+      def reject_on(book, family, value)
+        ::Books::IdentifierRejection.create!(book: book, family: family, value: value, note: "wrong",
+          rejected_by: users(:admin_user), removed_rows: [])
+      end
+
       def setup
         @source = books_books(:crime_and_punishment)
         @target = books_books(:war_and_peace)
+        ::Books::PurgeShowPagesJob.stubs(:perform_async)
+        ::Books::ReadingGoals::PurgeCachedPagesJob.stubs(:perform_async)
+      end
+
+      test "the source's rejections move to the survivor" do
+        rejection = reject_on(@source, "goodreads", "777")
+
+        result = ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert result.success?, result.errors.inspect
+        assert_equal @target.id, rejection.reload.book_id
+      end
+
+      test "a survivor rejection of a value the source's edition holds is dropped and reported, and the merge succeeds" do
+        reject_on(@target, "goodreads", "888")
+        edition = ::Books::Edition.create!(book: @source, title: "Ed")
+        edition.identifiers.create!(identifier_type: :books_edition_goodreads_id, value: "888")
+
+        merger = ::Books::Book::Merger.new(source: @source, target: @target)
+        result = merger.call
+
+        assert result.success?, result.errors.inspect
+        assert_equal [{family: "goodreads", value: "888", from_book_id: @target.id}], merger.stats[:identifier_rejections_dropped]
+        assert_equal 0, ::Books::IdentifierRejection.where(book_id: @target.id).count
+      end
+
+      test "a source rejection of a value the survivor holds is dropped and reported" do
+        reject_on(@source, "goodreads", "999")
+        @target.identifiers.create!(identifier_type: :books_work_goodreads_id, value: "999")
+
+        merger = ::Books::Book::Merger.new(source: @source, target: @target)
+        result = merger.call
+
+        assert result.success?, result.errors.inspect
+        assert_equal [{family: "goodreads", value: "999", from_book_id: @source.id}], merger.stats[:identifier_rejections_dropped]
+        assert_equal 0, ::Books::IdentifierRejection.where(family: "goodreads", value: "999").count
+        assert_equal 0, merger.stats[:identifier_rejections_moved]
+      end
+
+      test "a key rejected on both books keeps the survivor's row" do
+        kept = reject_on(@target, "goodreads", "555")
+        reject_on(@source, "goodreads", "555")
+
+        merger = ::Books::Book::Merger.new(source: @source, target: @target)
+        assert merger.call.success?
+
+        assert_equal [kept.id], ::Books::IdentifierRejection.where(family: "goodreads", value: "555").pluck(:id)
+        assert_equal 0, merger.stats[:identifier_rejections_moved]
+        assert_empty merger.stats[:identifier_rejections_dropped]
+      end
+
+      def removed_row(holder, value, type: "books_work_goodreads_id")
+        {"holder_type" => holder.class.name, "holder_id" => holder.id, "identifier_type" => type, "value" => value, "source" => "legacy"}
+      end
+
+      test "a moved rejection's book-level removed rows point at the survivor, so Restore puts them back there" do
+        edition = ::Books::Edition.create!(book: @source, title: "Ed")
+        rejection = reject_on(@source, "goodreads", "777")
+        rejection.update!(removed_rows: [removed_row(@source, "777"),
+          removed_row(edition, "777", type: "books_edition_goodreads_id")])
+
+        assert ::Books::Book::Merger.call(source: @source, target: @target).success?
+
+        rows = rejection.reload.removed_rows
+        assert_equal [["Books::Book", @target.id], ["Books::Edition", edition.id]], rows.map { [it["holder_type"], it["holder_id"]] }
+
+        result = ::Services::Books::IdentifierRejections::Restore.call(rejection: rejection)
+        assert_empty result.data[:skipped]
+        assert @target.identifiers.exists?(identifier_type: "books_work_goodreads_id", value: "777")
+        assert edition.identifiers.exists?(identifier_type: "books_edition_goodreads_id", value: "777")
+      end
+
+      test "a key rejected on both books keeps both books' removed rows and notes on the survivor's rejection" do
+        kept = reject_on(@target, "goodreads", "555")
+        kept.update!(note: "target note", removed_rows: [removed_row(@target, "555")])
+        gone = reject_on(@source, "goodreads", "555")
+        gone.update!(note: "source note", removed_rows: [removed_row(@source, "555 ")])
+
+        assert ::Books::Book::Merger.call(source: @source, target: @target).success?
+
+        kept.reload
+        assert_equal [["Books::Book", @target.id, "555"], ["Books::Book", @target.id, "555 "]],
+          kept.removed_rows.map { [it["holder_type"], it["holder_id"], it["value"]] }
+        assert_includes kept.note, "target note"
+        assert_includes kept.note, "source note"
+      end
+
+      test "each dropped rejection is logged, whoever reads the stats" do
+        reject_on(@source, "goodreads", "999")
+        @target.identifiers.create!(identifier_type: :books_work_goodreads_id, value: "999")
+        Rails.logger.stubs(:info)
+        Rails.logger.expects(:info)
+          .with("event=identifier_rejection_dropped book_id=#{@source.id} family=goodreads value=999 merged_into=#{@target.id}").once
+
+        assert ::Books::Book::Merger.call(source: @source, target: @target).success?
+      end
+
+      test "the merged-away book's verification, findings and candidates go; the target's stay" do
+        source_row = ::Books::Verification.create!(book: @source, work_outcome: :keyed, run_id: "r")
+        target_row = ::Books::Verification.create!(book: @target, work_outcome: :keyed, run_id: "r")
+        ::Books::VerificationFinding.create!(verification: source_row, book: @source, kind: :added, identifier_type: :books_work_isbn13, value: "1")
+        pointing = ::Books::VerificationFinding.create!(verification: target_row, book: @target, kind: :also_held,
+          identifier_type: :books_work_isbn13, value: "2", other_book_id: @source.id)
+        kept = ::Books::VerificationFinding.create!(verification: target_row, book: @target, kind: :added, identifier_type: :books_work_isbn13, value: "3")
+        ::Books::EditionCandidate.create!(book: @source, edition_key: "OL1M")
+
+        ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert_not ::Books::Verification.exists?(source_row.id)
+        assert_not ::Books::VerificationFinding.exists?(pointing.id)
+        assert ::Books::VerificationFinding.exists?(kept.id)
+        assert_equal 0, ::Books::EditionCandidate.where(book_id: @source.id).count
+      end
+
+      test "buy links: stores the target lacks move over, the target's own rows stay" do
+        BuyLink.create!(purchasable: @source, store: :amazon, code: "SRC", status: :available)
+        source_shop = BuyLink.create!(purchasable: @source, store: :bookshop_org, code: "9780000000002", status: :available)
+        target_amazon = BuyLink.create!(purchasable: @target, store: :amazon, code: "TGT", status: :available)
+
+        result = ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert result.success?, "Merger failed: #{result.errors.inspect}"
+        links = BuyLink.where(purchasable_type: "Books::Book", purchasable_id: @target.id)
+        assert_equal 2, links.count
+        assert_equal target_amazon.id, links.find_by(store: :amazon).id
+        assert_equal source_shop.id, links.find_by(store: :bookshop_org).id
+        assert_equal 0, BuyLink.where(purchasable_type: "Books::Book", purchasable_id: @source.id).count
+      end
+
+      test "buy links: the source's legacy code is carried onto a target row that has none" do
+        BuyLink.create!(purchasable: @source, store: :bookshop_org, code: "9780000000002", legacy_code: "9780000000002", status: :unchecked)
+        target_shop = BuyLink.create!(purchasable: @target, store: :bookshop_org, code: "9781111111111", status: :available)
+
+        merger = ::Books::Book::Merger.new(source: @source, target: @target)
+        result = merger.call
+
+        assert result.success?, "Merger failed: #{result.errors.inspect}"
+        target_shop.reload
+        assert_equal "9780000000002", target_shop.legacy_code
+        assert_equal "9781111111111", target_shop.code
+        assert_equal 1, merger.stats[:buy_links_dropped]
+      end
+
+      test "buy links: a codeless unchecked target row also takes the source's code" do
+        BuyLink.create!(purchasable: @source, store: :bookshop_org, code: "9780000000002", legacy_code: "9780000000002", status: :unchecked)
+        target_shop = BuyLink.create!(purchasable: @target, store: :bookshop_org, status: :unchecked, checked_at: Time.current)
+
+        result = ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert result.success?, "Merger failed: #{result.errors.inspect}"
+        target_shop.reload
+        assert_equal ["9780000000002", "9780000000002"], [target_shop.code, target_shop.legacy_code]
+        assert_nil target_shop.checked_at
+      end
+
+      test "buy links: a pinned target row keeps its code when the legacy code is carried" do
+        BuyLink.create!(purchasable: @source, store: :bookshop_org, code: "9780000000002", legacy_code: "9780000000002", status: :unchecked)
+        target_shop = BuyLink.create!(purchasable: @target, store: :bookshop_org, status: :unchecked, pinned_code: "9780306406157")
+
+        ::Books::Book::Merger.call(source: @source, target: @target)
+
+        target_shop.reload
+        assert_equal "9780000000002", target_shop.legacy_code
+        assert_nil target_shop.code
+      end
+
+      test "buy links: the target gets an Amazon pick from the source's moved edition" do
+        edition = @source.editions.create!(
+          title: "Moved", book_binding: :hardcover, popularity: 1, language: languages(:english), metadata: {}
+        )
+        edition.identifiers.create!(identifier_type: :books_edition_asin, value: "B00MERGE1")
+
+        result = ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert result.success?, "Merger failed: #{result.errors.inspect}"
+        amazon = @target.buy_links.reload.find_by(store: :amazon)
+        assert_equal "B00MERGE1", amazon.code
+        assert amazon.available?
+      end
+
+      test "buy links: a failing Sync never fails the merge" do
+        ::Services::Books::BuyLinks::Sync.stubs(:call).raises(StandardError, "boom")
+
+        result = ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert result.success?
       end
 
       test "merges successfully and returns the target book" do
@@ -32,6 +223,149 @@ module Books
         ::Books::Book::Merger.call(source: @source, target: @target)
 
         assert_not ::Books::Book.exists?(source_id)
+      end
+
+      # Submissions follow the book they were made for (user-added books, spec section 5)
+
+      def provisional_book(title)
+        ::Books::Book.create!(title: title, provisional: true)
+      end
+
+      def sub(book, review_status, created_book: true)
+        ::Books::BookSubmission.create!(
+          user: users(:regular_user), input_method: :goodreads, goodreads_book_id: rand(1_000_000..9_999_999),
+          fingerprint: SecureRandom.hex(4), status: :added, review_status: review_status, created_book: created_book,
+          book: book, lease_token: "tok", lease_expires_at: 1.hour.from_now
+        )
+      end
+
+      def review(row) = row.reload.review_status
+
+      test "a provisional source merged into a catalog target: its rows follow and close merged, matched ones too" do
+        GenerateUserFavoritesListsJob.stubs(:perform_async)
+        source = provisional_book("Source P")
+        pending = sub(source, :pending)
+        flagged = sub(source, :needs_human)
+        matched = sub(source, :not_needed, created_book: false)
+        own = sub(@target, :not_needed, created_book: false)
+
+        result = ::Books::Book::Merger.call(source: source, target: @target)
+
+        assert result.success?, result.errors.inspect
+        assert_equal %w[merged merged merged not_needed], [pending, flagged, matched, own].map { review(it) }
+        assert_equal [@target.id], [pending, flagged, matched].map { it.reload.book_id }.uniq
+        assert_equal ["system", nil], [pending.reviewed_via, pending.lease_token]
+        assert_not pending.user_added?
+      end
+
+      test "a provisional source merged into a provisional target: its rows follow and stay as they were" do
+        GenerateUserFavoritesListsJob.stubs(:perform_async)
+        source = provisional_book("Source P")
+        target = provisional_book("Target P")
+        pending = sub(source, :pending)
+        matched = sub(source, :not_needed, created_book: false)
+        own = sub(target, :pending)
+
+        assert ::Books::Book::Merger.call(source: source, target: target).success?
+
+        assert_equal %w[pending not_needed pending], [pending, matched, own].map { review(it) }
+        assert_equal [target.id], [pending, matched, own].map { it.reload.book_id }.uniq
+        assert pending.user_added?
+        assert_equal "tok", pending.lease_token
+      end
+
+      test "a catalog source folded into a provisional target makes the target public: its own rows close approved" do
+        GenerateUserFavoritesListsJob.stubs(:perform_async)
+        target = provisional_book("Target P")
+        own = sub(target, :pending)
+        own_matched = sub(target, :not_needed, created_book: false)
+        from_catalog = sub(@source, :not_needed, created_book: false)
+
+        assert ::Books::Book::Merger.call(source: @source, target: target).success?
+
+        assert_not target.reload.provisional?
+        assert_equal %w[approved approved not_needed], [own, own_matched, from_catalog].map { review(it) }
+        assert_equal "system", own.reviewed_via
+        assert_nil own.lease_token
+      end
+
+      test "a catalog source merged into a catalog target changes no submission" do
+        GenerateUserFavoritesListsJob.stubs(:perform_async)
+        matched = sub(@source, :not_needed, created_book: false)
+        own = sub(@target, :not_needed, created_book: false)
+
+        assert ::Books::Book::Merger.call(source: @source, target: @target).success?
+
+        assert_equal %w[not_needed not_needed], [matched, own].map { review(it) }
+        assert_equal [@target.id, @target.id], [matched.book_id, own.book_id]
+      end
+
+      test "the acting admin and surface are recorded on rows the merge closes" do
+        GenerateUserFavoritesListsJob.stubs(:perform_async)
+        source = provisional_book("Source P")
+        row = sub(source, :pending)
+        Current.acting_user = users(:admin_user)
+        Current.acting_via = "api"
+
+        assert ::Books::Book::Merger.call(source: source, target: @target).success?
+
+        assert_equal ["api", users(:admin_user).id], [row.reload.reviewed_via, row.reviewed_by_id]
+      ensure
+        Current.reset
+      end
+
+      test "approved rows moved onto a public survivor become merged, keep their review, and leave no user-added badge" do
+        GenerateUserFavoritesListsJob.stubs(:perform_async)
+        source = provisional_book("Source P")
+        approved = sub(source, :approved)
+        approved.update!(reviewed_via: :admin_ui, reviewed_by: users(:admin_user), reviewed_at: 3.days.ago.change(usec: 0),
+          review_note: "good", review_sources: ["https://example.test/a"])
+        before = approved.reload.attributes.slice("reviewed_via", "reviewed_by_id", "reviewed_at", "review_note", "review_sources", "created_book")
+        own_approved = sub(@target, :approved)
+
+        assert ::Books::Book::Merger.call(source: source, target: @target).success?
+
+        approved.reload
+        assert_equal "merged", approved.review_status
+        assert_equal before, approved.attributes.slice("reviewed_via", "reviewed_by_id", "reviewed_at", "review_note", "review_sources", "created_book")
+        assert_not approved.user_added?
+        assert_equal "approved", own_approved.reload.review_status
+      end
+
+      test "an approved row and a pending row on a catalog source close merged when the survivor is public" do
+        GenerateUserFavoritesListsJob.stubs(:perform_async)
+        approved = sub(@source, :approved)
+        pending = sub(@source, :pending)
+
+        assert ::Books::Book::Merger.call(source: @source, target: @target).success?
+
+        assert_equal %w[merged merged], [approved, pending].map { review(it) }
+        assert_not approved.user_added?
+      end
+
+      test "an approved row moved onto a provisional survivor that stays provisional is left alone" do
+        GenerateUserFavoritesListsJob.stubs(:perform_async)
+        source = provisional_book("Source P")
+        target = provisional_book("Target P")
+        approved = sub(source, :approved)
+
+        assert ::Books::Book::Merger.call(source: source, target: target).success?
+
+        assert_equal "approved", review(approved)
+      end
+
+      test "a merge that rolls back changes no submission" do
+        GenerateUserFavoritesListsJob.stubs(:perform_async)
+        source = provisional_book("Source P")
+        row = sub(source, :pending)
+        matched = sub(source, :not_needed, created_book: false)
+        ::Services::DuplicateCandidates::RecordMerge.stubs(:call).raises("boom")
+
+        assert_not ::Books::Book::Merger.call(source: source, target: @target).success?
+
+        assert_equal [source.id, source.id], [row.reload.book_id, matched.reload.book_id]
+        assert_equal %w[pending not_needed], [row.review_status, matched.review_status]
+        assert_equal "tok", row.lease_token
       end
 
       test "refuses to merge a book with itself" do
@@ -132,6 +466,14 @@ module Books
         assert_equal "Books::Book", row.enrichable_type
       end
 
+      test "moves queue rows to the target" do
+        row = EnrichmentRequest.create!(enrichable: @source, kind: "books.origin", reason: "missing")
+
+        ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert_equal @target, row.reload.enrichable
+      end
+
       test "moves images to the target" do
         image = attach_image(@source, primary: false)
 
@@ -184,6 +526,32 @@ module Books
           identifiable_type: "Books::Book", identifiable_id: @target.id,
           identifier_type: "books_work_isbn10", value: "0140449132"
         ).count
+      end
+
+      test "a duplicate identifier keeps the more trusted source" do
+        Identifier.create!(identifiable: @source, identifier_type: :books_work_isbn10, value: "0140449132", source: :open_library)
+        Identifier.create!(identifiable: @target, identifier_type: :books_work_isbn10, value: "0140449132", source: :legacy)
+
+        ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert_equal ["open_library"], Identifier.where(identifiable: @target, identifier_type: :books_work_isbn10, value: "0140449132").pluck(:source)
+      end
+
+      test "a less trusted duplicate never downgrades the target's row" do
+        Identifier.create!(identifiable: @source, identifier_type: :books_work_isbn10, value: "0140449132", source: :legacy)
+        Identifier.create!(identifiable: @target, identifier_type: :books_work_isbn10, value: "0140449132", source: :worldcat)
+
+        ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert_equal ["worldcat"], Identifier.where(identifiable: @target, identifier_type: :books_work_isbn10, value: "0140449132").pluck(:source)
+      end
+
+      test "a moved identifier keeps its source" do
+        Identifier.create!(identifiable: @source, identifier_type: :books_work_oclc_id, value: "424242", source: :worldcat)
+
+        ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert Identifier.find_by!(identifiable: @target, identifier_type: :books_work_oclc_id, value: "424242").source_worldcat?
       end
 
       test "moves a country the target does not already have" do
@@ -614,6 +982,44 @@ module Books
         assert result.success?, "Merger failed: #{result.errors.inspect}"
         assert_equal [books_authors(:tolstoy)], @target.reload.authors.to_a
         assert_equal 1, merger.stats[:book_authors_not_transferred]
+        king = books_authors(:king)
+        assert_equal [{id: king.id, name: king.name}], merger.stats[:dropped_authors]
+      end
+
+      test "an author already on the target is not counted as dropped" do
+        ::Books::BookAuthor.create!(book: @source, author: books_authors(:tolstoy), position: 1)
+
+        merger = ::Books::Book::Merger.new(source: @source, target: @target)
+        result = merger.call
+
+        assert result.success?, "Merger failed: #{result.errors.inspect}"
+        assert_equal [books_authors(:tolstoy)], @target.reload.authors.to_a
+        assert_equal 0, merger.stats[:book_authors_not_transferred]
+        assert_empty merger.stats[:dropped_authors]
+      end
+
+      test "only authors missing from the target are counted as dropped" do
+        ::Books::BookAuthor.create!(book: @source, author: books_authors(:tolstoy), position: 1)
+        ::Books::BookAuthor.create!(book: @source, author: books_authors(:king), position: 2)
+
+        merger = ::Books::Book::Merger.new(source: @source, target: @target)
+        merger.call
+
+        king = books_authors(:king)
+        assert_equal 1, merger.stats[:book_authors_not_transferred]
+        assert_equal [{id: king.id, name: king.name}], merger.stats[:dropped_authors]
+      end
+
+      test "a transfer leaves nothing dropped" do
+        target = books_books(:crime_and_punishment) # has no authors
+        source = books_books(:got)                  # has king
+
+        merger = ::Books::Book::Merger.new(source: source, target: target)
+        merger.call
+
+        assert_equal 0, merger.stats[:book_authors_not_transferred]
+        assert_empty merger.stats[:dropped_authors]
+        assert_empty merger.stats[:dropped_credits]
       end
 
       test "transfers credits when the target has none" do
@@ -643,6 +1049,31 @@ module Books
         assert result.success?, "Merger failed: #{result.errors.inspect}"
         assert_equal 1, @target.reload.credits.count
         assert_equal 1, merger.stats[:credits_not_transferred]
+        tolstoy = books_authors(:tolstoy)
+        assert_equal [{id: tolstoy.id, name: tolstoy.name, role: "editor"}], merger.stats[:dropped_credits]
+      end
+
+      test "a credit already on the target is not counted as dropped" do
+        ::Books::Credit.create!(author: books_authors(:garnett), creditable: @target, role: :translator)
+        ::Books::Credit.create!(author: books_authors(:garnett), creditable: @source, role: :translator)
+
+        merger = ::Books::Book::Merger.new(source: @source, target: @target)
+        merger.call
+
+        assert_equal 0, merger.stats[:credits_not_transferred]
+        assert_empty merger.stats[:dropped_credits]
+      end
+
+      test "the same author in a different credit role is counted as dropped" do
+        ::Books::Credit.create!(author: books_authors(:garnett), creditable: @target, role: :translator)
+        ::Books::Credit.create!(author: books_authors(:garnett), creditable: @source, role: :editor)
+
+        merger = ::Books::Book::Merger.new(source: @source, target: @target)
+        merger.call
+
+        garnett = books_authors(:garnett)
+        assert_equal 1, merger.stats[:credits_not_transferred]
+        assert_equal [{id: garnett.id, name: garnett.name, role: "editor"}], merger.stats[:dropped_credits]
       end
 
       test "gates authors and credits independently" do
@@ -661,13 +1092,46 @@ module Books
       end
 
       test "fills a blank field on the target from the source" do
-        @source.update!(subtitle: "A Novel in Six Parts")
+        @source.update!(title: @target.title, subtitle: "A Novel in Six Parts")
 
         merger = ::Books::Book::Merger.new(source: @source, target: @target)
         merger.call
 
         assert_equal "A Novel in Six Parts", @target.reload.subtitle
         assert_includes merger.stats[:filled_fields], :subtitle
+      end
+
+      # Merging a translation into the English book must not leave the translation's subtitle, sort title or
+      # description on it ("The Bible: Einheitsübersetzung…", "The One: Finde dein perfektes Match").
+      test "takes no subtitle, sort title or description from a source with a different title" do
+        @target.update_columns(subtitle: nil, sort_title: nil, description: nil)
+        @source.update!(title: "Die Bibel", subtitle: "Einheitsübersetzung", sort_title: "Bibel, Die",
+          description: "Die Heilige Schrift in der Einheitsübersetzung.")
+
+        merger = ::Books::Book::Merger.new(source: @source, target: @target)
+        merger.call
+
+        @target.reload
+        assert_equal [nil, nil, nil], [@target.subtitle, @target.sort_title, @target.description]
+        assert_empty merger.stats[:filled_fields] & %i[subtitle sort_title description]
+      end
+
+      test "a source whose title differs only in case, punctuation or a leading article still fills the subtitle" do
+        @target.update_columns(title: "The Poseidon Adventure", subtitle: nil)
+        @source.update!(title: "Poseidon Adventure!", subtitle: "A Novel")
+
+        ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert_equal "A Novel", @target.reload.subtitle
+      end
+
+      test "a source with a different title still fills fields that do not depend on the title" do
+        @target.update_columns(word_count: nil)
+        @source.update!(title: "Die Bibel", word_count: 1500)
+
+        ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert_equal 1500, @target.reload.word_count
       end
 
       test "never overwrites a non-blank field on the target" do
@@ -700,6 +1164,44 @@ module Books
         ::Books::Book::Merger.call(source: @source, target: @target)
 
         assert_equal 1869, @target.reload.first_published_year
+      end
+
+      test "merge moves rows with their status" do
+        ::AlternateTitle.create!(titleable: @source, title: "Prestuplenie", source: :legacy, status: :review,
+          verdict: :not_same_work, category: :variant, confidence: 0.6, decided_by: :ai)
+
+        merger = ::Books::Book::Merger.new(source: @source, target: @target)
+        merger.call
+
+        row = ::AlternateTitle.find_by!(titleable_type: "Books::Book", titleable_id: @target.id, normalized_title: "prestuplenie")
+        assert_equal ["review", "not_same_work"], [row.status, row.verdict]
+        main = ::AlternateTitle.find_by!(titleable_type: "Books::Book", titleable_id: @target.id, normalized_title: "crime and punishment")
+        assert main.from_merge?
+        added = merger.stats[:alternate_titles_added]
+        assert_includes added, "Prestuplenie"
+        assert_includes added, "Crime and Punishment"
+      end
+
+      test "merge removed wins over kept" do
+        title = "The Treasure of the City of Ladies"
+        ::AlternateTitle.create!(titleable: @source, title: title, source: :legacy, status: :removed, reason: "x")
+        ::AlternateTitle.create!(titleable: @target, title: title, source: :legacy, status: :kept)
+
+        ::Books::Book::Merger.call(source: @source, target: @target)
+
+        rows = ::AlternateTitle.where(titleable_type: "Books::Book", titleable_id: @target.id, normalized_title: title.downcase)
+        assert_equal ["removed"], rows.map(&:status)
+        assert_not_includes @target.reload.alternate_titles, title
+      end
+
+      test "merge does not readd a removed source title" do
+        ::AlternateTitle.create!(titleable: @target, title: "Crime and Punishment", source: :legacy, status: :removed)
+
+        ::Books::Book::Merger.call(source: @source, target: @target)
+
+        row = ::AlternateTitle.find_by!(titleable_type: "Books::Book", titleable_id: @target.id, normalized_title: "crime and punishment")
+        assert row.removed?
+        assert_not_includes @target.reload.alternate_titles, "Crime and Punishment"
       end
 
       test "absorbs the source title and its alternates into the target's alternate titles" do
@@ -922,6 +1424,140 @@ module Books
         assert pair.reload.merged?
         assert_equal [@target.id, third.id].minmax, [other_pair.reload.item_a_id, other_pair.item_b_id]
         assert_equal [@target.id, "Books::Book"], [decision.reload.record_id, decision.record_type]
+      end
+
+      test "category links keep their source and inherited links are rebuilt on the survivor" do
+        us = ::Books::Category.create!(name: "United States", category_type: :location)
+        chicago = ::Books::Category.create!(name: "Chicago", category_type: :location, parent: us)
+        CategoryItem.create!(category: chicago, item: @source, source: :admin)
+        CategoryItem.create!(category: us, item: @source, source: :inherited)
+
+        ::Books::Book::Merger.new(source: @source, target: @target).call
+
+        assert CategoryItem.exists?(category: chicago, item: @target, source: :admin)
+        assert CategoryItem.exists?(category: us, item: @target, source: :inherited)
+      end
+
+      test "an admin link on the source upgrades the target's inherited link to the same category" do
+        us = ::Books::Category.create!(name: "United States", category_type: :location)
+        chicago = ::Books::Category.create!(name: "Chicago", category_type: :location, parent: us)
+        CategoryItem.create!(category: chicago, item: @target, source: :admin)
+        CategoryItem.create!(category: us, item: @target, source: :inherited)
+        CategoryItem.create!(category: us, item: @source, source: :admin)
+
+        ::Books::Book::Merger.new(source: @source, target: @target).call
+
+        assert_equal ["admin"], CategoryItem.where(category: us, item: @target).map(&:source)
+      end
+
+      test "a source's set row moves when the survivor ends with the same subtitle" do
+        @target.update_columns(subtitle: nil)
+        @source.update_columns(subtitle: "A Novel", title: @target.title)
+        HumanSetField.create!(settable: @source, field_name: "subtitle", set_via: :api)
+
+        result = ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert result.success?, result.errors.inspect
+        assert_equal "A Novel", @target.reload.subtitle
+        assert_equal ["subtitle"], @target.human_set_fields.pluck(:field_name)
+      end
+
+      test "a source's cleared row moves to a target whose field is blank" do
+        @target.update_columns(subtitle: nil)
+        @source.update_columns(subtitle: nil)
+        ClearedField.create!(clearable: @source, field_name: "subtitle", cleared_via: :api)
+
+        result = ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert result.success?, result.errors.inspect
+        assert_equal ["subtitle"], @target.reload.cleared_fields.pluck(:field_name)
+        assert_equal 0, ClearedField.where(clearable_type: "Books::Book", clearable_id: @source.id).count
+      end
+
+      test "a source's cleared row is dropped when the target's field has a value" do
+        @source.update_columns(first_published_year: nil)
+        ClearedField.create!(clearable: @source, field_name: "first_published_year", cleared_via: :api)
+        assert_not_nil @target.first_published_year
+
+        result = ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert result.success?, result.errors.inspect
+        assert_empty @target.reload.cleared_fields
+        assert_equal 0, ClearedField.where(clearable_type: "Books::Book", clearable_id: @source.id).count
+      end
+
+      test "a source's cleared row is dropped when the merge fills the target's blank from the source" do
+        @target.update_columns(subtitle: nil)
+        @source.update_columns(subtitle: "Filled")
+        @target.update_columns(title: @source.title)
+        ClearedField.create!(clearable: @source, field_name: "subtitle", cleared_via: :api)
+
+        result = ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert result.success?, result.errors.inspect
+        assert_equal "Filled", @target.reload.subtitle
+        assert_empty @target.cleared_fields
+      end
+
+      test "the target keeps its own cleared row and the source's duplicate is dropped" do
+        @target.update_columns(subtitle: nil)
+        @source.update_columns(subtitle: nil)
+        mine = ClearedField.create!(clearable: @target, field_name: "subtitle", cleared_via: :admin_ui)
+        ClearedField.create!(clearable: @source, field_name: "subtitle", cleared_via: :api)
+
+        result = ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert result.success?, result.errors.inspect
+        assert_equal [mine.id], @target.reload.cleared_fields.pluck(:id)
+        assert_equal 0, ClearedField.where(clearable_type: "Books::Book", clearable_id: @source.id).count
+      end
+
+      test "the target's own cleared field is not filled from the source" do
+        @source.update_columns(subtitle: "Source Subtitle", title: @target.title)
+        @target.update_columns(subtitle: nil)
+        mine = ClearedField.create!(clearable: @target, field_name: "subtitle", cleared_via: :admin_ui)
+
+        result = ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert result.success?, result.errors.inspect
+        assert_nil @target.reload.subtitle
+        assert_equal [mine.id], @target.cleared_fields.pluck(:id)
+      end
+
+      test "the target's own cleared first_published_year is not reconciled from the source" do
+        @target.update_columns(first_published_year: nil)
+        mine = ClearedField.create!(clearable: @target, field_name: "first_published_year", cleared_via: :api)
+        assert_not_nil @source.first_published_year
+
+        result = ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert result.success?, result.errors.inspect
+        assert_nil @target.reload.first_published_year
+        assert_equal [mine.id], @target.cleared_fields.pluck(:id)
+      end
+
+      test "the target's own set first_published_year is not replaced by the source's earlier year" do
+        @target.update_columns(first_published_year: 1950)
+        @source.update_columns(first_published_year: 1940)
+        mine = HumanSetField.create!(settable: @target, field_name: "first_published_year", set_via: :admin_ui)
+
+        result = ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert result.success?, result.errors.inspect
+        assert_equal 1950, @target.reload.first_published_year
+        assert_equal [mine.id], @target.human_set_fields.pluck(:id)
+      end
+
+      test "the target's own cleared original_language_id is not filled from the source" do
+        @target.update_columns(original_language_id: nil)
+        mine = ClearedField.create!(clearable: @target, field_name: "original_language_id", cleared_via: :api)
+        assert_not_nil @source.original_language_id
+
+        result = ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert result.success?, result.errors.inspect
+        assert_nil @target.reload.original_language_id
+        assert_equal [mine.id], @target.cleared_fields.pluck(:id)
       end
 
       private

@@ -34,11 +34,154 @@ class My::RankingConfigurationsControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  # --- membership ---
+
+  def lapse(user)
+    user.memberships.update_all(status: Membership.statuses[:canceled], current_period_end: 1.day.ago)
+    user.reload
+  end
+
+  def assert_members_only(redirect_to)
+    assert_response :see_other
+    assert_redirected_to redirect_to
+    expected = (redirect_to == my_ranking_configurations_path) ? My::RankingConfigurationsController::MEMBERS_ONLY_CREATE_ALERT : My::RankingConfigurationsController::MEMBERS_ONLY_ALERT
+    assert_equal expected, flash[:alert]
+  end
+
+  test "index renders for signed-out visitors, non-members and members" do
+    get my_ranking_configurations_path
+    assert_response :success
+
+    sign_in_as users(:books_viewer_user), stub_auth: true
+    get my_ranking_configurations_path
+    assert_response :success
+
+    sign_in_as @owner, stub_auth: true
+    get my_ranking_configurations_path
+    assert_response :success
+  end
+
+  test "index sets pitch and can_tune from membership and owned rankings" do
+    assigns = ->(key) { @controller.view_assigns[key] }
+
+    get my_ranking_configurations_path
+    assert_equal [true, false], [assigns.call("pitch"), assigns.call("can_tune")]
+
+    sign_in_as users(:books_viewer_user), stub_auth: true
+    get my_ranking_configurations_path
+    assert_equal [true, false], [assigns.call("pitch"), assigns.call("can_tune")]
+
+    lapse(@owner)
+    sign_in_as @owner, stub_auth: true
+    get my_ranking_configurations_path
+    assert_equal [false, false], [assigns.call("pitch"), assigns.call("can_tune")]
+  end
+
+  test "index sets can_tune for a member" do
+    sign_in_as @owner, stub_auth: true
+    get my_ranking_configurations_path
+    assert_equal [false, true], [@controller.view_assigns["pitch"], @controller.view_assigns["can_tune"]]
+  end
+
+  test "show sets can_tune for a member and not for a lapsed owner" do
+    sign_in_as @owner, stub_auth: true
+    get my_ranking_configuration_path(@config)
+    assert_equal true, @controller.view_assigns["can_tune"]
+
+    lapse(@owner)
+    get my_ranking_configuration_path(@config)
+    assert_equal false, @controller.view_assigns["can_tune"]
+  end
+
+  test "a lapsed owner is turned away from new, create, edit, update and refresh and nothing changes" do
+    lapse(@owner)
+    sign_in_as @owner, stub_auth: true
+    before = @config.reload.attributes
+
+    get new_my_ranking_configuration_path
+    assert_members_only my_ranking_configurations_path
+
+    assert_no_difference ["RankingConfiguration.count", "PenaltyApplication.count", "RankedList.count"] do
+      post my_ranking_configurations_path, params: {ranking_configuration: valid_attributes}
+      assert_members_only my_ranking_configurations_path
+
+      get edit_my_ranking_configuration_path(@config)
+      assert_members_only my_ranking_configuration_path(@config)
+
+      patch my_ranking_configuration_path(@config), params: {ranking_configuration: valid_attributes(name: "Changed", exponent: "5")}
+      assert_members_only my_ranking_configuration_path(@config)
+
+      with_fake_sidekiq do
+        post refresh_my_ranking_configuration_path(@config)
+        assert_members_only my_ranking_configuration_path(@config)
+        assert_empty RankingConfigurations::RefreshJob.jobs
+      end
+    end
+
+    assert_equal before, @config.reload.attributes
+  end
+
+  test "a lapsed owner can still view their ranking" do
+    lapse(@owner)
+    sign_in_as @owner, stub_auth: true
+    get my_ranking_configuration_path(@config)
+    assert_response :success
+  end
+
+  test "a lapsed owner can un-share and rename through update_details" do
+    lapse(@owner)
+    sign_in_as @owner, stub_auth: true
+    @shared.update_columns(needs_refresh: false)
+
+    patch details_my_ranking_configuration_path(@shared),
+      params: {ranking_configuration: {user_shared: "0", name: "Renamed"}}
+
+    assert_redirected_to my_ranking_configuration_path(@shared)
+    @shared.reload
+    refute @shared.user_shared
+    assert_equal "Renamed", @shared.name
+    refute @shared.needs_refresh?
+  end
+
+  test "update_details refuses the whole request when settings or penalties are smuggled in" do
+    lapse(@owner)
+    sign_in_as @owner, stub_auth: true
+    before = @shared.reload.attributes
+
+    assert_no_difference "PenaltyApplication.count" do
+      patch details_my_ranking_configuration_path(@shared),
+        params: {ranking_configuration: {user_shared: "0", name: "Renamed", exponent: "5"}}
+      assert_response :unprocessable_entity
+      assert_equal before, @shared.reload.attributes
+
+      patch details_my_ranking_configuration_path(@shared),
+        params: {ranking_configuration: {user_shared: "0", name: "Renamed"}, penalties: {"1" => {enabled: "1", value: "5"}}}
+      assert_response :unprocessable_entity
+    end
+    assert_equal before, @shared.reload.attributes
+  end
+
+  test "update_details on someone else's ranking is a 404" do
+    sign_in_as @stranger, stub_auth: true
+    patch details_my_ranking_configuration_path(@shared), params: {ranking_configuration: {user_shared: "0"}}
+    assert_response :not_found
+    assert @shared.reload.user_shared
+  end
+
+  test "a lapsed owner can delete a ranking" do
+    lapse(@owner)
+    sign_in_as @owner, stub_auth: true
+    assert_difference "RankingConfiguration.count", -1 do
+      delete my_ranking_configuration_path(@config)
+    end
+    assert_redirected_to my_ranking_configurations_path
+  end
+
   # --- access ---
 
-  test "every page requires sign-in" do
+  test "every page but the index requires sign-in" do
     get my_ranking_configurations_path
-    assert_redirected_to "/"
+    assert_response :success
     get new_my_ranking_configuration_path
     assert_redirected_to "/"
     get my_ranking_configuration_path(@config)
@@ -81,6 +224,47 @@ class My::RankingConfigurationsControllerTest < ActionDispatch::IntegrationTest
     get my_ranking_configurations_path
 
     assert @controller.view_assigns["at_limit"]
+  end
+
+  test "update stores the voter-count settings and marks the ranking for refresh" do
+    sign_in_as @owner, stub_auth: true
+    @config.update_columns(needs_refresh: false)
+    patch my_ranking_configuration_path(@config), params: {ranking_configuration: valid_attributes(voter_count_full_credit: "100", voter_count_curve_exponent: "2.0")}
+    @config.reload
+    assert_equal 100, @config.voter_count_full_credit
+    assert_equal 2.0, @config.voter_count_curve_exponent.to_f
+    assert @config.needs_refresh?
+  end
+
+  test "a blank full-credit number stores nil" do
+    sign_in_as @owner, stub_auth: true
+    @config.update_columns(voter_count_full_credit: 100)
+    patch my_ranking_configuration_path(@config), params: {ranking_configuration: valid_attributes(voter_count_full_credit: "")}
+    assert_nil @config.reload.voter_count_full_credit
+  end
+
+  test "new from the official ranking pre-fills its voter-count settings" do
+    @primary.update_columns(voter_count_full_credit: 100, voter_count_curve_exponent: 2.0)
+    sign_in_as @owner, stub_auth: true
+    get new_my_ranking_configuration_path
+    form = @controller.view_assigns["ranking_configuration"]
+    assert_equal 100, form.voter_count_full_credit
+    assert_equal 2.0, form.voter_count_curve_exponent.to_f
+  end
+
+  test "an out-of-range full-credit number re-renders the form" do
+    sign_in_as @owner, stub_auth: true
+    patch my_ranking_configuration_path(@config), params: {ranking_configuration: valid_attributes(voter_count_full_credit: "1")}
+    assert_response :unprocessable_entity
+    assert_nil @config.reload.voter_count_full_credit
+  end
+
+  test "show renders when the ranking has a full-credit number set" do
+    @config.update_columns(voter_count_full_credit: 100)
+    sign_in_as @owner, stub_auth: true
+
+    get my_ranking_configuration_path(@config)
+    assert_response :success
   end
 
   # --- new ---
@@ -311,7 +495,7 @@ class My::RankingConfigurationsControllerTest < ActionDispatch::IntegrationTest
     sign_in_as @owner, stub_auth: true
 
     with_fake_sidekiq do
-      (My::RankingConfigurationsController::REFRESH_LIMIT + 2).times do
+      (RankingConfigurations::RefreshCap::LIMIT + 2).times do
         post refresh_my_ranking_configuration_path(@config)
         assert_redirected_to my_ranking_configuration_path(@config)
         assert flash[:alert].present?
@@ -339,11 +523,11 @@ class My::RankingConfigurationsControllerTest < ActionDispatch::IntegrationTest
     assert @config.reload.refresh_queued?
   end
 
-  test "the sixth refresh in a day is limited and claims nothing" do
+  test "the refresh past the daily cap is limited and claims nothing" do
     sign_in_as @owner, stub_auth: true
 
     with_fake_sidekiq do
-      My::RankingConfigurationsController::REFRESH_LIMIT.times do
+      RankingConfigurations::RefreshCap::LIMIT.times do
         @config.update_columns(refresh_status: RankingConfiguration.refresh_statuses[:idle])
         post refresh_my_ranking_configuration_path(@config)
         assert flash[:notice].present?
@@ -355,14 +539,14 @@ class My::RankingConfigurationsControllerTest < ActionDispatch::IntegrationTest
       assert_redirected_to my_ranking_configuration_path(@config)
       assert flash[:alert].present?
       assert @config.reload.refresh_idle?
-      assert_equal My::RankingConfigurationsController::REFRESH_LIMIT, RankingConfigurations::RefreshJob.jobs.size
+      assert_equal RankingConfigurations::RefreshCap::LIMIT, RankingConfigurations::RefreshJob.jobs.size
     end
   end
 
   test "the daily limit is per user" do
     sign_in_as @owner, stub_auth: true
     with_fake_sidekiq do
-      My::RankingConfigurationsController::REFRESH_LIMIT.times do
+      RankingConfigurations::RefreshCap::LIMIT.times do
         @config.update_columns(refresh_status: RankingConfiguration.refresh_statuses[:idle])
         post refresh_my_ranking_configuration_path(@config)
       end

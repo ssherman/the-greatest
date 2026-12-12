@@ -1,0 +1,25 @@
+# The `wikidata` VM's production settings (docs/features/wikidata-data-service.md),
+# merged over data-sources/docker-compose.yml by guest/compose.sh. Sized for an
+# 8-vCPU, 16 GB VM: the API keeps 4 GB (512 MB of it DuckDB's own limit), a
+# running build gets 10 GB (8 GB for DuckDB, the rest is the parser's shard
+# buffers), and guest/wikidata-refresh.sh puts an 8 GB swap file on the data
+# disk as a backstop while a build runs.
+#
+# The API had 1 GB until 2026-12-08. With several lookups in flight it went
+# from about 100 MB to the limit within two seconds and was OOM-killed,
+# roughly 75 times an hour while the author enrichment ran; every kill drops
+# the requests in flight. Each kill came at 1.04 GB of anonymous memory, at
+# least half of it outside DuckDB's 512 MB limit, so the container limit is
+# what was raised and WD_API_MEMORY_LIMIT is unchanged
+# (docs/features/wikidata-data-service.md, "API memory"). These limits and
+# the VM's size in lib/vm.sh go together: API plus build must fit in the VM.
+services:
+  wikidata:
+    mem_limit: 4g
+    environment:
+      WD_API_MEMORY_LIMIT: 512MB
+      WD_API_THREADS: "2"
+  wikidata-build:
+    mem_limit: 10g
+    # The build command's defaults (8GB, 6 threads, data-sources/docker-compose.yml)
+    # are the production values; mem_limit caps the container.

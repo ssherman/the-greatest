@@ -15,6 +15,22 @@ if [ -z "${OL_DATA_VERSION:-}" ] && [ -f "$OL_DATA/current-version" ]; then
   OL_DATA_VERSION="$(cat "$OL_DATA/current-version")"
   export OL_DATA_VERSION
 fi
+# Same for the worldcat artifact: the version is the one written to current-version.
+export WC_DATA_HOST="$WC_DATA"
+if [ -z "${WC_DATA_VERSION:-}" ] && [ -f "$WC_DATA/current-version" ]; then
+  WC_DATA_VERSION="$(cat "$WC_DATA/current-version")"
+  export WC_DATA_VERSION
+fi
+
+# And the wikidata artifact.
+export WD_DATA_HOST="$WD_DATA"
+if [ -z "${WD_DATA_VERSION:-}" ] && [ -f "$WD_DATA/current-version" ]; then
+  WD_DATA_VERSION="$(cat "$WD_DATA/current-version")"
+  export WD_DATA_VERSION
+fi
+
+# The pgverify VM's data disk, mounted into its Postgres containers (compose.pgverify.yml).
+export PGVERIFY_ROOT
 
 hs="$REPO_DIR/deployment/home-server"
 files=(-f "$REPO_DIR/data-sources/docker-compose.yml" -f "$hs/compose.tunnel.yml")

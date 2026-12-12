@@ -3,6 +3,7 @@
 # Table name: lists
 #
 #  id                    :bigint           not null, primary key
+#  activate_after_audit  :boolean          default(FALSE), not null
 #  activated_at          :datetime
 #  auto_generated_kind   :integer
 #  auto_generated_year   :integer
@@ -12,6 +13,7 @@
 #  estimated_quality     :integer          default(0), not null
 #  high_quality_source   :boolean
 #  items_json            :jsonb
+#  items_need_revision   :boolean          default(FALSE), not null
 #  location_specific     :boolean
 #  name                  :string           not null
 #  num_years_covered     :integer
@@ -28,6 +30,7 @@
 #  url                   :string
 #  voter_count_estimated :boolean
 #  voter_count_unknown   :boolean
+#  voter_details         :text
 #  voter_names_unknown   :boolean
 #  wizard_state          :jsonb
 #  year_published        :integer
@@ -65,6 +68,7 @@ class List < ApplicationRecord
   has_many :list_penalties, dependent: :destroy, inverse_of: :list
   has_many :penalties, through: :list_penalties, inverse_of: :lists
   has_many :ai_chats, as: :parent, dependent: :destroy
+  has_many :list_audits, dependent: :destroy
   # ranked_lists.list_id carries no foreign key, so without this a destroyed list
   # silently leaves an orphan RankedList row behind and the admin ranked-lists
   # view then raises on rl.list.name.
@@ -93,12 +97,17 @@ class List < ApplicationRecord
   before_validation :parse_items_json_if_string
   before_save :auto_simplify_content, if: :should_simplify_content?
   before_save :stamp_activated_at, if: -> { status_changed? && active? }
+  # The activate-after-audit marker only means something while the list waits unapproved; a hand
+  # status change ends the wait, so a later finish cannot override it. Only clears, never sets.
+  before_save :clear_activate_after_audit, if: -> { status_changed? && !unapproved? }
   before_destroy :prevent_destroy_when_auto_generated
 
   # Validations
   validates :name, presence: true
   validates :type, presence: true
   validates :status, presence: true
+  normalizes :voter_details, with: ->(value) { value.strip.presence }
+  validates :voter_details, length: {maximum: 20_000}
   validates :url, format: {with: %r{\Ahttps?://}i, message: "must be an http or https url"}, allow_blank: true
   # ActiveModel raises RangeError when SERIALIZING an out-of-range integer, not
   # when casting it -- so without a ceiling `valid?` returns true and `save` then
@@ -111,7 +120,7 @@ class List < ApplicationRecord
   # voter count outside a 4-byte column. Admin currently 500s here the same way.
   PG_INTEGER_RANGE = (-2_147_483_648..2_147_483_647)
 
-  validates :year_published, :number_of_voters,
+  validates :year_published, :number_of_voters, :estimated_quality,
     numericality: {only_integer: true, in: PG_INTEGER_RANGE}, allow_nil: true
   validates :num_years_covered,
     numericality: {only_integer: true, greater_than: 0, in: PG_INTEGER_RANGE}, allow_nil: true
@@ -207,6 +216,10 @@ class List < ApplicationRecord
 
   def auto_simplify_content
     self.simplified_content = Services::Html::SimplifierService.call(raw_content)
+  end
+
+  def clear_activate_after_audit
+    self.activate_after_audit = false
   end
 
   def stamp_activated_at

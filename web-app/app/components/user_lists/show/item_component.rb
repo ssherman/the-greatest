@@ -1,12 +1,10 @@
 # frozen_string_literal: true
 
 class UserLists::Show::ItemComponent < ViewComponent::Base
-  include Music::DefaultHelper
-  include Games::DefaultHelper
+  include UserLists::ListableDisplay
 
-  # Listables that have a dedicated card component (rendered as a <div> in
-  # default/grid views). Everything else (songs, movies) renders as a <tr>
-  # table row.
+  # Listables that have a dedicated card component (rendered as a <div> in the
+  # grid view). Everything else (songs, movies) renders as a <tr> table row.
   CARD_LISTABLES = %w[Music::Album Games::Game Books::Book].freeze
 
   DEFAULT_GRID_CONTAINER_CLASS =
@@ -15,12 +13,20 @@ class UserLists::Show::ItemComponent < ViewComponent::Base
   # position is the item's stored slot in the list (drives the "#N" badge);
   # index is its zero-based place on the rendered page (drives cover
   # eager-loading). They move independently once a list spans more than one page.
-  def initialize(item:, view_mode:, position:, index: nil, completion_editable: false)
+  def initialize(item:, view_mode:, position:, index: nil, completion_editable: false, owner: false)
     @item = item
     @view_mode = view_mode.to_s
     @position = position
     @index = index
     @completion_editable = completion_editable
+    @owner = owner
+  end
+
+  # Nothing stops a list item from outliving what it points at (listable is
+  # polymorphic, so there is no foreign key). Such an item is skipped; the Edit
+  # page still lists it, so its owner can remove it.
+  def render?
+    !listable.nil?
   end
 
   def self.card_capable?(listable_class)
@@ -68,40 +74,16 @@ class UserLists::Show::ItemComponent < ViewComponent::Base
     end
   end
 
-  # --- List ("default") view row, for card-capable listables only ---
-
-  # Title rendered as a link to the listable's show page (domain helper).
-  def title_link
-    case listable
-    when Music::Album then link_to_album(listable, nil, class: "hover:text-primary")
-    when Games::Game then link_to_game(listable, nil, class: "hover:text-primary")
-    when Books::Book then link_to(listable.title, book_path(listable.slug), class: "hover:text-primary")
-    else title
-    end
-  end
-
-  def description
-    listable.try(:primary_description)&.content
-  end
-
-  def cover_image
-    listable.primary_image if listable.respond_to?(:primary_image)
-  end
-
-  def cover_aspect_class
-    case listable
-    when Books::Book then "aspect-[2/3]"
-    when Games::Game then "aspect-[3/4]"
-    else "aspect-square"
-    end
-  end
-
-  def completed_on_badge?
-    completed_on_column? && item.completed_on.present?
-  end
-
   def completion_editable?
     completion_editable
+  end
+
+  # A book added by a reader (or an import) that nobody has reviewed yet. The
+  # list page is never cached, so only the owner is told.
+  def not_yet_reviewed_badge
+    return unless @owner && listable.is_a?(Books::Book) && listable.provisional?
+
+    tag.span("Not yet reviewed", class: "badge badge-ghost badge-sm self-start", data: {testid: "not-yet-reviewed"})
   end
 
   # Songs get their richer list-item row outside table_view; everything else in
@@ -114,22 +96,6 @@ class UserLists::Show::ItemComponent < ViewComponent::Base
   # of whether a given item has a date.
   def completed_on_column?
     item.user_list.completed_on_enabled?
-  end
-
-  def by_line
-    if listable.is_a?(Books::Book)
-      listable.book_authors.map { |book_author| book_author.author.name }.join(", ")
-    elsif listable.respond_to?(:artists)
-      listable.artists.map(&:name).join(", ")
-    elsif listable.is_a?(Games::Game)
-      listable.game_companies.select(&:developer?).map { |gc| gc.company.name }.join(", ")
-    else
-      ""
-    end
-  end
-
-  def title
-    listable.try(:title) || listable.try(:name)
   end
 
   def year

@@ -88,7 +88,7 @@ module Services
       # ---- optional hook -------------------------------------------------
 
       # Runs once after every match is persisted. Default is a no-op; music uses
-      # it for the album cover, books for the book-level cover and affiliate link.
+      # it for the album cover, books for the book-level cover.
       def after_persist(validated_results, search_results)
         nil
       end

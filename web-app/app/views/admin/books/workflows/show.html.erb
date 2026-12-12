@@ -1,0 +1,43 @@
+<% content_for :title, "Workflow run ##{@run.id}" %>
+
+<div class="space-y-4">
+  <div>
+    <%= link_to "Workflows", admin_books_workflows_path, class: "link link-primary text-sm" %>
+    <h1 class="text-2xl font-bold">Workflow run #<%= @run.id %></h1>
+  </div>
+
+  <dl class="grid grid-cols-1 sm:grid-cols-[max-content_1fr] gap-x-6 gap-y-1 text-sm" data-testid="run-header">
+    <dt class="text-base-content/60">Workflow</dt>
+    <dd><span class="font-mono"><%= @run.workflow %></span> (definition version <%= @run.definition_version %>)</dd>
+    <dt class="text-base-content/60">Status</dt>
+    <dd><%= workflow_run_badge(@run.status) %></dd>
+    <dt class="text-base-content/60">Target</dt>
+    <dd><%= workflow_target_link(@run.enrichable_type, @run.enrichable_id, @targets) %></dd>
+    <dt class="text-base-content/60">Initiated by</dt>
+    <dd><%= @run.initiated_by %></dd>
+    <% if @run.parent_run_id %>
+      <dt class="text-base-content/60">Parent run</dt>
+      <dd>
+        <% if @parent_run %>
+          <%= link_to "##{@parent_run.id}", admin_books_workflow_path(@parent_run), class: "link link-primary" %>
+        <% else %>
+          #<%= @run.parent_run_id %>
+        <% end %>
+      </dd>
+    <% end %>
+    <dt class="text-base-content/60">Created</dt>
+    <dd><%= workflow_stamp(@run.created_at) %></dd>
+    <dt class="text-base-content/60">Started</dt>
+    <dd><%= workflow_stamp(@run.started_at) %></dd>
+    <dt class="text-base-content/60">Finished</dt>
+    <dd><%= workflow_stamp(@run.finished_at) %></dd>
+    <% if @run.error_summary.present? %>
+      <dt class="text-base-content/60">Error summary</dt>
+      <dd class="text-error break-words"><%= @run.error_summary %></dd>
+    <% end %>
+    <dt class="text-base-content/60">Options</dt>
+    <dd><pre class="text-xs whitespace-pre-wrap break-words"><%= JSON.pretty_generate(@run.options) %></pre></dd>
+  </dl>
+
+  <%= render "admin/books/workflow_runs/run", run: @run, ledger_by_step: @ledger_by_step, targets: @targets, detailed: true %>
+</div>

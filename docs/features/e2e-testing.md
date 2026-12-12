@@ -29,6 +29,19 @@ third a quarter under its star), removes all three accounts' own reviews from th
 clears the corrections spec's marker subtitle from `headlong-hall` (only when the subtitle equals the
 marker).
 
+It also names, in the manifest's `crowd_waiver_list_id`, a books list whose weight card shows "Not
+charged" (an active list with more than 1,000 voters and an unknown-names or estimated-count flag; see
+`docs/features/rankings.md`). If no such list on the books primary ranking records the waiver yet, it
+recalculates one candidate's weight in the shared development database, the same calculation Refresh
+Rankings runs, for that list only. That list's books keep their old ranks until the next refresh. The
+id is null when no list qualifies, and only `e2e/tests/books/lists.spec.ts` needs it.
+
+The manifest's `single_voter_waiver_list_id` does the same for the single-voter waiver: an active
+books list with one voter that carries penalty 8 ("Voters: are mostly from a single
+country/location"), whose card lists 8 under "Not charged". When none on the books primary ranking
+records the waiver yet, prepare recalculates one candidate's weight in the same way. Null when no
+list qualifies; only `e2e/tests/books/lists.spec.ts` needs it.
+
 ### Key Design Decisions
 - **Single worker, sequential execution** — tests run against a shared live database; parallelism would cause data conflicts
 - **StorageState reuse** — five sign-in setup projects (plus the `seed` project) run once; every test project reuses its saved session

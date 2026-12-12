@@ -126,6 +126,7 @@ module Books
         merge_external_links
         merge_ai_chats
         merge_enrichments
+        merge_enrichment_requests
         merge_decision_subjects
         merge_images
         merge_category_items
@@ -145,7 +146,12 @@ module Books
             value: identifier.value
           )
 
+          # Two rows for one value: the survivor takes the more trusted source
+          # (identifier provenance spec, section 1).
           if existing
+            if trust_rank(identifier) > trust_rank(existing)
+              existing.update!(source: identifier.source)
+            end
             identifier.destroy!
           else
             identifier.update!(identifiable_id: target_author.id)
@@ -153,6 +159,20 @@ module Books
           end
         end
         @stats[:identifiers] = count
+      end
+
+      # Identifier.trust_rank, except that an admin-source Wikidata or VIAF row
+      # outranks every other source: an admin set it as authoritative and the
+      # resolvers treat it so, so the merge must not drop that. Other types keep
+      # the global ranking (verified open_library/worldcat rows still win).
+      ADMIN_AUTHORITATIVE_TYPES = %w[books_author_wikidata_qid books_author_viaf].freeze
+
+      def trust_rank(identifier)
+        if identifier.source.to_s == "admin" && ADMIN_AUTHORITATIVE_TYPES.include?(identifier.identifier_type.to_s)
+          return 4
+        end
+
+        ::Identifier.trust_rank(identifier.source)
       end
 
       def merge_external_links
@@ -165,6 +185,10 @@ module Books
 
       def merge_enrichments
         @stats[:enrichments] = source_author.enrichments.update_all(enrichable_id: target_author.id)
+      end
+
+      def merge_enrichment_requests
+        @stats[:enrichment_requests] = ::Services::EnrichmentQueue::CarryOver.call(source: source_author, target: target_author).data[:moved]
       end
 
       # Wikidata decisions name the author as their subject (record is nil), so
@@ -362,6 +386,16 @@ module Books
         fill_blank_fields
         absorb_alternate_names
         reconcile_provisional
+        merge_cleared_fields
+      end
+
+      # A human's clear is a promise that the field stays blank. The source's row
+      # follows it to the survivor only when the survivor's field is still blank
+      # (after the blank-fill above, so a value the merge just filled wins); a
+      # survivor with a value, or with a row of its own, drops it. Runs before
+      # the source is destroyed, so no row outlives its record.
+      def merge_cleared_fields
+        @stats[:cleared_fields] = ::ClearedField.carry_over(source: source_author, target: target_author)
       end
 
       # The merged author is provisional only if both halves were. Folding a real
@@ -373,8 +407,11 @@ module Books
       def fill_blank_fields
         filled = []
 
+        cleared = target_author.cleared_fields.pluck(:field_name)
         BLANK_FILLABLE.each do |field|
           next if target_author.public_send(field).present?
+          # The survivor's own clear wins over a value the source holds.
+          next if cleared.include?(field.to_s)
 
           value = source_author.public_send(field)
           next if value.blank?

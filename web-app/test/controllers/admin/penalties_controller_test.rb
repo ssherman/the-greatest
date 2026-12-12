@@ -71,6 +71,12 @@ class Admin::PenaltiesControllerTest < ActionDispatch::IntegrationTest
     assert_equal "Updated Name", @global_penalty.name
   end
 
+  test "should update penalty guidance" do
+    patch admin_penalty_url(@global_penalty), params: {penalty: {guidance: "Rule"}}
+    assert_redirected_to admin_penalty_url(@global_penalty)
+    assert_equal "Rule", @global_penalty.reload.guidance
+  end
+
   test "should not update penalty with invalid data" do
     patch admin_penalty_url(@global_penalty), params: {
       penalty: {
@@ -292,6 +298,6 @@ class Admin::PenaltiesControllerTest < ActionDispatch::IntegrationTest
       assert_select "a[href=?]", admin_artists_path, count: 0
       assert_select "a[href=?]", admin_games_games_path, count: 0
     end
-    assert_no_match %r{favicon}, response.body
+    assert_select "link[rel=icon][href=?]", "/icons/books/favicon.svg"
   end
 end

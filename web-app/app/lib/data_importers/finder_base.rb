@@ -120,6 +120,20 @@ module DataImporters
       evidence_for(record)
     end
 
+    # summarize for a page of records, keyed by id. The ranked position and
+    # list count are read in one query each for the whole page rather than
+    # two per record. Preload whatever record_creators and the identifiers
+    # need before calling.
+    def summarize_all(records)
+      return {} if records.empty?
+
+      ranks = ranked_positions(records)
+      lists = list_counts(records)
+      records.to_h do |record|
+        [record.id, evidence_for(record, rank: ranks[record.id], lists: lists.fetch(record.id, 0))]
+      end
+    end
+
     protected
 
     # ---- hooks a domain subclass overrides ------------------------------------
@@ -132,6 +146,12 @@ module DataImporters
       raise NotImplementedError, "#{self.class.name} must implement #model_class"
     end
 
+    # Ids of model_class records no source may contribute; a domain with such
+    # a set overrides this.
+    def excluded_ids
+      Set.new
+    end
+
     def entity_noun
       model_class.name.demodulize.underscore.humanize.downcase
     end
@@ -142,6 +162,13 @@ module DataImporters
 
     def domain_guidance
       ""
+    end
+
+    # A candidate that can never be the query's record, however well it
+    # matches, is dropped before the rules or the AI see it. A domain with
+    # such a deterministic rule overrides this.
+    def incompatible?(_query, _candidate)
+      false
     end
 
     def creators_required?
@@ -243,7 +270,7 @@ module DataImporters
         run.external_resolution ||= source.resolution if source.respond_to?(:resolution)
 
         found.each do |candidate|
-          next if excluded?(run, candidate)
+          next if excluded?(run, candidate) || incompatible?(run.query, candidate)
 
           candidate.evidence = evidence_for(candidate.record).merge(candidate.evidence) { |_key, base, given| given.nil? ? base : given } if candidate.local?
           set.add(candidate)
@@ -254,9 +281,15 @@ module DataImporters
       run.candidates = order(set.to_a)
     end
 
+    # Dropped here, before the rules, the AI and the collision pairs see a
+    # candidate, so an excluded record never lands in a flagged pair either.
     def excluded?(run, candidate)
-      run.exclude && candidate.local? &&
-        candidate.record.instance_of?(run.exclude.class) && candidate.record.id == run.exclude.id
+      return false unless candidate.local?
+
+      record = candidate.record
+      return true if run.exclude && record.instance_of?(run.exclude.class) && record.id == run.exclude.id
+
+      record.is_a?(model_class) && excluded_ids.include?(record.id)
     end
 
     def decisive?(query, candidate)
@@ -266,15 +299,31 @@ module DataImporters
       (candidate.sources.include?(:identifier) || candidate.external_accepted?) && corroborated?(query, candidate)
     end
 
-    def evidence_for(record)
+    # rank and lists default to a query each; summarize_all passes them in.
+    def evidence_for(record, rank: ranked_position(record), lists: list_count(record))
       {
         title: record_title(record),
         creators: record_creators(record),
         year: record_year(record),
-        ranked_position: ranked_position(record),
-        list_count: list_count(record),
+        ranked_position: rank,
+        list_count: lists,
         identifiers: record_identifiers(record)
       }.merge(record_extra_evidence(record))
+    end
+
+    def ranked_positions(records)
+      configuration = ranking_configuration_class&.default_primary
+      return {} unless configuration
+
+      ::RankedItem.where(item_type: records.first.class.polymorphic_name, item_id: records.map(&:id),
+        ranking_configuration_id: configuration.id).pluck(:item_id, :rank).to_h
+    end
+
+    def list_counts(records)
+      return {} unless records.first.respond_to?(:list_items)
+
+      ::ListItem.where(listable_type: records.first.class.polymorphic_name, listable_id: records.map(&:id))
+        .group(:listable_id).count
     end
 
     # Local and multi-source candidates first, then by best score; stable.

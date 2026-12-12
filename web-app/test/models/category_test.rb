@@ -14,20 +14,23 @@
 #  type              :string           not null
 #  created_at        :datetime         not null
 #  updated_at        :datetime         not null
+#  merged_into_id    :bigint
 #  parent_id         :bigint
 #
 # Indexes
 #
-#  index_categories_on_category_type  (category_type)
-#  index_categories_on_deleted        (deleted)
-#  index_categories_on_name           (name)
-#  index_categories_on_parent_id      (parent_id)
-#  index_categories_on_slug           (slug)
-#  index_categories_on_type           (type)
-#  index_categories_on_type_and_slug  (type,slug)
+#  index_categories_on_category_type   (category_type)
+#  index_categories_on_deleted         (deleted)
+#  index_categories_on_merged_into_id  (merged_into_id)
+#  index_categories_on_name            (name)
+#  index_categories_on_parent_id       (parent_id)
+#  index_categories_on_slug            (slug)
+#  index_categories_on_type            (type)
+#  index_categories_on_type_and_slug   (type,slug)
 #
 # Foreign Keys
 #
+#  fk_rails_...  (merged_into_id => categories.id)
 #  fk_rails_...  (parent_id => categories.id)
 #
 require "test_helper"
@@ -323,5 +326,48 @@ class CategoryTest < ActiveSupport::TestCase
     category.reload.description = "edited"
 
     assert category.valid?
+  end
+
+  test "canonical is self for an active category" do
+    category = categories(:books_france_location)
+    assert_equal category, category.canonical
+  end
+
+  test "canonical follows merged_into to an active target" do
+    target = categories(:books_france_location)
+    source = ::Books::Category.create!(name: "France (country)", category_type: :location, deleted: true, merged_into: target)
+    assert_equal target, source.canonical
+  end
+
+  test "canonical is nil for a deleted category with no merge" do
+    assert_nil categories(:books_deleted_genre).canonical
+  end
+
+  test "canonical is nil when the merge target was itself deleted without a merge" do
+    target = ::Books::Category.create!(name: "Junk Target", category_type: :location, deleted: true)
+    source = ::Books::Category.create!(name: "Junk Source", category_type: :location, deleted: true, merged_into: target)
+    assert_nil source.canonical
+  end
+
+  test "replace_merged_ids swaps merged ids for their targets and keeps every other id" do
+    target = categories(:books_france_location)
+    source = ::Books::Category.create!(name: "Paris, France", category_type: :location, deleted: true, merged_into: target)
+    deleted = categories(:books_deleted_genre)
+
+    assert_equal [target.id, deleted.id], ::Category.replace_merged_ids([source.id, deleted.id, target.id])
+    assert_equal [], ::Category.replace_merged_ids([])
+  end
+
+  test "a renamed category keeps its old slug in history" do
+    category = ::Books::Category.create!(name: "Washington DC", category_type: :location)
+    old_slug = category.slug
+    category.update!(name: "Washington, D.C.")
+
+    refute_equal old_slug, category.slug
+    assert_equal category, ::Books::Category.friendly.find(old_slug)
+  end
+
+  test "audience is category type 6" do
+    assert_equal 6, Category.category_types["audience"]
   end
 end

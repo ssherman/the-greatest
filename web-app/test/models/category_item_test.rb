@@ -4,6 +4,7 @@
 #
 #  id          :bigint           not null, primary key
 #  item_type   :string           not null
+#  source      :integer          default("legacy"), not null
 #  created_at  :datetime         not null
 #  updated_at  :datetime         not null
 #  category_id :bigint           not null
@@ -35,6 +36,15 @@ class CategoryItemTest < ActiveSupport::TestCase
       item: music_albums(:animals)  # Use a different album that's not already categorized
     )
     assert category_item.valid?
+  end
+
+  test "worldcat is source value 4" do
+    assert_equal 4, CategoryItem.sources["worldcat"]
+  end
+
+  test "ai is source value 5" do
+    assert_equal 5, CategoryItem.sources["ai"]
+    assert CategoryItem.new(source: :ai).source_ai?
   end
 
   test "should require category" do
@@ -262,5 +272,16 @@ class CategoryItemTest < ActiveSupport::TestCase
       assert_equal artist, request.parent
       assert request.index_item?
     end
+  end
+
+  test "source defaults to legacy and the direct scope excludes inherited rows" do
+    book = books_books(:war_and_peace)
+    category = categories(:books_france_location)
+    item = CategoryItem.create!(category: category, item: book)
+
+    assert item.source_legacy?
+    item.update!(source: :inherited)
+    refute_includes CategoryItem.direct, item
+    assert_includes CategoryItem.source_inherited, item
   end
 end

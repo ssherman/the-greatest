@@ -6,18 +6,31 @@ require "json"
 module PageFetcher
   # HTTP client for the page fetcher service in data-sources/ (spec:
   # docs/superpowers/specs/2026-09-26-page-fetcher-service-design.md, §5).
-  # One endpoint, so one class holds the HTTP, the breaker and the error
-  # mapping. Nothing here knows a browser exists.
+  # Two endpoints (/fetch for rendered pages, /fetch_file for raw bytes), so
+  # one class holds the HTTP, the breaker and the error mapping they share.
+  # Nothing here knows a browser exists.
+  #
+  # priority: :bulk (the default) is for Sidekiq jobs and goes through the
+  # shared circuit breaker. :interactive is for a person waiting on one call
+  # (the admin fetch_page endpoint): it sends X-Fetch-Priority so the service
+  # gives it a reserved browser slot, and it bypasses the breaker entirely --
+  # never checked, never fed a failure, never reset. The breaker exists to stop
+  # a fleet of jobs hammering a dead service; one admin call at a time does not
+  # need it, and a dead service answers an admin call quickly anyway.
   class Client
     # Service error codes that describe the site, not the service (spec §2).
-    UPSTREAM_ERROR_CODES = %w[upstream_unreachable html_too_large].freeze
+    UPSTREAM_ERROR_CODES = %w[upstream_unreachable html_too_large file_too_large].freeze
     # The service answers within the fetch budget plus its 5 s browser-close
     # limit; the rest is margin, so Rails never abandons a fetch in progress.
     READ_TIMEOUT_PADDING = 10
+    PRIORITIES = %i[bulk interactive].freeze
 
-    attr_reader :config, :breaker, :connection
+    attr_reader :config, :breaker, :connection, :priority
 
-    def initialize(config: nil, breaker: nil)
+    def initialize(config: nil, breaker: nil, priority: :bulk)
+      raise ArgumentError, "priority must be one of #{PRIORITIES.inspect}, got #{priority.inspect}" unless PRIORITIES.include?(priority)
+
+      @priority = priority
       @config = config || Configuration.new
       # Books::OpenLibrary::CircuitBreaker is generic (Redis-backed, keyed);
       # moving it to a shared namespace is a spec §12 carry-forward.
@@ -32,21 +45,19 @@ module PageFetcher
     def fetch(url, wait_until: "load", wait_for_selector: nil, timeout_ms: 30_000)
       body = {url: url, wait_until: wait_until, timeout_ms: timeout_ms}
       body[:wait_for_selector] = wait_for_selector if wait_for_selector.present?
-      read_timeout = timeout_ms / 1000.0 + READ_TIMEOUT_PADDING
 
-      outcome = nil
-      breaker.call { outcome = classify(post(body, read_timeout)) }
-      raise outcome[:error] if outcome[:error]
+      perform("/fetch", body, timeout_ms) { |response_body| parse_page(response_body) }
+    end
 
-      outcome[:page]
-    rescue Books::OpenLibrary::Exceptions::CircuitOpenError => e
-      raise Exceptions::CircuitOpenError, e.message
-    rescue Faraday::TimeoutError => e
-      raise Exceptions::TimeoutError.new("Request timed out", e)
-    rescue Faraday::ConnectionFailed => e
-      raise Exceptions::NetworkError.new("Connection failed: #{e.message}", e)
-    rescue Faraday::Error => e
-      raise Exceptions::NetworkError.new("Network error: #{e.message}", e)
+    # The file's bytes as the site sent them, not rendered. Pacing and retries
+    # are the caller's job, as for #fetch.
+    # @return [PageFetcher::FileResponse]
+    # @raise [PageFetcher::Exceptions::Error] or a subclass, as #fetch
+    def fetch_file(url, page_url: nil, timeout_ms: 30_000)
+      body = {url: url, timeout_ms: timeout_ms}
+      body[:page_url] = page_url if page_url.present?
+
+      perform("/fetch_file", body, timeout_ms) { |response_body| parse_file(response_body) }
     end
 
     private
@@ -56,6 +67,7 @@ module PageFetcher
         conn.options.open_timeout = config.open_timeout
         conn.headers["User-Agent"] = config.user_agent
         conn.headers["Accept"] = "application/json"
+        conn.headers["X-Fetch-Priority"] = "interactive" if priority == :interactive
         config.access.headers.each { |name, value| conn.headers[name] = value }
         # bodies: false -- a response body is a whole page of HTML (spec §6).
         if config.logger
@@ -71,22 +83,47 @@ module PageFetcher
       end
     end
 
-    def post(body, read_timeout)
-      connection.post("/fetch") do |req|
+    # Posts to the path, inside the breaker for bulk calls; the block parses a 200 body.
+    def perform(path, body, timeout_ms, &parse)
+      read_timeout = timeout_ms / 1000.0 + READ_TIMEOUT_PADDING
+
+      outcome = nil
+      guarded { outcome = classify(post(path, body, read_timeout), &parse) }
+      raise outcome[:error] if outcome[:error]
+
+      outcome[:result]
+    rescue Books::OpenLibrary::Exceptions::CircuitOpenError => e
+      raise Exceptions::CircuitOpenError, e.message
+    rescue Faraday::TimeoutError => e
+      raise Exceptions::TimeoutError.new("Request timed out", e)
+    rescue Faraday::ConnectionFailed => e
+      raise Exceptions::NetworkError.new("Connection failed: #{e.message}", e)
+    rescue Faraday::Error => e
+      raise Exceptions::NetworkError.new("Network error: #{e.message}", e)
+    end
+
+    # Bulk calls run inside the breaker; interactive calls run bare.
+    def guarded(&block)
+      (priority == :interactive) ? yield : breaker.call(&block)
+    end
+
+    def post(path, body, read_timeout)
+      connection.post(path) do |req|
         req.headers["Content-Type"] = "application/json"
         req.body = body.to_json
         req.options.timeout = read_timeout
       end
     end
 
-    # Runs inside breaker.call. Raises what means "the service is unhealthy"
+    # Bulk calls run this inside breaker.call; interactive calls run it directly, with no breaker
+    # to feed. Raises what means "the service is unhealthy"
     # (a 5xx other than an upstream code, an unparseable body); returns
     # everything else, so a caller bug (4xx) or a dead site (UpstreamError)
     # finishes the block normally and never trips the breaker.
-    def classify(response)
+    def classify(response, &parse)
       case response.status
       when 200..299
-        {page: parse_page(response.body)}
+        {result: parse.call(response.body)}
       when 400..499
         {error: http_error(Exceptions::ClientError, response)}
       when 500..599
@@ -130,6 +167,18 @@ module PageFetcher
       raise Exceptions::ParseError.new("The fetch response is not JSON", nil)
     rescue KeyError, ArgumentError => e
       raise Exceptions::ParseError.new("Failed to parse the fetch response: #{e.message}", nil)
+    end
+
+    # As parse_page: the body is the file, so it never goes on the exception.
+    def parse_file(body)
+      parsed = JSON.parse(body)
+      raise Exceptions::ParseError.new("The fetch_file response is not a JSON object", nil) unless parsed.is_a?(Hash)
+
+      FileResponse.from_response(parsed)
+    rescue JSON::ParserError
+      raise Exceptions::ParseError.new("The fetch_file response is not JSON", nil)
+    rescue KeyError, ArgumentError => e
+      raise Exceptions::ParseError.new("Failed to parse the fetch_file response: #{e.message}", nil)
     end
   end
 end

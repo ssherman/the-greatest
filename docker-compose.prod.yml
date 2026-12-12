@@ -55,7 +55,8 @@ services:
     logging: *default-logging
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "pgrep", "-f", "sidekiq"]
+      # The image has no procps (pgrep, ps): Sidekiq runs as PID 1.
+      test: ["CMD-SHELL", "grep -qa sidekiq /proc/1/cmdline"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -80,6 +81,7 @@ services:
       - ./deployment/nginx/the-greatest.conf.template:/etc/nginx/templates/the-greatest.conf.template:ro
       - ./deployment/nginx/snippets/ssl-params.conf:/etc/nginx/snippets/ssl-params.conf:ro
       - ./deployment/nginx/snippets/proxy-params.conf:/etc/nginx/snippets/proxy-params.conf:ro
+      - ./deployment/nginx/snippets/firebase-auth-proxy.conf:/etc/nginx/snippets/firebase-auth-proxy.conf:ro
       - ./deployment/nginx/snippets/cloudflare-only.conf:/etc/nginx/snippets/cloudflare-only.conf:ro
       - /etc/letsencrypt/live:/etc/letsencrypt/live:ro
       - /etc/letsencrypt/archive:/etc/letsencrypt/archive:ro

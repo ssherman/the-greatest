@@ -5,6 +5,7 @@
 #  id                :bigint           not null, primary key
 #  identifiable_type :string           not null
 #  identifier_type   :integer          not null
+#  source            :integer
 #  value             :string           not null
 #  created_at        :datetime         not null
 #  updated_at        :datetime         not null
@@ -57,6 +58,9 @@ class Identifier < ApplicationRecord
     books_author_librarything_id: 35,
     books_author_lcnaf: 36,
 
+    # Books - Series level (Books::Series)
+    books_series_goodreads_id: 40,
+
     # Music - Artists
     music_musicbrainz_artist_id: 100,
     music_isni: 101,
@@ -81,11 +85,53 @@ class Identifier < ApplicationRecord
     games_igdb_company_id: 410
   }
 
+  # Who attached the identifier (identifier provenance spec, section 1).
+  # Books rows only; music and games stay nil. Everything that existed
+  # before provenance is legacy (identifiers:mark_legacy).
+  enum :source, {
+    legacy: 0,
+    open_library: 1,
+    worldcat: 2,
+    goodreads_import: 3,
+    amazon: 4,
+    wikidata: 5,
+    viaf: 6,
+    goodreads: 7,
+    admin: 8,
+    user_submission: 9
+  }, prefix: true
+
+  # Every source but legacy, as the enum's string keys (what
+  # Finder.new(identifier_sources:) expects). A nil source matches none of them.
+  NON_LEGACY_SOURCES = (sources.keys - ["legacy"]).freeze
+
+  BOOKS_TYPES = %w[Books::Book Books::Edition Books::Author Books::Series].freeze
+  VERIFIED_SOURCES = %w[open_library worldcat].freeze
+
+  # A source an independent catalogue tied to the record by title, author
+  # and year. What the Goodreads rebuild's matcher reads.
+  scope :verified, -> { where(source: VERIFIED_SOURCES) }
+  scope :unverified, -> { where(source: nil).or(where.not(source: VERIFIED_SOURCES)) }
+
+  # For keeping the better of two rows holding the same value (mergers):
+  # verified 3, any other source 2, legacy and a reader's submission 1, nil 0.
+  def self.trust_rank(source)
+    source = source&.to_s
+    return 0 if source.nil?
+    return 3 if VERIFIED_SOURCES.include?(source)
+    return 1 if %w[legacy user_submission].include?(source)
+
+    2
+  end
+
   # Validations
   validates :identifiable, presence: true
   validates :identifier_type, presence: true
   validates :value, presence: true, length: {maximum: 255}
   validates :value, uniqueness: {scope: [:identifiable_type, :identifiable_id, :identifier_type]}
+  # Backstop for admin identifier removals (Books::IdentifierRejection): no
+  # writer may put a rejected value back on that book or its editions.
+  validate :not_rejected_for_book, if: :rejection_check_needed?
 
   # Scopes
   scope :for_domain, ->(domain) { where(identifiable_type: domain) }
@@ -132,5 +178,22 @@ class Identifier < ApplicationRecord
 
   def media_type
     identifiable_type.split("::").last.downcase
+  end
+
+  private
+
+  REJECTION_CHECKED_TYPES = %w[Books::Book Books::Edition].freeze
+
+  def rejection_check_needed?
+    REJECTION_CHECKED_TYPES.include?(identifiable_type) &&
+      (new_record? || identifiable_id_changed? || identifiable_type_changed? || value_changed? || identifier_type_changed?)
+  end
+
+  def not_rejected_for_book
+    check = Services::Books::IdentifierRejections::Check.for(identifiable)
+    rejection = check&.rejection_for(identifier_type, value)
+    return unless rejection
+
+    errors.add(:value, "#{value} was rejected for book #{rejection.book_id} (rejection #{rejection.id}); restore the rejection to add it back")
   end
 end

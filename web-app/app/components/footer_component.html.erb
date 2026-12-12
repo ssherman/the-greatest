@@ -59,6 +59,9 @@
           <% end %>
         </div>
       <% end %>
+      <% if affiliate_disclosure? %>
+        <p class="text-sm max-w-prose"><%= AFFILIATE_DISCLOSURE %></p>
+      <% end %>
       <p>Copyright &copy; <%= Time.current.year %> &mdash; All rights reserved by The Greatest LLC.</p>
     </aside>
   </div>

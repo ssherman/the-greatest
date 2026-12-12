@@ -111,6 +111,38 @@ module Services
           assert_equal mock_chat, result.ai_chat
         end
 
+        test "a rate-limited provider returns a failed result marked rate_limited" do
+          mock_chat = mock
+          mock_chat.stubs(:save!).returns(true)
+          mock_chat.stubs(:messages).returns([])
+          mock_chat.stubs(:model).returns("gpt-4o")
+          mock_chat.stubs(:provider_key).returns("openai")
+          mock_chat.stubs(:temperature).returns(0.2)
+          mock_chat.stubs(:raw_responses).returns([])
+          mock_chat.stubs(:parameters=)
+          AiChat.stubs(:create!).returns(mock_chat)
+          @mock_strategy.stubs(:send_message!).raises(Services::Ai::RateLimited, "status=429")
+
+          result = @task.call
+
+          assert_equal [false, true, "status=429"], [result.success?, result.rate_limited?, result.error]
+        end
+
+        test "any other provider failure is not marked rate_limited" do
+          mock_chat = mock
+          mock_chat.stubs(:save!).returns(true)
+          mock_chat.stubs(:messages).returns([])
+          mock_chat.stubs(:model).returns("gpt-4o")
+          mock_chat.stubs(:provider_key).returns("openai")
+          mock_chat.stubs(:temperature).returns(0.2)
+          mock_chat.stubs(:raw_responses).returns([])
+          mock_chat.stubs(:parameters=)
+          AiChat.stubs(:create!).returns(mock_chat)
+          @mock_strategy.stubs(:send_message!).raises(StandardError, "provider down")
+
+          assert_equal false, @task.call.rate_limited?
+        end
+
         test "should_build_messages_correctly" do
           # Mock the provider response
           mock_response = mock_provider_response

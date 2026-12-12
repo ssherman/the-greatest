@@ -10,7 +10,7 @@
 #  position         :integer
 #  public           :boolean          default(FALSE), not null
 #  type             :string           not null
-#  view_mode        :integer          default(2), not null
+#  view_mode        :integer          default("grid_view"), not null
 #  created_at       :datetime         not null
 #  updated_at       :datetime         not null
 #  user_id          :bigint           not null
@@ -63,12 +63,16 @@ module Games
       [:played, :beaten]
     end
 
+    def self.completion_labels
+      {played: "Played", beaten: "Beaten"}
+    end
+
     def self.ranking_configuration_class
       Games::RankingConfiguration
     end
 
     def self.listable_display_includes
-      [:categories, {game_companies: :company}, :primary_image, :descriptions]
+      [:categories, {game_companies: :company}, {primary_image: {file_attachment: :blob}}]
     end
 
     def self.generated_list_class

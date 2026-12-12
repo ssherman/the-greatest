@@ -22,6 +22,7 @@ require "test_helper"
 #  ai_chat_id        :bigint
 #  enrichable_id     :bigint           not null
 #  match_decision_id :bigint
+#  workflow_step_id  :bigint
 #
 # Indexes
 #
@@ -31,11 +32,13 @@ require "test_helper"
 #  index_enrichments_on_match_decision_id    (match_decision_id)
 #  index_enrichments_on_mode_and_created_at  (mode,created_at)
 #  index_enrichments_on_outcome              (outcome)
+#  index_enrichments_on_workflow_step_id     (workflow_step_id)
 #
 # Foreign Keys
 #
 #  fk_rails_...  (ai_chat_id => ai_chats.id) ON DELETE => nullify
 #  fk_rails_...  (match_decision_id => match_decisions.id) ON DELETE => nullify
+#  fk_rails_...  (workflow_step_id => workflow_steps.id) ON DELETE => nullify
 #
 class EnrichmentTest < ActiveSupport::TestCase
   test "fixtures cover every outcome" do
@@ -101,8 +104,80 @@ class EnrichmentTest < ActiveSupport::TestCase
     assert_not_includes Enrichment.low_confidence_on(:first_published_year), enrichments(:war_and_peace_facts_applied)
   end
 
+  test "stamps the current workflow step on create" do
+    step = workflow_steps(:tolstoy_wikidata)
+    row = Current.set(workflow_step_id: step.id) do
+      books_authors(:tolstoy).enrichments.create!(kind: "books.author_facts", outcome: :skipped, reason: "test")
+    end
+    assert_equal step.id, row.workflow_step_id
+  end
+
+  test "has no workflow step when created outside a step" do
+    row = books_authors(:tolstoy).enrichments.create!(kind: "books.author_facts", outcome: :skipped, reason: "test")
+    assert_nil row.workflow_step_id
+  end
+
+  test "keeps its row when its workflow step is deleted" do
+    step = workflow_steps(:tolstoy_wikidata)
+    row = Current.set(workflow_step_id: step.id) do
+      books_authors(:tolstoy).enrichments.create!(kind: "books.author_facts", outcome: :skipped, reason: "test")
+    end
+    step.delete
+    assert_nil row.reload.workflow_step_id
+  end
+
   test "confidence enum is prefixed" do
     assert enrichments(:war_and_peace_facts_applied).confidence_high?
     assert enrichments(:crime_and_punishment_unrecognized).confidence_low?
+  end
+
+  test "agent is mode 3 and web-verified, but is not a paid research row" do
+    assert_equal 3, Enrichment.modes["agent"]
+    assert_equal %w[research agent], Enrichment::WEB_VERIFIED_MODES
+    row = books_authors(:tolstoy).enrichments.create!(kind: "books.origin", mode: :agent, outcome: :applied, facts: {})
+    assert_not_includes Enrichment.research, row
+    assert_not_includes Enrichment.against_research_cap, row
+  end
+
+  test "against_research_cap leaves out backfill origin research rows only" do
+    book = books_authors(:tolstoy)
+    make = ->(kind, facts) { book.enrichments.create!(kind: kind, mode: :research, outcome: :applied, facts: facts) }
+    backfill = make.call("books.origin", {"context" => "backfill"})
+    import = make.call("books.origin", {"context" => "import"})
+    no_context = make.call("books.origin", {})
+    facts_row = make.call("books.book_facts", {})
+    categories_backfill = make.call("books.categories", {"context" => "backfill"})
+    categories_import = make.call("books.categories", {"context" => "import"})
+    scoped = Enrichment.against_research_cap
+    refute_includes scoped, backfill
+    refute_includes scoped, categories_backfill
+    assert_includes scoped, categories_import
+    assert_includes scoped, import
+    assert_includes scoped, no_context
+    assert_includes scoped, facts_row
+  end
+
+  test "against_research_cap leaves out skipped research rows" do
+    book = books_books(:war_and_peace)
+    skipped = book.enrichments.create!(kind: "books.book_facts", mode: :research, outcome: :skipped, reason: "queued")
+    ran = book.enrichments.create!(kind: "books.book_facts", mode: :research, outcome: :applied, facts: {})
+    refute_includes Enrichment.against_research_cap, skipped
+    assert_includes Enrichment.against_research_cap, ran
+  end
+
+  test "against_research_cap leaves out queue-worker rows in both shapes" do
+    book = books_books(:war_and_peace)
+    make = ->(facts) { book.enrichments.create!(kind: "books.book_facts", mode: :research, outcome: :applied, facts: facts) }
+    bare = make.call({"context" => "queue"})
+    entry = make.call({"context" => {"value" => "queue"}})
+    admin = make.call({"context" => "admin"})
+    agent = make.call({"context" => {"value" => "agent"}})
+    empty = make.call({})
+    scoped = Enrichment.against_research_cap
+    refute_includes scoped, bare
+    refute_includes scoped, entry
+    assert_includes scoped, admin
+    assert_includes scoped, agent
+    assert_includes scoped, empty
   end
 end

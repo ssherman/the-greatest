@@ -47,9 +47,9 @@ module Services
 
       test "maps the approved definition columns and drops stored percentage" do
         captured_row = nil
-        ::Books::ReadingGoal.expects(:upsert_all).with do |rows, unique_by:, record_timestamps:|
+        ::Books::ReadingGoal.expects(:upsert_all).with do |rows, unique_by:, on_duplicate:, record_timestamps:|
           captured_row = rows.sole
-          unique_by == :id && record_timestamps == false
+          unique_by == :id && on_duplicate == :update && record_timestamps == false
         end
 
         result = run_migrator([legacy_row])

@@ -34,9 +34,15 @@ class Admin::Books::AuthorsController < Admin::Books::BaseController
     assign_author_attributes(@author)
     authorize @author
 
-    if @author.save
-      redirect_to admin_books_author_path(@author), notice: "Author created."
+    attrs = author_params.to_h
+    raw = params.dig(:books_author, :alternate_names_string)
+    attrs["alternate_names"] = raw.to_s.split(",").map(&:strip).reject(&:blank?) unless raw.nil?
+    result = Services::Books::Authors::AdminCreate.call(attrs: attrs)
+
+    if result.success?
+      redirect_to admin_books_author_path(result.data[:author]), notice: "Author created."
     else
+      @author = result.data[:author]
       render :new, status: :unprocessable_entity
     end
   end
@@ -45,9 +51,12 @@ class Admin::Books::AuthorsController < Admin::Books::BaseController
   end
 
   def update
-    assign_author_attributes(@author)
+    attrs = author_params.to_h
+    raw = params.dig(:books_author, :alternate_names_string)
+    attrs["alternate_names"] = raw.to_s.split(",").map(&:strip).reject(&:blank?) unless raw.nil?
+    result = Services::Books::Authors::AdminUpdate.call(author: @author, attrs: attrs, user: current_user, via: "admin_ui", explicit_nulls: [])
 
-    if @author.save
+    if result.success?
       redirect_to admin_books_author_path(@author), notice: "Author updated."
     else
       render :edit, status: :unprocessable_entity
@@ -119,7 +128,7 @@ class Admin::Books::AuthorsController < Admin::Books::BaseController
   end
 
   def author_params
-    params.require(:books_author).permit(:name, :sort_name, :kind, :birth_year, :death_year, :exclude_from_rankings)
+    params.require(:books_author).permit(:name, :sort_name, :kind, :birth_year, :death_year, :gender, :exclude_from_rankings)
   end
 
   def assign_author_attributes(record)

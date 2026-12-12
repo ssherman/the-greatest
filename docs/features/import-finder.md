@@ -79,7 +79,12 @@ and points the decision at a record it creates.
 agrees with the query on its title (or an alternate title) or on a creator (or an alternate
 name), or when the query carried nothing to compare. **Exact match** (rule 4): equal
 normalized title, agreeing creators where the domain has them, no year conflict (both
-present and more than two apart). For books authors, names compare by
+present and more than two apart). For books, titles also agree when the *whole* titles are equal
+("Andrew Johnson: A Biography" against our `Andrew Johnson` / `A Biography`), whichever side is
+split, and a closing series or format note ("(American Presidents Book 17)", "(Kindle Edition)") is not part of the
+title (`DataImporters::Books::Book::TitleForms`). A bracket that may say which book this is ("(Volume 2)",
+"(Graphic Novel)", "(Classics Illustrated)") is never dropped, and sharing only the part before the
+colon is never agreement: it is often a series. For books authors, names compare by
 `Services::Text::PersonNameKey`: the same normalization, plus single-letter initials folded, so
 `J.D.`, `J. D.` and `J D` are one spelling. Every other word must still match. There is no
 surname-only matching. That shortcut is what gave the legacy books app its wrong authors.
@@ -127,14 +132,25 @@ pending one gains an occurrence and evidence. Every merger calls
 merged, other pending pairs naming the source re-key onto the target, and decisions that
 named the source now name the target.
 
+Pairs naming a record being rebuilt are left out of the queue (`Services::DuplicateCandidates::BeingRebuilt`):
+today, a book the Goodreads re-import is emptying (an approved, current, unapplied, not kept `reimport_mixed`
+verdict). Such a record holds readers of several books, so "is it the same as X?" has no answer yet. The admin
+page hides them from the pending tab and count, with a notice and a "Show them" link (`rebuilding=1`); the admin
+API's list hides them unless `include_rebuilding=true` and counts them in `meta.hidden_being_rebuilt`; each pair
+carries `being_rebuilt`; and the agent prompt's counts leave them out. When the re-import deletes the book, its
+pending pairs are closed as `not_duplicate` with a note saying why. A mixed book the re-import keeps stops being
+one, and its pairs return to the queue.
+
 ## State by increment
 
 Increment 1 wrapped every legacy lookup; **increment 2 (books)** replaced the books finder's
 sources with `Sources::Identifiers` (Open Library key, ISBN-13, ISBN-10, ASIN, Goodreads),
 `Sources::Exact` (normalized title, joined to an author's name or alternate name when the
-query has authors), `Sources::OpenSearch` over `Search::Books::Search::BookByTitleAndAuthors`
+query has authors; then also the title's other forms, whole-title matches first), `Sources::OpenSearch` over `Search::Books::Search::BookByTitleAndAuthors`
 (title or alternate title required; authors and a year within one as boosts; a higher minimum
-score without authors), and `DataImporters::Books::Book::OpenLibrarySource` (`POST /resolve`,
+score without authors; a second search, when the query has authors, asks for the part before the
+colon with no closing brackets and keeps only books whose author agrees, because the first needs
+every word of the title in our title column, which holds no subtitle), and `DataImporters::Books::Book::OpenLibrarySource` (`POST /resolve`,
 limit 5; one candidate per local holder of the work key or an old key that redirects to it
 (`redirect_sources`); on an accept, one more per local holder of a `decision.duplicates` key
 or an old key of one, under the key it holds and never counted as accepted; the whole
@@ -171,8 +187,10 @@ machinery -- no `ImportQuery`, no merge action, and no Re-check -- because it is
 this already in our catalog" but "which outside record describes this one." Its `MatchDecision`
 rows still show up under **Match Decisions**, filterable by entity like any other. The first is
 `Services::Books::Authors::ResolveWikidata` (registered under the label "Wikidata link"), which
-links a `Books::Author` to a Wikidata person, and `Services::Books::Authors::ResolveViaf` ("VIAF
-link"); see `docs/features/books-author-enrichment.md`. An entry naming a `reject_service` --
+links a `Books::Author` to a Wikidata person, and the second `Services::Books::Authors::ResolveViaf` ("VIAF
+link"). Those two services flag only matched-but-unsure decisions and real AI failures, and a newer
+decision takes the author's older pending unmatched ones out of the queue; a matched decision is
+never superseded. See `docs/features/books-author-enrichment.md`. An entry naming a `reject_service` --
 both author link entries do, `Services::Books::Authors::RejectExternalLink` -- gets Reject link
 on its decisions.
 
@@ -199,33 +217,57 @@ rest), else the created record of an unmatched import (or it would match itself)
 A re-check's own row is written with `verify: true`, so it appears in the queue only under
 `verify=include`; the admin is redirected to it, and the original stays in the queue until reviewed.
 
-**Duplicates** opens on pending pairs, newest first, each record summarized live through
-`FinderBase#summarize` (title, creators, year, ranked position, list count, identifiers) with
+**Duplicates** opens on pending pairs, newest first, 100 to a page, each record summarized live
+through `FinderBase#summarize_all` (title, creators, year, ranked position, list count,
+identifiers; the ranked positions and list counts are one query each for the whole page) with
 the evidence reason, source, occurrence count and a link to the raising decision. Tabs for
 merged and dismissed pairs. Actions for writers: **Not a duplicate** with a note (the pair
 becomes `not_duplicate`, which `Flag` never reopens and the rules never merge); **Merge A into
 B** and **Merge B into A**. A record that no longer exists shows as missing and the pair offers
 dismissal only.
 
-Merges are never performed by these controllers. Every merge form posts to the domain's
-existing `execute_action` endpoint with the same required confirm checkbox as the record
-pages' merge modal, so the endpoint's delete gate (`authorize :destroy?`) and the merger's
-`RecordMerge` hook apply unchanged; the form submits without Turbo, so the browser lands on the
-surviving record with the result as flash. `Games::Company` has no merge action and offers
-dismissal and review only.
+The match decisions page's merge form posts to the domain's `execute_action` endpoint and lands
+on the surviving record. The duplicates page merges in place instead: its forms post to the
+page's own `merge` action, which runs the same `Actions::Admin::<Domain>::Merge*` action behind
+the same delete gate (`authorize source, :destroy?`) and required confirm checkbox, so the
+merger's `RecordMerge` hook applies unchanged. Each form names the source and target ids it
+displayed, and the action refuses when they no longer match the pair: `RecordMerge` re-keys
+every pending pair naming a merged source onto its survivor in place, so a stale page could
+otherwise merge a record its admin never saw. Merge and dismiss both redirect to the exact index
+URL the form was posted from (`return_to`, accepted only when it is this domain's index). Turbo
+treats a redirect to the current URL as a page refresh, and the index declares
+`turbo_refreshes_with method: :morph, scroll: :preserve`, so the resolved pair drops out, cards a
+merge re-keyed come back current, and the scroll position stays put. A page past the end (the
+last page's final pair resolved) redirects to the new last page. `Games::Company` has no merge
+action and offers dismissal and review only.
 
-Reading needs domain access; review, re-check and dismiss need write access
+Reading needs domain access; review, re-check, dismiss and merge need write access
 (`require_domain_write!`); the merge forms render only for users with delete permission, which
-is what the `execute_action` endpoint requires (`authorize :destroy?`).
+is what a merge requires (`authorize :destroy?`).
 
 E2E: `e2e/tests/books/admin/import-finder-audit.spec.ts` seeds one decision and one pair with
 `bin/rails e2e:import_finder_seed` (idempotent; `E2E_BOOK_A` / `E2E_BOOK_B` override the
 default `nightmare-abbey` + `war-and-peace`), drives filters, review, both merge forms to the
-confirm gate, and dismissal, then runs `e2e:import_finder_cleanup`. It never merges. Both rake
+confirm gate, and dismissal, then runs `e2e:import_finder_cleanup`. It never merges, so the
+in-place return is checked on dismissal, which shares merge's redirect: the URL keeps its query
+string, and a JS property set on the heading survives (a morph keeps the element; a full page
+replace would not). Both rake
 tasks share one marker, `IMPORT_FINDER_MARKER = "E2E import finder audit seed"` in
 `lib/tasks/e2e.rake`; cleanup deletes only rows whose `match_decisions.reason` or
 `duplicate_candidates.evidence->>'reason'` equals that marker, so a run never touches decisions
 or pairs the sweep or a real reviewer produced.
+
+### Who resolved a pair, and through what
+
+`duplicate_candidates.resolved_via` (`admin_ui` or `api`) records the surface that resolved a pair, next to `resolved_by`, `resolved_at` and `resolution_note`. `Admin::BaseController` and `Api::V1::Admin::Books::BaseController` set `Current.acting_user` and `Current.acting_via`; `Services::DuplicateCandidates::RecordMerge` reads them when the merger marks the pair, so a merge stamps the pair the same way whichever surface ran it. Dismissals from the page set `resolved_via: admin_ui`.
+
+The API path is `/api/v1/admin/duplicate_candidates` (list, show, `merge`, `dismiss`), exposed as MCP tools. `merge` takes `target_id` and `source_id` and `dismiss` takes `record_ids`; both must be exactly the pair's two ids or they answer 422 (a merge elsewhere re-keys pending pairs in place, the same reason the page's merge form posts both ids). See "The duplicate queue" in `docs/features/mcp-server.md`. The page and the API share `Services::DuplicateCandidates::PairRecords` to load each pair's records and summaries. On the resolved tabs the page takes a `via` filter (`admin_ui` or `api`, links All / Admin page / API); it has no effect on Pending.
+
+### Who reviewed a decision, and through what
+
+`match_decisions.reviewed_via` (`admin_ui` or `api`) records the surface that reviewed a decision, next to `reviewed_by_id`. `MatchDecision#review!` reads `Current.acting_via`, so the decisions a reject cascades to are stamped the same way. The page's "Reviewed via" filter (All / Admin page / API) applies to reviewed decisions only.
+
+The API path is `/api/v1/admin/match_decisions` (list, show, `review`, `reject_link`), exposed as MCP tools; the page and the API share `Services::MatchDecisions::Filter`. The page also has a Copy prompt button. See "The match decisions queue and identifiers" in `docs/features/mcp-server.md`.
 
 ## The duplicate sweep
 

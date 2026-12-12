@@ -93,6 +93,14 @@ module Services
           assert_empty rows
         end
 
+        test "an unavailable Wikidata service propagates and writes no failed row" do
+          wikidata = FakeWikidataClient.new
+          wikidata.stubs(:entities).raises(::Wikidata::Exceptions::Unavailable.new("down", retry_after: 60))
+
+          assert_raises(::Wikidata::Exceptions::Unavailable) { enrich(wikidata: wikidata) }
+          assert_empty rows
+        end
+
         test "an author already processed since its row was created is skipped without calling out" do
           enrich
           ResolveWikidata.expects(:call).never
@@ -246,6 +254,26 @@ module Services
           enrich
 
           assert_equal "Q7243", rows.sole.facts.dig("restored_identifier", "value")
+        end
+
+        test "an AI rate limit propagates and writes no row" do
+          ResolveWikidata.stubs(:call).raises(::Services::Ai::RateLimited, "status=429")
+
+          assert_no_difference -> { @author.enrichments.count } do
+            assert_raises(::Services::Ai::RateLimited) { enrich }
+          end
+        end
+
+        test "an AI rate limit before the decision takes a restored id back off" do
+          @author.identifiers.destroy_all
+          ::MatchDecision.create!(finder: ResolveWikidata.name, subject: @author, outcome: :matched, confidence: :high,
+            decided_by: :ai, candidates: [{"external_source" => "wikidata", "external_key" => "Q7243"}], selected_index: 1,
+            created_at: @author.created_at - 1.day)
+          ResolveWikidata.stubs(:call).raises(::Services::Ai::RateLimited, "status=429")
+
+          assert_raises(::Services::Ai::RateLimited) { enrich }
+          assert_empty @author.identifiers.where(identifier_type: :books_author_wikidata_qid)
+          assert_empty rows
         end
 
         test "an unexpected error after the decision writes one failed row tied to it, and does not raise" do

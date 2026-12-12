@@ -71,6 +71,23 @@ module Services
         assert reviews.exists?(reviewable: books_books(:war_and_peace))
       end
 
+      test "resets the user's reader profile to private and empty, leaving a bystander's alone" do
+        mine = ::Books::Profile.create!(user: @user, public: true, display_name: "E2E Reader", show_stats: true, show_reviews: true)
+        theirs = ::Books::Profile.create!(user: @bystander, public: true, display_name: "Bystander", show_stats: true)
+        assert prepare.success?
+
+        mine.reload
+        assert_not mine.public?
+        assert_nil mine.display_name
+        assert_equal [], ::Books::Profile::SECTIONS.select { |section| mine.show?(section) }
+        assert theirs.reload.public?
+      end
+
+      test "runs with no reader profile to reset" do
+        assert prepare.success?
+        assert_nil ::Books::Profile.find_by(user: @user)
+      end
+
       test "touches no other user's reviews or lists" do
         @bystander.reviews.create!(reviewable: books_books(:war_and_peace), rating: 4)
         before = [@bystander.reviews.count, ::Books::UserList.where(user: @bystander).count]
@@ -92,6 +109,35 @@ module Services
         assert_equal [Prepare::PUBLIC_LIST_NAME, true, 3], [public_list.name, public_list.public, public_list.user_list_items.count]
         assert_equal [Prepare::PRIVATE_LIST_NAME, false, 1], [private_list.name, private_list.public, private_list.user_list_items.count]
         assert_equal @user, public_list.user
+      end
+
+      test "recreates the edit list with every item in position order and leaves a bystander's same-named list alone" do
+        bystander_list = ::Books::UserList.create!(user: @bystander, name: Prepare::EDIT_LIST_NAME, list_type: :custom)
+        bystander_list.user_list_items.create!(listable: books_books(:war_and_peace))
+        old = ::Books::UserList.create!(user: @user, name: Prepare::EDIT_LIST_NAME, list_type: :custom)
+        old.user_list_items.create!(listable: books_books(:war_and_peace))
+
+        result = prepare
+        assert result.success?, result.errors.inspect
+
+        edit_list = ::Books::UserList.find(result.data[:lists][:edit_books])
+        assert_not ::Books::UserList.exists?(old.id)
+        assert_equal [@user, Prepare::EDIT_LIST_NAME, false], [edit_list.user, edit_list.name, edit_list.manually_ordered]
+        positions = edit_list.user_list_items.order(:position).pluck(:position)
+        assert_operator positions.size, :>=, 3
+        assert_equal (1..positions.size).to_a, positions
+        assert ::Books::UserList.exists?(bystander_list.id)
+        assert_equal 1, bystander_list.reload.user_list_items.count
+      end
+
+      test "removes lists the dashboard E2E created" do
+        created = ::Books::UserList.create!(user: @user, name: "#{Prepare::CREATED_LIST_PREFIX}123", list_type: :custom)
+        kept = ::Books::UserList.create!(user: @user, name: "Reading club", list_type: :custom)
+
+        prepare
+
+        assert_not ::Books::UserList.exists?(created.id)
+        assert ::Books::UserList.exists?(kept.id)
       end
 
       test "empties the account's default lists but leaves other users' lists alone" do
@@ -116,6 +162,26 @@ module Services
         assert_equal @user.email, manifest.dig("users", "user", "email")
         assert_equal result.data[:lists][:public_books], manifest.dig("lists", "public_books")
         assert manifest["generated_at"].present?
+      end
+
+      test "seeds one shared read-only ranking for the user, resets it on a rerun, and queues no job" do
+        first = nil
+        Sidekiq::Testing.fake! do
+          # The fake queue is global and other tests leave RefreshJobs in it
+          # (request_refresh_test, for one), so start from empty.
+          Sidekiq::Worker.clear_all
+          first = prepare
+          assert first.success?, first.errors.inspect
+          ::Books::RankingConfiguration.find(first.data[:read_only_ranking_id]).update!(user_shared: false, description: "edited")
+
+          assert prepare.success?
+          assert_empty Sidekiq::Worker.jobs.map { |job| job["class"] }.grep(/Ranking/)
+        end
+
+        rankings = @user.ranking_configurations.where(name: Prepare::READ_ONLY_RANKING_NAME)
+        assert_equal [first.data[:read_only_ranking_id]], rankings.pluck(:id)
+        assert_equal [true, nil, false], [rankings.first.user_shared, rankings.first.description, rankings.first.global]
+        assert_equal first.data[:read_only_ranking_id], JSON.parse(File.read(@manifest_path))["read_only_ranking_id"]
       end
 
       test "clears the rate limiter" do
@@ -250,6 +316,95 @@ module Services
         assert_match(/of-mice-and-men has 1 review\(s\) by non-e2e users: bystander@example.com/, result.errors.join)
         assert Review.where(reviewable: scratch, user: @bystander).exists?, "a human's review is reported, never deleted"
         assert_not File.exist?(@manifest_path)
+      end
+
+      test "links the scratch book to a three-level scratch location trail and makes the merge target" do
+        assert prepare.success?
+
+        book = books_books(:of_mice_and_men)
+        town = ::Books::Category.find_by!(name: Prepare::LOCATION_TRAIL.first, deleted: false)
+        assert CategoryItem.exists?(category: town, item: book, source: :admin)
+        assert_equal Prepare::LOCATION_TRAIL.drop(1), town.ancestors.map(&:name)
+        target = ::Books::Category.find_by!(name: Prepare::MERGE_TARGET_NAME, deleted: false)
+        target.update!(alternative_names: ["E2E Merge Source 1"])
+        assert prepare.success?
+        assert_equal [], target.reload.alternative_names
+
+        assert_no_difference -> { ::Books::Category.count } do
+          assert prepare.success?
+        end
+      end
+
+      # --- a list whose weight card shows "Not charged" ------------------------
+
+      def crowd_list(details: nil)
+        list = ::Books::List.create!(name: "Crowd #{SecureRandom.hex(4)}", status: :active, number_of_voters: 5_000, voter_names_unknown: true)
+        ranked = RankedList.create!(list: list, ranking_configuration: ranking_configurations(:books_global), calculated_weight_details: details)
+        [list, ranked]
+      end
+
+      test "names a crowd list whose weight already records a waiver, without recalculating" do
+        list, _ranked = crowd_list(details: {"waived_penalties" => [{"dynamic_type" => "voter_names_unknown"}]})
+        ::Rankings::WeightCalculator.expects(:for_ranked_list).never
+
+        result = prepare
+
+        assert result.success?, result.errors.inspect
+        assert_equal list.id, JSON.parse(File.read(@manifest_path))["crowd_waiver_list_id"]
+      end
+
+      test "recalculates a crowd list that records no waiver yet" do
+        penalty = Global::Penalty.create!(name: "Names #{SecureRandom.hex(4)}", dynamic_type: :voter_names_unknown)
+        PenaltyApplication.create!(penalty: penalty, ranking_configuration: ranking_configurations(:books_global), value: 5)
+        list, ranked = crowd_list
+
+        result = prepare
+
+        assert_equal list.id, result.data[:crowd_waiver_list_id]
+        assert ranked.reload.calculated_weight_details["waived_penalties"].present?
+      end
+
+      test "reports no crowd list when none qualifies, and still succeeds" do
+        result = prepare
+
+        assert result.success?, result.errors.inspect
+        manifest = JSON.parse(File.read(@manifest_path))
+        assert manifest.key?("crowd_waiver_list_id")
+        assert_nil manifest["crowd_waiver_list_id"]
+        assert manifest.key?("single_voter_waiver_list_id")
+        assert_nil manifest["single_voter_waiver_list_id"]
+      end
+
+      # --- a one-voter list whose weight card shows "Not charged" --------------
+
+      def single_voter_list(details: nil)
+        penalty = Global::Penalty.find_or_create_by!(id: ::Rankings::WeightCalculatorV1::BOOKS_SINGLE_VOTER_LOCATION_PENALTY_ID) do |p|
+          p.name = "Voters: are mostly from a single country/location"
+        end
+        list = ::Books::List.create!(name: "Single #{SecureRandom.hex(4)}", status: :active, number_of_voters: 1)
+        ListPenalty.create!(list: list, penalty: penalty)
+        ranked = RankedList.create!(list: list, ranking_configuration: ranking_configurations(:books_global), calculated_weight_details: details)
+        [list, ranked, penalty]
+      end
+
+      test "names a one-voter list whose weight already records a waiver, without recalculating" do
+        list, _ranked, _penalty = single_voter_list(details: {"waived_penalties" => [{"reason" => "single_voter"}]})
+        ::Rankings::WeightCalculator.expects(:for_ranked_list).never
+
+        result = prepare
+
+        assert result.success?, result.errors.inspect
+        assert_equal list.id, JSON.parse(File.read(@manifest_path))["single_voter_waiver_list_id"]
+      end
+
+      test "recalculates a one-voter list that records no waiver yet" do
+        list, ranked, penalty = single_voter_list
+        PenaltyApplication.create!(penalty: penalty, ranking_configuration: ranking_configurations(:books_global), value: 5)
+
+        result = prepare
+
+        assert_equal list.id, result.data[:single_voter_waiver_list_id]
+        assert ranked.reload.calculated_weight_details["waived_penalties"].present?
       end
     end
   end

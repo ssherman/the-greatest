@@ -32,6 +32,7 @@
           <h2 class="card-title">Basic Information</h2>
           <dl class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div><dt class="text-sm text-base-content/60">Kind</dt><dd><%= @author.kind.titleize %></dd></div>
+            <div><dt class="text-sm text-base-content/60">Gender</dt><dd><%= @author.gender&.humanize || "—" %></dd></div>
             <div><dt class="text-sm text-base-content/60">Sort Name</dt><dd><%= @author.sort_name.presence || "—" %></dd></div>
             <div><dt class="text-sm text-base-content/60">Birth Year</dt><dd><%= @author.birth_year || "—" %></dd></div>
             <div><dt class="text-sm text-base-content/60">Death Year</dt><dd><%= @author.death_year || "—" %></dd></div>
@@ -81,6 +82,15 @@
 
   <div class="card bg-base-100 shadow">
     <div class="card-body">
+      <h2 class="card-title text-base">Books <span class="badge badge-ghost"><%= @author.book_authors.count %></span></h2>
+      <%= turbo_frame_tag "author_books_list", loading: :lazy, src: admin_books_author_books_path(@author) do %>
+        <div class="flex justify-center py-8"><span class="loading loading-spinner loading-lg"></span></div>
+      <% end %>
+    </div>
+  </div>
+
+  <div class="card bg-base-100 shadow">
+    <div class="card-body">
       <div class="flex items-center justify-between">
         <h2 class="card-title text-base">Relationships <span class="badge badge-ghost"><%= @author.author_relationships.count %></span></h2>
         <% if current_user_can_write? %>
@@ -125,6 +135,15 @@
         <% end %>
       </div>
       <%= turbo_frame_tag "category_items_list", loading: :lazy, src: admin_books_author_category_items_path(@author) do %>
+        <div class="flex justify-center py-8"><span class="loading loading-spinner loading-lg"></span></div>
+      <% end %>
+    </div>
+  </div>
+
+  <div class="card bg-base-100 shadow">
+    <div class="card-body">
+      <h2 class="card-title text-base">Enrichment runs</h2>
+      <%= turbo_frame_tag "workflow_runs_list", loading: :lazy, src: admin_books_author_workflow_runs_path(@author) do %>
         <div class="flex justify-center py-8"><span class="loading loading-spinner loading-lg"></span></div>
       <% end %>
     </div>

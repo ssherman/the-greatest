@@ -2,35 +2,37 @@
 #
 # Table name: books_books
 #
-#  id                   :bigint           not null, primary key
-#  alternate_titles     :string           default([]), not null, is an Array
-#  amazon_enriched_at   :datetime
-#  book_kind            :integer          default("standalone"), not null
-#  book_length          :integer
-#  description          :text
-#  first_published_year :integer
-#  page_range           :string
-#  provisional          :boolean          default(FALSE), not null
-#  slug                 :string           not null
-#  sort_title           :string
-#  subtitle             :string
-#  title                :string           not null
-#  word_count           :integer
-#  created_at           :datetime         not null
-#  updated_at           :datetime         not null
-#  default_edition_id   :bigint
-#  original_language_id :bigint
+#  id                    :bigint           not null, primary key
+#  alternate_titles      :string           default([]), not null, is an Array
+#  amazon_enriched_at    :datetime
+#  book_kind             :integer          default("standalone"), not null
+#  book_length           :integer
+#  description           :text
+#  first_published_year  :integer
+#  page_range            :string
+#  provisional           :boolean          default(FALSE), not null
+#  slug                  :string           not null
+#  sort_title            :string
+#  subtitle              :string
+#  title                 :string           not null
+#  user_list_users_count :integer          default(0), not null
+#  word_count            :integer
+#  created_at            :datetime         not null
+#  updated_at            :datetime         not null
+#  default_edition_id    :bigint
+#  original_language_id  :bigint
 #
 # Indexes
 #
-#  index_books_books_on_alternate_titles      (alternate_titles) USING gin
-#  index_books_books_on_book_kind             (book_kind)
-#  index_books_books_on_default_edition_id    (default_edition_id)
-#  index_books_books_on_first_published_year  (first_published_year)
-#  index_books_books_on_lower_title           (lower((title)::text))
-#  index_books_books_on_original_language_id  (original_language_id)
-#  index_books_books_on_provisional           (provisional) WHERE provisional
-#  index_books_books_on_slug                  (slug) UNIQUE
+#  index_books_books_on_alternate_titles       (alternate_titles) USING gin
+#  index_books_books_on_book_kind              (book_kind)
+#  index_books_books_on_default_edition_id     (default_edition_id)
+#  index_books_books_on_first_published_year   (first_published_year)
+#  index_books_books_on_lower_title            (lower((title)::text))
+#  index_books_books_on_original_language_id   (original_language_id)
+#  index_books_books_on_provisional            (provisional) WHERE provisional
+#  index_books_books_on_slug                   (slug) UNIQUE
+#  index_books_books_on_user_list_users_count  (user_list_users_count)
 #
 # Foreign Keys
 #
@@ -62,10 +64,21 @@ class Books::Book < ApplicationRecord
   # per-edition source arrives, and should go away when one does.
   enum :book_length, {very_short: 0, short: 1, medium: 2, moderate: 3, long: 4, very_long: 5}
 
-  # The category types that participate in similarity scoring. Books carry no
-  # `theme` categories today; counting only the scoring types keeps
-  # similarity_category_count honest if that changes.
+  # The scoring buckets of similarity and recommendations. Audience scores in
+  # the genre bucket; SCORED_CATEGORY_TYPES is the list of scored types.
+  # Books carry no `theme` categories today; counting only the scored types
+  # keeps similarity_category_count honest if that changes.
   SIMILARITY_CATEGORY_TYPES = %w[genre subject location].freeze
+
+  # Category type -> the bucket it scores in. Audience scores exactly as a
+  # genre (docs/superpowers/specs/2026-10-17-books-genre-cleanup-design.md §6):
+  # Children's, Middle Grade and Young Adult were genres until the genre
+  # cleanup, and similar books and recommendations were tuned with them in.
+  SCORING_TYPE_OF = {"genre" => "genre", "audience" => "genre", "subject" => "subject", "location" => "location"}.freeze
+  SCORED_CATEGORY_TYPES = SCORING_TYPE_OF.keys.freeze
+  GENRE_SCORED_TYPES = SCORING_TYPE_OF.select { |_type, bucket| bucket == "genre" }.keys.freeze
+
+  def self.scoring_type(category_type) = SCORING_TYPE_OF[category_type.to_s]
 
   # Fiction and Nonfiction are a book-level TYPE, not a genre. They still index into
   # genre_category_ids -- Search::Books::Search::BookSimilar needs the ids there to
@@ -94,24 +107,34 @@ class Books::Book < ApplicationRecord
   correctable_field :first_published_year, type: :integer
   correctable_field :page_range, type: :string, hint: "A number or a range, e.g. 300 or 250-350"
   correctable_field :word_count, type: :integer
-  correctable_field :alternate_titles, type: :string_array
+  correctable_field :alternate_titles, type: :string_array, target: :alternate_titles
   correctable_field :description, type: :text, target: :description
 
   belongs_to :original_language, class_name: "Language", optional: true
   belongs_to :default_edition, class_name: "Books::Edition", optional: true
-  has_many :book_authors, -> { order(:position) }, class_name: "Books::BookAuthor", dependent: :destroy
+  has_many :book_authors, -> { order(:position, :id) }, class_name: "Books::BookAuthor", dependent: :destroy
   has_many :authors, through: :book_authors, class_name: "Books::Author"
   has_many :editions, class_name: "Books::Edition", dependent: :destroy
+  has_one :verification, class_name: "Books::Verification", dependent: :delete
+  has_many :verification_findings, class_name: "Books::VerificationFinding", dependent: :delete_all
+  has_many :alternate_title_records, as: :titleable, class_name: "::AlternateTitle", dependent: :delete_all
+  has_many :edition_candidates, class_name: "Books::EditionCandidate", dependent: :delete_all
 
   has_many :credits, as: :creditable, class_name: "Books::Credit", dependent: :destroy
   has_many :identifiers, as: :identifiable, dependent: :destroy
+  has_many :identifier_rejections, class_name: "Books::IdentifierRejection", dependent: :destroy
   has_many :ai_chats, as: :parent, dependent: :destroy
   has_many :enrichments, as: :enrichable, dependent: :destroy
   has_many :match_decisions, as: :record, dependent: :nullify
+  has_many :cleared_fields, as: :clearable, dependent: :delete_all
+  has_many :human_set_fields, as: :settable, dependent: :delete_all
+  has_many :enrichment_requests, as: :enrichable, dependent: :delete_all
   has_many :goodreads_editions, class_name: "Books::GoodreadsEdition", dependent: :nullify
+  has_many :submissions, class_name: "Books::BookSubmission", dependent: :nullify
   has_many :images, as: :parent, dependent: :destroy
   has_one :primary_image, -> { where(primary: true) }, as: :parent, class_name: "Image"
   has_many :external_links, as: :parent, dependent: :destroy
+  has_many :buy_links, as: :purchasable, dependent: :delete_all
   has_many :category_items, as: :item, dependent: :destroy, inverse_of: :item
   has_many :categories, through: :category_items, class_name: "Books::Category"
   has_many :book_countries, class_name: "Books::BookCountry", dependent: :destroy
@@ -136,8 +159,19 @@ class Books::Book < ApplicationRecord
   validates :title, presence: true
 
   before_validation :normalize_title
+  # Length follows its sources on every save, whoever writes them (admin edit,
+  # API, corrections, enrichment), so the "Length" and "Pages" rows of the public
+  # details card cannot contradict each other. A book_length set in the same save
+  # is an explicit choice and is kept. A page_range that cannot be parsed (legacy
+  # free text) derives nothing, and then the stored length is kept.
   before_validation :derive_book_length,
-    if: -> { book_length.blank? && (page_range_changed? || word_count_changed?) }
+    if: -> { (page_range_changed? || word_count_changed?) && !book_length_changed? }
+  # Prepended so it runs before the submissions' dependent: :nullify drops book_id,
+  # which is how it finds them. It locks the book row first (one query), so a
+  # list add that locks the book afterwards (ProcessSubmission#finish) waits for
+  # this delete and then finds the book gone, instead of adding an item the final
+  # DELETE strands. Then one UPDATE, whether or not the book has any submissions.
+  before_destroy :close_submissions, prepend: true
   after_destroy { Services::BooksMigration::RedirectRecorder.deleted(item_type: "Books::Book", from_id: id) }
 
   scope :selectable, -> { where(book_kind: :standalone) }
@@ -148,18 +182,24 @@ class Books::Book < ApplicationRecord
   # another.
   scope :catalog, -> { where(provisional: false) }
 
+  # Ranked books first, best rank at the top, then the unranked by title. The rank
+  # is the default primary configuration's and is exposed as `primary_rank`. With
+  # no primary configuration the join matches nothing, so every book sorts as
+  # unranked rather than raising.
+  scope :ordered_by_primary_rank, -> {
+    rank_join = sanitize_sql_array([<<~SQL.squish, Books::RankingConfiguration.default_primary&.id])
+      LEFT JOIN ranked_items primary_ranks
+        ON primary_ranks.item_type = 'Books::Book'
+        AND primary_ranks.item_id = books_books.id
+        AND primary_ranks.ranking_configuration_id = ?
+    SQL
+    joins(rank_join)
+      .select("books_books.*, primary_ranks.rank AS primary_rank")
+      .order(Arel.sql("primary_ranks.rank ASC NULLS LAST, lower(books_books.title), books_books.id"))
+  }
+
   def release_year
     first_published_year
-  end
-
-  # Correctable hook. derive_book_length only fires when book_length is blank, so
-  # correcting page_range or word_count on a book that already has a length would
-  # leave the "Length" and "Pages" rows of the public details card contradicting
-  # each other. Clearing it lets the existing before_validation re-derive on save.
-  def correction_applied(field_names)
-    return unless field_names.intersect?(%w[page_range word_count])
-
-    self.book_length = nil
   end
 
   # {file_attachment: :blob}, not a bare :primary_image -- the row and its
@@ -215,14 +255,14 @@ class Books::Book < ApplicationRecord
   def similarity_category_count
     categories.count do |c|
       c.deleted == false &&
-        SIMILARITY_CATEGORY_TYPES.include?(c.category_type) &&
+        self.class.scoring_type(c.category_type) &&
         !(c.category_type == "genre" && BOOK_TYPE_CATEGORY_NAMES.include?(c.name))
     end
   end
 
   def as_indexed_json
     active = categories.select { |c| c.deleted == false }
-    scored = active.select { |c| SIMILARITY_CATEGORY_TYPES.include?(c.category_type) }
+    scored = active.select { |c| self.class.scoring_type(c.category_type) }
 
     {
       title: title,
@@ -231,7 +271,7 @@ class Books::Book < ApplicationRecord
       author_names: authors.map(&:name),
       author_ids: authors.map(&:id),
       category_ids: active.map(&:id),
-      genre_category_ids: scored.select { |c| c.category_type == "genre" }.map(&:id),
+      genre_category_ids: scored.select { |c| self.class.scoring_type(c.category_type) == "genre" }.map(&:id),
       subject_category_ids: scored.select { |c| c.category_type == "subject" }.map(&:id),
       location_category_ids: scored.select { |c| c.category_type == "location" }.map(&:id),
       similarity_category_count: similarity_category_count,
@@ -248,6 +288,13 @@ class Books::Book < ApplicationRecord
 
   private
 
+  # Deleted: the reader's request is rejected, and a second reader's row on a
+  # provisional book goes with it. A catalog book's not_needed rows stay.
+  def close_submissions
+    self.class.lock.where(id: id).pick(:id)
+    Services::Books::BookSubmissions::CloseForBook.call(book_ids: [id], review_status: :rejected, include_matched: provisional?)
+  end
+
   def normalize_title
     return if title.blank?
 
@@ -255,7 +302,10 @@ class Books::Book < ApplicationRecord
   end
 
   def derive_book_length
-    self.book_length = Books::BookLength.call(page_range: page_range, word_count: word_count)
+    derived = Books::BookLength.call(page_range: page_range, word_count: word_count)
+    return if derived.nil? && (page_range.present? || word_count.present?)
+
+    self.book_length = derived
   end
 
   def slug_candidates

@@ -47,8 +47,15 @@ module Services
       end
 
       def flush(rows)
-        target_model.upsert_all(rows, unique_by: unique_by, record_timestamps: record_timestamps?)
+        target_model.upsert_all(rows, unique_by: unique_by, on_duplicate: on_duplicate, record_timestamps: record_timestamps?)
         @count += rows.size
+      end
+
+      # What a conflicting row's update does. :update (Rails' default) copies
+      # every column; a subclass that must keep some of the existing row's
+      # values returns an Arel.sql SET list instead.
+      def on_duplicate
+        :update
       end
 
       # Whether upsert_all should auto-fill created_at/updated_at. Default true;

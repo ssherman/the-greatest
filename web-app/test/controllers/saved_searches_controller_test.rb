@@ -16,9 +16,18 @@ class SavedSearchesControllerTest < ActionDispatch::IntegrationTest
 
   # --- index ---
 
-  test "anonymous request to the index redirects to sign in" do
+  test "signed out, index renders the intro page" do
     get saved_searches_path
-    assert_redirected_to "/"
+
+    assert_response :success
+    assert_select "[data-testid=saved-searches-intro]"
+  end
+
+  test "signed out, a later index page renders the intro page" do
+    get "/searches/page/2"
+
+    assert_response :success
+    assert_select "[data-testid=saved-searches-intro]"
   end
 
   test "index lists only the current user's searches" do
@@ -292,7 +301,7 @@ class SavedSearchesControllerTest < ActionDispatch::IntegrationTest
     # notification counter below -- same pattern as books/lists_controller_test.rb.
     ActiveRecord::Base.connection.clear_query_cache
     stub_advanced(ids: ids, total: 2)
-    assert_queries_count(9) { get saved_search_path(@public_search) }
+    assert_queries_count(10) { get saved_search_path(@public_search) }
   end
 
   # The owner-only branch in show.html.erb. A public search is the case that
@@ -371,7 +380,7 @@ class SavedSearchesControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "robots.txt disallows /searches" do
-    assert_includes Rails.root.join("public/robots.txt").read, "Disallow: /searches"
+    assert_includes Rails.root.join("app/views/robots/show.text.erb").read, "Disallow: /searches"
   end
 
   # --- new / create ---
@@ -385,10 +394,20 @@ class SavedSearchesControllerTest < ActionDispatch::IntegrationTest
     assert_select "form[action=?]", saved_searches_path
   end
 
-  test "new redirects an anonymous visitor" do
+  test "signed out, new renders the intro page" do
     get new_saved_search_path
 
-    assert_response :redirect
+    assert_response :success
+    assert_select "[data-testid=saved-searches-intro]"
+    assert_select "form#saved-search-form", count: 0
+  end
+
+  test "signed in, new renders the form rather than the intro" do
+    sign_in_as(@user, stub_auth: true)
+
+    get new_saved_search_path
+
+    assert_select "form#saved-search-form"
   end
 
   test "no link on new is trapped in a frame" do

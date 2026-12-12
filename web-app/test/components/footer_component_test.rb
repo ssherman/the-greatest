@@ -27,7 +27,7 @@ class FooterComponentTest < ViewComponent::TestCase
     test "#{domain} footer links to the API docs" do
       render_footer(domain)
 
-      assert_selector "footer a[href='/developers']", text: "API"
+      assert_selector "footer a[href='/developers']", count: 1
     end
 
     # The year is computed, not typed: the music and games footers this replaces
@@ -87,7 +87,7 @@ class FooterComponentTest < ViewComponent::TestCase
     render_footer(:books)
 
     assert_selector "a[href='/authors']", text: "Authors"
-    assert_selector "a[href='/genres']", text: "Genres"
+    assert_selector "a[href='/categories']", text: "Categories"
     assert_selector "a[href='/countries']", text: "Origins"
     assert_selector "a[href='/lists']", text: "Lists"
   end
@@ -157,6 +157,19 @@ class FooterComponentTest < ViewComponent::TestCase
     render_footer(:books)
 
     assert_selector "footer", count: 1
+  end
+
+  test "books footer carries the affiliate disclosure" do
+    render_footer(:books)
+
+    assert_text "As an Amazon Associate we earn from qualifying purchases."
+    assert_text "Bookshop.org purchases support independent bookstores."
+  end
+
+  test "music footer does not carry the affiliate disclosure" do
+    render_footer(:music)
+
+    assert_no_text "As an Amazon Associate"
   end
 
   # A domain with no entry must fail loudly at render time rather than produce a

@@ -3,7 +3,7 @@
 ## Overview
 User Lists are personal, ordered collections that logged-in users use to organize items they care about across the four media domains (music albums, music songs, games, movies, books). Each user automatically receives a predefined set of default lists (e.g. "Favorite Albums", "Games I've Played") on signup and can create an unlimited number of additional custom lists.
 
-This feature corresponds to the `user-lists-01` spec (data model and core backend), the `user-lists-02a` spec (Add-to-List widget), and `user-lists-02` Phase A (the read-only `/my/lists` dashboard and per-list show page). Write/management actions (create, edit, drag-and-drop reorder, remove items, delete list, `completed_on` editing) are Phase B (`user-lists-02f`); public discovery of other users' lists is `user-lists-02d`.
+This feature corresponds to the `user-lists-01` spec (data model and core backend), the `user-lists-02a` spec (Add-to-List widget), and `user-lists-02` Phase A (the read-only `/my/lists` dashboard and per-list show page). The write surface (create, the Edit list page with drag-and-drop reorder, remove with undo, delete list, `completed_on` editing) is built; see "Edit List Page" below. Public discovery of other users' lists is `user-lists-02d`.
 
 ## Architecture
 
@@ -69,8 +69,10 @@ except the order the user happened to add things in. The flag separates the two 
 
 The only consumer today is `Services::Lists::UserFavoritesTally` (see Generated Community Lists
 below), which splits a ballot's weight evenly across an unordered list and positionally down a
-manually ordered one. Nothing else reads it, and no UI writes it yet — Phase B's drag-and-drop
-reorder is what will set it directly.
+manually ordered one. Nothing else reads it, and the public API's `update_my_list_book` sets it when it moves a book. The Edit
+list page's reorder (drag or "Move to…") sets it too, through the same `MoveItem` service, so a
+Favorites list the member arranges by hand counts positionally in the ranking and one they never
+touched stays an unordered set. Removing and undoing a removal leave the flag alone.
 
 `Services::UserLists::BackfillManuallyOrdered` (`rake user_favorites_lists:backfill_manually_ordered`)
 recovers the flag for legacy-imported favorites lists by comparing each list's position order
@@ -167,9 +169,37 @@ The standard `<meta name="csrf-token">` flow is unsafe on CDN-cached HTML — ev
 3. The modal's `_headers()` `await stateCtrl.ensureCsrf()`, which fetches once if no token is in memory.
 4. `JsonErrorResponses` rescues `ActionController::InvalidAuthenticityToken` so a racey first-fire-before-fetch returns the standard `{error: {code: "forbidden", ...}}` JSON shape rather than a Rails HTML page.
 
+### Browser cache and re-check policy
+
+A signed-in page load makes **at most one Rails request, and usually none**. The `user-list-state` controller keeps the response (lists, list memberships, `membership`, plus `etag`, `checkedAt`, `seenMark`) in `localStorage` and re-checks `/user_list_state` only when:
+
+- the entry is missing, or belongs to a different user than `tg_uid` (a different user on the same browser never renders the first user's state), or has an old `_schema`;
+- it is older than `RECHECK_AFTER_MS` (one hour); or
+- the `tg_state_mark` cookie differs from the entry's `seenMark`.
+
+None of these applies for five minutes (`RETRY_AFTER_FAILURE_MS`) after a re-check that got no answer (network error, 429, 5xx, a Cloudflare challenge): the entry is stamped `retryAfter`, so a struggling origin is not retried on every page view. A 401 clears the entry instead.
+
+**Budget rule.** A page that already costs a Rails request by loading never adds a second one: uncached pages carry `<meta name="tg-page-request">`, and the book review widget and public reading-goal page carry `data-tg-page-request` (the review widget's own `/review_state` is that page's one request). On those pages the re-check is deferred to the next ordinary page. Clicks (a write, opening the list modal, Download CSV) are outside the budget; Download CSV checks membership at click time.
+
+**Change marker.** Writes made through the list widgets are applied to the cache locally. Rails also moves the plain `tg_state_mark` cookie on every write that alters a user's lists or membership, so a change the cache missed (a Rails page such as `/my/lists` or `/membership/thanks`, or another tab) forces one re-check. Both are presentation hints, never trusted server-side, and neither is set on an edge-cacheable response.
+
+Another tab's write never gets hidden. Every write calls `beginWrite()` just before it is sent, which records the mark it starts from and syncs the tab's copy with the stored entry. `applyMutation` then rebases on the stored entry (so it does not overwrite another tab's stored change) and marks the new mark as seen only if the stored entry's `seenMark` equals that starting mark, i.e. the entry already held every earlier change. Otherwise the mark is left unseen and the next ordinary page re-checks. JSON writes also echo `state_mark` (the marker they set) and `state_mark_was` (the one the request arrived with); the new mark is marked seen only when `state_mark_was` equals the starting mark and the cookie still equals `state_mark`, so a change that lands elsewhere while the write is in flight is never hidden. `applyMutation` also drops a response whose write started as a different `tg_uid` (another tab signed in as someone else meanwhile).
+
+**Accepted delays (up to the hourly re-check).** The marker is set only on the response to the request that made the change, on that host, so these show up at the next hourly re-check rather than at once:
+
+- a Goodreads import that finishes in the background after its pages were served;
+- a Stripe webhook that lands after the `/membership/thanks` return page (which reconciles with Stripe and moves the marker itself);
+- a membership bought on one site showing on the other sites: `tg_state_mark` is a per-host cookie.
+
+**Conditional requests.** Re-checks send `If-None-Match` with the stored ETag; unchanged state answers `304` (no body, no CSRF token needed since one is fetched on demand before a write). The ETag digests the serialized payload, so it ignores the per-session CSRF token. In development rack-mini-profiler would strip the ETag, so `/user_list_state` is in its skip paths (`config/initializers/rack_mini_profiler.rb`).
+
+**There is no `/membership_state` endpoint any more.** The Members link reads the cached `membership.member`; membership status comes from `/user_list_state`. The old endpoint was kept for one edge-cache window after the switch and then removed.
+
+E2E: `e2e/tests/{books,music,games}/auth/state-requests.spec.ts` count requests per page via `e2e/support/state-requests.ts`.
+
 ### localStorage Schema Versioning
 
-The `user-list-state` controller stamps every persisted shape with `_schema: <N>`. On hydrate, mismatched entries are discarded and a fresh `/user_list_state` fetch wins. Bump `STATE_SCHEMA` in `user_list_state_controller.js` whenever the persisted shape changes (e.g. memberships went from `[list_id]` to `[{list_id, item_id}]` for 02a → schema 2). The network response is always authoritative — `_doRefresh` always replaces the cache; the version field is for client-side optimistic-update bookkeeping only.
+The `user-list-state` controller stamps every persisted shape with `_schema: <N>`. On hydrate, mismatched entries are discarded and a fresh `/user_list_state` fetch wins. Bump `STATE_SCHEMA` in `user_list_state_controller.js` whenever the persisted shape changes (e.g. memberships went from `[list_id]` to `[{list_id, item_id}]` for 02a → schema 2). A 200 response is authoritative and replaces the cache; a 304 keeps the cached entry (restamping `checkedAt`) and local writes made since; the version field is for client-side optimistic-update bookkeeping only.
 
 ### Mutation Endpoints
 
@@ -214,7 +244,7 @@ Per-subclass icon mapping lives in `self.list_type_icons` on each STI subclass. 
 
 ## My Lists Read Surface (02 Phase A)
 
-A signed-in, per-domain surface for browsing your own lists: a `/my/lists` dashboard and a `/my/lists/:id` show page with three view modes, position-vs-ranking sorting, and CSV download. Everything here is **read-only**; the write surface is Phase B (`user-lists-02f`).
+A signed-in, per-domain surface for browsing your own lists: a `/my/lists` dashboard and a `/my/lists/:id` show page with two view modes (Grid and Table), three sorts, and CSV download. The dashboard can create custom lists, the list page can edit finish dates in place, and the Edit list page (below) handles renaming, reordering, removing and deleting.
 
 ### Routing & Layout
 
@@ -256,29 +286,48 @@ See `docs/specs/completed/books-migration-01-id-range-reservation.md` for the fu
 
 ### Dashboard (`index`)
 
-Lists the current user's lists for `Current.domain` (music shows **both** album and song lists), **defaults first** (in subclass then `list_type` order) then custom lists. Item counts come from a single grouped query (`UserListItem.where(...).group(:user_list_id).count`), never a per-row count. Default lists are auto-created at signup, so there is no zero-state. Each list renders as a `UserLists::Dashboard::ListCardComponent` (name, count, `list_type_icons` icon or "Custom" tag, public/private badge).
+Lists the current user's lists for `Current.domain` (music shows **both** album and song lists), **defaults first** (in subclass then `list_type` order) then custom lists. Item counts come from a single grouped query (`UserListItem.where(...).group(:user_list_id).count`), never a per-row count. Default lists are auto-created at signup, so there is no zero-state. Each list renders as a `UserLists::Dashboard::ListCardComponent` (name, count, `list_type_icons` icon or "Custom" tag, public/private badge, and "Counts toward the site rankings" on a generating Favorites list).
+
+**Creating a list.** The "+ New list" button opens `UserLists::Dashboard::NewListDialogComponent`, which posts to `MyListsController#create`. The controller resolves the requested `type` against the current domain's subclasses and calls `Services::UserLists::CreateList`; success redirects (303) to the new list, failure renders the errors into the dialog as a Turbo Stream. The dialog closes and resets itself on `turbo:before-cache`, so Back never restores it open. The same service backs the JSON API and the Add-to-List modal's "Create a new list", so name rules (`Services::UserLists::ListRules`) are shared.
 
 ### Show (`show`)
 
 Loads the list via `UserList.where(type: UserList.subclasses_for(Current.domain).map(&:name)).visible_to(current_user).find` — scoped to the current domain's STI subclasses, with visibility (owner or public) delegated to `visible_to` (see "Public list viewing (direct link)" below). A list belonging to another domain (e.g. a games list opened on the music host) 404s rather than rendering in the wrong layout; a private list belonging to someone else 404s the same way, hiding existence either way. It then renders the list's items in the persisted `view_mode`:
 
-- **`grid_view`** — the existing domain card (`Music::Albums::CardComponent`, `Games::CardComponent`, `Books::CardComponent`) in a responsive grid. This is the default for new lists.
-- **`list_view`** ("List") — a compact, full-width row per item: number + title-by-author heading, a small cover thumbnail, the item's **description**, a year/completed line, and the Add-to-list widget. Only for listables with covers/descriptions (albums, games, books).
-- **`table_view`** — a single generic DaisyUI `<table>` row shared across listables.
+- **`grid_view`** — the existing domain card (`Music::Albums::CardComponent`, `Games::CardComponent`, `Books::CardComponent`) in a responsive grid. This is the default for new lists. A finished date shows as a quiet line under the card.
+- **`table_view`** — a single generic DaisyUI `<table>` row shared across listables, with a "Finished"/"Listened"/"Played" column (`UserList#completion_label`) when the list supports completion dates.
 
-`UserLists::Show::ItemComponent` unwraps `item.listable` and dispatches: card-capable listables render the list row (default) or the domain card (grid); songs render the rich `Music::Songs::ListItemComponent` row inside a table; anything else renders the generic table row. Its `self.table_layout?(listable_class:, view_mode:)` class method tells the show view which wrapper (`<table>` vs stacked `<div>` vs grid) to render — lists are homogeneous, so it's computed once.
+The old List view is retired: `view_mode` integer 0 is unused and a migration moved every list on it to grid.
 
-**Songs are table-only.** Songs have no covers and (in practice) no descriptions, so they have no list/grid view; the view-mode switcher is hidden for them (`ItemComponent.card_capable?` is false) and they always render the song table. Sorting and CSV still apply.
+`UserLists::Show::ItemComponent` unwraps `item.listable` and dispatches: card-capable listables render the domain card (grid); songs render the rich `Music::Songs::ListItemComponent` row inside a table; anything else renders the generic table row. Its `self.table_layout?(listable_class:, view_mode:)` class method tells the show view which wrapper (`<table>` vs grid) to render — lists are homogeneous, so it's computed once.
 
-Switching `?view_mode=` persists the choice on the list (`update!`). Items eager-load each listable's display associations (e.g. albums → `:artists, :categories, :primary_image`) to stay N+1-free; `belongs_to :user_list` sets `inverse_of` so per-item `completed_on_enabled?` checks don't re-query. Pagy paginates at `limit: 100` (Pagy 43 auto-detects array vs relation and preserves `sort`/`view_mode` in page links). New lists default to `grid_view`; the 2026-08-02 migration moved every list still holding the old list-view default onto it.
+**Songs are table-only.** Songs have no covers, so they have no grid view; the view-mode switcher is hidden for them (`ItemComponent.card_capable?` is false) and they always render the song table. Sorting and CSV still apply.
 
-### Sorting (position vs ranking)
+Switching `?view_mode=` persists the choice on the list (`update!`). Items eager-load each listable's display associations (e.g. albums → `:artists, :categories, :primary_image`; descriptions are not preloaded because no view shows them) to stay N+1-free; `belongs_to :user_list` sets `inverse_of` so per-item `completed_on_enabled?` checks don't re-query. Pagy paginates at `limit: 100` (Pagy 43 auto-detects array vs relation and preserves `sort`/`view_mode` in page links). New lists default to `grid_view`; the 2026-08-02 migration moved every list still holding the old list-view default onto it.
 
-`?sort=position` (default) orders by `UserListItem#position`. `?sort=ranking` orders by the listable's primary ranking configuration, resolved once via `list.class.ranking_configuration_class&.default_primary`. Only the list's own `listable_id`s are looked up against `RankedItem` (`item_id`/`rank`); unranked items sort last. If the subclass has no `ranking_configuration_class` **or** no primary config exists (unseeded env), the Ranking option is hidden and a direct `?sort=ranking` degrades to `position` — never a 500.
+### Sorting (your order, recently added, ranking)
 
-### `completed_on` (read-only in Phase A)
+The toolbar offers **Your order**, **Recently added** and **Ranking**:
 
-Each STI subclass declares which `list_type`s support a completion date via `self.completed_on_list_types` (albums `[:listened]`, games `[:played, :beaten]`, movies `[:watched]`, songs `[]`, books `[:read]`), mirroring the `list_type_icons` pattern. `completed_on_enabled?` gates display. In Phase A the date renders read-only in the generic table row and the CSV `Completed On` column; the inline editor is Phase B.
+- `?sort=position` (default, and the fallback for any unknown value) orders by `UserListItem#position`.
+- `?sort=added` orders by `user_list_items.created_at DESC, id DESC`, newest first. It uses `reorder` because the `has_many :user_list_items` association already carries `order(:position)`.
+- `?sort=ranking` orders by the listable's primary ranking configuration, resolved once via `list.class.ranking_configuration_class&.default_primary`. Only the list's own `listable_id`s are looked up against `RankedItem` (`item_id`/`rank`); unranked items sort last. If the subclass has no `ranking_configuration_class` **or** no primary config exists (unseeded env), the Ranking option is hidden and a direct `?sort=ranking` degrades to `position` — never a 500.
+
+The view-mode links and the CSV link carry the current sort, and CSV follows it.
+
+### Shared list services
+
+List-level writes live in `app/lib/services/user_lists/` and are shared by every caller (web controllers, the Add-to-List modal, the JSON API): `CreateList`, `UpdateList`, `DeleteList` and the name/description limits in `ListRules`, alongside the item services (`AddItem`, `RemoveItem`, `MoveItem`, `UpdateCompletion`, ...). They return `Services::UserLists::MutationResult` and run writes under `OwnerMutation`, which serializes an owner's writes on the user row.
+
+### Favorites note
+
+A Favorites list that feeds a generated ranking (`UserList#counts_toward_rankings?`) shows `UserLists::FavoritesNoteComponent` above the add box for its owner: "Your Favorites count toward the site rankings. Put them in order and the %{noun} near the top count for more." The noun comes from `UserList#listable_noun`. The component renders nothing for other lists.
+
+### `completed_on`
+
+Each STI subclass declares which `list_type`s support a completion date via `self.completed_on_list_types` (albums `[:listened]`, games `[:played, :beaten]`, movies `[:watched]`, songs `[]`, books `[:read]`), mirroring the `list_type_icons` pattern. `completed_on_enabled?` gates display, and `completion_label` names it (Finished, Listened, Played, Beaten, Watched; "Completed" otherwise).
+
+`UserLists::CompletionDateComponent` renders the date. In the table it shows as `Mar 3, 2026` (or `Add date`), and for the owner it is a button (`aria-label` "Edit finished date for <title>") that opens the shared completion dialog. The dialog is a Turbo form; `UserListItemsController#update_completion` answers a Turbo Stream that replaces the date cell (rendered from the updated item the service returns, not the stale loaded one) and appends a `Toast::MessageComponent`. Saving never navigates, reloads or moves `window.scrollY`; every non-2xx answer to a Turbo request is also a toast stream. JSON and plain HTML callers keep the redirect.
 
 ### CSV export
 
@@ -420,8 +469,56 @@ alone would take the generated list with it.
 
 Design detail lives in `docs/superpowers/specs/2026-08-27-ranked-users-lists-design.md`.
 
+## Edit List Page
+
+`GET /my/lists/:id/edit` (`MyListsController#edit`, owner only, `edit_my_list_path`) is reached from the "Edit list" button on a list's page. It has two parts:
+
+- **Header and details card** (`UserLists::Edit::DetailsFormComponent`): the h1 is the list's name (`#list-name-heading`, refreshed after a rename) with a "Built-in" badge on default lists. The card holds name, description and a "Public" toggle, saved with `PATCH /my/lists/:id` through `Services::UserLists::UpdateList` (Save bottom-right). The answer is a Turbo Stream that replaces the form and appends a "Saved" toast. Built-in lists (`default?`) keep their names: the field is disabled with the note "Built-in lists keep their names.", and the controller ignores an unchanged name from it. Custom lists get "Delete list" bottom-left, a `button[form=delete-list-form]` whose hidden form carries the `data-turbo-confirm`; `DELETE /my/lists/:id` redirects to the dashboard.
+- **Rows** (`UserLists::Edit::RowsComponent` / `RowComponent`, inside `#edit-list-rows`): one row per book with its position, cover, title, by-line, a "⋯" menu, a remove button and a drag handle. The count line ("12 books" / "1 book", using the list noun) lives inside `#edit-list-rows` so it morphs with the rows. Rows load 100 to a page (`EditPageRows::EDIT_PAGE_LIMIT`, path-based paging). A row is `[data-item-id][tabindex='-1']`; the menu buttons also carry `data-item-id`, so locators must include the tabindex.
+
+### The row menu and the position dialog
+
+The "⋯" menu is a daisyUI `ul.menu` whose items are "Move to top", "Move to bottom", "Move to position…" and, on lists that record a date, "Set finished date…" after a divider. daisyUI's `.menu` styles `li > *`, so each `li`'s direct child must be the button itself, never a `<form>`. The move forms therefore sit hidden beside the dropdown (`class="hidden"`, ids `move_top_*` / `move_bottom_*`) and the buttons submit them through the `form` attribute.
+
+"Move to position…" opens one shared `dialog#position-dialog` (`UserLists::Edit::PositionDialogComponent`, driven by `user_list_position_controller.js`): title `Move “<title>”`, subtitle `Currently #<position>`, a number input labelled "New position (1–<count>)", and Cancel / Move. Escape, Cancel and the backdrop close it without submitting; a successful Move submits the same `PATCH .../position` as the other moves.
+
+### Focus after a move
+
+Morph keeps the moved row's DOM node, but a menu click leaves focus on a button that then hides, so focus would fall to `<body>`. `user_list_edit_controller.js` remembers the row before the write and, once the stream renders, focuses it with `preventScroll: true` (rows are `tabindex="-1"`); if the row left the page, focus goes to the count heading instead. Closing the position dialog also focuses the row, because a closing `<dialog>` would otherwise return focus to its opener inside the closed menu.
+
+### Pointer cursor
+
+Tailwind 4 resets buttons to the default cursor. Each domain stylesheet (`books`, `music`, `games`) adds `button:not(:disabled), [role="button"]:not(:disabled) { cursor: pointer }` in `@layer base`, so every enabled button, including the menu items, shows a pointer.
+
+### Save per move, with morph
+
+Nothing on the page has a Save-all step. Every move is one request, `PATCH /my/lists/:id/items/:item_id/position` (`MyListItemsController#move`, which calls `Services::UserLists::UpdateItem`). The answer is a Turbo Stream that **morphs** `#edit-list-rows` to the server's truth (`turbo_stream.replace ... method: :morph`), so a drag, a menu move and a "Move to position" all converge on the stored order, a failed move snaps back, and the page never navigates, reloads a frame or loses its scroll position. `#edit-list-rows` sets `overflow-anchor: none` because Chrome's scroll anchoring would otherwise follow a moved row up or down the page. A toast says "Moved to #N" only when the book lands on a different page than the one being viewed. Failures (a bad position, a stale item, an expired session) are Turbo Streams too, with an error toast, because an HTML error body on a non-2xx status would replace the whole page.
+
+Drag is SortableJS (`user_list_edit_controller.js`), grabbed by the `[data-sortable-handle]` grip only so touch scrolling still works. On drop the controller sends the moved row's new position (the stored position of the neighbour it displaced) and renders the stream that comes back. The "⋯" menu is the touch and keyboard path.
+
+### Undo
+
+`DELETE /my/lists/:id/items/:item_id` removes the book (`RemoveItems`) and answers with the morphed rows plus a "Removed ..." toast carrying an **Undo** button (8 seconds, `UNDO_TTL`). Undo posts to `POST /my/lists/:id/items/restore` with what the removal captured (the book, its position, `completed_on`, the original `created_at`), and `Services::UserLists::RestoreItem` puts the book back at that position with its date and added-at intact; the count heading morphs back to the original number. Restoring does not touch `manually_ordered`.
+
+### Built-in list rules
+
+Built-in lists cannot be renamed or deleted from this page; custom lists can do both. Lists that record a completion date (Read on books) show "Set finished date…" in the menu, which opens the shared completion dialog and updates the row's date text in place.
+
+### E2E
+
+`e2e/tests/books/account/edit-list.spec.ts` drives all of it against the `E2E Edit Books` list that `bin/rails e2e:prepare` recreates (12 books, new id each run, so specs find it by name). The menu, dialog-dismissal, focus and pointer-cursor checks sit alongside them. The rename and delete tests create their own `E2E Created List *` lists through the dashboard.
+
+## Library API
+
+Members read and edit their books lists over REST and MCP (`docs/features/public-api.md`, "Library (my lists)"; spec `docs/superpowers/specs/2026-11-16-library-api-design.md`).
+
+- **Shared write path.** `Services::UserLists::OwnerMutation` runs a mutation under the owner's row lock and enqueues one reading-goal purge after commit. The web `UserListItemsController` and the API both call it, so goal invalidation is identical. `AddItems`, `RemoveItems` and `UpdateItem` run a batch through the existing per-item services and are all or nothing (a `BatchFailed` rolls back the savepoint).
+- **`Services::UserLists::MoveItem.call(item:, to_position:)`** moves one item in a single UPDATE and counts hidden provisional items, so stored positions stay contiguous. A real move marks the list manually ordered; a move to the same position changes nothing.
+- **Limits.** 50 books per call, 1,000 book changes per user per UTC day (`Services::Api::LibraryBudget`), 500 custom lists (API creation only).
+- **Deleting a list** removes its items in one statement and does no reading-goal purge; goals count only the `read` list, which cannot be deleted.
+- **Cache lag.** An API write sets no `tg_state_mark` cookie, so the browser's cached list state can lag up to an hour. `/my/lists` is immediate.
+
 ## What's Not Yet Implemented
-- Write/management UI — create, edit, drag-and-drop reorder, remove items, delete list, `completed_on` editing — Phase B (`user-lists-02f`).
 - Adding an item from within a list page (autocomplete) — `user-lists-02e`.
 - Public-list **discovery** (a browsable index of public lists) and "consumed" badge upgrades —
   the remainder of `user-lists-02d`. Direct-link viewing of a public list shipped with the books
@@ -431,7 +528,7 @@ Design detail lives in `docs/superpowers/specs/2026-08-27-ranked-users-lists-des
 - `docs/specs/completed/user-lists-01-data-model.md` — data-model spec
 - `docs/specs/completed/user-lists-02a-add-to-list-widget.md` — widget spec
 - `docs/specs/completed/user-lists-02-ui-and-cached-page-integration.md` — My Lists read surface (Phase A, this implementation)
-- `docs/specs/user-lists-02f-list-management-and-editing.md` — write surface (Phase B)
+- `docs/superpowers/specs/2026-11-17-user-lists-management-design.md` — Edit list page (web Phase B)
 - `docs/features/domain-scoped-authorization.md` — admin/editor role model (admin bypass is relevant here)
 - `docs/superpowers/specs/2026-08-02-books-user-lists-ui-design.md` — books UI wiring + public viewing
 - `docs/superpowers/specs/2026-08-27-ranked-users-lists-design.md` — generated community lists (`user-lists-03`)

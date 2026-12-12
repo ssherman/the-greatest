@@ -35,6 +35,26 @@ module Api
           assert_response :not_found
         end
 
+        test "a header named like the dispatch keys does not authenticate" do
+          get "/api/v1/books", headers: {"The-Greatest-Api-Principal" => "1", "The-Greatest-Api-Dispatched" => "true"}
+
+          assert_response :unauthorized
+          assert_equal "unauthenticated", json[:code]
+        end
+
+        test "a dispatched request is not counted against the rate limit" do
+          principal = Services::Api::Authenticator.call(
+            ActionDispatch::Request.new(Rack::MockRequest.env_for("/", "HTTP_AUTHORIZATION" => "Bearer #{ApiTokenSecrets::MEMBER}"))
+          ).data
+          env = Rack::MockRequest.env_for("https://dev-new.thegreatestbooks.org/api/v1/books")
+          ::Api::DispatchedRequest.mark(env, principal)
+          Services::Api::RateLimiter.expects(:hit).never
+
+          status, = Rails.application.routes.call(env)
+
+          assert_equal 200, status
+        end
+
         # --- index ---------------------------------------------------------------
 
         test "index lists ranked books best first with meta and links" do
@@ -45,6 +65,7 @@ module Api
           assert_equal "application/json; charset=utf-8", response.content_type
           assert_equal %w[war-and-peace crime-and-punishment of-mice-and-men], json[:data].map { |b| b[:slug] }
           assert_equal [1, 2, 3], json[:data].map { |b| b[:rank] }
+          assert_equal [100.0, 90.0, 80.0], json[:data].map { |b| b[:score] }
           assert_equal({page: 1, per_page: 50, total_count: 3, total_pages: 1}, json[:meta])
           assert_equal "https://dev-new.thegreatestbooks.org/api/v1/books?page=1&per_page=50", json[:links][:self]
           assert_nil json[:links][:next]
@@ -142,6 +163,7 @@ module Api
 
           assert_equal %w[of-mice-and-men war-and-peace], json[:data].map { |b| b[:slug] }
           assert_equal [1, 2], json[:data].map { |b| b[:rank] }
+          assert_equal [100.0, 90.0], json[:data].map { |b| b[:score] }, "the year configuration's scores, not the primary's"
           assert_equal 2, json[:meta][:total_count]
         end
 
@@ -153,11 +175,11 @@ module Api
           assert_equal "https://dev-new.thegreatestbooks.org/api/v1/ranking_configurations/#{@rc.id}/books?page=1&per_page=2", json[:links][:prev]
         end
 
-        test "the nested index never serves a user-owned, archived or author configuration" do
+        test "the nested index never serves another medium's, archived or author configuration" do
           archived = ranking_configurations(:books_inherited)
           archived.update!(archived: true)
 
-          [archived, ranking_configurations(:books_user), ranking_configurations(:books_user_shared),
+          [archived, ranking_configurations(:music_albums_user_shared),
             ranking_configurations(:books_authors_global)].each do |configuration|
             get "/api/v1/ranking_configurations/#{configuration.id}/books", headers: bearer(ApiTokenSecrets::MEMBER)
             assert_api_conform(status: 404)
@@ -202,6 +224,148 @@ module Api
           assert_equal "https://dev-new.thegreatestbooks.org/api/v1/books?page=1&per_page=50", json[:links][:self]
         end
 
+        # --- filters -------------------------------------------------------------
+
+        # The fixtures' ranked set above is war_and_peace (1869, French, novels),
+        # crime_and_punishment (1866, novels) and of_mice_and_men (1937, Japanese).
+        # got (1996, French, novels) joins at rank 4 for the filter tests only.
+        def rank_got
+          RankedItem.create!(item: books_books(:got), ranking_configuration: @rc, rank: 4, score: 70)
+        end
+
+        def rank_clash
+          RankedItem.create!(item: books_books(:clash), ranking_configuration: @rc, rank: 5, score: 60)
+        end
+
+        def slugs = json[:data].map { |b| b[:slug] }
+
+        test "country_id keeps only that country's books, in rank order, and echoes the filter" do
+          rank_got
+
+          get "/api/v1/books?country_id=french", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+
+          assert_equal %w[war-and-peace a-game-of-thrones], slugs
+          assert_equal [1, 4], json[:data].map { |b| b[:rank] }
+          assert_equal 2, json[:meta][:total_count]
+          assert_equal({country_id: "french"}, json[:meta][:filters])
+          assert_includes json[:links][:self], "country_id=french"
+        end
+
+        test "published_start and published_end bound the first publication year" do
+          rank_got
+
+          get "/api/v1/books?published_start=1800&published_end=1899", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+
+          assert_equal %w[war-and-peace crime-and-punishment], slugs
+          assert_equal({published_start: 1800, published_end: 1899}, json[:meta][:filters])
+        end
+
+        test "year keeps only books first published that year" do
+          get "/api/v1/books?year=1869", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+
+          assert_equal %w[war-and-peace], slugs
+          assert_equal({year: 1869}, json[:meta][:filters])
+        end
+
+        test "category_id alone keeps only books carrying the category" do
+          rank_got
+
+          get "/api/v1/books?category_id=novels", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+
+          # of_mice_and_men is ranked but not in novels.
+          assert_equal %w[war-and-peace crime-and-punishment a-game-of-thrones], slugs
+          assert_equal({category_id: "novels"}, json[:meta][:filters])
+        end
+
+        test "category_id and country_id together give the intersection" do
+          rank_got
+          rank_clash
+
+          # classics alone is war_and_peace + clash; french alone is war_and_peace + got.
+          get "/api/v1/books?category_id=classics", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_equal %w[war-and-peace a-clash-of-kings], slugs
+
+          get "/api/v1/books?country_id=french", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_equal %w[war-and-peace a-game-of-thrones], slugs
+
+          get "/api/v1/books?category_id=classics&country_id=french", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+
+          assert_equal %w[war-and-peace], slugs
+          assert_equal({category_id: "classics", country_id: "french"}, json[:meta][:filters])
+        end
+
+        test "a collection filters the ranked list" do
+          get "/api/v1/books?collection=western", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+
+          assert_equal({collection: "western"}, json[:meta][:filters])
+          refute_includes slugs, "of-mice-and-men"
+        end
+
+        test "the nested index filters the named configuration and keeps its links nested" do
+          rank_got
+
+          get "/api/v1/ranking_configurations/#{@rc.id}/books?country_id=french", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+
+          assert_equal %w[war-and-peace a-game-of-thrones], slugs
+          assert_equal({country_id: "french"}, json[:meta][:filters])
+          assert_includes json[:links][:self], "/api/v1/ranking_configurations/#{@rc.id}/books?"
+          assert_includes json[:links][:self], "country_id=french"
+        end
+
+        test "an unfiltered index has no filters key in meta" do
+          get "/api/v1/books", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+
+          refute json[:meta].key?(:filters)
+        end
+
+        test "links.next carries the filters and leads to the next page of the same filtered list" do
+          rank_got
+
+          get "/api/v1/books?per_page=1&country_id=french", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+
+          assert_equal %w[war-and-peace], slugs
+          assert_includes json[:links][:next], "country_id=french"
+
+          get json[:links][:next], headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+
+          assert_equal %w[a-game-of-thrones], slugs
+          assert_equal({country_id: "french"}, json[:meta][:filters])
+        end
+
+        test "an unknown country slug is a 404 naming it" do
+          get "/api/v1/books?country_id=atlantis", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 404)
+
+          assert_equal "not_found", json[:code]
+          assert_includes json[:detail], "atlantis"
+        end
+
+        test "conflicting or invalid filters are a 400 invalid_parameter" do
+          ["year=1869&published_start=1800", "collection=martians", "country_id=french&collection=women"].each do |query|
+            get "/api/v1/books?#{query}", headers: bearer(ApiTokenSecrets::MEMBER)
+            assert_api_response_conform(status: 400)
+
+            assert_response :bad_request, query
+            assert_equal "invalid_parameter", json[:code], query
+          end
+        end
+
+        test "the documented collection enum matches the registry" do
+          documented = ::Api::OpenapiDocument.raw.dig("components", "parameters", "collection", "schema", "enum")
+
+          assert_equal ::Books::CollectionsRegistry.all.map(&:slug).sort, documented.sort
+        end
+
         # --- show ----------------------------------------------------------------
 
         test "show renders the full book" do
@@ -211,6 +375,8 @@ module Api
           assert_response :success
           assert_equal "war-and-peace", json[:data][:slug]
           assert_equal 1, json[:data][:rank]
+          assert_equal 100.0, json[:data][:score]
+          assert_kind_of Float, json[:data][:score]
           assert json[:data].key?(:description)
           assert json[:data].key?(:categories)
           assert_equal "https://dev-new.thegreatestbooks.org/book/war-and-peace", json[:data][:url]
@@ -222,6 +388,91 @@ module Api
 
           assert_response :success
           assert_nil json[:data][:rank]
+          assert json[:data].key?(:score)
+          assert_nil json[:data][:score]
+        end
+
+        test "show of a book whose ranked item has a null rank has a null score too" do
+          RankedItem.where(item: books_books(:got)).delete_all
+          RankedItem.create!(item: books_books(:got), ranking_configuration: @rc, rank: nil, score: 40)
+
+          get "/api/v1/books/#{books_books(:got).slug}", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+
+          assert_nil json[:data][:rank]
+          assert json[:data].key?(:score)
+          assert_nil json[:data][:score]
+        end
+
+        # --- show, nested under a ranking configuration ----------------------------
+
+        test "nested show carries that configuration's rank" do
+          year = ranking_configurations(:books_year_2025)
+          RankedItem.create!(item: @war_and_peace, ranking_configuration: year, rank: 7, score: 90)
+
+          get "/api/v1/ranking_configurations/#{year.id}/books/#{@war_and_peace.slug}", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+
+          assert_equal "war-and-peace", json[:data][:slug]
+          assert_equal 7, json[:data][:rank], "the year configuration's rank, not the primary's 1"
+          assert_equal 90.0, json[:data][:score], "the year configuration's score, not the primary's 100"
+          assert json[:data].key?(:description), "still the full shape"
+        end
+
+        test "nested show of a book unranked there has rank null" do
+          year = ranking_configurations(:books_year_2025)
+          RankedItem.create!(item: @mice, ranking_configuration: year, rank: 1, score: 10)
+
+          get "/api/v1/ranking_configurations/#{year.id}/books/#{@war_and_peace.slug}", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+
+          assert json[:data].key?(:rank)
+          assert_nil json[:data][:rank], "ranked 1 on the primary but not here: no fallback to the primary"
+          assert json[:data].key?(:score)
+          assert_nil json[:data][:score]
+        end
+
+        test "the primary's id nested gives the same rank as the bare show" do
+          get "/api/v1/books/#{@crime.slug}", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+          bare = json[:data]
+
+          get "/api/v1/ranking_configurations/#{@rc.id}/books/#{@crime.slug}", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+
+          assert_equal 2, bare[:rank]
+          assert_equal bare, json[:data]
+        end
+
+        test "an archived, other-medium or unknown configuration is a 404, even for a known book" do
+          archived = ranking_configurations(:books_inherited)
+          archived.update!(archived: true)
+
+          [archived.id, ranking_configurations(:music_albums_user_shared).id,
+            ranking_configurations(:books_authors_global).id, 999_999_999].each do |id|
+            get "/api/v1/ranking_configurations/#{id}/books/#{@war_and_peace.slug}", headers: bearer(ApiTokenSecrets::MEMBER)
+            assert_api_conform(status: 404)
+
+            assert_response :not_found, id
+            assert_equal "No ranking configuration at that address", json[:detail], id
+          end
+        end
+
+        test "nested show of an unknown or provisional book is a 404" do
+          get "/api/v1/ranking_configurations/#{@rc.id}/books/no-such-book", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 404)
+          assert_equal "No book at that address", json[:detail]
+
+          @crime.update!(provisional: true)
+          get "/api/v1/ranking_configurations/#{@rc.id}/books/#{@crime.slug}", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 404)
+        end
+
+        test "a bad configuration beats an unknown book" do
+          get "/api/v1/ranking_configurations/999999999/books/no-such-book", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 404)
+
+          assert_equal "No ranking configuration at that address", json[:detail]
         end
 
         test "show of an unknown slug is a 404 problem" do
@@ -266,6 +517,16 @@ module Api
           assert_equal "application/problem+json; charset=utf-8", response.content_type
           assert_equal "unauthenticated", json[:code]
           assert_equal 401, json[:status]
+        end
+
+        test "an OAuth token is a 401 invalid_token on REST, with the unchanged challenge" do
+          secret, = issue_oauth_token(oauth_connections(:member_mcp))
+
+          get "/api/v1/books", headers: bearer(secret)
+
+          assert_response :unauthorized
+          assert_equal %(Bearer error="invalid_token"), response.headers["WWW-Authenticate"]
+          assert_equal "invalid_token", json[:code]
         end
 
         test "a token in a query parameter is not honoured -- still a 401" do
@@ -411,6 +672,31 @@ module Api
             get "/api/v1/books", headers: headers, env: {"REMOTE_ADDR" => "203.0.113.8"}
             assert_response :unauthorized
           end
+        end
+
+        # A connector range's window is one counter shared by every claude.ai user,
+        # so exhausting it must not lock out the callers who hold a valid token.
+        test "with a connector range's window exhausted a valid token still gets through and junk is a 429" do
+          freeze_time do
+            connector = {"REMOTE_ADDR" => "160.79.104.9"}
+            limit = Rails.application.config.x.api.connector_range_per_minute.fetch(:unauthenticated)
+            (limit + 1).times { Services::Api::RateLimiter.hit_unauthenticated("160.79.104.9") }
+
+            get "/api/v1/books", headers: bearer(ApiTokenSecrets::MEMBER), env: connector
+            assert_response :success
+
+            get "/api/v1/books", headers: bearer("tg_#{"z" * 40}"), env: connector
+            assert_response :too_many_requests
+            assert_equal "rate_limited", json[:code]
+            assert response.headers["Retry-After"].present?
+            assert_equal "0", response.headers["X-RateLimit-Remaining"]
+          end
+        end
+
+        test "a junk token from a connector range under its limit is a 401, not a 429" do
+          get "/api/v1/books", headers: bearer("tg_#{"z" * 40}"), env: {"REMOTE_ADDR" => "160.79.104.9"}
+
+          assert_response :unauthorized
         end
 
         # --- caching -------------------------------------------------------------

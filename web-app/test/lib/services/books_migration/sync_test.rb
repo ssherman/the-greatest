@@ -72,7 +72,7 @@ class Services::BooksMigration::SyncTest < ActiveSupport::TestCase
 
   def watermarks = LegacySyncWatermark.pluck(:key, :value).to_h
 
-  test "brings over a new legacy book with its author and edition, and nothing for a book already here but its new identifier" do
+  test "brings over a new legacy book with its author and edition, and nothing for a book already here, identifiers included" do
     result = Services::BooksMigration::Sync.call(legacy: legacy)
 
     assert result.success?, result.errors.inspect
@@ -81,7 +81,7 @@ class Services::BooksMigration::SyncTest < ActiveSupport::TestCase
     assert_equal 1_001, ::Books::Edition.find(LegacyIdMap.lookup(model: "Books::Edition", legacy_id: 7_001)).book_id
     assert_equal "Cleaned Here", @existing.reload.title
     assert_nil LegacyIdMap.lookup(model: "Books::Edition", legacy_id: 7_002)
-    assert Identifier.exists?(identifiable_type: "Books::Book", identifiable_id: 900, value: "424242")
+    refute Identifier.exists?(identifiable_type: "Books::Book", identifiable_id: 900, value: "424242")
     refute ::Books::Book.exists?(1_002)
   end
 
@@ -225,5 +225,22 @@ class Services::BooksMigration::SyncTest < ActiveSupport::TestCase
     refute result.success?
     assert_includes result.errors.first, "reviews failed: boom"
     assert_equal({"books" => 1_000, "authors" => 500, "book_identifiers" => 5_000}, watermarks)
+  end
+
+  test "reconciles inherited location links right after the category steps" do
+    result = Services::BooksMigration::Sync.call(legacy: legacy)
+
+    assert result.success?, result.errors.inspect
+    labels = result.data[:steps].map(&:first)
+    assert_operator labels.index("location_ancestors"), :>, labels.index("book_type_categories")
+    assert_operator labels.index("location_ancestors"), :<, labels.index("countries")
+  end
+
+  test "runs the category cleanup step just before reconciling location ancestors" do
+    result = Services::BooksMigration::Sync.call(legacy: legacy)
+
+    assert result.success?, result.errors.inspect
+    labels = result.data[:steps].map(&:first)
+    assert_equal labels.index("location_ancestors") - 1, labels.index("category_cleanup")
   end
 end

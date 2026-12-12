@@ -8,31 +8,47 @@ class My::RankingConfigurationsController < ApplicationController
   include DomainLayout
   include RankingConfigurationOwnerScoped
 
-  REFRESH_LIMIT = 5
-  REFRESH_WINDOW = 24.hours
+  DETAIL_KEYS = %w[name description user_shared].freeze
+  MEMBERS_ONLY_ALERT = "Become a member to keep tuning this ranking."
+  # For new/create, where no ranking exists yet.
+  MEMBERS_ONLY_CREATE_ALERT = "Become a member to build your own rankings."
 
   layout :resolve_layout
 
+  # A non-owner never reaches authorize (the owner-scoped lookup 404s
+  # first), so a refusal here is always the membership rule.
+  rescue_from Pundit::NotAuthorizedError do
+    creating = action_name.in?(%w[new create])
+    redirect_to(
+      creating ? my_ranking_configurations_path : my_ranking_configuration_path(@ranking_configuration),
+      alert: creating ? MEMBERS_ONLY_CREATE_ALERT : MEMBERS_ONLY_ALERT, status: :see_other
+    )
+  end
+
   before_action :prevent_caching
   before_action :require_domain_support!
-  before_action :require_signed_in!
-  before_action :set_ranking_configuration, only: [:show, :edit, :update, :destroy, :refresh, :state]
+  before_action :require_signed_in!, except: :index
+  before_action :set_ranking_configuration, only: [:show, :edit, :update, :update_details, :destroy, :refresh, :state]
   before_action :reject_refresh_in_progress, only: :refresh
 
-  # Five manual refreshes per user per rolling day. Declared after the two
+  # Manual refreshes per user per rolling day, one counter shared with the API
+  # (RankingConfigurations::RefreshCap). Declared after the two
   # filters above so a click during a run is rejected before it counts, and
   # keyed by user id, since the action requires sign-in. with: is required:
   # Rails' default raises and renders an HTML error body.
-  rate_limit to: REFRESH_LIMIT, within: REFRESH_WINDOW,
+  rate_limit to: ::RankingConfigurations::RefreshCap::LIMIT, within: ::RankingConfigurations::RefreshCap::WINDOW,
     by: -> { current_user.id },
     with: -> { refresh_limited },
     store: Rails.application.config.x.rate_limit_store,
-    name: "ranking-configuration-refresh",
+    scope: ::RankingConfigurations::RefreshCap::SCOPE,
+    name: ::RankingConfigurations::RefreshCap::NAME,
     only: :refresh
 
   def index
     types = domain_entries.map(&:ranking_configuration_class)
-    @ranking_configurations = current_user.ranking_configurations.where(type: types).order(created_at: :desc).to_a
+    @ranking_configurations = current_user ? current_user.ranking_configurations.where(type: types).order(created_at: :desc).to_a : []
+    @can_tune = RankingConfigurationPolicy.new(current_user, ::RankingConfiguration).create?
+    @pitch = !@can_tune && @ranking_configurations.empty?
     counts = @ranking_configurations.group_by(&:type).transform_values(&:size)
     @at_limit = types.all? { |type| counts.fetch(type, 0) >= ::RankingConfiguration::MAX_PER_USER }
   end
@@ -81,6 +97,7 @@ class My::RankingConfigurationsController < ApplicationController
 
   def show
     @entry = current_entry
+    @can_tune = RankingConfigurationPolicy.new(current_user, @ranking_configuration).update?
     @lists_count = @ranking_configuration.ranked_lists.count
     catalogue = ::RankingConfigurations::Registry.penalties_for(@entry)
     @penalties_total = catalogue.count
@@ -111,6 +128,23 @@ class My::RankingConfigurationsController < ApplicationController
     else
       @penalty_groups = ::RankingConfigurations::PenaltyRows.call(entry: @entry, values: submitted_penalty_values(@entry))
       render :edit, status: :unprocessable_entity
+    end
+  end
+
+  # The one write a lapsed owner keeps: name, description and un-sharing. A
+  # single-table update on purpose -- never Save, whose penalty sync would
+  # delete every penalty when handed {}. Anything beyond the three details
+  # refuses the whole request.
+  def update_details
+    raw = params[:ranking_configuration]
+    extra_keys = raw.respond_to?(:keys) ? raw.keys.map(&:to_s) - DETAIL_KEYS : []
+    if !raw.respond_to?(:keys) || extra_keys.any? || params.key?(:penalties)
+      head :unprocessable_entity
+    elsif @ranking_configuration.update(raw.permit(*DETAIL_KEYS))
+      redirect_to my_ranking_configuration_path(@ranking_configuration), notice: "Your ranking was saved.", status: :see_other
+    else
+      redirect_to my_ranking_configuration_path(@ranking_configuration),
+        alert: @ranking_configuration.errors.full_messages.to_sentence, status: :see_other
     end
   end
 
@@ -159,7 +193,7 @@ class My::RankingConfigurationsController < ApplicationController
 
   def refresh_limited
     redirect_to my_ranking_configuration_path(@ranking_configuration),
-      alert: "You've used all #{REFRESH_LIMIT} refreshes for today. Try again later.", status: :see_other
+      alert: "You've used all #{::RankingConfigurations::RefreshCap::LIMIT} refreshes for today. Try again later.", status: :see_other
   end
 
   def entry_for_new

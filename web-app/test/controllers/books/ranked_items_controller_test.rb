@@ -204,7 +204,7 @@ module Books
     end
 
     test "a filtered page does not N+1 on authors or covers" do
-      assert_queries_count(9) { get "/the-greatest/novels/books" }
+      assert_queries_count(10) { get "/the-greatest/novels/books" }
     end
 
     test "the index renders the filter bar and modal" do
@@ -225,7 +225,7 @@ module Books
     test "the modal category pane carries the current filter state as a deferred source" do
       get "/the-greatest/novels/books"
 
-      assert_select "turbo-frame#books_filter_pane_category[data-pane-src]" do |frame|
+      assert_select "turbo-frame#books_filter_pane_genre[data-pane-src]" do |frame|
         assert_match "category_slugs", frame.first["data-pane-src"]
         assert_match "novels", frame.first["data-pane-src"]
       end
@@ -250,6 +250,15 @@ module Books
     end
 
     # --- user-owned configurations at /rc/:id (spec §9) ---
+
+    test "a shared ranking still renders anonymously after its owner's membership lapses" do
+      config = ranking_configurations(:books_user_shared)
+      config.user.memberships.update_all(status: Membership.statuses[:canceled], current_period_end: 1.day.ago)
+
+      get "/rc/#{config.id}"
+
+      assert_response :success
+    end
 
     test "a shared user-owned configuration renders for an anonymous visitor and is never cached" do
       config = ranking_configurations(:books_user_shared)
@@ -555,6 +564,37 @@ module Books
            rank: i + 3, score: 10, created_at: now, updated_at: now}
         end
       )
+    end
+
+    test "a merged category slug 301s to the target's filter page" do
+      target = categories(:books_france_location)
+      ::Books::Category.create!(name: "France (country)", slug: "france-country", category_type: :location, deleted: true, merged_into: target)
+
+      get "/the-greatest/france-country/books"
+
+      assert_response :moved_permanently
+      assert_redirected_to "/the-greatest/france/books"
+    end
+
+    test "a merged slug on a non-primary configuration keeps the rc prefix and page" do
+      target = categories(:books_france_location)
+      ::Books::Category.create!(name: "France (country)", slug: "france-country", category_type: :location, deleted: true, merged_into: target)
+      rc = ranking_configurations(:books_inherited)
+
+      get "/rc/#{rc.id}/the-greatest/france-country/books/page/2"
+
+      assert_response :moved_permanently
+      assert_redirected_to "/rc/#{rc.id}/the-greatest/france/books/page/2"
+    end
+
+    test "a merged slug keeps the other path segments when redirecting" do
+      target = categories(:books_france_location)
+      ::Books::Category.create!(name: "France (country)", slug: "france-country", category_type: :location, deleted: true, merged_into: target)
+
+      get "/the-greatest/france-country/books/of/1900"
+
+      assert_response :moved_permanently
+      assert_redirected_to "/the-greatest/france/books/of/1900"
     end
   end
 end

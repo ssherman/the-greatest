@@ -58,6 +58,40 @@ This document lists all environment variables required for production deployment
 - **Used By**: web, worker
 - **Security**: Never commit this value
 
+#### POSTGRES_SSLMODE
+- **Description**: libpq TLS mode for the primary database connection (`disable`, `prefer`, `require`, `verify-ca`, `verify-full`)
+- **Required**: No
+- **Default**: unset, which leaves the driver's default (`prefer`)
+- **Used By**: web, worker
+
+#### LEGACY_BOOKS_SSLMODE
+- **Description**: libpq TLS mode for the `legacy_books` connection. Does not fall back to `POSTGRES_SSLMODE`; set it separately.
+- **Required**: No
+- **Default**: unset, which leaves the driver's default (`prefer`)
+- **Used By**: web, worker
+
+#### Production values for the Postgres server
+
+In production `POSTGRES_HOST` is the Postgres server's address (`docs/features/postgres-server.md`), with
+`POSTGRES_PORT=6543`, `POSTGRES_SSLMODE=require`, `POSTGRES_USER=the_greatest` and `POSTGRES_DATABASE=the_greatest`.
+The `legacy_books` connection reads `LEGACY_BOOKS_HOST`, `LEGACY_BOOKS_PORT`, `LEGACY_BOOKS_DATABASE` (`tgb`),
+`LEGACY_BOOKS_USER` (`tgb_reader`), `LEGACY_BOOKS_PASSWORD` and `LEGACY_BOOKS_SSLMODE`. Host, port, user and
+password fall back to the `POSTGRES_*` values when unset, and `LEGACY_BOOKS_DATABASE` defaults to
+`the_greatest_books`. Before changing any `POSTGRES_*` value, set all five (`LEGACY_BOOKS_HOST`, `_PORT`, `_USER`,
+`_PASSWORD`, `_DATABASE`) explicitly to today's values, or the legacy connection moves with the primary one.
+
+The server itself is configured from `secrets/.env.postgres` (SOPS), not from this file. Its shape is
+`deployment/postgres/.env.postgres.example`:
+
+| Variable | Meaning |
+|---|---|
+| `POSTGRES_CLIENTS` | `role database address` entries separated by semicolons; also the firewall allowlist |
+| `POSTGRES_SUPERUSER_PASSWORD`, `POSTGRES_THE_GREATEST_PASSWORD`, `POSTGRES_TGB_APP_PASSWORD`, `POSTGRES_TGB_READER_PASSWORD` | One per role; `openssl rand -hex 32` |
+| `PGBACKREST_REPO_BUCKET`, `_ENDPOINT`, `_REGION`, `_PATH`, `_KEY`, `_KEY_SECRET` | The R2 backups bucket and the server's R2 token (Object Read & Write on that bucket only). Endpoint `<account id>.r2.cloudflarestorage.com` with no scheme, region `auto`, key = the token's id, secret = the SHA-256 of its value. The bucket's lock and lifecycle rules come from `deployment/postgres/bin/setup-r2.sh` |
+| `PGBACKREST_CIPHER_PASS` | Encrypts the repo; losing it loses the backups |
+| `HC_PG_BACKUP`, `HC_PG_HEALTH` | healthchecks.io ping URLs |
+| `POSTGRES_BOOTSTRAP`, `POSTGRES_ALLOW_RESTART` | Not set normally; see the runbook |
+
 ### Redis Configuration
 
 #### REDIS_URL
@@ -70,9 +104,18 @@ This document lists all environment variables required for production deployment
 ### OpenSearch Configuration
 
 #### OPENSEARCH_URL
-- **Description**: OpenSearch cluster URL
+- **Description**: The search server, with this app's login in the URL. Production:
+  `https://the_greatest_app:<OPENSEARCH_APP_PASSWORD>@<search server IPv4>:9200` (the password is in
+  `secrets/.env.opensearch`). Development: `http://localhost:9200`.
 - **Required**: Yes
-- **Example**: `https://opensearch.example.com:9200`
+- **Used By**: web, worker
+- **Runbook**: `docs/features/opensearch-server.md`
+
+#### OPENSEARCH_SSL_VERIFY
+- **Description**: Set to `false` in production: the search server presents a certificate it generated
+  itself, so there is no CA to verify it against. Any other value, or unset, verifies normally.
+- **Required**: Production only
+- **Example**: `false`
 - **Used By**: web, worker
 
 ### Home server data services
@@ -89,8 +132,14 @@ This document lists all environment variables required for production deployment
 - **Value**: `https://page-fetcher.thegreatestbooks.org`
 - **Used By**: web, worker
 
+#### WORLDCAT_SERVICE_URL
+- **Description**: WorldCat lookup service base URL
+- **Required**: Yes, for the WorldCat genre backfill
+- **Value**: `https://worldcat-api.thegreatestbooks.org`
+- **Used By**: web, worker
+
 #### CLOUDFLARE_ACCESS_CLIENT_ID / CLOUDFLARE_ACCESS_CLIENT_SECRET
-- **Description**: The `prod-rails` Access service token, sent by both clients (docs/features/home-server.md)
+- **Description**: The `prod-rails` Access service token, sent by all three clients (docs/features/home-server.md)
 - **Required**: Yes, both, in production; neither in development
 - **Used By**: web, worker
 - **Security**: Never commit; lives in `secrets/.env.production`
@@ -112,7 +161,7 @@ This document lists all environment variables required for production deployment
 
 #### RECOMMENDATIONS_R2_ACCESS_KEY / RECOMMENDATIONS_R2_SECRET_KEY / RECOMMENDATIONS_R2_BUCKET
 - **Description**: The private R2 bucket the collaborative-filtering loop uses as a mailbox (`docs/features/recommendations.md`, "Collaborative signal"): Rails writes the nightly positive-pair export there and reads the model the home server publishes. Its own bucket, holding nothing else, in the same R2 account as the other buckets (see `RECOMMENDATIONS_R2_ENDPOINT`). The home server's trainer uses the same bucket through `RECOMMENDATIONS_R2_*` in `secrets/home-server.env`.
-- **Required**: No. With all three unset, `Recommendations::ExportInteractionsJob` and `Recommendations::LoadModelJob` log "recommendations store not configured; skipping" and do nothing; with only some set, they raise. The recommendations page works either way (no model loaded means no collaborative signal). Set all three when the bucket exists (`docs/launch-todo.md`, section 3).
+- **Required**: No. With all three unset, `Recommendations::ExportInteractionsJob` and `Recommendations::LoadModelJob` log "recommendations store not configured; skipping" and do nothing; with only some set, they raise. The recommendations page works either way (no model loaded means no collaborative signal). Set all three when the bucket exists (done in production; `docs/launch-todo.md`, section 6).
 - **Used By**: worker (Sidekiq cron), rake
 - **Security**: Never commit; lives in `secrets/.env.production`. Use a token scoped to this bucket, with object read and write (Rails writes exports and reads models; one bucket cannot split that by prefix).
 
@@ -192,10 +241,14 @@ These variables are used by nginx's built-in template system for environment var
 ### Sidekiq Configuration
 
 #### SIDEKIQ_CONCURRENCY
-- **Description**: Number of Sidekiq worker threads
+- **Description**: Threads for Sidekiq's main queues (`critical`, `default`, `low`, `author_chain`), read by
+  `config/sidekiq.yml`. The `serial`, `goodreads_fetch`, `publisher_fetch` and `evidence` capsules add one thread each on top.
+  The database pool (`config/database.yml`) grows to at least this plus 5, so every thread gets a connection.
 - **Required**: No
-- **Default**: `10`
-- **Recommended**: Adjust based on server resources and job types
+- **Default**: `5`
+- **Recommended**: `10` for a new setup. `25` suits bulk runs whose jobs mostly wait on a remote API, such as the
+  Goodreads re-import's matching (`docs/launch-todo.md` section 3.2). Production runs at `25` and stays there until
+  the books cutover (Shane, 2026-11-26). Check Postgres headroom (`max_connections` 200) before going much higher.
 
 #### SIDEKIQ_ADMIN_USERNAME / SIDEKIQ_ADMIN_PASSWORD
 - **Description**: Basic-auth credentials for the Sidekiq dashboard at `/sidekiq-admin`
@@ -203,6 +256,26 @@ These variables are used by nginx's built-in template system for environment var
 - **Required**: Yes in production, or the dashboard is unreachable
 - **Default**: none. If either is blank, every login is refused (`SidekiqWebAuth`) — the
   dashboard fails closed, never open
+
+### Publisher intake
+
+#### PUBLISHER_INTAKE_SOURCES
+- **Description**: Comma-separated catalog source keys the weekly publisher intake run reads (for example `hachette_us,macmillan_us`). Whitespace and duplicates are ignored.
+- **Required**: No
+- **Default**: empty, so the intake does nothing
+- **Used By**: web, worker (the admin screen's Enabled column is computed in the web process)
+
+#### PUBLISHER_INTAKE_FETCH_INTERVAL
+- **Description**: Seconds from one publisher page fetch start to the next. A value that is not a whole number falls back to the default and logs a warning.
+- **Required**: No
+- **Default**: `10`
+- **Used By**: worker
+
+#### PUBLISHER_INTAKE_DAILY_FETCH_CAP
+- **Description**: Publisher page fetches reserved per UTC day. A value that is not a whole number falls back to the default and logs a warning.
+- **Required**: No
+- **Default**: `2000`
+- **Used By**: web, worker (the admin screen shows the cap)
 
 ### Application Features
 
@@ -234,6 +307,29 @@ Do not add a `FIREBASE_PROJECT_ID` entry back here or to any `.env` file.
 - **Default**: `https://thegreatestbooks.org`
 - **Required**: No
 - **Used By**: Sidekiq (the author enrichment jobs)
+
+#### BOOKS_ADS_ENABLED
+- **Description**: The books AdSense kill switch (`docs/features/books-ads.md`). `1` renders the ad
+  config on books pages in production; anything else renders none. Pages are edge-cached, so after
+  changing it, deploy and purge the books cache (or wait up to 24 hours).
+- **Default**: off
+- **Required**: No. Production: `1` since 2026-12-11, to test on `new.thegreatestbooks.org` before launch
+  (`docs/launch-todo.md` §5.2).
+- **Used By**: web
+
+#### BOOKS_ADS_GRID_SLOT
+- **Description**: AdSense slot id of the `books-grid-row` Display unit, the one ad row in book grids.
+  Unset in production means no grid row. Not a secret (it is in the page HTML).
+- **Value**: `6809364507`
+- **Used By**: web
+
+#### BOOKS_ADS_REAL_LOAD_AFTER_SECONDS
+- **Description**: For visitors who are not members, the first link click this many seconds after
+  AdSense last loaded is a real page load, so Auto ads run again. `0` makes every click a real load.
+  A value that is not a whole number falls back to the default.
+- **Default**: `180`
+- **Required**: No
+- **Used By**: web
 
 ### Stripe Billing
 
@@ -373,7 +469,8 @@ POSTGRES_PASSWORD=your_postgres_password_here
 REDIS_URL=redis://redis:6379/1
 
 # OpenSearch
-OPENSEARCH_URL=https://opensearch.example.com:9200
+OPENSEARCH_URL=https://the_greatest_app:your_app_password@203.0.113.50:9200
+OPENSEARCH_SSL_VERIFY=false
 
 # SSL Certificates
 CLOUDFLARE_API_TOKEN=your_cloudflare_token_here

@@ -18,10 +18,10 @@ module Api
         end
 
         test "compact shape" do
-          hash = ListResource.new(@list, params: {weight: 42, item_count: 100}).to_h
+          hash = ListResource.new(@list, params: {penalty_tags: [], weight: 42, item_count: 100}).to_h
 
           assert_equal(
-            %i[id name source year_published yearly_award number_of_voters item_count weight activated_at url api_url items_api_url],
+            %i[id name source year_published yearly_award number_of_voters item_count weight activated_at url api_url items_api_url penalty_tags],
             hash.keys
           )
           assert_equal @list.id, hash[:id]
@@ -38,19 +38,20 @@ module Api
           assert_equal "https://dev-new.thegreatestbooks.org/api/v1/lists/#{@list.id}/items", hash[:items_api_url]
         end
 
-        test "full trait appends description and source_url in order" do
-          hash = ListResource.new(@list, params: {weight: 42, item_count: 100}, with_traits: :full).to_h
+        test "full trait appends description, voter_details, source_url and penalties in order" do
+          hash = ListResource.new(@list, params: {penalty_tags: [], weight: 42, item_count: 100, penalties: []}, with_traits: :full).to_h
 
           assert_equal(
-            %i[id name source year_published yearly_award number_of_voters item_count weight activated_at url api_url items_api_url description source_url],
+            %i[id name source year_published yearly_award number_of_voters item_count weight activated_at url api_url items_api_url penalty_tags description voter_details source_url penalties],
             hash.keys
           )
           assert_equal "A century of novels.", hash[:description]
+          assert_nil hash[:voter_details]
           assert_equal "https://example.com/100-novels", hash[:source_url]
         end
 
         test "a list off the configuration carries an explicit null weight" do
-          hash = ListResource.new(@list, params: {weight: nil, item_count: 0}).to_h
+          hash = ListResource.new(@list, params: {penalty_tags: [], weight: nil, item_count: 0}).to_h
 
           assert hash.key?(:weight)
           assert_nil hash[:weight]
@@ -59,7 +60,7 @@ module Api
         test "nullable columns render as null" do
           list = ::Books::List.create!(name: "Bare", status: :approved)
 
-          hash = ListResource.new(list, params: {weight: nil, item_count: 0}, with_traits: :full).to_h
+          hash = ListResource.new(list, params: {penalty_tags: [], weight: nil, item_count: 0, penalties: []}, with_traits: :full).to_h
 
           assert_nil hash[:source]
           assert_nil hash[:year_published]
@@ -67,17 +68,19 @@ module Api
           assert_nil hash[:number_of_voters]
           assert_nil hash[:activated_at]
           assert_nil hash[:description]
+          assert_nil hash[:voter_details]
           assert_nil hash[:source_url]
         end
 
         test "weight and item_count are required" do
           assert_raises(KeyError) { ListResource.new(@list).to_h }
           assert_raises(KeyError) { ListResource.new(@list, params: {item_count: 1}).to_h }
+          assert_raises(KeyError) { ListResource.new(@list, params: {item_count: 1, weight: 1}).to_h }
           assert_raises(KeyError) { ListResource.new(@list, params: {weight: 1}).to_h }
         end
 
         test "the shape carries no editorial flags, status or weight breakdown" do
-          hash = ListResource.new(@list, params: {weight: 1, item_count: 1}, with_traits: :full).to_h
+          hash = ListResource.new(@list, params: {penalty_tags: [], weight: 1, item_count: 1, penalties: []}, with_traits: :full).to_h
 
           %i[status high_quality_source category_specific location_specific creator_specific estimated_quality
             voter_count_estimated voter_count_unknown voter_names_unknown calculated_weight_details raw_content

@@ -3,7 +3,10 @@
 # Table name: corrections
 #
 #  id               :bigint           not null, primary key
+#  claims           :integer          default(0), not null
 #  correctable_type :string           not null
+#  lease_expires_at :datetime
+#  lease_token      :string
 #  notes            :text
 #  resolution_notes :text
 #  resolved_at      :datetime
@@ -11,12 +14,14 @@
 #  submitter_ip     :string
 #  created_at       :datetime         not null
 #  updated_at       :datetime         not null
+#  claimed_by_id    :bigint
 #  correctable_id   :bigint           not null
 #  resolved_by_id   :bigint
 #  user_id          :bigint
 #
 # Indexes
 #
+#  index_corrections_on_claimed_by_id          (claimed_by_id)
 #  index_corrections_on_correctable            (correctable_type,correctable_id)
 #  index_corrections_on_resolved_by_id         (resolved_by_id)
 #  index_corrections_on_status_and_created_at  (status,created_at)
@@ -24,6 +29,7 @@
 #
 # Foreign Keys
 #
+#  fk_rails_...  (claimed_by_id => users.id)
 #  fk_rails_...  (resolved_by_id => users.id)
 #  fk_rails_...  (user_id => users.id)
 #
@@ -72,6 +78,7 @@ class Correction < ApplicationRecord
   belongs_to :correctable, polymorphic: true
   belongs_to :user, optional: true
   belongs_to :resolved_by, class_name: "User", optional: true
+  belongs_to :claimed_by, class_name: "User", optional: true
   has_many :correction_fields, dependent: :destroy
 
   # For the admin review form, which submits per-field decisions, and for tests
@@ -82,14 +89,20 @@ class Correction < ApplicationRecord
   # for two years; nothing sits between approving a field and writing it. `resolved`
   # means the admin acted -- by applying fields, or by fixing something the notes
   # described by hand. The field rows record which.
-  enum :status, {pending: 0, resolved: 1, rejected: 2}
+  #
+  # `needs_human` is an agent's way of saying "no tool I have can do this": the
+  # row leaves the agent queue but stays open for an admin to resolve or reject.
+  enum :status, {pending: 0, resolved: 1, rejected: 2, needs_human: 3}
 
   normalizes :notes, with: ->(value) { value.presence }
 
   validates :notes, length: {maximum: MAX_NOTES_LENGTH}
   validate :notes_or_fields_present
 
+  scope :unresolved, -> { where(status: [:pending, :needs_human]) }
   scope :recent, -> { order(created_at: :desc, id: :desc) }
+
+  def unresolved? = pending? || needs_human?
 
   private
 

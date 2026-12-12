@@ -13,6 +13,9 @@ REJECT_LINK_URL = "https://en.wikipedia.org/wiki/Wikipedia:Sandbox"
 PROVISIONAL_BOOK_TITLE = "E2E Provisional Seed"
 PROVISIONAL_AUTHOR_NAME = "E2E Provisional Seed Author"
 
+# The book e2e:fact_check_seed owns, found by title.
+FACT_CHECK_BOOK_TITLE = "E2E Fact Check Book"
+
 # The seed edition, book and author e2e:goodreads_import_seed owns. The id is
 # far above any real Goodreads id in the dev data.
 GOODREADS_SEED_ID = 999_000_001
@@ -20,6 +23,14 @@ GOODREADS_SEED_TITLE = "E2E Goodreads Import Seed"
 GOODREADS_SEED_AUTHOR = "E2E Goodreads Import Author"
 # The filename of e2e/fixtures/goodreads_export.csv, as the upload stores it.
 E2E_GOODREADS_FIXTURE = "goodreads_export.csv"
+
+# The rows e2e:book_submissions_seed owns, found by this title prefix. The hit
+# book carries a Goodreads id far above any real one, so typing its link in the
+# dialog finds it at the instant check and nothing is ever submitted.
+BOOK_SUBMISSION_MARKER = "E2E Book Submission"
+BOOK_SUBMISSION_HIT_TITLE = "E2E Book Submission Hit"
+BOOK_SUBMISSION_HIT_GOODREADS_ID = 999_000_002
+BOOK_SUBMISSION_AUTHOR = "E2E Book Submission Author"
 
 namespace :e2e do
   # One value from e2e/.env. Read from the file rather than ENV because these
@@ -130,12 +141,46 @@ namespace :e2e do
     verdict.update!(status: :proposed, decided_by: :ai, confidence: :high, reason: "E2E repair verdicts spec",
       decided_by_user_id: nil, reviewed_at: nil, applied_at: nil, error: nil,
       payload: {user_id: 0, from_book_id: from.id, to_book_id: to.id, goodreads_book_id: 0, rows: []})
-    puts({verdict_id: verdict.id}.to_json)
+    # A re-import match for the correction step. Its edition id names no edition, so an apply run reports it as
+    # gone and changes nothing.
+    match = Books::RepairVerdict.find_or_initialize_by(kind: :reimport_match, subject_key: "e2e:reimport_match")
+    match.update!(status: :proposed, decided_by: :ai, confidence: :medium, reason: "E2E repair verdicts spec",
+      decided_by_user_id: nil, reviewed_at: nil, applied_at: nil, error: nil,
+      payload: {goodreads_edition_id: 0, outcome: "matched", book_id: from.id, candidate_book_ids: [from.id, to.id]})
+    puts({verdict_id: verdict.id, match_verdict_id: match.id, right_book_id: to.id}.to_json)
   end
 
-  desc "Remove the verdict e2e:repair_verdicts_seed created"
+  desc "Remove the verdicts e2e:repair_verdicts_seed created"
   task repair_verdicts_cleanup: :environment do
     puts "removed #{Books::RepairVerdict.where("subject_key LIKE 'e2e:%'").delete_all} verdict(s)"
+  end
+
+  desc "Seed a duplicate pair naming a mixed book for e2e/tests/books/admin/duplicates-rebuilding.spec.ts"
+  task rebuilding_pair_seed: :environment do
+    # Two throwaway books, so the mixed verdict never names a real one: an apply run in development could only
+    # delete the throwaway. Idempotent: resets the pair to pending and the verdict to approved.
+    mixed = Books::Book.find_or_create_by!(title: "E2E Rebuilding Mixed Book")
+    other = Books::Book.find_or_create_by!(title: "E2E Rebuilding Other Book")
+    a, b = [mixed.id, other.id].minmax
+    pair = DuplicateCandidate.find_or_initialize_by(item_type: "Books::Book", item_a_id: a, item_b_id: b)
+    pair.update!(source: :human, status: :pending, resolved_at: nil, resolved_by: nil, resolved_via: nil,
+      resolution_note: nil, evidence: {"reason" => "E2E rebuilding spec"})
+    verdict = Books::RepairVerdict.find_or_initialize_by(kind: :reimport_mixed, subject_key: "e2e:rebuilding_mixed")
+    verdict.update!(status: :approved, decided_by: :rule, reason: "E2E rebuilding spec", applied_at: nil,
+      superseded_at: nil, reviewed_at: nil, error: nil, payload: {book_id: mixed.id})
+    puts({pair_id: pair.id}.to_json)
+  end
+
+  desc "Remove what e2e:rebuilding_pair_seed created"
+  task rebuilding_pair_cleanup: :environment do
+    books = Books::Book.where(title: ["E2E Rebuilding Mixed Book", "E2E Rebuilding Other Book"]).to_a
+    ids = books.map(&:id)
+    pairs = DuplicateCandidate.where(item_type: "Books::Book").where("item_a_id IN (:ids) OR item_b_id IN (:ids)", ids: ids)
+    removed = {pairs: pairs.count, verdicts: Books::RepairVerdict.where(subject_key: "e2e:rebuilding_mixed").count, books: books.size}
+    pairs.each(&:destroy!)
+    Books::RepairVerdict.where(subject_key: "e2e:rebuilding_mixed").each(&:destroy!)
+    books.each(&:destroy!)
+    puts "removed #{removed.to_json}"
   end
 
   desc "Seed a placeholder author with one matched Wikidata link for e2e/tests/books/admin/reject-link.spec.ts"
@@ -150,7 +195,7 @@ namespace :e2e do
     author.enrichments.each(&:destroy!)
     MatchDecision.where(subject: author).each(&:destroy!)
 
-    author.identifiers.create!(identifier_type: :books_author_wikidata_qid, value: REJECT_LINK_QID)
+    author.identifiers.create!(identifier_type: :books_author_wikidata_qid, value: REJECT_LINK_QID, source: :wikidata)
     author.external_links.create!(url: REJECT_LINK_URL, name: "Wikipedia", source: :wikipedia, link_category: :information)
     decision = MatchDecision.create!(
       finder: "Services::Books::Authors::ResolveWikidata", subject: author, record: nil, outcome: :matched,
@@ -212,6 +257,37 @@ namespace :e2e do
     puts "removed #{[book, author].compact.size} row(s)"
   end
 
+  desc "Seed a book with one written fact-check line for e2e/tests/books/admin/fact-check-changes.spec.ts"
+  task fact_check_seed: :environment do
+    book = Books::Book.find_or_initialize_by(title: FACT_CHECK_BOOK_TITLE)
+    book.update!(first_published_year: 1967)
+    book.human_set_fields.delete_all
+    book.enrichments.where(kind: "books.fact_check").destroy_all
+    book.enrichment_requests.where(kind: "books.fact_check").delete_all
+    request = book.enrichment_requests.create!(kind: "books.fact_check", reason: "missing", status: :done)
+    row = book.enrichments.create!(
+      kind: "books.fact_check", mode: :agent, provider: "agent", outcome: :applied, recognized: true,
+      facts: {"first_published_year" => {"old" => 1971, "value" => 1967, "verdict" => "corrected", "confidence" => "high",
+                                         "sources" => ["https://example.org/first-edition"], "applied" => true, "reason" => "corrected"},
+              "subtitle" => {"old" => nil, "value" => "A Held Subtitle", "verdict" => "corrected", "confidence" => "medium",
+                             "sources" => ["https://example.org/held"], "applied" => false, "reason" => "held"},
+              "queue_request_id" => {"value" => request.id, "applied" => false, "reason" => "input"}}
+    )
+    puts({book_id: book.id, enrichment_id: row.id, request_id: request.id}.to_json)
+  end
+
+  desc "Print the year of the book e2e:fact_check_seed made"
+  task fact_check_state: :environment do
+    puts({first_published_year: Books::Book.find_by!(title: FACT_CHECK_BOOK_TITLE).first_published_year}.to_json)
+  end
+
+  desc "Remove the book e2e:fact_check_seed created"
+  task fact_check_cleanup: :environment do
+    book = Books::Book.find_by(title: FACT_CHECK_BOOK_TITLE)
+    book&.destroy!
+    puts "removed #{book ? 1 : 0} book(s)"
+  end
+
   desc "Remove the lists e2e/tests/books/admin/list-wizard.spec.ts created (name prefix only)"
   task list_wizard_cleanup: :environment do
     removed = 0
@@ -266,5 +342,58 @@ namespace :e2e do
     Books::Book.where(title: GOODREADS_SEED_TITLE).find_each(&:destroy!)
     Books::Author.where(name: GOODREADS_SEED_AUTHOR).find_each(&:destroy!)
     puts "cleaned up the Goodreads import E2E records"
+  end
+
+  desc "Seed a looking_up row, a needs_details row, an added row with a provisional book and a findable " \
+    "book on the Playwright user's Books Favorites list. Prints the ids as JSON. Idempotent. " \
+    "(E2E_BOOK_SUBMISSIONS_EMAIL overrides the account.)"
+  task book_submissions_seed: :environment do
+    user = User.find_by!(email: ENV.fetch("E2E_BOOK_SUBMISSIONS_EMAIL") { playwright_email })
+    list = Books::UserList.find_by!(user: user, list_type: :favorites)
+    author = Books::Author.find_or_create_by!(name: BOOK_SUBMISSION_AUTHOR) { |a| a.provisional = true }
+
+    book_for = lambda do |title, provisional:|
+      book = Books::Book.find_by(title: title) || Books::Book.create!(title: title, provisional: provisional)
+      book.update!(provisional: provisional)
+      Books::BookAuthor.find_or_create_by!(book: book, author: author) { |credit| credit.position = 1 }
+      book
+    end
+
+    hit = book_for.call(BOOK_SUBMISSION_HIT_TITLE, provisional: false)
+    Identifier.find_or_create_by!(identifiable: hit, identifier_type: :books_work_goodreads_id,
+      value: BOOK_SUBMISSION_HIT_GOODREADS_ID.to_s, source: :open_library)
+    added_book = book_for.call("#{BOOK_SUBMISSION_MARKER} Added", provisional: true)
+    list.user_list_items.find_or_create_by!(listable: added_book)
+
+    row = lambda do |title, number, attrs|
+      submission = Books::BookSubmission.find_or_initialize_by(user: user, resolved_title: title)
+      submission.update!({
+        user_list: list, input_method: :goodreads, goodreads_book_id: 999_000_100 + number,
+        raw_input: "https://www.goodreads.com/book/show/#{999_000_100 + number}",
+        fingerprint: "e2e-book-submission-#{number}", dismissed_at: nil, announced_at: nil, book: nil
+      }.merge(attrs))
+      submission
+    end
+    looking = row.call("#{BOOK_SUBMISSION_MARKER} Looking Up", 1, status: :looking_up)
+    stuck = row.call("#{BOOK_SUBMISSION_MARKER} Needs Details", 2, status: :needs_details)
+    added = row.call("#{BOOK_SUBMISSION_MARKER} Added", 3, status: :added, review_status: :pending,
+      book: added_book, created_book: true, announced_at: Time.current)
+
+    puts({list_id: list.id, hit_title: hit.title, hit_goodreads_id: BOOK_SUBMISSION_HIT_GOODREADS_ID,
+          hit_book_id: hit.id, looking_up_id: looking.id, needs_details_id: stuck.id, added_id: added.id,
+          added_book_id: added_book.id}.to_json)
+  end
+
+  desc "Remove what e2e:book_submissions_seed and the book-submission E2E spec created"
+  task book_submissions_cleanup: :environment do
+    submissions = Books::BookSubmission.where("resolved_title LIKE ?", "#{BOOK_SUBMISSION_MARKER}%")
+    books = Books::Book.where("title LIKE ?", "#{BOOK_SUBMISSION_MARKER}%")
+    UserListItem.where(listable_type: "Books::Book", listable_id: books.select(:id)).find_each(&:destroy!)
+    removed = submissions.count
+    submissions.find_each(&:destroy!)
+    Identifier.where(identifier_type: :books_work_goodreads_id, value: BOOK_SUBMISSION_HIT_GOODREADS_ID.to_s).find_each(&:destroy!)
+    books.find_each(&:destroy!)
+    Books::Author.where(name: BOOK_SUBMISSION_AUTHOR).find_each(&:destroy!)
+    puts "removed #{removed} submission(s)"
   end
 end

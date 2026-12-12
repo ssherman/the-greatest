@@ -5,7 +5,6 @@ require "test_helper"
 module Wikimedia
   class HttpTest < ActiveSupport::TestCase
     API = "https://www.wikidata.org/w/api.php"
-    SPARQL = "https://query.wikidata.org/sparql"
     AGENT = "TheGreatest/1.0 (https://example.org/contact)"
 
     def setup
@@ -136,17 +135,6 @@ module Wikimedia
       assert_raises(Exceptions::TimeoutError) { @http.action_api(API, action: "query") }
     end
 
-    test "SPARQL posts the query with the results Accept header and the User-Agent" do
-      stub = stub_request(:post, SPARQL)
-        .with(body: {query: "ASK {}"}, headers: {"Accept" => "application/sparql-results+json", "User-Agent" => AGENT})
-        .to_return(json({boolean: true}))
-
-      response = @http.sparql(SPARQL, "ASK {}")
-
-      assert_requested stub
-      assert_equal true, response.data["boolean"]
-    end
-
     test "waits inline for a busy slot, then sends" do
       @limiter.stubs(:acquire!).raises(busy(0.4)).then.returns({allowed: true})
       stub = stub_request(:get, API).with(query: hash_including({})).to_return(json({}))
@@ -166,6 +154,23 @@ module Wikimedia
       assert_equal [3.0], @slept
       assert_equal 3, error.retry_after
       assert_not_requested stub
+    end
+
+    test "a larger max_inline_wait waits out a busy slot that the default refuses" do
+      settings = ActiveSupport::OrderedOptions.new.merge(@settings.to_h.merge(max_inline_wait: 30.0))
+      patient = Http.new(settings: settings, limiter: @limiter, sleeper: ->(seconds) { @slept << seconds })
+      @limiter.stubs(:acquire!).raises(busy(10.0)).then.returns(true)
+      stub = stub_request(:get, API).with(query: hash_including({})).to_return(json({}))
+
+      patient.action_api(API, action: "query")
+
+      assert_equal [10.0], @slept
+      assert_requested stub
+
+      @slept.clear
+      @limiter.stubs(:acquire!).raises(busy(10.0))
+      assert_raises(Exceptions::RateLimited) { @http.action_api(API, action: "query") }
+      assert_empty @slept
     end
   end
 end

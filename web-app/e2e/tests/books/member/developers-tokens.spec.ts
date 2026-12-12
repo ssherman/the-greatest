@@ -44,6 +44,15 @@ test.describe('Books API tokens, as a member', () => {
     await expect(page.getByRole('heading', { level: 1, name: /API tokens/ })).toBeVisible();
   });
 
+  test('the members area links straight to the AI assistant instructions', async ({ page }) => {
+    await page.goto('/members');
+
+    await page.getByRole('link', { name: 'Connect an AI assistant' }).click();
+
+    await expect(page).toHaveURL(/\/developers#mcp$/);
+    await expect(page.locator('#mcp')).toBeInViewport();
+  });
+
   test('create, see the secret once, use it, revoke it, and it stops working', async ({ page }) => {
     await page.goto('/developers/tokens');
 
@@ -120,11 +129,19 @@ test.describe('Books API tokens, as a member', () => {
     expect(gone.headers()['www-authenticate']).toContain('error="invalid_token"');
   });
 
+  test('admin scopes are not offered to a member', async ({ page }) => {
+    await page.goto('/developers/tokens');
+
+    await expect(page.getByLabel(/^\s*books:read/)).toBeVisible();
+    await expect(page.getByLabel(/^\s*books:admin:merge/)).toHaveCount(0);
+    await expect(page.getByLabel(/^\s*books:admin:read/)).toHaveCount(0);
+  });
+
   test('a submission with no scopes is refused in place and keeps the name', async ({ page }) => {
     await page.goto('/developers/tokens');
 
     await page.getByLabel('Name').fill(TOKEN_NAME);
-    for (const scope of ['books:read', 'music:read', 'games:read']) {
+    for (const scope of ['books:read', 'books:library:read', 'music:read', 'games:read']) {
       await page.getByLabel(new RegExp(`^\\s*${scope}`)).uncheck();
     }
     await page.getByRole('button', { name: 'Create token' }).click();

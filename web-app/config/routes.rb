@@ -2,6 +2,16 @@ Rails.application.routes.draw do
   # rails_icons preview UI is only useful in development
   mount RailsIcons::Engine, at: "/rails_icons" if Rails.env.development?
 
+  # The app uploads files through its own controllers and never uses Active
+  # Storage's direct uploads, so its two upload endpoints answer 404. These
+  # match first because this file is drawn before Active Storage's routes. The
+  # disk service's GET route and the blob proxy and redirect routes stay.
+  not_found = ->(_env) { [404, {"content-type" => "text/plain"}, ["Not Found"]] }
+  scope ActiveStorage.routes_prefix do
+    match "direct_uploads", to: not_found, via: :all
+    put "disk/:encoded_token", to: not_found
+  end
+
   # Music domain routes (scoped within domain constraint)
   constraints DomainConstraint.new(Rails.application.config.domains[:music]) do
     # All music routes are prefixed with 'music_' for route helpers to avoid
@@ -319,6 +329,7 @@ Rails.application.routes.draw do
       resources :duplicate_candidates, only: [:index] do
         member do
           post :dismiss
+          post :merge
         end
       end
 
@@ -399,8 +410,17 @@ Rails.application.routes.draw do
   # serves HTML + CSV to the owner or any viewer when the list is public (404s
   # otherwise via UserList.visible_to).
   get "my/lists", to: "my_lists#index", as: :my_lists
+  post "my/lists", to: "my_lists#create"
   get "my/lists/:id", to: "my_lists#show", as: :my_list
   get "my/lists/:id/page/:page", to: "my_lists#show", as: :my_list_page, constraints: {page: /\d+/}
+  get "my/lists/:id/edit", to: "my_lists#edit", as: :edit_my_list
+  get "my/lists/:id/edit/page/:page", to: "my_lists#edit", as: :edit_my_list_page, constraints: {page: /\d+/}
+  patch "my/lists/:id", to: "my_lists#update"
+  delete "my/lists/:id", to: "my_lists#destroy"
+  # Row writes on the Edit page; all answer Turbo Streams that morph the rows.
+  patch "my/lists/:id/items/:item_id/position", to: "my_list_items#move", as: :move_my_list_item
+  delete "my/lists/:id/items/:item_id", to: "my_list_items#destroy", as: :my_list_item
+  post "my/lists/:id/items/restore", to: "my_list_items#restore", as: :restore_my_list_item
 
   # My Reviews (personal ratings library) -- global, never cached, per-domain
   # layout resolved from Current.domain in the controller. 404s on a domain with
@@ -416,10 +436,6 @@ Rails.application.routes.draw do
   post "membership/checkout", to: "membership#checkout", as: :membership_checkout
   post "membership/donate", to: "membership#donate", as: :membership_donate
   post "membership/portal", to: "membership#portal", as: :membership_portal
-
-  # Per-user membership state for edge-cached pages, following
-  # UserListStateController: never cached, JSON only.
-  get "membership_state", to: "membership_state#show", as: :membership_state
 
   # The members' area -- the first thing behind the paywall.
   get "members", to: "members#show", as: :members
@@ -460,6 +476,23 @@ Rails.application.routes.draw do
     get "news/topic/:topic_slug/page/:page", to: "news_posts#index", as: :news_topic_page,
       constraints: {page: /[1-9]\d*/, format: /html/}
     get "news/:slug", to: "news_posts#show", as: :news_post, constraints: {format: /html/}
+  end
+
+  # robots.txt for every host, movies included (each served the old static
+  # file). Deliberately unconstrained and above the per-domain catch-alls so no
+  # domain block can shadow it. The rules are in app/views/robots/show.text.erb.
+  get "robots.txt", to: "robots#show", format: false, defaults: {format: :text}
+
+  # Per-host sitemaps. The index is /sitemap.xml; each source is split into
+  # /sitemaps/<source>-<page>.xml files. format: false keeps ".xml" part of the
+  # literal path (the format is defaulted), and the source constraint admits
+  # underscores so /sitemaps/album_lists-2.xml splits at the last hyphen.
+  constraints DomainConstraint.new(
+    [:books, :music, :games].map { |domain| Rails.application.config.domains[domain] }.join(",")
+  ) do
+    get "sitemap.xml", to: "sitemaps#index", as: :sitemap, format: false, defaults: {format: :xml}
+    get "sitemaps/:source-:page.xml", to: "sitemaps#show", as: :sitemap_file, format: false,
+      defaults: {format: :xml}, constraints: {source: /[a-z_]+/, page: /[1-9]\d*/}
   end
 
   # Privacy and deletion policies. One company, one policy, so like /news these
@@ -507,6 +540,7 @@ Rails.application.routes.draw do
     get "developers", to: "developers#show", as: :developers, constraints: {format: /html/}
     namespace :developers do
       resources :tokens, only: [:index, :create, :destroy]
+      resources :connections, only: [:destroy]
     end
   end
 
@@ -518,12 +552,12 @@ Rails.application.routes.draw do
   # any viewer when the list is public, per UserList.visible_to — so those URLs
   # keep working once books migrates onto this app. (The POST create and nested
   # item routes below are distinct verbs/paths and don't conflict.)
-  # The legacy site's index/new/edit have no equivalent here — the write surface
-  # is Phase B (user-lists-02f) — so they land on the read pages. `new` must be
+  # The legacy site's index/new have no equivalent here, so they land on the
+  # dashboard; edit lands on the Edit list page. `new` must be
   # declared before `:id` or the wildcard swallows it.
   get "user_lists", to: redirect("/my/lists", status: 301)
   get "user_lists/new", to: redirect("/my/lists", status: 301)
-  get "user_lists/:id/edit", to: redirect("/my/lists/%{id}", status: 301), constraints: {id: /\d+/}
+  get "user_lists/:id/edit", to: redirect("/my/lists/%{id}/edit", status: 301), constraints: {id: /\d+/}
   get "user_lists/:id", to: "my_lists#show", as: :user_list
   get "user_lists/:id/page/:page", to: "my_lists#show", as: :user_list_page, constraints: {page: /\d+/}
 
@@ -614,6 +648,8 @@ Rails.application.routes.draw do
     constraints: {id: /\d+/}
   patch "my/rankings/:id", to: "my/ranking_configurations#update", constraints: {id: /\d+/}
   put "my/rankings/:id", to: "my/ranking_configurations#update", constraints: {id: /\d+/}
+  patch "my/rankings/:id/details", to: "my/ranking_configurations#update_details",
+    as: :details_my_ranking_configuration, constraints: {id: /\d+/}
   delete "my/rankings/:id", to: "my/ranking_configurations#destroy", constraints: {id: /\d+/}
   post "my/rankings/:id/refresh", to: "my/ranking_configurations#refresh",
     as: :refresh_my_ranking_configuration, constraints: {id: /\d+/}
@@ -647,22 +683,227 @@ Rails.application.routes.draw do
     # 404, not a 406). Domain comes from the host, like everything else.
     # Spec: docs/superpowers/specs/2026-09-12-public-api-framework-design.md
     namespace :api, defaults: {format: :json}, constraints: {format: :json} do
+      # The MCP endpoint (spec: docs/superpowers/specs/2026-11-02-mcp-server-design.md).
+      # It sits under /api/ for the edge's existing treatment of API paths; the edge
+      # rules live in the private the-greatest-cloudflare repo. GET and DELETE
+      # answer 405: no streams, no sessions.
+      post "mcp", to: "mcp#create", as: :mcp
+      match "mcp", to: "mcp#method_not_allowed", via: [:get, :delete]
+
+      # The admin tools are a separate endpoint so their descriptions never
+      # reach a member's client: /api/mcp lists only the public document (D3).
+      post "mcp/admin", to: "mcp_admin#create", as: :mcp_admin
+      match "mcp/admin", to: "mcp_admin#method_not_allowed", via: [:get, :delete]
+
       namespace :v1 do
         scope module: :books do
           resources :books, only: [:index, :show], param: :slug
           get "books/:slug/lists", to: "book_lists#index", as: :book_lists
+          get "books/:slug/similar", to: "similar_books#index", as: :similar_books
           resources :authors, only: [:index, :show], param: :slug
+          get "authors/:slug/books", to: "author_books#index", as: :author_books
+          get "ranking_configurations/:ranking_configuration_id/authors/:slug/books", to: "author_books#index",
+            as: :ranking_configuration_author_books, constraints: {ranking_configuration_id: /\d+/}
+          get "categories", to: "categories#index"
+          get "categories/:slug", to: "categories#show", as: :category
+          get "categories/:slug/books", to: "category_books#index", as: :category_books
           resources :ranking_configurations, only: [:index, :show], constraints: {id: /\d+/}
           get "ranking_configurations/:ranking_configuration_id/books", to: "books#index",
             as: :ranking_configuration_books, constraints: {ranking_configuration_id: /\d+/}
+          get "ranking_configurations/:ranking_configuration_id/books/:slug", to: "books#show",
+            as: :ranking_configuration_book, constraints: {ranking_configuration_id: /\d+/}
+          get "ranking_configurations/:ranking_configuration_id/books/:slug/lists", to: "book_lists#index",
+            as: :ranking_configuration_book_lists, constraints: {ranking_configuration_id: /\d+/}
+          get "ranking_configurations/:ranking_configuration_id/categories/:slug/books", to: "category_books#index",
+            as: :ranking_configuration_category_books, constraints: {ranking_configuration_id: /\d+/}
           resources :lists, only: [:index, :show], constraints: {id: /\d+/}
           get "ranking_configurations/:ranking_configuration_id/lists", to: "lists#index",
             as: :ranking_configuration_lists, constraints: {ranking_configuration_id: /\d+/}
+          get "ranking_configurations/:ranking_configuration_id/lists/:id", to: "lists#show",
+            as: :ranking_configuration_list, constraints: {ranking_configuration_id: /\d+/, id: /\d+/}
           get "lists/:list_id/items", to: "list_items#index", as: :list_items, constraints: {list_id: /\d+/}
+          get "search/books", to: "book_searches#index", as: :search_books
+          get "discover/books", to: "discover_books#index", as: :discover_books
+          get "search/authors", to: "author_searches#index", as: :search_authors
+          get "search/categories", to: "category_searches#index", as: :search_categories
+          get "countries", to: "countries#index"
+          get "languages", to: "languages#index"
+          get "penalties", to: "penalties#index"
+
+          # The token holder's own lists (library scopes), not a catalogue.
+          scope "my", module: :my, as: :my do
+            get "lists", to: "lists#index", as: :lists
+            post "lists", to: "lists#create"
+            patch "lists/:list", to: "lists#update"
+            delete "lists/:list", to: "lists#destroy"
+            get "lists/:list/books", to: "list_books#index", as: :list_books
+            post "lists/:list/books", to: "list_books#create"
+            patch "lists/:list/books/:slug", to: "list_books#update", as: :list_book
+            delete "lists/:list/books", to: "list_books#destroy"
+            get "books/:slug/lists", to: "book_lists#index", as: :book_lists
+
+            # The token holder's own rankings (books:rankings:write for changes).
+            get "ranking_configurations", to: "ranking_configurations#index", as: :ranking_configurations
+            post "ranking_configurations", to: "ranking_configurations#create"
+            get "ranking_configurations/:id", to: "ranking_configurations#show", as: :ranking_configuration, constraints: {id: /\d+/}
+            patch "ranking_configurations/:id", to: "ranking_configurations#update", constraints: {id: /\d+/}
+            delete "ranking_configurations/:id", to: "ranking_configurations#destroy", constraints: {id: /\d+/}
+            post "ranking_configurations/:id/lists", to: "ranking_configuration_lists#create", constraints: {id: /\d+/}
+            delete "ranking_configurations/:id/lists", to: "ranking_configuration_lists#destroy", constraints: {id: /\d+/}
+            get "ranking_configurations/:id/available_lists", to: "ranking_configuration_lists#available", constraints: {id: /\d+/}
+            post "ranking_configurations/:id/refresh", to: "ranking_configuration_lists#refresh", constraints: {id: /\d+/}
+          end
+        end
+
+        # Admin API: needs a books:admin:* scope. Its contract is
+        # config/api/v1/admin_openapi.yaml, served only from
+        # /api/v1/admin/openapi.json, never from the public document.
+        namespace :admin do
+          get "openapi", to: "openapi#show"
+          # Outside `scope module: :books`: the corrections queue is not a books controller, and its
+          # scopes follow the request's domain.
+          post "corrections/claims", to: "corrections#claim"
+          get "corrections/:id", to: "corrections#show", constraints: {id: /\d+/}
+          post "corrections/:id/resolve", to: "corrections#resolve", constraints: {id: /\d+/}
+          post "corrections/:id/reject", to: "corrections#reject", constraints: {id: /\d+/}
+          post "corrections/:id/skip", to: "corrections#skip", constraints: {id: /\d+/}
+          scope module: :books do
+            get "news_posts", to: "news_posts#index"
+            get "news_posts/:id", to: "news_posts#show", constraints: {id: /\d+/}
+            post "news_posts", to: "news_posts#create"
+            patch "news_posts/:id", to: "news_posts#update", constraints: {id: /\d+/}
+            post "news_posts/:id/publish", to: "news_posts#publish", constraints: {id: /\d+/}
+            post "news_posts/:id/unpublish", to: "news_posts#unpublish", constraints: {id: /\d+/}
+            get "news_topics", to: "news_posts#topics"
+            get "books", to: "books#index"
+            get "authors", to: "authors#index"
+            get "books/:id", to: "books#show", constraints: {id: /\d+/}
+            get "authors/:id", to: "authors#show", constraints: {id: /\d+/}
+            post "authors", to: "authors#create"
+            patch "books/:id", to: "books#update", constraints: {id: /\d+/}
+            patch "authors/:id", to: "authors#update", constraints: {id: /\d+/}
+            delete "authors/:id", to: "authors#destroy", constraints: {id: /\d+/}
+            get "duplicate_candidates", to: "duplicate_candidates#index"
+            get "duplicate_candidates/:id", to: "duplicate_candidates#show", constraints: {id: /\d+/}
+            post "duplicate_candidates/:id/merge", to: "duplicate_candidates#merge", constraints: {id: /\d+/}
+            post "duplicate_candidates/:id/dismiss", to: "duplicate_candidates#dismiss", constraints: {id: /\d+/}
+            get "match_decisions", to: "match_decisions#index"
+            get "match_decisions/:id", to: "match_decisions#show", constraints: {id: /\d+/}
+            post "match_decisions/:id/review", to: "match_decisions#review", constraints: {id: /\d+/}
+            post "match_decisions/:id/reject_link", to: "match_decisions#reject_link", constraints: {id: /\d+/}
+            get "repair_verdicts", to: "repair_verdicts#index"
+            post "repair_verdicts/bulk_approve", to: "repair_verdicts#bulk_approve"
+            get "repair_verdicts/:id", to: "repair_verdicts#show", constraints: {id: /\d+/}
+            post "repair_verdicts/:id/approve", to: "repair_verdicts#approve", constraints: {id: /\d+/}
+            post "repair_verdicts/:id/reject", to: "repair_verdicts#reject", constraints: {id: /\d+/}
+            post "repair_verdicts/:id/correct", to: "repair_verdicts#correct", constraints: {id: /\d+/}
+            get "enrichment_queues", to: "enrichment_queues#index"
+            get "enrichment_queues/:type", to: "enrichment_queues#show", constraints: {type: /[a-z_]+/}
+            post "enrichment_queues/:type/claims", to: "enrichment_queues#claim", constraints: {type: /[a-z_]+/}
+            post "enrichment_items/:id/submit", to: "enrichment_items#submit", constraints: {id: /\d+/}
+            post "enrichment_items/:id/skip", to: "enrichment_items#skip", constraints: {id: /\d+/}
+            get "book_submissions", to: "book_submissions#index"
+            post "book_submissions", to: "book_submissions#create"
+            post "book_submissions/claims", to: "book_submissions#claim"
+            get "book_submissions/:id", to: "book_submissions#show", constraints: {id: /\d+/}
+            post "book_submissions/:id/details", to: "book_submissions#details", constraints: {id: /\d+/}
+            post "book_submissions/:id/skip", to: "book_submissions#skip", constraints: {id: /\d+/}
+            post "book_submissions/:id/approve", to: "book_submissions#approve", constraints: {id: /\d+/}
+            post "book_submissions/:id/merge", to: "book_submissions#merge", constraints: {id: /\d+/}
+            post "book_submissions/:id/reject", to: "book_submissions#reject", constraints: {id: /\d+/}
+            get "books/:id/identifiers", to: "identifiers#book_index", constraints: {id: /\d+/}
+            get "authors/:id/identifiers", to: "identifiers#author_index", constraints: {id: /\d+/}
+            get "identifiers", to: "identifiers#lookup"
+            get "books/:id/descriptions", to: "descriptions#book_index", constraints: {id: /\d+/}
+            get "authors/:id/descriptions", to: "descriptions#author_index", constraints: {id: /\d+/}
+            post "books/:id/descriptions", to: "descriptions#book_create", constraints: {id: /\d+/}
+            post "authors/:id/descriptions", to: "descriptions#author_create", constraints: {id: /\d+/}
+            patch "descriptions/:id", to: "descriptions#update", constraints: {id: /\d+/}
+            post "descriptions/:id/prefer", to: "descriptions#prefer", constraints: {id: /\d+/}
+            delete "descriptions/:id", to: "descriptions#destroy", constraints: {id: /\d+/}
+            post "books/:id/identifiers", to: "identifiers#book_create", constraints: {id: /\d+/}
+            post "books/:id/cover", to: "book_covers#create", constraints: {id: /\d+/}
+            post "authors/:id/identifiers", to: "identifiers#author_create", constraints: {id: /\d+/}
+            delete "books/:id/identifiers/:identifier_id", to: "identifiers#book_destroy", constraints: {id: /\d+/, identifier_id: /\d+/}
+            delete "authors/:id/identifiers/:identifier_id", to: "identifiers#author_destroy", constraints: {id: /\d+/, identifier_id: /\d+/}
+            get "books/:id/identifier_rejections", to: "identifier_rejections#index", constraints: {id: /\d+/}
+            delete "books/:id/identifier_rejections/:rejection_id", to: "identifier_rejections#destroy", constraints: {id: /\d+/, rejection_id: /\d+/}
+            get "categories", to: "categories#index"
+            get "categories/:id", to: "categories#show", constraints: {id: /\d+/}
+            post "categories", to: "categories#create"
+            patch "categories/:id", to: "categories#update", constraints: {id: /\d+/}
+            post "categories/:id/merge", to: "categories#merge", constraints: {id: /\d+/}
+            delete "categories/:id", to: "categories#destroy", constraints: {id: /\d+/}
+            get "lists", to: "lists#index"
+            post "lists", to: "lists#create"
+            get "lists/:id", to: "lists#show", constraints: {id: /\d+/}
+            patch "lists/:id", to: "lists#update", constraints: {id: /\d+/}
+            get "lists/:id/items", to: "list_items#index", constraints: {id: /\d+/}
+            post "lists/:id/items", to: "list_items#create", constraints: {id: /\d+/}
+            patch "list_items/:id", to: "list_items#update", constraints: {id: /\d+/}
+            delete "list_items/:id", to: "list_items#destroy", constraints: {id: /\d+/}
+            post "lists/:id/penalties", to: "list_penalties#create", constraints: {id: /\d+/}
+            delete "lists/:id/penalties/:penalty_id", to: "list_penalties#destroy", constraints: {id: /\d+/, penalty_id: /\d+/}
+            post "fetch_page", to: "fetch_pages#create"
+            post "list_audits", to: "list_audits#start"
+            post "list_audits/:id/finish", to: "list_audits#finish", constraints: {id: /\d+/}
+            post "list_audits/:id/release", to: "list_audits#release", constraints: {id: /\d+/}
+            get "penalties", to: "penalties#index"
+            get "series", to: "series#index"
+            get "series/:id", to: "series#show", constraints: {id: /\d+/}
+            post "series", to: "series#create"
+            patch "series/:id", to: "series#update", constraints: {id: /\d+/}
+            delete "series/:id", to: "series#destroy", constraints: {id: /\d+/}
+            post "series/:id/merge", to: "series#merge", constraints: {id: /\d+/}
+            post "series/:id/books", to: "series_books#create", constraints: {id: /\d+/}
+            patch "series/:id/books/:book_id", to: "series_books#update", constraints: {id: /\d+/, book_id: /\d+/}
+            delete "series/:id/books/:book_id", to: "series_books#destroy", constraints: {id: /\d+/, book_id: /\d+/}
+            post "books/:id/merge", to: "book_merges#create", constraints: {id: /\d+/}
+            post "authors/:id/merge", to: "author_merges#create", constraints: {id: /\d+/}
+            post "books/:id/categories", to: "book_categories#create", constraints: {id: /\d+/}
+            delete "books/:id/categories/:category_id", to: "book_categories#destroy", constraints: {id: /\d+/, category_id: /\d+/}
+            post "authors/:id/categories", to: "author_categories#create", constraints: {id: /\d+/}
+            delete "authors/:id/categories/:category_id", to: "author_categories#destroy", constraints: {id: /\d+/, category_id: /\d+/}
+            post "books/:id/authors", to: "book_authors#create", constraints: {id: /\d+/}
+            patch "books/:id/authors/:author_id", to: "book_authors#update", constraints: {id: /\d+/, author_id: /\d+/}
+            delete "books/:id/authors/:author_id", to: "book_authors#destroy", constraints: {id: /\d+/, author_id: /\d+/}
+          end
         end
       end
     end
 
+    # OAuth discovery for the MCP endpoint (spec D3, D8). The protected-resource
+    # document is served at the root and at the RFC 9728 path-suffixed location
+    # for each registered resource, drawn from the registry.
+    get ".well-known/oauth-authorization-server", to: "oauth/metadata#authorization_server",
+      format: false
+    get ".well-known/oauth-protected-resource", to: "oauth/metadata#protected_resource",
+      defaults: {resource_key: "mcp"}, format: false
+    ::Oauth::Resources::ALL.each_value do |resource|
+      get resource.metadata_path.delete_prefix("/"), to: "oauth/metadata#protected_resource",
+        defaults: {resource_key: resource.key}, format: false
+    end
+
+    # Dynamic Client Registration (RFC 7591, spec D6).
+    post "api/oauth/register", to: "oauth/registrations#create", defaults: {format: :json}, format: false
+
+    # The token endpoint and revocation (spec D11). Public clients: a bare
+    # client_id, PKCE for the proof.
+    post "api/oauth/token", to: "oauth/tokens#create", defaults: {format: :json}, format: false
+    post "api/oauth/revoke", to: "oauth/tokens#revoke", defaults: {format: :json}, format: false
+
+    # The authorize page (spec D4). One URL: GET shows the screen, POST is
+    # Approve, DELETE is Deny. HTML only, and on the books host because only
+    # books has an MCP endpoint.
+    get "oauth/authorize", to: "oauth/authorizations#new", as: :oauth_authorize, format: false
+    post "oauth/authorize", to: "oauth/authorizations#create", format: false
+    delete "oauth/authorize", to: "oauth/authorizations#destroy", format: false
+
+    get "my/profile", to: "books/my/profiles#show", as: :books_my_profile
+    get "my/profile/settings", to: "books/my/profiles#settings", as: :books_my_profile_settings
+    patch "my/profile/settings", to: "books/my/profiles#update_settings"
+    get "my/profile/preview", to: "books/my/profiles#preview", as: :books_my_profile_preview
+    get "profiles/:id", to: "books/profiles#show", as: :books_profile, constraints: {id: /\d+/}, format: false
     get "my/reading-goals", to: "books/my/reading_goals#index", as: :books_my_reading_goals
     get "my/reading-goals/new", to: "books/my/reading_goals#new", as: :new_books_my_reading_goal
     post "my/reading-goals", to: "books/my/reading_goals#create"
@@ -676,6 +917,15 @@ Rails.application.routes.draw do
     post "my/goodreads-import", to: "books/my/goodreads_imports#create"
     get "my/goodreads-import/:id", to: "books/my/goodreads_imports#show", as: :books_my_goodreads_import,
       constraints: {id: /\d+/}
+
+    get "my/lists/:list_id/book-submissions", to: "books/my/book_submissions#index",
+      as: :books_my_list_book_submissions, constraints: {list_id: /\d+/}
+    post "my/lists/:list_id/book-submissions", to: "books/my/book_submissions#create",
+      constraints: {list_id: /\d+/}
+    post "my/book-submissions/:id/cancel", to: "books/my/book_submissions#cancel",
+      as: :cancel_books_my_book_submission, constraints: {id: /\d+/}
+    post "my/book-submissions/:id/dismiss", to: "books/my/book_submissions#dismiss",
+      as: :dismiss_books_my_book_submission, constraints: {id: /\d+/}
 
     get "reading_goal_state/:id", to: "books/reading_goal_state#show", as: :books_reading_goal_state,
       constraints: {id: /\d+/}
@@ -705,6 +955,9 @@ Rails.application.routes.draw do
         resources :book_relationships, only: [:create]
         resources :credits, only: [:create]
         resources :category_items, only: [:index, :create], controller: "/admin/category_items"
+        resources :workflow_runs, only: [:index]
+        resources :identifiers, only: [:index]
+        resources :alternate_titles, only: [:index]
         member do
           post :execute_action
         end
@@ -713,7 +966,9 @@ Rails.application.routes.draw do
         end
       end
 
+      resources :workflows, only: [:index, :show]
       resources :book_authors, only: [:update, :destroy]
+      resources :buy_links, only: [:update]
       resources :book_relationships, only: [:update, :destroy]
       resources :credits, only: [:update, :destroy]
       resources :author_relationships, only: [:update, :destroy]
@@ -722,6 +977,8 @@ Rails.application.routes.draw do
         resources :descriptions, only: [:index, :create], controller: "/admin/descriptions"
         resources :author_relationships, only: [:create]
         resources :category_items, only: [:index, :create], controller: "/admin/category_items"
+        resources :workflow_runs, only: [:index]
+        resources :books, only: [:index], controller: "author_books"
         member do
           post :execute_action
         end
@@ -745,6 +1002,10 @@ Rails.application.routes.draw do
         collection do
           get :search
         end
+        member do
+          post :merge
+        end
+        resources :books, only: [:index], controller: "category_books"
       end
 
       resources :lists do
@@ -798,6 +1059,7 @@ Rails.application.routes.draw do
       resources :duplicate_candidates, only: [:index] do
         member do
           post :dismiss
+          post :merge
         end
       end
       # The Goodreads replay's findings (Goodreads import spec §12.7).
@@ -813,15 +1075,53 @@ Rails.application.routes.draw do
           post :bulk_approve
         end
       end
+      resources :alternate_titles, only: [] do
+        collection do
+          get :review
+        end
+        member do
+          post :keep
+          post :remove
+          post :restore
+        end
+      end
       resources :repair_verdicts, only: [:index, :show] do
         member do
           post :approve
           post :reject
+          post :correct
         end
         collection do
           post :bulk_approve
         end
       end
+      # The enrichment queues AI agents work through the admin API (type = the kind's slug).
+      resources :enrichment_queues, only: [:index, :show], param: :type do
+        member { post :fill }
+      end
+      # What the fact check agent wrote or held, and Revert for a written field.
+      resources :fact_check_changes, only: [:index] do
+        member { post :revert }
+      end
+
+      # List audits: the queue page and the admin's escape hatch for a stuck lease.
+      resources :list_audits, only: [:index] do
+        member { post :release }
+      end
+
+      # Books users asked for that the catalogue lacks: the review queue, and the admin's own
+      # decisions (the agents use the admin API).
+      resources :book_submissions, only: [:index], constraints: {id: /\d+/} do
+        member do
+          post :approve
+          post :merge
+          post :reject
+          post :supply_details
+          post :retry
+        end
+      end
+      post "enrichment_requests/:id/requeue", to: "enrichment_queues#requeue", as: :requeue_enrichment_request, constraints: {id: /\d+/}
+      post "enrichment_requests/:id/retry_apply", to: "enrichment_queues#retry_apply", as: :retry_apply_enrichment_request, constraints: {id: /\d+/}
 
       resources :contact_messages, only: [:index, :show], controller: "/admin/contact_messages" do
         member do
@@ -840,6 +1140,15 @@ Rails.application.routes.draw do
         member { post :execute_action }
         collection { post :index_action }
       end
+
+      # No new/create: archives are made by the monthly job and the admin
+      # "archive now" action on the ranking configuration, never by a form.
+      resources :ranking_archives, only: [:index, :show, :edit, :update, :destroy]
+
+      # Publisher intake (docs/superpowers/specs/2026-11-17-publisher-intake-collect-design.md §9):
+      # read-only. Rows are written by the intake jobs, never by a form.
+      get "publisher_intake", to: "publisher_intake#index", as: :publisher_intake
+      resources :publisher_titles, only: [:index, :show]
     end
 
     scope "(/rc/:ranking_configuration_id)" do
@@ -940,6 +1249,17 @@ Rails.application.routes.draw do
 
     get "rankings", to: "books/default#rankings", as: :books_rankings
 
+    # Frozen rankings. Html only, for the same reason as the list submission
+    # routes below: the router rejects .json before a controller is involved.
+    get "rankings/archive", to: "books/ranking_archives#index", as: :books_ranking_archives,
+      constraints: {format: /html/}
+    get "rankings/archive/:slug/export", to: "books/ranking_archives#export", as: :books_ranking_archive_export,
+      format: true, constraints: {format: /csv/}
+    get "rankings/archive/:slug", to: "books/ranking_archives#show", as: :books_ranking_archive,
+      constraints: {format: /html/}
+    get "rankings/archive/:slug/page/:page", to: "books/ranking_archives#show", as: :books_ranking_archive_page,
+      constraints: {page: /\d+/, format: /html/}
+
     # Deliberately NOT inside the (/rc/:ranking_configuration_id) scope, and
     # constrained to html, for the same reason the corrections routes are:
     # ListSubmissionsController never calls load_ranking_configuration, so an
@@ -952,6 +1272,17 @@ Rails.application.routes.draw do
       constraints: {format: /html/}
 
     get "lists", to: "books/lists#index", as: :books_lists
+    # A stable link to the generated "Our Users' Favorite Books" list, whose id
+    # is assigned in each database (11485 in production) rather than known when
+    # the nav is written. The nav linked the legacy site's id, 463, which is
+    # never migrated, so the menu item 404'd.
+    get "lists/users-favorites", to: "books/lists#users_favorites", as: :books_users_favorites_list
+    # The legacy site's three hand-maintained favorites lists. The generated
+    # list supersedes all three (Services::BooksMigration::ListMigrator), so
+    # their old URLs move permanently to it. Declared before lists/:id. Legacy
+    # ids: 268 (Favorite), 463 (Top 100), 464 (Honorable Mention). None exists
+    # in the new catalog -- ids are preserved and these were never imported.
+    get "lists/:id", to: "books/lists#legacy_users_favorites", constraints: {id: /268|463|464/}
     get "lists/page/:page", to: "books/lists#index", as: :books_lists_page, constraints: {page: /\d+/}
     get "lists/:id", to: "books/lists#show", as: :books_list, constraints: {id: /\d+/}
     get "lists/:id/page/:page", to: "books/lists#show", as: :books_list_page,
@@ -972,6 +1303,7 @@ Rails.application.routes.draw do
     # Ranked index. Root is canonical; pagination is path-based.
     # Order matters: /page/1 must precede the generic /page/:page.
     root to: "books/ranked_items#index", as: :books_root
+    get "ads.txt", to: "books/ads_txt#show", as: :books_ads_txt, format: false
     # CSV export (spec §9). Its own action, never a format of the cached
     # index. `format: true` makes the extension mandatory (a bare constraint
     # only restricts the optional segment, so /export alone would still route)
@@ -994,6 +1326,7 @@ Rails.application.routes.draw do
     get "filters", to: "books/filters#show", as: :books_filters
     get "filters/categories", to: "books/filters#categories", as: :books_filters_categories
     get "filters/countries", to: "books/filters#countries", as: :books_filters_countries
+    get "filters/count", to: "books/filters#count", as: :books_filters_count
 
     # The Global Canon. Settings live in the PATH, never a query string, so each
     # variant is its own Cloudflare edge-cache entry.
@@ -1033,40 +1366,45 @@ Rails.application.routes.draw do
         max_books_per_country: canon_country, excluded_genres: canon_genres
       }
 
-    # Legacy browse grammar, ported verbatim so no /genres or /countries URL needs
-    # a redirect: BrowseController already reads params[:filter] and params[:sort],
-    # and route segments populate params exactly as query parameters do. Only the
-    # bare forms are named -- Books::BrowsePath builds every parameterised path,
-    # mirroring Books::FilterPath.
+    # The category index lives at /categories[/settings|/subjects]. The old
+    # /genres/filtered-by/:filter grammar (and its query-string form) is a single
+    # route-level 301 to the final /categories URL -- one hop, never two, so a
+    # crawler following an old link does not pass through an intermediate
+    # redirect (spec 2026-10-17-books-categories-page-design, section 5).
+    # Books::BrowsePath builds every parameterised path, mirroring
+    # Books::FilterPath, so only the bare forms are named.
     #
-    # The sort and filter constraints are LOAD-BEARING, not cosmetic:
+    # The sort, filter and page constraints are LOAD-BEARING, not cosmetic:
     # BrowseQuery.normalized_* falls back to the default for any input, so an
-    # unconstrained segment would turn /genres/sorted-by/<anything> into an
+    # unconstrained segment would turn /categories/sorted-by/<anything> into an
     # unbounded space of indexable soft-duplicates. Anchors (\A, \z, ^, $) raise
     # ArgumentError in a segment constraint -- Rails anchors them itself.
     browse_sort = /(?:book_count|name)/
     browse_filter = /(?:genre|location|subject)/
 
-    get "genres", to: "books/browse#genres", as: :books_genres
-    get "genres/page/:page", to: "books/browse#genres", as: :books_genres_page,
-      constraints: {page: /\d+/}
-    get "genres/sorted-by/:sort", to: "books/browse#genres",
-      constraints: {sort: browse_sort}
-    get "genres/sorted-by/:sort/page/:page", to: "books/browse#genres",
-      constraints: {sort: browse_sort, page: /\d+/}
-    get "genres/filtered-by/:filter", to: "books/browse#genres",
-      constraints: {filter: browse_filter}
-    get "genres/filtered-by/:filter/page/:page", to: "books/browse#genres",
-      constraints: {filter: browse_filter, page: /\d+/}
-    get "genres/filtered-by/:filter/sorted-by/:sort", to: "books/browse#genres",
-      constraints: {filter: browse_filter, sort: browse_sort}
-    get "genres/filtered-by/:filter/sorted-by/:sort/page/:page", to: "books/browse#genres",
-      constraints: {filter: browse_filter, sort: browse_sort, page: /\d+/}
+    get "genres(/filtered-by/:filter)(/sorted-by/:sort)(/page/:page)",
+      constraints: {filter: browse_filter, sort: browse_sort, page: /\d+/},
+      to: redirect { |path_params, req|
+        Books::BrowsePath.from_legacy_genres(path_params: path_params, query_params: req.query_parameters)
+      }
 
-    # MUST stay last of the /genres routes: it matches any single segment, so every
-    # path above has to be declared first to win. /genres/page resolves the real
-    # location category named "Page"; /genres/page/2 stays pagination.
+    # MUST stay after the /genres redirect: it matches any single segment, so the
+    # redirect has to be declared first to win. /genres/page resolves the real
+    # location category named "Page"; /genres/page/2 is the redirect.
     get "genres/:id", to: "books/legacy_categories#show"
+
+    get "categories", to: "books/browse#categories", as: :books_categories
+    # Declared before the optional-segment routes below, which would not match
+    # it anyway (sort and page are constrained) but should never get the chance.
+    get "categories/search", to: "books/browse#search", as: :books_categories_search
+    get "categories(/sorted-by/:sort)(/page/:page)", to: "books/browse#categories",
+      constraints: {sort: browse_sort, page: /\d+/}
+    get "categories/settings(/sorted-by/:sort)(/page/:page)", to: "books/browse#categories",
+      defaults: {filter: "location"}, constraints: {sort: browse_sort, page: /\d+/}
+    get "categories/subjects(/sorted-by/:sort)(/page/:page)", to: "books/browse#categories",
+      defaults: {filter: "subject"}, constraints: {sort: browse_sort, page: /\d+/}
+    get "categories/audiences(/sorted-by/:sort)(/page/:page)", to: "books/browse#categories",
+      defaults: {filter: "audience"}, constraints: {sort: browse_sort, page: /\d+/}
 
     get "countries", to: "books/browse#countries", as: :books_countries
     get "countries/page/:page", to: "books/browse#countries", as: :books_countries_page,
@@ -1282,6 +1620,7 @@ Rails.application.routes.draw do
       resources :duplicate_candidates, only: [:index] do
         member do
           post :dismiss
+          post :merge
         end
       end
 

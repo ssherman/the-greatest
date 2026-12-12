@@ -10,6 +10,8 @@ class Admin::ListsBaseController < Admin::BaseController
     @selected_status = params[:status].presence || "all"
     @selected_submitted = params[:submitted].presence
     @search_query = params[:q].presence
+    @selected_audit = audit_filter
+    @selected_items_need_revision = items_need_revision_filter
   end
 
   def show
@@ -74,6 +76,7 @@ class Admin::ListsBaseController < Admin::BaseController
       .then { |scope| apply_status_filter(scope) }
       .then { |scope| apply_submitted_filter(scope) }
       .then { |scope| apply_search_filter(scope) }
+      .then { |scope| apply_extra_filters(scope) }
       .select("#{list_class.table_name}.*, COUNT(DISTINCT list_items.id) as #{items_count_name}")
       .group("#{list_class.table_name}.id")
       .order("#{sort_column} #{sort_direction}")
@@ -106,6 +109,15 @@ class Admin::ListsBaseController < Admin::BaseController
     scope.search_by_name(params[:q])
   end
 
+  # Domain controllers override this to add filters of their own.
+  def apply_extra_filters(scope) = scope
+
+  # The audit filter value the index page reflects; only books has one.
+  def audit_filter = nil
+
+  # Whether the index is limited to lists flagged items_need_revision; only books has it.
+  def items_need_revision_filter = false
+
   def sortable_column(column)
     allowed_columns = {
       "id" => "lists.id",
@@ -130,6 +142,7 @@ class Admin::ListsBaseController < Admin::BaseController
     [
       :name,
       :description,
+      :voter_details,
       :source,
       :source_country_origin,
       :url,
@@ -144,6 +157,7 @@ class Admin::ListsBaseController < Admin::BaseController
       :voter_count_estimated,
       :voter_count_unknown,
       :voter_names_unknown,
+      :items_need_revision,
       :creator_specific,
       :num_years_covered,
       :raw_content,
@@ -217,6 +231,11 @@ class Admin::ListsBaseController < Admin::BaseController
     []
   end
 
+  # Books lists carry audits: a filter and a Last audit column on the index.
+  def list_audits?
+    false
+  end
+
   def domain_config
     {
       item_label: item_label,
@@ -231,7 +250,8 @@ class Admin::ListsBaseController < Admin::BaseController
       country_placeholder: country_placeholder,
       info_alert_text: info_alert_text,
       extra_fields: extra_form_fields,
-      extra_show_fields: extra_show_fields
+      extra_show_fields: extra_show_fields,
+      list_audits: list_audits?
     }
   end
 end

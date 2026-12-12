@@ -11,7 +11,7 @@ require "action_mailer/railtie"
 # require "action_mailbox/engine"
 require "action_text/engine"
 require "action_view/railtie"
-require "action_cable/engine"
+# require "action_cable/engine"
 require "rails/test_unit/railtie"
 
 # Require the gems listed in Gemfile, including any gems
@@ -27,6 +27,10 @@ module TheGreatest
     # not contain `.rb` files, or that should not be reloaded or eager loaded.
     # Common ones are `templates`, `generators`, or `middleware`, for example.
     config.autoload_lib(ignore: %w[assets tasks])
+
+    # Site-styled 404s, static pages for everything else. A lambda so ErrorPages
+    # resolves through the autoloader at request time rather than at boot.
+    config.exceptions_app = ->(env) { ErrorPages.call(env) }
 
     # Configuration for the application, engines, and railties goes here.
     #

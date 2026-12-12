@@ -1,7 +1,7 @@
 # deployment/home-server/lib/vm.sh
 # shellcheck shell=bash
 # shellcheck disable=SC2034 # the spec variables and image constants are read by provision, which sources this file
-# The two VMs: their shape (spec §5), what they are told at first boot, and
+# The VMs: their shape (spec §5), what they are told at first boot, and
 # their creation, rebuild and settings.
 
 DEBIAN_IMAGE=debian-13-genericcloud-amd64.qcow2
@@ -14,35 +14,126 @@ vm_storage() { printf '%s' "${VM_STORAGE:-local-lvm}"; }
 data_storage() { printf '%s' "${DATA_STORAGE:-$(vm_storage)}"; }
 image_storage() { printf '%s' "${IMAGE_STORAGE:-local}"; }
 
+# vm_spec <role>: the role's shape. CORES and MEM are the defaults below unless the selected host's
+# file sets HOST_<ROLE>_CORES / HOST_<ROLE>_MEM, so a smaller or larger host sizes its VMs itself.
 vm_spec() {
+  local var
   case "$1" in
     ol)
       VMID=110 NAME=ol CORES=12 MEM=24576 OSDISK=32 DATADISK=300
       NET="virtio,bridge=vmbr0,firewall=1" IPCONFIG="ip=dhcp,ip6=auto" NAMESERVER="" STARTUP="order=1" ;;
     fetcher)
-      VMID=120 NAME=fetcher CORES=4 MEM=4096 OSDISK=40 DATADISK=0
+      # 8 vCPUs and 12 GB: compose.fetcher.yml runs six browsers under a 9216m limit. It was 4 vCPUs
+      # and 6 GB for three browsers under 4608m until 2026-12-08.
+      VMID=120 NAME=fetcher CORES=8 MEM=12288 OSDISK=40 DATADISK=0
       NET="virtio,bridge=vmbr1,firewall=1" IPCONFIG="ip=10.20.0.10/24,gw=10.20.0.1"
       NAMESERVER="1.1.1.1 1.0.0.1" STARTUP="order=2" ;;
-    *) die "unknown VM role '$1' (ol or fetcher)" ;;
+    worldcat)
+      VMID=130 NAME=worldcat CORES=2 MEM=4096 OSDISK=32 DATADISK=40
+      NET="virtio,bridge=vmbr0,firewall=1" IPCONFIG="ip=dhcp,ip6=auto" NAMESERVER="" STARTUP="order=3" ;;
+    wikidata)
+      # The Wikidata exact-lookup API and its weekly build (docs/features/wikidata-data-service.md).
+      # 16 GB: compose.wikidata.yml caps the build at 10 GB and the API at 4 GB, and both can run at once.
+      # It was 12 GB while the API had 1 GB, which was OOM-killed about 75 times an hour under the author
+      # enrichment's load (2026-12-08). The 400 GB data disk holds the ~157 GB dump download and two built
+      # versions.
+      VMID=150 NAME=wikidata CORES=8 MEM=16384 OSDISK=32 DATADISK=400
+      NET="virtio,bridge=vmbr0,firewall=1" IPCONFIG="ip=dhcp,ip6=auto" NAMESERVER="" STARTUP="order=5" ;;
+    pgverify)
+      # The nightly Postgres restore check: real user data on an isolated, outbound-only network
+      # (spec §9). Addressed like the fetcher, behind its own host firewall file (140.fw). The data disk
+      # holds the restored cluster and 26 sets of dumps (14 daily, 12 monthly), at about 7.6 GB a set.
+      VMID=140 NAME=pgverify CORES=4 MEM=8192 OSDISK=32 DATADISK=400
+      NET="virtio,bridge=vmbr1,firewall=1" IPCONFIG="ip=10.20.0.20/24,gw=10.20.0.1"
+      NAMESERVER="1.1.1.1 1.0.0.1" STARTUP="order=4" ;;
+    *) die "unknown VM role '$1'" ;;
   esac
+  var="HOST_${1^^}_CORES"; [ -z "${!var:-}" ] || CORES="${!var}"
+  var="HOST_${1^^}_MEM"; [ -z "${!var:-}" ] || MEM="${!var}"
 }
 
+# role_vmid <role>: the role's VMID. A subshell, so the caller's VMID, CORES and the rest stay as they were.
+role_vmid() { (vm_spec "$1"; printf '%s\n' "$VMID"); }
+
+# managed_roles: the VMs a plain provision and --verify act on: the selected host's roles, in its file's
+# order. pgverify stays off until the Postgres
+# migration's step 7 sets PGVERIFY_ENABLED=1 in secrets/home-server.env: before there is real data in the
+# repo, its timer would only produce alerts (docs/features/postgres-server.md).
+pgverify_enabled() { [ "${PGVERIFY_ENABLED:-0}" = 1 ]; }
+managed_roles() {
+  local role
+  for role in ${HOST_ROLES:-}; do
+    if [ "$role" = pgverify ] && ! pgverify_enabled; then continue; fi
+    echo "$role"
+  done
+}
+
+# pgverify_env_check: the values only pgverify gets are sourced as shell by the VM's scripts, so a
+# value with a space, quote, $, & or ; would run. Passwords and URLs here never need those characters.
+pgverify_env_check() {
+  local name
+  # A blank ping URL is a no-op in hc_ping, so a failed restore check would be silent.
+  [ -n "${HC_PGVERIFY:-}" ] || die "HC_PGVERIFY is blank in secrets/home-server.env; the pgverify VM must not run without its alert"
+  # The dump bucket is on R2. With no endpoint the aws CLI would send the dumps to AWS instead.
+  if [ "${PGVERIFY_UPLOAD_ENABLED:-0}" = 1 ] && [ -z "${PGVERIFY_DUMP_ENDPOINT:-}" ]; then
+    die "PGVERIFY_UPLOAD_ENABLED=1 but PGVERIFY_DUMP_ENDPOINT is blank in secrets/home-server.env"
+  fi
+  # Two endpoint forms: the aws CLI needs the scheme, pgBackRest must not have one.
+  if [ -n "${PGVERIFY_DUMP_ENDPOINT:-}" ] && [[ ! "$PGVERIFY_DUMP_ENDPOINT" =~ ^https:// ]]; then
+    die "PGVERIFY_DUMP_ENDPOINT in secrets/home-server.env must start with https://"
+  fi
+  case "${PGVERIFY_REPO_ENDPOINT:-}" in
+    *://*) die "PGVERIFY_REPO_ENDPOINT in secrets/home-server.env must be a host name with no scheme (no https://)" ;;
+  esac
+  for name in HC_PGVERIFY HC_PGVERIFY_DEPLOY PGVERIFY_REPO_BUCKET PGVERIFY_REPO_ENDPOINT PGVERIFY_REPO_REGION \
+    PGVERIFY_REPO_PATH PGVERIFY_REPO_KEY PGVERIFY_REPO_KEY_SECRET PGVERIFY_CIPHER_PASS PGVERIFY_DUMP_BUCKET \
+    PGVERIFY_DUMP_REGION PGVERIFY_DUMP_ENDPOINT PGVERIFY_DUMP_KEY PGVERIFY_DUMP_KEY_SECRET PGVERIFY_UPLOAD_ENABLED; do
+    [[ "${!name:-}" =~ ^[A-Za-z0-9._:/@+=,-]*$ ]] ||
+      die "$name in secrets/home-server.env has a character that is not safe in the VM's env file (letters, digits and . _ : / @ + = , - only)"
+  done
+}
+
+# env_when_tunnel_on <1|0> <value>: the value while the role's tunnel is on, blank while it is off. A copy
+# with its tunnel off is a standby: it takes no traffic, so it must send no pings (they would hide an outage
+# of the live copy) and publish nothing; blank is how the guest scripts are told to do neither.
+env_when_tunnel_on() { [ "$1" = 1 ] && printf '%s' "$2"; true; }
+
 # render_vm_env <role> <out>: the VM's /etc/the-greatest/home-server.env. Each
-# VM gets only its own token and check URLs; the trainer's R2 values go to ol alone.
+# VM gets only its own token and check URLs; the trainer's R2 values go to ol alone,
+# and pgverify's repo, cipher and dump-bucket values go to pgverify alone.
 render_vm_env() {
-  local role=$1 out=$2
+  local role=$1 out=$2 tunnel=0
+  role_tunnel_on "$role" && tunnel=1
   case "$role" in
-    ol) printf '%s\n' "ROLE=ol" "REPO_REF=$REPO_REF" "TUNNELS_ENABLED=$TUNNELS_ENABLED" \
-          "TUNNEL_TOKEN=${OL_TUNNEL_TOKEN:-}" "HC_HEARTBEAT=${HC_OL_HEARTBEAT:-}" \
-          "HC_DEPLOY=${HC_OL_DEPLOY:-}" "HC_REFRESH=${HC_OL_REFRESH:-}" \
-          "HC_RECOMMENDER=${HC_RECOMMENDER:-}" \
-          "RECOMMENDATIONS_R2_ENDPOINT=${RECOMMENDATIONS_R2_ENDPOINT:-}" \
-          "RECOMMENDATIONS_R2_ACCESS_KEY=${RECOMMENDATIONS_R2_ACCESS_KEY:-}" \
-          "RECOMMENDATIONS_R2_SECRET_KEY=${RECOMMENDATIONS_R2_SECRET_KEY:-}" \
-          "RECOMMENDATIONS_R2_BUCKET=${RECOMMENDATIONS_R2_BUCKET:-}" ;;
-    fetcher) printf '%s\n' "ROLE=fetcher" "REPO_REF=$REPO_REF" "TUNNELS_ENABLED=$TUNNELS_ENABLED" \
-          "TUNNEL_TOKEN=${FETCHER_TUNNEL_TOKEN:-}" "HC_HEARTBEAT=${HC_FETCHER_HEARTBEAT:-}" \
-          "HC_DEPLOY=${HC_FETCHER_DEPLOY:-}" "HC_REFRESH=" ;;
+    ol) printf '%s\n' "ROLE=ol" "REPO_REF=$REPO_REF" "TUNNELS_ENABLED=$tunnel" \
+          "TUNNEL_TOKEN=${OL_TUNNEL_TOKEN:-}" "HC_HEARTBEAT=$(env_when_tunnel_on "$tunnel" "${HC_OL_HEARTBEAT:-}")" \
+          "HC_DEPLOY=$(env_when_tunnel_on "$tunnel" "${HC_OL_DEPLOY:-}")" "HC_REFRESH=$(env_when_tunnel_on "$tunnel" "${HC_OL_REFRESH:-}")" \
+          "HC_RECOMMENDER=$(env_when_tunnel_on "$tunnel" "${HC_RECOMMENDER:-}")" \
+          "RECOMMENDATIONS_R2_ENDPOINT=$(env_when_tunnel_on "$tunnel" "${RECOMMENDATIONS_R2_ENDPOINT:-}")" \
+          "RECOMMENDATIONS_R2_ACCESS_KEY=$(env_when_tunnel_on "$tunnel" "${RECOMMENDATIONS_R2_ACCESS_KEY:-}")" \
+          "RECOMMENDATIONS_R2_SECRET_KEY=$(env_when_tunnel_on "$tunnel" "${RECOMMENDATIONS_R2_SECRET_KEY:-}")" \
+          "RECOMMENDATIONS_R2_BUCKET=$(env_when_tunnel_on "$tunnel" "${RECOMMENDATIONS_R2_BUCKET:-}")" ;;
+    fetcher) printf '%s\n' "ROLE=fetcher" "REPO_REF=$REPO_REF" "TUNNELS_ENABLED=$tunnel" \
+          "TUNNEL_TOKEN=${FETCHER_TUNNEL_TOKEN:-}" "HC_HEARTBEAT=$(env_when_tunnel_on "$tunnel" "${HC_FETCHER_HEARTBEAT:-}")" \
+          "HC_DEPLOY=$(env_when_tunnel_on "$tunnel" "${HC_FETCHER_DEPLOY:-}")" "HC_REFRESH=" ;;
+    worldcat) printf '%s\n' "ROLE=worldcat" "REPO_REF=$REPO_REF" "TUNNELS_ENABLED=$tunnel" \
+          "TUNNEL_TOKEN=${WORLDCAT_TUNNEL_TOKEN:-}" "HC_HEARTBEAT=$(env_when_tunnel_on "$tunnel" "${HC_WORLDCAT_HEARTBEAT:-}")" \
+          "HC_DEPLOY=$(env_when_tunnel_on "$tunnel" "${HC_WORLDCAT_DEPLOY:-}")" "HC_REFRESH=" ;;
+    wikidata) printf '%s\n' "ROLE=wikidata" "REPO_REF=$REPO_REF" "TUNNELS_ENABLED=$tunnel" \
+          "TUNNEL_TOKEN=${WIKIDATA_TUNNEL_TOKEN:-}" "HC_HEARTBEAT=$(env_when_tunnel_on "$tunnel" "${HC_WIKIDATA_HEARTBEAT:-}")" \
+          "HC_DEPLOY=$(env_when_tunnel_on "$tunnel" "${HC_WIKIDATA_DEPLOY:-}")" "HC_REFRESH=$(env_when_tunnel_on "$tunnel" "${HC_WIKIDATA_REFRESH:-}")" ;;
+    # No tunnel and no heartbeat: it runs no always-on service. pg-restore-verified is its alert.
+    pgverify)
+      pgverify_env_check
+      printf '%s\n' "ROLE=pgverify" "REPO_REF=$REPO_REF" "TUNNELS_ENABLED=0" "TUNNEL_TOKEN=" "HC_HEARTBEAT=" \
+        "HC_DEPLOY=${HC_PGVERIFY_DEPLOY:-}" "HC_REFRESH=" "HC_PGVERIFY=${HC_PGVERIFY:-}" \
+        "PGVERIFY_REPO_BUCKET=${PGVERIFY_REPO_BUCKET:-}" "PGVERIFY_REPO_ENDPOINT=${PGVERIFY_REPO_ENDPOINT:-}" \
+        "PGVERIFY_REPO_REGION=${PGVERIFY_REPO_REGION:-}" "PGVERIFY_REPO_PATH=${PGVERIFY_REPO_PATH:-}" \
+        "PGVERIFY_REPO_KEY=${PGVERIFY_REPO_KEY:-}" "PGVERIFY_REPO_KEY_SECRET=${PGVERIFY_REPO_KEY_SECRET:-}" \
+        "PGVERIFY_CIPHER_PASS=${PGVERIFY_CIPHER_PASS:-}" "PGVERIFY_DUMP_BUCKET=${PGVERIFY_DUMP_BUCKET:-}" \
+        "PGVERIFY_DUMP_REGION=${PGVERIFY_DUMP_REGION:-}" "PGVERIFY_DUMP_ENDPOINT=${PGVERIFY_DUMP_ENDPOINT:-}" \
+        "PGVERIFY_DUMP_KEY=${PGVERIFY_DUMP_KEY:-}" "PGVERIFY_DUMP_KEY_SECRET=${PGVERIFY_DUMP_KEY_SECRET:-}" \
+        "PGVERIFY_UPLOAD_ENABLED=${PGVERIFY_UPLOAD_ENABLED:-0}" ;;
     *) die "unknown VM role '$role'" ;;
   esac >"$out"
 }
@@ -62,10 +153,10 @@ render_user_data() {
 VM_SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=no
   -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR)
 
-# vm_ip <role>: fetcher's is fixed; ol's comes from the guest agent.
+# vm_ip <role>: the vmbr1 VMs' are fixed; ol's, worldcat's and wikidata's come from the guest agent.
 vm_ip() {
   vm_spec "$1"
-  if [ "$1" = fetcher ]; then echo 10.20.0.10; return; fi
+  case "$1" in fetcher) echo 10.20.0.10; return ;; pgverify) echo 10.20.0.20; return ;; esac
   on_host "qm guest cmd $VMID network-get-interfaces 2>/dev/null" |
     jq -r '[.[] | select(.name | test("^(eth|en)")) |."ip-addresses"[]? | select(."ip-address-type" == "ipv4") | ."ip-address"] | first // empty'
 }
@@ -139,13 +230,16 @@ attach_os_disk() {
     qm disk resize $VMID scsi0 ${OSDISK}G"
 }
 
+# create_vm: a VM provision creates always starts with its tunnel off and silent (ensure_vm clears any
+# leftover flag first), so a re-created VM needs `provision --host <name> --enable-tunnels <role>` once it
+# has been checked.
 create_vm() {
   log "creating VM $VMID ($NAME)"
   on_host "qm create $VMID --name $NAME --machine q35 --cpu host --cores $CORES --memory $MEM --balloon 0 \
     --scsihw virtio-scsi-single --net0 $NET --agent enabled=1 --onboot 1 --startup $STARTUP \
     --ostype l26 --serial0 socket --vga serial0 --ide2 $(vm_storage):cloudinit \
     --ipconfig0 $IPCONFIG --cicustom $(cicustom)" || die "qm create $VMID failed"
-  local half="VM $VMID ($NAME) was created but not finished and is left as it is; destroying it (qm destroy $VMID --purge) and re-running provision is Shane's call"
+  local half="VM $VMID ($NAME) was created but not finished and is left as it is; destroying it (qm destroy $VMID --purge) and re-running provision is Shane's call; a re-created VM starts with its tunnel off, so run provision --host ${HOST_NAME:-<name>} --enable-tunnels $NAME once it has been checked"
   if [ -n "$NAMESERVER" ]; then on_host "qm set $VMID --nameserver '$NAMESERVER' >/dev/null" || die "$half"; fi
   attach_os_disk || die "$half"
   if [ "$DATADISK" != 0 ]; then
@@ -203,15 +297,47 @@ push_vm_env() { # push_vm_env <role>: the env file, then a forced deploy if it c
   note_change "$1 env"
 }
 
+# vm_exists <vmid>: exit 0 when the host lists the VM, 1 when it does not. A listing that fails (SSH, the
+# cluster filesystem) dies: reading that as "absent" would clear a live VM's tunnel flag.
+vm_exists() {
+  local out
+  out="$(on_host "qm list")" || die "could not list the host's VMs; not assuming VM $1 is absent"
+  awk -v id="$1" '$1 == id {found = 1} END {exit !found}' <<<"$out"
+}
+
+# tunnel_roles_on_without <role>: TUNNEL_ROLES_ON with that one role left out (exact word match).
+tunnel_roles_on_without() {
+  local role out=""
+  for role in ${TUNNEL_ROLES_ON:-}; do
+    [ "$role" = "$1" ] || out="${out:+$out }$role"
+  done
+  printf '%s' "$out"
+}
+
+# clear_leftover_tunnel_flag <role>: a tunnel-enabled.<role> file left from an earlier move, or from
+# --enable-tunnels run before the VM existed, would bring a new VM up with its tunnel on and live ping URLs
+# and keys before anyone has checked it. Called for an absent VM only, before its snippet is rendered.
+clear_leftover_tunnel_flag() {
+  role_tunnel_on "$1" || return 0
+  on_host "rm -f $HOST_STATE/tunnel-enabled.$1" || die "could not remove $HOST_STATE/tunnel-enabled.$1 on the host; no VM was created"
+  TUNNEL_ROLES_ON="$(tunnel_roles_on_without "$1")"
+  log "$1 has no VM yet but its tunnel was marked on"
+  note_change "cleared a leftover tunnel-enabled.$1: a new VM starts with its tunnel off"
+}
+
 ensure_vm() {
   vm_spec "$1"
   ensure_image
-  write_snippet "$1"
-  if ! on_host "qm status $VMID >/dev/null 2>&1"; then
+  if ! vm_exists "$VMID"; then
+    # Cleared before write_snippet: the snippet carries the env file, and a flag still set would put
+    # TUNNELS_ENABLED=1 and live ping URLs into the new VM's user-data.
+    clear_leftover_tunnel_flag "$1"
+    write_snippet "$1"
     create_vm
     wait_for_first_boot "$1"
     return
   fi
+  write_snippet "$1"
   converge_vm_settings
   if ! on_host "qm status $VMID | grep -q running"; then on_host "qm start $VMID"; note_change "started VM $VMID"; fi
   # push_vm_env needs the env file and state dir cloud-init creates, so a VM
@@ -223,6 +349,7 @@ ensure_vm() {
 }
 
 rebuild_vm() { # replace only the OS disk; the data disk is never touched (spec §5)
+  host_has_role "$1" || die "$1 is not one of ${HOST_NAME:-}'s roles"
   vm_spec "$1"
   on_host "qm status $VMID >/dev/null 2>&1" || die "VM $VMID does not exist; run provision without --rebuild"
   ensure_image refresh
@@ -237,21 +364,45 @@ rebuild_vm() { # replace only the OS disk; the data disk is never touched (spec 
   wait_for_first_boot "$1"
 }
 
-enable_tunnels() {
-  if [ -z "${OL_TUNNEL_TOKEN:-}" ] || [ -z "${FETCHER_TUNNEL_TOKEN:-}" ]; then
-    die "both tunnel tokens must be set in secrets/home-server.env first (sops secrets/home-server.env)"
-  fi
-  on_host "touch $HOST_STATE/tunnels-enabled"
-  TUNNELS_ENABLED=1
-  local role
-  for role in fetcher ol; do vm_spec "$role"; write_snippet "$role"; push_vm_env "$role"; done
+# switch_roles <role>: the roles to act on, one per line: that role, or every tunnel role of the host.
+# Dies for a role the host does not have, and for pgverify, which never has a tunnel.
+switch_roles() {
+  if [ -z "${1:-}" ]; then tunnel_roles; return 0; fi
+  host_has_role "$1" || die "$1 is not one of ${HOST_NAME:-}'s roles"
+  [ "$1" != pgverify ] || die "pgverify has no tunnel"
+  echo "$1"
 }
 
-# disable_tunnels: clear the flag and push TUNNELS_ENABLED=0; the forced deploy
-# that follows stops and removes cloudflared (guest/deploy.sh).
-disable_tunnels() {
-  on_host "rm -f $HOST_STATE/tunnels-enabled"
-  TUNNELS_ENABLED=0
+# apply_tunnel_state <role>...: send each role its rendered env, which carries the new switch.
+apply_tunnel_state() {
   local role
-  for role in fetcher ol; do vm_spec "$role"; write_snippet "$role"; push_vm_env "$role"; done
+  for role in "$@"; do vm_spec "$role"; write_snippet "$role"; push_vm_env "$role"; done
+}
+
+# enable_tunnels [role]: turn the tunnel on for that role, or for every tunnel role of the host. Every
+# check runs before any state changes, so a refusal leaves the host as it was.
+enable_tunnels() {
+  local roles role var files=""
+  roles="$(switch_roles "${1:-}")" || exit 1
+  for role in $roles; do
+    var="${role^^}_TUNNEL_TOKEN"
+    [ -n "${!var:-}" ] || die "$role has no tunnel token: set $var in secrets/home-server.env first (sops secrets/home-server.env)"
+  done
+  for role in $roles; do files="$files $HOST_STATE/tunnel-enabled.$role"; done
+  if [ -n "$files" ]; then on_host "touch$files"; fi
+  for role in $roles; do role_tunnel_on "$role" || TUNNEL_ROLES_ON="${TUNNEL_ROLES_ON:+$TUNNEL_ROLES_ON }$role"; done
+  # shellcheck disable=SC2086 # one word per role
+  apply_tunnel_state $roles
+}
+
+# disable_tunnels [role]: turn the tunnel off for that role, or for every tunnel role of the host; the
+# forced deploy that follows stops and removes cloudflared (guest/deploy.sh).
+disable_tunnels() {
+  local roles role files=""
+  roles="$(switch_roles "${1:-}")" || exit 1
+  for role in $roles; do files="$files $HOST_STATE/tunnel-enabled.$role"; done
+  if [ -n "$files" ]; then on_host "rm -f$files"; fi
+  for role in $roles; do TUNNEL_ROLES_ON="$(tunnel_roles_on_without "$role")"; done
+  # shellcheck disable=SC2086 # one word per role
+  apply_tunnel_state $roles
 }

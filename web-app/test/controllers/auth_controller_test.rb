@@ -6,6 +6,7 @@ class AuthControllerTest < ActionDispatch::IntegrationTest
     Services::JwtValidationService.reset_cert_cache!
     FirebaseTokenHelper.stub_certs
     stub_account_lookup_empty
+    Session.delete_all
   end
 
   # AuthenticationService now builds a real ProviderEmailResolver on every
@@ -128,14 +129,9 @@ class AuthControllerTest < ActionDispatch::IntegrationTest
     refute_equal before, request.session.id.public_id, "session id must rotate to prevent fixation"
   end
 
-  # Comparing raw cookie bytes here has the same flaw the sign-in test above
-  # documents in detail: a mutation back to the pre-fix body
-  # (`session[:user_id] = nil; session[:provider] = nil`) still *writes* to
-  # `session`, so it still re-emits a freshly (re-)encrypted cookie and the
-  # raw-bytes comparison stays green even with fixation fully reopened.
-  # Comparing CookieStore's internal session id (only replaced by
-  # reset_session's delete_session, preserved by an ordinary write) is what
-  # actually distinguishes the two.
+  # Comparing raw cookie bytes would stay green even with fixation reopened:
+  # any write to `session` re-emits a freshly encrypted cookie. CookieStore's
+  # internal session id is only replaced by reset_session, so compare that.
   test "rotates the session id on sign out" do
     post auth_sign_in_path, params: {
       jwt: FirebaseTokenHelper.token({"sub" => "uid-fix-2", "email" => "fix.two@example.com"})
@@ -221,13 +217,16 @@ class AuthControllerTest < ActionDispatch::IntegrationTest
   test "check_provider describes the same row sign-in would bind to" do
     email = "duplicate-order@example.com"
     now = Time.current
-    # Explicit ids inserted HIGH first, so the two fresh tuples land in the
-    # heap in reverse id order and an unordered scan reaches the high-id row
-    # first. Rewriting a row to relocate it does not work here: under the
+    # Explicit ids inserted HIGH first, so the two fresh tuples usually land in
+    # the heap in reverse id order and an unordered scan reaches the high-id row
+    # first. Usually, not always: Postgres does not promise where a tuple goes,
+    # so there is deliberately no "scan reaches the high id first" precondition
+    # -- one like it in AuthorBooksQueryTest failed CI with nothing wrong in the
+    # code. An unlucky run passes without exercising the ordering; it never
+    # fails falsely. (Rewriting a row to relocate it is worse: under the
     # parallel suite Postgres does a HOT update in place and the row never
-    # moves, which silently turns this into a test that cannot fail. Ids are
-    # far above the sequence so they cannot collide, and the test transaction
-    # rolls them back.
+    # moves.) Ids are far above the sequence so they cannot collide, and the
+    # test transaction rolls them back.
     high_id = 2_000_000_001
     low_id = 2_000_000_000
     User.insert_all(
@@ -238,12 +237,6 @@ class AuthControllerTest < ActionDispatch::IntegrationTest
          external_provider: User.external_providers[:password], created_at: now, updated_at: now}
       ]
     )
-
-    scan_order = User.connection.select_values(
-      "SELECT id FROM users WHERE LOWER(email) = #{User.connection.quote(email)}"
-    )
-    assert_equal [high_id, low_id], scan_order,
-      "precondition failed: the unordered scan must reach the high-id row first, or this test cannot fail"
 
     post auth_check_provider_path, params: {email: email}, as: :json
 
@@ -375,7 +368,8 @@ class AuthControllerTest < ActionDispatch::IntegrationTest
 
     assert_response :unsupported_media_type
     assert_includes response.headers["Cache-Control"], "no-store"
-    assert_nil session[:user_id]
+    assert_equal 0, Session.count
+    assert_nil cookies[:tg_session]
   end
 
   test "sign_in refuses a text/plain body" do
@@ -384,7 +378,8 @@ class AuthControllerTest < ActionDispatch::IntegrationTest
       headers: {"CONTENT_TYPE" => "text/plain"}
 
     assert_response :unsupported_media_type
-    assert_nil session[:user_id]
+    assert_equal 0, Session.count
+    assert_nil cookies[:tg_session]
   end
 
   test "sign_in accepts JSON with a charset parameter" do
@@ -393,20 +388,21 @@ class AuthControllerTest < ActionDispatch::IntegrationTest
       headers: {"CONTENT_TYPE" => "application/json; charset=utf-8"}
 
     assert_response :success
-    assert session[:user_id]
+    assert_equal 1, Session.count
+    assert cookies[:tg_session].present?
   end
 
   test "sign_out refuses a form post and leaves the visitor signed in" do
     post auth_sign_in_path, params: {
       jwt: FirebaseTokenHelper.token({"sub" => "uid-l3-out", "email" => "l3.out@example.com"})
     }, as: :json
-    signed_in_id = session[:user_id]
-    assert signed_in_id
+    assert_equal 1, Session.count
 
     post auth_sign_out_path
 
     assert_response :unsupported_media_type
-    assert_equal signed_in_id, session[:user_id]
+    assert_equal 1, Session.count
+    assert cookies[:tg_session].present?
   end
 
   test "check_provider refuses a form-encoded body" do

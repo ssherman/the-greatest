@@ -1,0 +1,4 @@
+<%# Per-domain copy lives in my/ranking_configurations/<domain>/_pitch. Only books has one today. %>
+<% if lookup_context.exists?("my/ranking_configurations/#{Current.domain}/pitch", [], true) %>
+  <%= render "my/ranking_configurations/#{Current.domain}/pitch", heading: local_assigns.fetch(:heading, "h2") %>
+<% end %>

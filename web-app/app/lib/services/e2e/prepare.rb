@@ -15,6 +15,11 @@ module Services
     # It never touches a table, and it refuses (before any write) production
     # and any account that looks like a real person's: a Stripe or legacy
     # membership, a legacy migration, a duplicated email, or staff in a user slot.
+    # Writes can reach two real catalog rows: when no books list on the primary
+    # ranking yet records a crowd waiver, or a single-voter waiver, it
+    # recalculates one such list's weight (crowd_waiver_list_id,
+    # single_voter_waiver_list_id). Their books' ranks are not recomputed until
+    # the next Refresh Rankings.
     class Prepare
       Result = Struct.new(:success?, :data, :errors, keyword_init: true)
       class SeedError < StandardError; end
@@ -26,6 +31,11 @@ module Services
       EXCLUDED_REVIEW_SLUGS = %w[headlong-hall the-great-gatsby room-for-murder].freeze
       PUBLIC_LIST_NAME = "E2E Public Books"
       PRIVATE_LIST_NAME = "E2E Private Books"
+      EDIT_LIST_NAME = "E2E Edit Books"
+      # More than ten rows so drag can move an item past index 9 (the pager limit is 100, so this is one page).
+      EDIT_LIST_ITEMS = 12
+      CREATED_LIST_PREFIX = "E2E Created List "
+      READ_ONLY_RANKING_NAME = "E2E read-only ranking"
       COMP_NOTE = "Playwright member account (bin/rails e2e:prepare)"
       # The catalog rows specs assume survive a refresh (famous books keep
       # their slugs). Checked last, so a renamed slug fails in one line here
@@ -47,6 +57,10 @@ module Services
       # cleared, so a real subtitle is never touched. Keep in sync with
       # SUBTITLE_MARKER in e2e/tests/books/admin/corrections.spec.ts.
       SCRATCH_SUBTITLE_MARKER = "A Gothic Satire [e2e-corrections-spec]"
+      # Scratch rows for the book-page trail and admin merge specs. Nearest
+      # first; the last is a root, so the book page shows only the first two.
+      LOCATION_TRAIL = ["E2E Scratch Town", "E2E Scratch Region", "E2E Scratch Country"].freeze
+      MERGE_TARGET_NAME = "E2E Merge Target"
       ROLES = {admin: :admin, user: :user, member: :user}.freeze
 
       def self.call(**) = new(**).call
@@ -73,7 +87,10 @@ module Services
         assign_roles(accounts)
         reset_reviews(accounts[:user])
         lists = reset_lists(accounts[:user])
+        ranking_id = reset_read_only_ranking(accounts[:user])
+        reset_profile(accounts[:user])
         clear_scratch_books(accounts)
+        seed_category_scratch
         sync_stripe(errors)
         return failure(errors) if errors.any?
 
@@ -81,7 +98,7 @@ module Services
         preflight(errors)
         return failure(errors) if errors.any?
 
-        Result.new(success?: true, data: write_manifest(accounts, lists), errors: [])
+        Result.new(success?: true, data: write_manifest(accounts, lists, ranking_id, waiver_list_ids), errors: [])
       rescue SeedError, ActiveRecord::RecordInvalid => e
         failure([e.message])
       end
@@ -198,14 +215,26 @@ module Services
         log.call("#{user.email}: #{review_target} Books::Book reviews")
       end
 
+      # The profile spec switches sharing on and back off; a failed run could leave it public.
+      # One record updated through the model, so no bulk write and no purge job.
+      def reset_profile(user)
+        profile = ::Books::Profile.find_by(user: user)
+        return unless profile
+
+        profile.update!({public: false, display_name: nil}.merge(::Books::Profile::SECTIONS.to_h { |section| [:"show_#{section}", false] }))
+      end
+
       def reset_lists(user)
         # A failed run can leave books on this account's default lists (reading
         # goals add to Read/Reading); the next run must start from empty lists.
         ::Books::UserList.where(user: user).find_each { |list| list.user_list_items.each(&:destroy!) }
 
-        ::Books::UserList.where(user: user, name: [PUBLIC_LIST_NAME, PRIVATE_LIST_NAME]).find_each(&:destroy!)
+        ::Books::UserList.where(user: user, name: [PUBLIC_LIST_NAME, PRIVATE_LIST_NAME, EDIT_LIST_NAME]).find_each(&:destroy!)
+        # my-lists.spec.ts creates lists from the dashboard; there is no delete UI to clean up with.
+        ::Books::UserList.where(user: user).where("name LIKE ?", "#{CREATED_LIST_PREFIX}%").find_each(&:destroy!)
 
-        books = ::Books::Book.where(book_kind: :standalone).order(:id).limit(3).to_a
+        edit_books = ::Books::Book.where(book_kind: :standalone).order(:id).limit(EDIT_LIST_ITEMS).to_a
+        books = edit_books.first(3)
         raise SeedError, "only #{books.size} standalone books available; the E2E lists need 3" if books.size < 3
 
         public_list = ::Books::UserList.create!(user: user, name: PUBLIC_LIST_NAME, list_type: :custom, public: true)
@@ -213,8 +242,26 @@ module Services
         private_list = ::Books::UserList.create!(user: user, name: PRIVATE_LIST_NAME, list_type: :custom, public: false)
         private_list.user_list_items.create!(listable: books.first)
 
-        log.call("#{user.email}: lists #{public_list.id} (public, 3 items), #{private_list.id} (private, 1 item)")
-        {public_books: public_list.id, private_books: private_list.id}
+        # The Edit list spec reorders and removes from this list; it looks it up by name
+        # because every run recreates it with a new id.
+        edit_list = ::Books::UserList.create!(user: user, name: EDIT_LIST_NAME, list_type: :custom, public: false)
+        edit_books.each { |book| edit_list.user_list_items.create!(listable: book) }
+
+        log.call("#{user.email}: lists #{public_list.id} (public, 3 items), #{private_list.id} (private, 1 item), #{edit_list.id} (edit, #{edit_books.size} items)")
+        {public_books: public_list.id, private_books: private_list.id, edit_books: edit_list.id}
+      end
+
+      # The non-member account owns one ranking so the read-only manage page
+      # and its details form have something to open (a non-member cannot
+      # create one). Written as a bare row, never through
+      # Services::RankingConfigurations::Create, so no refresh job is queued.
+      # The details spec un-shares it; every prepare puts it back.
+      def reset_read_only_ranking(user)
+        ranking = ::Books::RankingConfiguration.find_or_initialize_by(user: user, name: READ_ONLY_RANKING_NAME)
+        ranking.assign_attributes(global: false, user_shared: true, description: nil)
+        ranking.save!
+        log.call("#{user.email}: read-only ranking #{ranking.id}")
+        ranking.id
       end
 
       # The dump brings production's live Stripe price ids; dev talks to a
@@ -259,6 +306,25 @@ module Services
         end
       end
 
+      # Idempotent. Touches only the scratch book and categories it names.
+      def seed_category_scratch
+        book = scratch_books.first
+        return if book.nil?
+
+        parent = nil
+        LOCATION_TRAIL.reverse_each do |name|
+          category = ::Books::Category.find_or_create_by!(name: name, category_type: :location, deleted: false)
+          category.update!(parent_id: parent&.id) if category.parent_id != parent&.id
+          parent = category
+        end
+        link = ::CategoryItem.find_or_initialize_by(category: parent, item: book)
+        link.update!(source: :admin)
+        ::Categories::AncestorReconciler.call(item_ids: [book.id])
+        target = ::Books::Category.find_or_create_by!(name: MERGE_TARGET_NAME, category_type: :location, deleted: false)
+        # The merge spec appends its source name to this every run.
+        target.update!(alternative_names: []) if target.alternative_names.present?
+      end
+
       # Anyone else's review on a scratch book is reported, never deleted:
       # it is a human's data on a shared development database.
       def scratch_book_errors
@@ -280,11 +346,66 @@ module Services
         slugs.reject { |slug| model.exists?(slug: slug) }.map { |slug| "#{model.name} #{slug}" }
       end
 
-      def write_manifest(accounts, lists)
+      # Books lists whose weight card shows "Not charged", one per waiver in
+      # Rankings::WeightCalculatorV1. Only lists.spec.ts needs them.
+      def waiver_list_ids
+        {crowd_waiver_list_id: crowd_waiver_list_id, single_voter_waiver_list_id: single_voter_waiver_list_id}
+      end
+
+      # An active list with more than 1,000 voters and an unknown-names or
+      # estimated-count flag.
+      def crowd_waiver_list_id
+        list_ids = ::Books::List.active
+          .where("number_of_voters > ?", ::Rankings::WeightCalculatorV1::BOOKS_CROWD_VOTER_THRESHOLD)
+          .where("voter_names_unknown OR voter_count_estimated")
+          .select(:id)
+        waiver_list_id(list_ids, "crowd waiver")
+      end
+
+      # An active list with one voter that carries the single-country penalty.
+      def single_voter_waiver_list_id
+        location_lists = ListPenalty
+          .where(penalty_id: ::Rankings::WeightCalculatorV1::BOOKS_SINGLE_VOTER_LOCATION_PENALTY_ID)
+          .select(:list_id)
+        list_ids = ::Books::List.active.where("number_of_voters <= 1").where(id: location_lists).select(:id)
+        waiver_list_id(list_ids, "single-voter waiver")
+      end
+
+      # Stored weight details only record a waiver once they were calculated
+      # with it, so when no candidate has one yet, this recalculates the first
+      # candidate's weight: what Refresh Rankings would do, for that one list.
+      # A candidate set filtered by voter count can only hold its own kind of
+      # waiver, so any waived entry will do. Nil when no list qualifies; the
+      # Playwright test that needs it fails with its own message.
+      def waiver_list_id(list_ids, label)
+        configuration = ::Books::RankingConfiguration.default_primary
+        return nil if configuration.nil?
+
+        candidates = configuration.ranked_lists.where(list_id: list_ids).order(:list_id).to_a
+        waived = ->(ranked) { ranked.calculated_weight_details&.dig("waived_penalties").present? }
+
+        if (ranked = candidates.find(&waived))
+          log.call("#{label} list #{ranked.list_id} (weight already records the waiver)")
+          return ranked.list_id
+        end
+
+        ranked = candidates.first
+        return nil if ranked.nil?
+
+        ::Rankings::WeightCalculator.for_ranked_list(ranked).call
+        return nil unless waived.call(ranked)
+
+        log.call("#{label} list #{ranked.list_id} (weight recalculated)")
+        ranked.list_id
+      end
+
+      def write_manifest(accounts, lists, ranking_id, waiver_lists)
         manifest = {
           generated_at: Time.current.iso8601,
           users: accounts.transform_values { |user| {id: user.id, email: user.email} },
           lists: lists,
+          read_only_ranking_id: ranking_id,
+          **waiver_lists,
           verified_slugs: required_slugs
         }
         FileUtils.mkdir_p(manifest_path.dirname)

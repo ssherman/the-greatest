@@ -5,7 +5,7 @@ require "test_helper"
 module Books
   class CardComponentTest < ViewComponent::TestCase
     setup do
-      @book = books_books(:war_and_peace)
+      @book = Books::Book.includes(:buy_links).find(books_books(:war_and_peace).id)
     end
 
     test "renders the rank with a screen-reader label" do
@@ -72,6 +72,22 @@ module Books
       assert_selector ".relative.z-10 [data-controller='user-list-widget']"
       assert_selector "[data-user-list-widget-listable-type-value='Books::Book']"
       assert_selector "[data-user-list-widget-listable-id-value='#{@book.id}']"
+    end
+
+    test "renders the buy line when the book has a displayable link, above the actions" do
+      BuyLink.create!(purchasable: @book, store: :amazon, code: "0140447938", status: :available)
+      book = Books::Book.includes(:buy_links).find(@book.id)
+
+      render_inline(Books::CardComponent.new(book: book, rank: 42, index: 0))
+
+      assert_selector "[data-testid='buy-links-card-line'] a[href*='amazon.com/dp/0140447938']"
+      assert_selector "[data-testid='buy-links-card-line'] + .card-actions"
+    end
+
+    test "renders no buy line when the book has no displayable link" do
+      render_inline(Books::CardComponent.new(book: @book, rank: 42, index: 0))
+
+      assert_no_selector "[data-testid='buy-links-card-line']"
     end
   end
 end

@@ -4,35 +4,37 @@ require "test_helper"
 #
 # Table name: books_books
 #
-#  id                   :bigint           not null, primary key
-#  alternate_titles     :string           default([]), not null, is an Array
-#  amazon_enriched_at   :datetime
-#  book_kind            :integer          default("standalone"), not null
-#  book_length          :integer
-#  description          :text
-#  first_published_year :integer
-#  page_range           :string
-#  provisional          :boolean          default(FALSE), not null
-#  slug                 :string           not null
-#  sort_title           :string
-#  subtitle             :string
-#  title                :string           not null
-#  word_count           :integer
-#  created_at           :datetime         not null
-#  updated_at           :datetime         not null
-#  default_edition_id   :bigint
-#  original_language_id :bigint
+#  id                    :bigint           not null, primary key
+#  alternate_titles      :string           default([]), not null, is an Array
+#  amazon_enriched_at    :datetime
+#  book_kind             :integer          default("standalone"), not null
+#  book_length           :integer
+#  description           :text
+#  first_published_year  :integer
+#  page_range            :string
+#  provisional           :boolean          default(FALSE), not null
+#  slug                  :string           not null
+#  sort_title            :string
+#  subtitle              :string
+#  title                 :string           not null
+#  user_list_users_count :integer          default(0), not null
+#  word_count            :integer
+#  created_at            :datetime         not null
+#  updated_at            :datetime         not null
+#  default_edition_id    :bigint
+#  original_language_id  :bigint
 #
 # Indexes
 #
-#  index_books_books_on_alternate_titles      (alternate_titles) USING gin
-#  index_books_books_on_book_kind             (book_kind)
-#  index_books_books_on_default_edition_id    (default_edition_id)
-#  index_books_books_on_first_published_year  (first_published_year)
-#  index_books_books_on_lower_title           (lower((title)::text))
-#  index_books_books_on_original_language_id  (original_language_id)
-#  index_books_books_on_provisional           (provisional) WHERE provisional
-#  index_books_books_on_slug                  (slug) UNIQUE
+#  index_books_books_on_alternate_titles       (alternate_titles) USING gin
+#  index_books_books_on_book_kind              (book_kind)
+#  index_books_books_on_default_edition_id     (default_edition_id)
+#  index_books_books_on_first_published_year   (first_published_year)
+#  index_books_books_on_lower_title            (lower((title)::text))
+#  index_books_books_on_original_language_id   (original_language_id)
+#  index_books_books_on_provisional            (provisional) WHERE provisional
+#  index_books_books_on_slug                   (slug) UNIQUE
+#  index_books_books_on_user_list_users_count  (user_list_users_count)
 #
 # Foreign Keys
 #
@@ -208,15 +210,42 @@ module Books
       assert_equal "long", book.book_length
     end
 
-    test "an explicit book_length survives a later unrelated page_range update" do
-      book = Books::Book.create!(title: "Explicit Then Updated", page_range: "1-10", book_length: :very_long)
-      assert_equal "very_long", book.book_length
-
+    test "re-derives an existing book_length when page_range changes" do
+      book = Books::Book.create!(title: "Re-derive Pages", page_range: "1-10", book_length: :very_long)
       book.update!(page_range: "200-400")
-
-      assert_equal "very_long", book.book_length
+      assert_equal "medium", book.reload.book_length
     end
 
+    test "re-derives an existing book_length when word_count changes and there is no page_range" do
+      book = Books::Book.create!(title: "Re-derive Words", word_count: 286_000)
+      assert_equal "very_long", book.book_length
+      book.update!(word_count: 82_500)
+      assert_equal "medium", book.reload.book_length
+    end
+
+    test "page_range still wins when word_count changes" do
+      book = Books::Book.create!(title: "Pages Win", page_range: "200-400")
+      book.update!(word_count: 500_000)
+      assert_equal "medium", book.reload.book_length
+    end
+
+    test "keeps the existing length when the new page_range cannot be parsed" do
+      book = Books::Book.create!(title: "Unparseable", page_range: "300", book_length: :medium)
+      book.update!(page_range: "224 pages")
+      assert_equal "medium", book.reload.book_length
+    end
+
+    test "clears book_length when both sources are cleared" do
+      book = Books::Book.create!(title: "Both Cleared", page_range: "300", word_count: 80_000)
+      book.update!(page_range: nil, word_count: nil)
+      assert_nil book.reload.book_length
+    end
+
+    test "an explicit book_length set in the same save as page_range is kept" do
+      book = Books::Book.create!(title: "Explicit Same Save", page_range: "300")
+      book.update!(page_range: "1-10", book_length: :very_long)
+      assert_equal "very_long", book.reload.book_length
+    end
     test "does not derive book_length on save when neither source column changed" do
       book = Books::Book.create!(title: "Untouched Source")
       book.update_columns(page_range: "200-400", book_length: nil)
@@ -315,6 +344,26 @@ module Books
       assert_equal 3, books_books(:crime_and_punishment).as_indexed_json[:similarity_category_count]
     end
 
+    test "an audience category indexes and counts as a genre" do
+      book = books_books(:crime_and_punishment)
+      audience = Books::Category.create!(name: "Young Adult", category_type: :audience)
+      CategoryItem.create!(category: audience, item: book)
+      book.reload
+      json = book.as_indexed_json
+
+      assert_includes json[:genre_category_ids], audience.id
+      assert_includes json[:category_ids], audience.id
+      assert_equal 4, json[:similarity_category_count]
+    end
+
+    test "scoring_type buckets audience with genre and ignores unscored types" do
+      assert_equal "genre", Books::Book.scoring_type("audience")
+      assert_equal "genre", Books::Book.scoring_type(:genre)
+      assert_equal "subject", Books::Book.scoring_type("subject")
+      assert_equal "location", Books::Book.scoring_type("location")
+      assert_nil Books::Book.scoring_type("theme")
+    end
+
     test "as_indexed_json excludes the book-type categories from the scoring count" do
       # Fiction/Nonfiction never contribute to the score numerator, so counting them
       # in the denominator divides a correctly-tagged book by more than an
@@ -368,30 +417,6 @@ module Books
       assert_equal :description, ::Books::Book.correctable_fields["description"].target
     end
 
-    test "clears book_length when page_range is corrected so it re-derives" do
-      book = books_books(:war_and_peace)
-      book.update!(page_range: "1200", book_length: :very_long)
-
-      book.correction_applied(%w[page_range])
-      assert_nil book.book_length
-    end
-
-    test "clears book_length when word_count is corrected" do
-      book = books_books(:war_and_peace)
-      book.update!(word_count: 500_000, book_length: :very_long)
-
-      book.correction_applied(%w[word_count])
-      assert_nil book.book_length
-    end
-
-    test "leaves book_length alone when an unrelated field is corrected" do
-      book = books_books(:war_and_peace)
-      book.update!(page_range: "1200", book_length: :very_long)
-
-      book.correction_applied(%w[title])
-      assert_equal "very_long", book.book_length
-    end
-
     test "normalizes exotic whitespace in the title on save" do
       book = ::Books::Book.create!(title: "The Secret Lives")
 
@@ -422,13 +447,95 @@ module Books
       assert_nil row.to_id
     end
 
-    test "destroying a new-app book records nothing" do
+    test "destroying a new-app book records it as deleted" do
       book = ::Books::Book.create!(title: "New App Book")
       assert_operator book.id, :>=, Services::BooksMigration::RESERVED_CEILINGS.fetch("books_books")
 
-      assert_no_difference -> { RecordRedirect.count } do
+      assert_difference -> { RecordRedirect.count }, 1 do
         book.destroy!
       end
+      row = RecordRedirect.find_by!(item_type: "Books::Book", from_id: book.id)
+      assert_nil row.to_id
+    end
+
+    test "ordered_by_primary_rank puts ranked books first by rank, then the unranked by title" do
+      primary = ranking_configurations(:books_global)
+      RankedItem.create!(item: books_books(:crime_and_punishment), ranking_configuration: primary, rank: 2)
+      RankedItem.create!(item: books_books(:got), ranking_configuration: primary, rank: 1)
+      # A rank in another configuration does not count.
+      RankedItem.create!(item: books_books(:war_and_peace), ranking_configuration: ranking_configurations(:books_user), rank: 1)
+
+      ids = [:crime_and_punishment, :got, :war_and_peace, :clash].map { |name| books_books(name).id }
+      books = ::Books::Book.where(id: ids).ordered_by_primary_rank.to_a
+
+      expected = [:got, :crime_and_punishment, :clash, :war_and_peace].map { |name| books_books(name).id }
+      assert_equal expected, books.map(&:id)
+      assert_equal [1, 2, nil, nil], books.map(&:primary_rank)
+    end
+
+    test "ordered_by_primary_rank treats every book as unranked when there is no primary configuration" do
+      RankedItem.create!(item: books_books(:got), ranking_configuration: ranking_configurations(:books_global), rank: 1)
+      ::Books::RankingConfiguration.stubs(:default_primary).returns(nil)
+
+      books = ::Books::Book.where(id: [books_books(:got).id, books_books(:clash).id]).ordered_by_primary_rank.to_a
+
+      assert_equal [books_books(:clash).id, books_books(:got).id], books.map(&:id)
+      assert_equal [nil, nil], books.map(&:primary_rank)
+    end
+
+    # Submissions close with their book (user-added books, spec section 5)
+
+    def book_submission(book, review_status, created_book: true)
+      ::Books::BookSubmission.create!(
+        user: users(:regular_user), input_method: :goodreads, goodreads_book_id: rand(1_000_000..9_999_999),
+        fingerprint: SecureRandom.hex(4), status: :added, review_status: review_status, created_book: created_book,
+        book: book, lease_token: "tok", lease_expires_at: 1.hour.from_now
+      )
+    end
+
+    test "destroying a provisional book rejects its open submissions, the matched ones too, and nulls book_id" do
+      book = ::Books::Book.create!(title: "Doomed Provisional", provisional: true)
+      first = book_submission(book, :pending)
+      flagged = book_submission(book, :needs_human)
+      second_reader = book_submission(book, :not_needed, created_book: false)
+      approved = book_submission(book, :approved)
+
+      book.destroy!
+
+      [first, flagged, second_reader].each do |row|
+        row.reload
+        assert_equal ["rejected", "system", nil, nil], [row.review_status, row.reviewed_via, row.book_id, row.lease_token]
+        assert_not row.user_added?
+      end
+      assert_equal ["approved", nil], [approved.reload.review_status, approved.book_id]
+    end
+
+    test "destroying a catalog book leaves a reader's not_needed row alone" do
+      book = ::Books::Book.create!(title: "Doomed Catalog")
+      matched = book_submission(book, :not_needed, created_book: false)
+
+      book.destroy!
+
+      assert_equal ["not_needed", nil], [matched.reload.review_status, matched.book_id]
+    end
+
+    test "a destroy that rolls back closes nothing" do
+      book = ::Books::Book.create!(title: "Survivor", provisional: true)
+      row = book_submission(book, :pending)
+
+      ::Books::Book.transaction do
+        book.destroy!
+        raise ActiveRecord::Rollback
+      end
+
+      assert_equal ["pending", book.id], [row.reload.review_status, row.book_id]
+    end
+
+    test "user_added? is false once the book was merged away or rejected" do
+      book = ::Books::Book.create!(title: "Flagged")
+      assert book_submission(book, :pending).user_added?
+      assert_not book_submission(book, :merged).user_added?
+      assert_not book_submission(book, :rejected).user_added?
     end
   end
 end

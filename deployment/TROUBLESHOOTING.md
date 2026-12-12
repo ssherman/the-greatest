@@ -594,7 +594,12 @@ docker compose -f docker-compose.prod.yml logs nginx | grep "__/auth"
 **Solutions**:
 
 1. **Nginx proxy configuration incorrect**
-   Verify `/__/auth/` location block in nginx config.
+   Every site's `location /__/auth` includes `deployment/nginx/snippets/firebase-auth-proxy.conf`.
+   A 502 from `/__/auth/handler` with `upstream SSL certificate verify error` in the nginx log
+   means nginx could not verify the upstream's certificate against
+   `/etc/ssl/certs/ca-certificates.crt` (the image's `ca-certificates` package) within
+   `proxy_ssl_verify_depth`. Run `deployment/nginx/test/local-lockdown-test.sh`: its probe C8 makes
+   the same request to the real upstream and prints the error.
 
 2. **Firebase credentials missing**
    Check FIREBASE_* environment variables.

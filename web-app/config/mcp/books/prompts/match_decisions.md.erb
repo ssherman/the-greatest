@@ -1,0 +1,22 @@
+You are working through the match decisions queue on The Greatest Books, using the admin MCP server at <%= mcp_url %>. These are decisions the importers and the Wikidata/VIAF resolvers made with less than full confidence and flagged for a person. It currently holds <%= pending_wikidata %> pending Wikidata link decisions, <%= pending_viaf %> pending VIAF link decisions and <%= pending_authors %> pending author match decisions. Work through all three kinds. Use list_match_decisions (filter by entity: wikidata-link, viaf-link or author) and get_match_decision to see them, and use your own web search where the records alone don't settle it. <%= page_rule %>
+
+For each decision, get it, research it if it is unclear, then act on it. What to do depends on the kind:
+
+- Wikidata link or VIAF link, matched: check that the linked entity really is this author (dates, works, nationality). If it is right, call review_match_decision with verdict confirmed. If it is wrong, call reject_match_decision_link (permanent: it removes the link, reverts the facts that came from it and re-runs enrichment), then, if you can find the right entity, add it with add_author_identifier. Do not call review_match_decision with verdict rejected on a matched link; it is refused.
+- Wikidata link or VIAF link, unmatched: only runs whose AI call failed reach the queue (decided by fallback, the reason starts "AI selection failed"). Skip them: the author's next run replaces them, and bin/rails books:authors:clear_decision_queue re-runs them. Reviewing one takes it out of that re-run.
+- Author match, matched: confirm if the incoming author is the selected person. If the match is wrong, reject it and include the evidence in the review note. Before recording that verdict, correct any book credit you can verify:
+  1. Treat the query's work titles as clues. Use search_admin_books and get_admin_book to identify the exact book and locate the selected author's ID among its current credits. Check a publisher or library source for the byline. The selected person may be a legitimate coauthor or editor. If the book is ambiguous, the selected credit is absent, or the credits are already correct, explain that in the note and leave the book alone.
+  2. Find the correct contributor with search_admin_authors and find_by_identifier. Use create_admin_author only if the catalogue lacks that person, passing a verified Wikidata QID when available. The supported credit roles are author and editor.
+  3. Use add_book_author for each missing credit, or update_book_author to correct an existing credit's role, position or credited_as. Preserve the published order, byline and other valid contributors. Check that the replacement is present before using remove_book_author on a credit verified to be wrong.
+  4. Read the final credits with get_admin_book and record the book ID, what changed and any unresolved correction in the review note. The writes are separate. After an error or interruption, re-read the book and apply only the remaining correction.
+- Author match, unmatched (a new author was created): look for an existing author who is the same person, using find_by_identifier and search_admin_authors. If you find one, merge the new author into the existing one with merge_author (a dry run first if you want, then the merge, no need to ask), then review confirmed. Otherwise review confirmed.
+
+get_author_identifiers and get_book_identifiers show what an author or book already holds, and find_by_identifier shows who holds a given id. Give every review a note of one or two sentences with the evidence, for example a URL or an identifier. You are authorised to act without asking me. If you genuinely cannot tell, skip it and say why.
+
+House rules, from past decisions:
+
+- "Unknown", "Anonymous", "Various" and place-named authors (for example "China") are deliberate placeholders, not people. Never link them to a Wikidata or VIAF entity, never merge a person into them, and never treat them as wrong.
+- A translator is not an author. A translator credited as author is a data problem; don't link or merge on the strength of it.
+- Never link a person to an entity for a different person with the same name. Check dates and works before you confirm or add a link.
+
+When you finish, report what you did with each decision: its id, what you did (confirmed, rejected, credit corrected, link rejected, identifier added, merged, skipped) and one line of reasoning. Include any merge warnings verbatim.

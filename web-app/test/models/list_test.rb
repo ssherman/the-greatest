@@ -3,6 +3,7 @@
 # Table name: lists
 #
 #  id                    :bigint           not null, primary key
+#  activate_after_audit  :boolean          default(FALSE), not null
 #  activated_at          :datetime
 #  auto_generated_kind   :integer
 #  auto_generated_year   :integer
@@ -12,6 +13,7 @@
 #  estimated_quality     :integer          default(0), not null
 #  high_quality_source   :boolean
 #  items_json            :jsonb
+#  items_need_revision   :boolean          default(FALSE), not null
 #  location_specific     :boolean
 #  name                  :string           not null
 #  num_years_covered     :integer
@@ -28,6 +30,7 @@
 #  url                   :string
 #  voter_count_estimated :boolean
 #  voter_count_unknown   :boolean
+#  voter_details         :text
 #  voter_names_unknown   :boolean
 #  wizard_state          :jsonb
 #  year_published        :integer
@@ -274,6 +277,22 @@ class ListTest < ActiveSupport::TestCase
     list.update!(status: :active)
 
     assert_not_nil list.reload.activated_at
+  end
+
+  test "a hand status change away from unapproved clears activate_after_audit" do
+    %i[approved active rejected].each do |status|
+      list = lists(:basic_list)
+      list.update_columns(status: ::List.statuses[:unapproved], activate_after_audit: true)
+      list.update!(status: status)
+      refute list.reload.activate_after_audit, status.to_s
+    end
+  end
+
+  test "a marked list saved while still unapproved keeps activate_after_audit" do
+    list = lists(:basic_list)
+    list.update_columns(status: ::List.statuses[:unapproved], activate_after_audit: true)
+    list.update!(name: "Renamed")
+    assert list.reload.activate_after_audit
   end
 
   test "does not stamp activated_at when a list changes to a non-active status" do
@@ -526,6 +545,20 @@ class ListTest < ActiveSupport::TestCase
     assert_raises(ActiveRecord::RecordNotUnique) do
       Books::List.create!(name: "Dupe favs", status: :active, auto_generated_kind: :user_favorites)
     end
+  end
+
+  test "voter_details is capped at 20,000 characters" do
+    list = Books::List.new(name: "Panel", status: :active, voter_details: "a" * 20_000)
+    assert list.valid?
+
+    list.voter_details = "a" * 20_001
+    refute list.valid?
+    assert list.errors[:voter_details].any?
+  end
+
+  test "voter_details normalizes blank to nil and strips" do
+    assert_nil Books::List.new(name: "P", voter_details: "  \n ").voter_details
+    assert_equal "Jane", Books::List.new(name: "P", voter_details: " Jane \n").voter_details
   end
 
   test "name_with_source appends source and year when present" do

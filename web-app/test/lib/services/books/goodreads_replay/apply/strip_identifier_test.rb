@@ -27,6 +27,22 @@ module Services
             assert_equal ["656"], goodreads_ids(@book)
           end
 
+          test "StripIdentifier skips an add the book rejected and does not count it" do
+            ::Books::IdentifierRejection.create!(book: @book, family: :goodreads, value: "656", note: "wrong", rejected_by: users(:admin_user), removed_rows: [])
+
+            assert_equal 2, StripIdentifier.change(book: @book, remove: [["books_work_goodreads_id", "656-war-and-peace"]],
+              add: [["books_work_goodreads_id", "656"], ["books_work_goodreads_id", "700"]])
+
+            assert_equal ["700"], goodreads_ids(@book)
+            assert_equal 0, StripIdentifier.change(book: @book, remove: [], add: [["books_work_goodreads_id", "656"]])
+          end
+
+          test "an identifier it adds is goodreads_import" do
+            StripIdentifier.call(verdict: verdict)
+
+            assert @book.identifiers.find_by!(identifier_type: :books_work_goodreads_id, value: "656").source_goodreads_import?
+          end
+
           test "drops the slug when the book already holds the bare id" do
             ::Identifier.create!(identifiable: @book, identifier_type: :books_work_goodreads_id, value: "656")
 

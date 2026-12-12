@@ -210,6 +210,46 @@
         </div>
 
         <div>
+          <%= f.label :voter_count_full_credit, class: "label" do %>
+            <span class="font-semibold">Voters For Full Credit</span>
+          <% end %>
+          <%= f.number_field :voter_count_full_credit,
+              class: "input w-full #{@ranking_configuration.errors[:voter_count_full_credit].any? ? 'input-error' : ''}",
+              min: 2,
+              max: 1_000_000,
+              step: 1,
+              placeholder: "Median" %>
+          <label class="label">
+            <span>Voters at which the voter-count penalty reaches 0. Leave blank to use the median of this configuration's lists.</span>
+          </label>
+          <% if @ranking_configuration.errors[:voter_count_full_credit].any? %>
+            <label class="label">
+              <span class="text-error"><%= @ranking_configuration.errors[:voter_count_full_credit].first %></span>
+            </label>
+          <% end %>
+        </div>
+
+        <div>
+          <%= f.label :voter_count_curve_exponent, class: "label" do %>
+            <span class="font-semibold">Voter Count Curve Exponent <span class="text-error">*</span></span>
+          <% end %>
+          <%= f.number_field :voter_count_curve_exponent,
+              class: "input w-full #{@ranking_configuration.errors[:voter_count_curve_exponent].any? ? 'input-error' : ''}",
+              min: 0.01,
+              max: 10,
+              step: 0.01,
+              required: true %>
+          <label class="label">
+            <span>Only used when a full-credit number is set. Higher is gentler on mid-sized panels (0.01-10).</span>
+          </label>
+          <% if @ranking_configuration.errors[:voter_count_curve_exponent].any? %>
+            <label class="label">
+              <span class="text-error"><%= @ranking_configuration.errors[:voter_count_curve_exponent].first %></span>
+            </label>
+          <% end %>
+        </div>
+
+        <div>
           <%= f.label :list_limit, class: "label" do %>
             <span class="font-semibold">List Limit</span>
           <% end %>

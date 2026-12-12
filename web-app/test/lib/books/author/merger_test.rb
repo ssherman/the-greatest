@@ -93,6 +93,60 @@ module Books
         assert ::Books::Author.exists?(@source.id)
       end
 
+      test "a duplicate identifier keeps the more trusted source" do
+        Identifier.create!(identifiable: @source, identifier_type: :books_author_viaf, value: "777", source: :viaf)
+        Identifier.create!(identifiable: @target, identifier_type: :books_author_viaf, value: "777", source: :legacy)
+
+        ::Books::Author::Merger.call(source: @source, target: @target)
+
+        assert_equal ["viaf"], Identifier.where(identifiable: @target, identifier_type: :books_author_viaf, value: "777").pluck(:source)
+      end
+
+      test "a less trusted duplicate never downgrades the target's row" do
+        Identifier.create!(identifiable: @source, identifier_type: :books_author_viaf, value: "777", source: :legacy)
+        Identifier.create!(identifiable: @target, identifier_type: :books_author_viaf, value: "777", source: :open_library)
+
+        ::Books::Author::Merger.call(source: @source, target: @target)
+
+        assert_equal ["open_library"], Identifier.where(identifiable: @target, identifier_type: :books_author_viaf, value: "777").pluck(:source)
+      end
+
+      test "an admin Wikidata row on the source beats another source on the target" do
+        Identifier.create!(identifiable: @source, identifier_type: :books_author_wikidata_qid, value: "Q9", source: :admin)
+        Identifier.create!(identifiable: @target, identifier_type: :books_author_wikidata_qid, value: "Q9", source: :wikidata)
+
+        ::Books::Author::Merger.call(source: @source, target: @target)
+
+        assert_equal ["admin"], Identifier.where(identifiable: @target, identifier_type: :books_author_wikidata_qid, value: "Q9").pluck(:source)
+      end
+
+      test "an admin VIAF row on the source beats a verified source on the target" do
+        Identifier.create!(identifiable: @source, identifier_type: :books_author_viaf, value: "888", source: :admin)
+        Identifier.create!(identifiable: @target, identifier_type: :books_author_viaf, value: "888", source: :open_library)
+
+        ::Books::Author::Merger.call(source: @source, target: @target)
+
+        assert_equal ["admin"], Identifier.where(identifiable: @target, identifier_type: :books_author_viaf, value: "888").pluck(:source)
+      end
+
+      test "an admin row on the target is kept against a source row of another source" do
+        Identifier.create!(identifiable: @source, identifier_type: :books_author_wikidata_qid, value: "Q9", source: :wikidata)
+        Identifier.create!(identifiable: @target, identifier_type: :books_author_wikidata_qid, value: "Q9", source: :admin)
+
+        ::Books::Author::Merger.call(source: @source, target: @target)
+
+        assert_equal ["admin"], Identifier.where(identifiable: @target, identifier_type: :books_author_wikidata_qid, value: "Q9").pluck(:source)
+      end
+
+      test "outside the author link types a verified source still beats admin" do
+        Identifier.create!(identifiable: @source, identifier_type: :books_author_isni, value: "0000000121032278", source: :admin)
+        Identifier.create!(identifiable: @target, identifier_type: :books_author_isni, value: "0000000121032278", source: :open_library)
+
+        ::Books::Author::Merger.call(source: @source, target: @target)
+
+        assert_equal ["open_library"], Identifier.where(identifiable: @target, identifier_type: :books_author_isni, value: "0000000121032278").pluck(:source)
+      end
+
       test "moves identifiers the target does not already have" do
         identifier = Identifier.create!(
           identifiable: @source, identifier_type: :books_author_viaf, value: "111"
@@ -144,6 +198,15 @@ module Books
 
         assert result.success?, "Merger failed: #{result.errors.inspect}"
         assert_equal @target.id, Enrichment.find(row.id).enrichable_id
+      end
+
+      test "moves queue rows to the target" do
+        row = EnrichmentRequest.create!(enrichable: @source, kind: "books.origin", reason: "missing")
+
+        result = ::Books::Author::Merger.call(source: @source, target: @target)
+
+        assert result.success?, "Merger failed: #{result.errors.inspect}"
+        assert_equal @target, row.reload.enrichable
       end
 
       test "repoints decisions about the source author to the target, and leaves other decisions alone" do
@@ -714,6 +777,66 @@ module Books
       def neutralize_scalar_confound
         @target.update_columns(alternate_names: [@source.name])
         @target.reload
+      end
+
+      test "a source's cleared row moves to a target whose field is blank" do
+        @target.update_columns(death_year: nil)
+        @source.update_columns(death_year: nil)
+        ClearedField.create!(clearable: @source, field_name: "death_year", cleared_via: :api)
+
+        result = ::Books::Author::Merger.call(source: @source, target: @target)
+
+        assert result.success?, result.errors.inspect
+        assert_equal ["death_year"], @target.reload.cleared_fields.pluck(:field_name)
+        assert_equal 0, ClearedField.where(clearable_type: "Books::Author", clearable_id: @source.id).count
+      end
+
+      test "a source's cleared row is dropped when the target's field has a value" do
+        @source.update_columns(birth_year: nil)
+        ClearedField.create!(clearable: @source, field_name: "birth_year", cleared_via: :api)
+        assert_not_nil @target.birth_year
+
+        result = ::Books::Author::Merger.call(source: @source, target: @target)
+
+        assert result.success?, result.errors.inspect
+        assert_empty @target.reload.cleared_fields
+        assert_equal 0, ClearedField.where(clearable_type: "Books::Author", clearable_id: @source.id).count
+      end
+
+      test "the target keeps its own cleared row and the source's duplicate is dropped" do
+        @target.update_columns(death_year: nil)
+        mine = ClearedField.create!(clearable: @target, field_name: "death_year", cleared_via: :admin_ui)
+        ClearedField.create!(clearable: @source, field_name: "death_year", cleared_via: :api)
+
+        result = ::Books::Author::Merger.call(source: @source, target: @target)
+
+        assert result.success?, result.errors.inspect
+        assert_equal [mine.id], @target.reload.cleared_fields.pluck(:id)
+        assert_equal 0, ClearedField.where(clearable_type: "Books::Author", clearable_id: @source.id).count
+      end
+
+      test "the target's own cleared death_year is not filled from the source" do
+        @source.update_columns(death_year: 2001)
+        @target.update_columns(death_year: nil)
+        mine = ClearedField.create!(clearable: @target, field_name: "death_year", cleared_via: :admin_ui)
+
+        result = ::Books::Author::Merger.call(source: @source, target: @target)
+
+        assert result.success?, result.errors.inspect
+        assert_nil @target.reload.death_year
+        assert_equal [mine.id], @target.cleared_fields.pluck(:id)
+      end
+
+      test "a source's cleared row is dropped when the merge fills the target's blank from the source" do
+        @source.update_columns(death_year: 2001)
+        @target.update_columns(death_year: nil)
+        ClearedField.create!(clearable: @source, field_name: "death_year", cleared_via: :api)
+
+        result = ::Books::Author::Merger.call(source: @source, target: @target)
+
+        assert result.success?, result.errors.inspect
+        assert_equal 2001, @target.reload.death_year
+        assert_empty @target.cleared_fields
       end
     end
   end

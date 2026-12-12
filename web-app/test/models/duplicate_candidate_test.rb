@@ -10,6 +10,7 @@ require "test_helper"
 #  occurrences       :integer          default(1), not null
 #  resolution_note   :text
 #  resolved_at       :datetime
+#  resolved_via      :integer
 #  source            :integer          not null
 #  status            :integer          default("pending"), not null
 #  created_at        :datetime         not null
@@ -105,5 +106,6 @@ class DuplicateCandidateTest < ActiveSupport::TestCase
   test "source_label keeps the OL initialism and humanizes the rest" do
     assert_equal "OL backfill", DuplicateCandidate.new(source: :ol_backfill).source_label
     assert_equal "Bulk verify", DuplicateCandidate.new(source: :bulk_verify).source_label
+    assert_equal "Agent", DuplicateCandidate.new(source: :agent).source_label
   end
 end

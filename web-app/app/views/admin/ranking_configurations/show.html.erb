@@ -26,6 +26,13 @@
       </div>
     </div>
     <div class="flex gap-2">
+      <% if @agent_prompt %>
+        <div data-controller="clipboard-copy">
+          <textarea hidden readonly data-clipboard-copy-target="source"><%= @agent_prompt %></textarea>
+          <button type="button" class="btn" data-action="clipboard-copy#copy"
+                  data-clipboard-copy-target="button" data-testid="copy-agent-prompt">Copy prompt</button>
+        </div>
+      <% end %>
       <% if ranking_configuration_policy.edit? %>
         <%= link_to edit_ranking_configuration_path(@ranking_configuration), class: "btn btn-primary" do %>
           <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
@@ -200,6 +207,20 @@
 
             <div>
               <label class="label">
+                <span class="font-semibold">Voters For Full Credit</span>
+              </label>
+              <p class="text-lg font-mono"><%= @ranking_configuration.voter_count_full_credit || "Median" %></p>
+            </div>
+
+            <div>
+              <label class="label">
+                <span class="font-semibold">Voter Count Curve Exponent</span>
+              </label>
+              <p class="text-lg font-mono"><%= @ranking_configuration.voter_count_curve_exponent %></p>
+            </div>
+
+            <div>
+              <label class="label">
                 <span class="font-semibold">List Limit</span>
               </label>
               <p class="text-lg font-mono">
@@ -358,6 +379,22 @@
           </div>
         </div>
       </div>
+
+      <% if @ranking_configuration.ranking_archive_class && @ranking_configuration.global? && ranking_configuration_policy.execute_action? %>
+        <div class="card bg-base-100 shadow-xl" data-testid="archive-now-card">
+          <div class="card-body">
+            <h2 class="card-title">Archive this ranking</h2>
+            <p class="text-sm text-base-content/70">Freeze the current ranking as a named archive, for example before an algorithm change.</p>
+            <%= form_with url: execute_action_ranking_configuration_path(@ranking_configuration, action_name: "ArchiveRanking"), method: :post, class: "flex flex-col gap-3 sm:flex-row sm:items-end" do |f| %>
+              <fieldset class="fieldset flex-1">
+                <%= f.label :name, "Archive name", class: "label" %>
+                <%= f.text_field :name, required: true, maxlength: 255, class: "input w-full" %>
+              </fieldset>
+              <%= f.submit "Archive now", class: "btn btn-primary" %>
+            <% end %>
+          </div>
+        </div>
+      <% end %>
 
       <% if CsvExports::Registry.exportable?(@ranking_configuration) %>
         <% export = @ranking_configuration.csv_export %>

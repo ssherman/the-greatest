@@ -5,6 +5,7 @@
 # Table name: lists
 #
 #  id                    :bigint           not null, primary key
+#  activate_after_audit  :boolean          default(FALSE), not null
 #  activated_at          :datetime
 #  auto_generated_kind   :integer
 #  auto_generated_year   :integer
@@ -14,6 +15,7 @@
 #  estimated_quality     :integer          default(0), not null
 #  high_quality_source   :boolean
 #  items_json            :jsonb
+#  items_need_revision   :boolean          default(FALSE), not null
 #  location_specific     :boolean
 #  name                  :string           not null
 #  num_years_covered     :integer
@@ -30,6 +32,7 @@
 #  url                   :string
 #  voter_count_estimated :boolean
 #  voter_count_unknown   :boolean
+#  voter_details         :text
 #  voter_names_unknown   :boolean
 #  wizard_state          :jsonb
 #  year_published        :integer
