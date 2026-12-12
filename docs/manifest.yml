@@ -3,6 +3,10 @@
 # rewriting one of those docs means adding or updating its entry here, sorted by path.
 # web-app/test/lint/docs_manifest_test.rb fails on a missing or dead entry or an unknown tag.
 
+# domains: which site a doc is about. `shared` = one implementation serving more than one site,
+# including a shared core with per-site parts (search, rankings, CSV exports). List sites
+# individually only when the doc covers separate per-site implementations (record merge, list
+# wizards). When working on one site, read that site's entries and the `shared` ones.
 domains: [books, music, games, shared]
 kinds: [feature, data-service, infrastructure, external-api, testing, data-quality, guide]
 
@@ -138,9 +142,9 @@ docs:
   - path: docs/features/amazon-creators-api.md
     title: Amazon Creators API
     summary: >-
-      Amazon product data client replacing PA-API: enrichment for music albums, games and books
-      via ExternalLink, Services::Amazon::RateLimit shared quota, credentials, failure
-      behaviour, and the Books::AmazonRefreshJob entry points.
+      Amazon product data client replacing PA-API: enrichment for music albums and games via
+      ExternalLink; for books, the Books::AmazonRefreshJob entry points, BuyLink sync and covers.
+      Also the Services::Amazon::RateLimit shared quota, credentials and failure behaviour.
     domains: [music, games, books]
     kind: external-api
   - path: docs/features/authentication.md
@@ -237,7 +241,7 @@ docs:
       The Download CSV button on rankings, saved searches and user lists: who gets a pre-built file
       versus an on-demand top 500, why only the unfiltered ranking file is cached, code locations,
       routes, failure modes and tests.
-    domains: [books, music, games]
+    domains: [shared]
     kind: feature
   - path: docs/features/daisyui-v5-migration-notes.md
     title: daisyUI v5 migration notes
@@ -334,7 +338,7 @@ docs:
       WorldCat and Wikidata APIs behind Cloudflare Tunnels and Access. Covers VM layout,
       provisioning, pgverify restore check, moving a service between hosts, alerts, the hung-NIC
       watchdog and the rebuild runbook.
-    domains: [shared]
+    domains: [books]
     kind: infrastructure
   - path: docs/features/identifier-provenance.md
     title: Identifier provenance
@@ -356,9 +360,9 @@ docs:
     title: Image upload system
     summary: >-
       The polymorphic `Image` model with primary-image logic, Active Storage variants, R2/CDN
-      delivery, validation and Avo admin management. Documented for Music::Artist, Music::Album
-      and Music::Release.
-    domains: [music]
+      delivery, validation and Avo admin management. The model also serves books and games
+      records; the doc's examples cover Music::Artist, Music::Album and Music::Release only.
+    domains: [shared]
     kind: feature
   - path: docs/features/import-finder.md
     title: Import finder
@@ -382,7 +386,7 @@ docs:
       Public `/lists/new` form where any visitor proposes a list for books, games or music: request
       flow, the type registry, rate limiting, honeypot, edge caching, caps, duplicate detection,
       owner notification and admin processing of unapproved submitted lists.
-    domains: [books, music, games]
+    domains: [shared]
     kind: feature
   - path: docs/features/list-wizard.md
     title: List wizard
@@ -558,7 +562,7 @@ docs:
       Personal ordered lists (UserList STI classes per domain, UserListItem): default-list
       bootstrap, position and manual ordering, the add-to-list widget, the /my/lists dashboard,
       edit page and public vs private lists.
-    domains: [music, games, books]
+    domains: [shared]
     kind: feature
   - path: docs/features/user-ranking-configurations.md
     title: User-Owned Ranking Configurations

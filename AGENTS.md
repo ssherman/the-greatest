@@ -271,7 +271,8 @@ wrong place.
 - **`docs/manifest.yml` — start here.** The index of every doc in `docs/features/`,
   `docs/data-quality/` and `docs/guides/`: a short summary of what each covers, plus `domains`
   (books/music/games/shared) and `kind` tags. Read it first when you need to understand a part
-  of the system, then open the docs it points you to. Adding, renaming or substantially
+  of the system, then open the docs it points you to. `shared` marks one implementation serving
+  several sites, so when working on one site, read its entries and the `shared` ones. Adding, renaming or substantially
   rewriting one of those docs means adding or updating its entry;
   `web-app/test/lint/docs_manifest_test.rb` fails on a missing or dead entry, but cannot tell
   when a summary has gone stale.
