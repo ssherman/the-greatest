@@ -3,9 +3,13 @@
 		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
 	}
 
-	# Firebase Authentication endpoints
+	# Firebase Authentication endpoints. Like nginx's snippets/firebase-auth-proxy.conf, the
+	# handler gets neither the site's Cookie nor its Authorization header.
 	handle /__/auth* {
-		reverse_proxy https://the-greatest-books.firebaseapp.com
+		reverse_proxy https://the-greatest-books.firebaseapp.com {
+			header_up -Cookie
+			header_up -Authorization
+		}
 	}
 
 	reverse_proxy localhost:3000 {
