@@ -9,6 +9,7 @@ module Oauth
 
     BOOKS_HOST = "dev-new.thegreatestbooks.org"
     CALLBACK = "https://claude.ai/api/mcp/auth_callback"
+    LOOPBACK_CALLBACK = "http://localhost:61000/callback"
     STATE = "flow-state-123"
     VERIFIER = "v" * 64
     CHALLENGE = Base64.urlsafe_encode64(Digest::SHA256.digest(VERIFIER), padding: false)
@@ -17,13 +18,14 @@ module Oauth
     setup do
       host! BOOKS_HOST
       @member = users(:regular_user)
+      @callback = CALLBACK
       @client_id = register_client
     end
 
     # --- helpers -------------------------------------------------------------
 
     def register_client(name: "Flow test client")
-      post "/api/oauth/register", params: {client_name: name, redirect_uris: [CALLBACK]}.to_json,
+      post "/api/oauth/register", params: {client_name: name, redirect_uris: [CALLBACK, LOOPBACK_CALLBACK]}.to_json,
         headers: {"Content-Type" => "application/json"}
       assert_response :created
       response.parsed_body.fetch("client_id")
@@ -37,7 +39,7 @@ module Oauth
     def approve(client_id: @client_id, **overrides)
       sign_in
       params = {
-        client_id: client_id, redirect_uri: CALLBACK, response_type: "code", state: STATE,
+        client_id: client_id, redirect_uri: @callback, response_type: "code", state: STATE,
         scope: "books:read", code_challenge: CHALLENGE, code_challenge_method: "S256"
       }.merge(overrides)
       get "/oauth/authorize", params: params
@@ -55,7 +57,7 @@ module Oauth
 
     def exchange(code, verifier: VERIFIER, client_id: @client_id, **extra)
       token_request(grant_type: "authorization_code", code: code, client_id: client_id,
-        redirect_uri: CALLBACK, code_verifier: verifier, **extra)
+        redirect_uri: @callback, code_verifier: verifier, **extra)
     end
 
     def refresh(refresh_token, client_id: @client_id, **extra)
@@ -312,8 +314,10 @@ module Oauth
 
     def admin_connection = OauthConnection.find_by!(user: users(:admin_user), application: OauthApplication.find_by!(uid: @client_id))
 
+    # Admin approvals go to a loopback redirect, as Claude Code and Codex send.
     def approve_admin
       @member = users(:admin_user)
+      @callback = LOOPBACK_CALLBACK
       obtain_tokens(resource: ADMIN_RESOURCE, scope: nil)
     end
 

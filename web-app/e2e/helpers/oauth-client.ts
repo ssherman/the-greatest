@@ -19,9 +19,10 @@ export type OauthClient = {
 export async function registerClient(
   request: APIRequestContext,
   port: number,
-  options: { resource?: string; scope?: string; clientName?: string } = {}
+  options: { resource?: string; scope?: string; clientName?: string; redirectUri?: string } = {}
 ): Promise<OauthClient> {
-  const redirectUri = `http://127.0.0.1:${port}/callback`;
+  // A client that will not be approved can register a hosted callback instead.
+  const redirectUri = options.redirectUri ?? `http://127.0.0.1:${port}/callback`;
   const clientName = options.clientName ?? 'E2E client';
   const response = await request.post('/api/oauth/register', {
     data: { redirect_uris: [redirectUri], client_name: clientName },
@@ -47,7 +48,7 @@ export async function registerClient(
   return {
     clientId,
     redirectUri,
-    callbackPattern: `http://127.0.0.1:${port}/callback**`,
+    callbackPattern: `${redirectUri}**`,
     state,
     authorizeUrl: `/oauth/authorize?${query.toString()}`,
     verifier,

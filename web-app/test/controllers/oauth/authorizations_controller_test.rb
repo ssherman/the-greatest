@@ -298,19 +298,88 @@ module Oauth
     end
 
     ADMIN_SCOPES = %w[books:admin:read books:admin:write books:admin:merge].freeze
+    LOOPBACK_URI = "http://localhost:61000/callback"
 
     def admin_resource = "https://#{BOOKS_HOST}/api/mcp/admin"
 
-    test "an admin who names the admin resource and no scope gets the approval screen and all three scopes" do
+    def loopback_params(**overrides) = authorize_params(application: @claude_code, redirect_uri: LOOPBACK_URI, **overrides)
+
+    def with_admin_redirect_hosts(hosts)
+      original = Rails.configuration.x.api.oauth_admin_redirect_hosts
+      Rails.configuration.x.api.oauth_admin_redirect_hosts = hosts
+      yield
+    ensure
+      Rails.configuration.x.api.oauth_admin_redirect_hosts = original
+    end
+
+    # --- which redirects an admin approval may go to ---------------------------
+
+    test "an admin approval for an https redirect not on the list shows the refusal page, and a POST gets a 403 and nothing" do
       sign_in_as(users(:admin_user), stub_auth: true)
 
       get "/oauth/authorize", params: authorize_params(resource: admin_resource, scope: nil)
       assert_response :success
+      assert_select "[data-testid=oauth-refusal-redirect_not_allowed]"
+      assert_select "[data-testid=oauth-redirect-host]", text: "claude.ai"
+      assert_select "[data-testid=oauth-approve]", count: 0
+
+      assert_no_difference ["OauthAccessGrant.count", "OauthConnection.count"] do
+        post "/oauth/authorize", params: authorize_params(resource: admin_resource, scope: nil)
+      end
+      assert_response :forbidden
+      assert response.location.nil?
+    end
+
+    test "an admin scope with no resource is held to the same redirect rule" do
+      sign_in_as(users(:admin_user), stub_auth: true)
+
+      assert_no_difference ["OauthAccessGrant.count", "OauthConnection.count"] do
+        post "/oauth/authorize", params: authorize_params(scope: "books:admin:read")
+      end
+      assert_response :forbidden
+    end
+
+    test "a host on the admin redirect list reaches the approval card and can be approved" do
+      sign_in_as(users(:admin_user), stub_auth: true)
+
+      with_admin_redirect_hosts(["claude.ai"]) do
+        get "/oauth/authorize", params: authorize_params(resource: admin_resource, scope: nil)
+        assert_response :success
+        assert_select "[data-testid=oauth-approve]"
+
+        post "/oauth/authorize", params: authorize_params(resource: admin_resource, scope: nil)
+        assert_redirected_to_client(CLAUDE_URI)
+      end
+      assert_equal "mcp_admin", OauthConnection.find_by!(user: users(:admin_user), application: @claude_ai).resource
+    end
+
+    test "Deny on the redirect refusal page still returns access_denied to the client" do
+      sign_in_as(users(:admin_user), stub_auth: true)
+
+      delete "/oauth/authorize", params: authorize_params(resource: admin_resource, scope: nil)
+
+      assert_redirected_to_client(CLAUDE_URI, error: "access_denied")
+    end
+
+    test "the member resource approves an https redirect that is not on the admin list" do
+      sign_in_as(users(:admin_user), stub_auth: true)
+
+      post "/oauth/authorize", params: authorize_params(resource: "#{Api::Host.base_url}/api/mcp")
+
+      assert_redirected_to_client(CLAUDE_URI)
+      assert_equal "mcp", OauthConnection.find_by!(user: users(:admin_user), application: @claude_ai).resource
+    end
+
+    test "an admin who names the admin resource and no scope gets the approval screen and all three scopes" do
+      sign_in_as(users(:admin_user), stub_auth: true)
+
+      get "/oauth/authorize", params: loopback_params(resource: admin_resource, scope: nil)
+      assert_response :success
       assert_select "[data-testid=oauth-approve]"
 
-      post "/oauth/authorize", params: authorize_params(resource: admin_resource, scope: nil)
-      assert_redirected_to_client(CLAUDE_URI)
-      connection = OauthConnection.find_by!(user: users(:admin_user), application: @claude_ai)
+      post "/oauth/authorize", params: loopback_params(resource: admin_resource, scope: nil)
+      assert_redirected_to_client(LOOPBACK_URI)
+      connection = OauthConnection.find_by!(user: users(:admin_user), application: @claude_code)
       assert_equal "mcp_admin", connection.resource
       assert_equal ADMIN_SCOPES, connection.scopes
       assert_equal ADMIN_SCOPES, OauthAccessGrant.order(:id).last.scopes.to_a
@@ -319,10 +388,10 @@ module Oauth
     test "no resource and an admin scope makes an admin connection" do
       sign_in_as(users(:admin_user), stub_auth: true)
 
-      post "/oauth/authorize", params: authorize_params(scope: "books:admin:read")
+      post "/oauth/authorize", params: loopback_params(scope: "books:admin:read")
 
-      assert_redirected_to_client(CLAUDE_URI)
-      connection = OauthConnection.find_by!(user: users(:admin_user), application: @claude_ai)
+      assert_redirected_to_client(LOOPBACK_URI)
+      connection = OauthConnection.find_by!(user: users(:admin_user), application: @claude_code)
       assert_equal "mcp_admin", connection.resource
       assert_equal ["books:admin:read"], connection.scopes
     end
@@ -339,10 +408,10 @@ module Oauth
     test "a books viewer who asks for every admin scope is granted only the read one" do
       sign_in_as(users(:books_viewer_user), stub_auth: true)
 
-      post "/oauth/authorize", params: authorize_params(resource: admin_resource, scope: ADMIN_SCOPES.join(" "))
+      post "/oauth/authorize", params: loopback_params(resource: admin_resource, scope: ADMIN_SCOPES.join(" "))
 
-      assert_redirected_to_client(CLAUDE_URI)
-      connection = OauthConnection.find_by!(user: users(:books_viewer_user), application: @claude_ai)
+      assert_redirected_to_client(LOOPBACK_URI)
+      connection = OauthConnection.find_by!(user: users(:books_viewer_user), application: @claude_code)
       assert_equal "mcp_admin", connection.resource
       assert_equal ["books:admin:read"], connection.scopes
       assert_equal ["books:admin:read"], OauthAccessGrant.order(:id).last.scopes.to_a

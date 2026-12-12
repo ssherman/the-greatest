@@ -40,6 +40,51 @@ module Oauth
       assert_not ::Oauth::RedirectUris.loopback?("not a uri")
     end
 
+    test "admin_approvable? accepts a loopback redirect on any port, with no hosts listed" do
+      assert ::Oauth::RedirectUris.admin_approvable?("http://localhost:53122/callback", allowed_hosts: [])
+      assert ::Oauth::RedirectUris.admin_approvable?("http://127.0.0.1:1455/auth/callback", allowed_hosts: [])
+      assert ::Oauth::RedirectUris.admin_approvable?("http://[::1]:8080/cb", allowed_hosts: [])
+    end
+
+    test "admin_approvable? refuses an https host that is not listed" do
+      assert_not ::Oauth::RedirectUris.admin_approvable?("https://claude.ai/api/mcp/auth_callback", allowed_hosts: [])
+      assert_not ::Oauth::RedirectUris.admin_approvable?("https://claude.ai/api/mcp/auth_callback", allowed_hosts: ["claude.com"])
+    end
+
+    test "admin_approvable? accepts a listed host over https on the default port, in any case" do
+      assert ::Oauth::RedirectUris.admin_approvable?("https://claude.ai/api/mcp/auth_callback", allowed_hosts: ["claude.ai"])
+      assert ::Oauth::RedirectUris.admin_approvable?("https://Claude.AI/api/mcp/auth_callback", allowed_hosts: ["claude.ai"])
+      assert ::Oauth::RedirectUris.admin_approvable?("https://claude.ai:443/cb", allowed_hosts: ["Claude.ai"])
+    end
+
+    test "admin_approvable? matches a listed host exactly" do
+      listed = ["claude.ai"]
+      assert_not ::Oauth::RedirectUris.admin_approvable?("https://claude.ai.example.net/cb", allowed_hosts: listed)
+      assert_not ::Oauth::RedirectUris.admin_approvable?("https://claude-ai.example/cb", allowed_hosts: listed)
+      assert_not ::Oauth::RedirectUris.admin_approvable?("https://xclaude.ai/cb", allowed_hosts: listed)
+      assert_not ::Oauth::RedirectUris.admin_approvable?("https://sub.claude.ai/cb", allowed_hosts: listed)
+      assert_not ::Oauth::RedirectUris.admin_approvable?("https://claude.ai@other.example/cb", allowed_hosts: listed)
+      assert_not ::Oauth::RedirectUris.admin_approvable?("https://user@claude.ai/cb", allowed_hosts: listed)
+    end
+
+    test "admin_approvable? refuses a listed host on another port or over http" do
+      listed = ["claude.ai"]
+      assert_not ::Oauth::RedirectUris.admin_approvable?("https://claude.ai:8443/cb", allowed_hosts: listed)
+      assert_not ::Oauth::RedirectUris.admin_approvable?("http://claude.ai/cb", allowed_hosts: listed)
+    end
+
+    test "admin_approvable? refuses loopback over https and anything unparseable" do
+      assert_not ::Oauth::RedirectUris.admin_approvable?("https://localhost/cb", allowed_hosts: [])
+      assert_not ::Oauth::RedirectUris.admin_approvable?("not a uri", allowed_hosts: ["claude.ai"])
+      assert_not ::Oauth::RedirectUris.admin_approvable?(nil, allowed_hosts: ["claude.ai"])
+    end
+
+    test "admin_approvable? reads the configured hosts by default, and none are configured" do
+      assert_equal [], Rails.configuration.x.api.oauth_admin_redirect_hosts
+      assert_not ::Oauth::RedirectUris.admin_approvable?("https://claude.ai/api/mcp/auth_callback")
+      assert ::Oauth::RedirectUris.admin_approvable?("http://localhost:53122/callback")
+    end
+
     test "valid_registration? accepts https and loopback http, nothing with a fragment or userinfo" do
       assert ::Oauth::RedirectUris.valid_registration?("https://claude.ai/api/mcp/auth_callback")
       assert ::Oauth::RedirectUris.valid_registration?("http://localhost:8080/callback")
