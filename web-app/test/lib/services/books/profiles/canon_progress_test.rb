@@ -133,6 +133,21 @@ module Services
           end
         end
 
+        test "a failed histogram query hides the percentile instead of failing, and is not cached" do
+          rank(@b1, @b2)
+          read(@reader, @b1)
+          others(1).each { |user| read(user, @b5) }
+          ActiveRecord::Base.connection.stubs(:select_rows).raises(ActiveRecord::StatementInvalid, "canceling statement")
+
+          with_memory_cache do
+            tier = call(tiers: [2]).tiers.first
+            assert_equal [1, nil], [tier.read, tier.percentile]
+
+            ActiveRecord::Base.connection.unstub(:select_rows)
+            assert_equal 50, call(tiers: [2]).tiers.first.percentile
+          end
+        end
+
         test "returns a successful Result" do
           rank(@b1, @b2)
           result = CanonProgress.call(user: @reader, tiers: [2], min_books: 1)

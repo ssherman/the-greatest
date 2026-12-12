@@ -46,7 +46,7 @@ read, the small cards, Highest rated, then Recommended for you.
   so on.
 - **Greatest books read** shows the owner zeroed bars and a link to the main ranking when none of
   the top 500 is read. Visitors see it only once something is. With no default primary ranking,
-  or one ranking fewer than 100 books, it renders for nobody.
+  or one with fewer than 100 ranked books, it renders for nobody.
 - **Taste** needs a minimum number of qualifying books (`Services::Books::Profiles::Taste::MIN_BOOKS`);
   below it the owner sees "N of M" progress instead.
 - **Recently read** and **Highest rated** are secondary: when empty each renders nothing and

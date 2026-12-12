@@ -100,6 +100,9 @@ module Services
 
         # {size => {books read in the tier => readers}}, every comparison reader
         # included, those with none of the tier read under 0.
+        #
+        # A failed query hides the percentile rather than failing the profile
+        # page; the rescue sits outside the fetch so the failure is not cached.
         def histogram(sizes)
           key = ["books-profile-canon-histogram", ranking.id, sizes, min_books]
           Rails.cache.fetch(key, expires_in: CACHE_TTL) do
@@ -108,6 +111,9 @@ module Services
               (result[size.to_i] ||= {})[hits.to_i] = readers.to_i
             end
           end
+        rescue ActiveRecord::ActiveRecordError => error
+          Rails.logger.error("[Books::Profiles::CanonProgress] histogram failed: #{error.class}: #{error.message}")
+          {}
         end
 
         # One sequential pass over Read-list items, hash-joined to the tier
