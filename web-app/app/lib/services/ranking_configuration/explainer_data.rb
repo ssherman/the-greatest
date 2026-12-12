@@ -88,7 +88,7 @@ module Services
       end
 
       def active_lists_count
-        configurations.sum { |config| config.ranked_lists.joins(:list).where(lists: {status: :active}).count }
+        configurations.sum { |config| config.ranked_lists.with_active_list.count }
       end
 
       def ranked_items_count
