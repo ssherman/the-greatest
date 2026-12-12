@@ -57,6 +57,12 @@ docs/
 
 Feature docs in `docs/features/` explain **how things work together** - the "why" and "how" that isn't obvious from reading individual files.
 
+Every doc in `docs/features/`, `docs/data-quality/` and `docs/guides/` has an entry in
+`docs/manifest.yml` (path, title, a short summary, `domains` and `kind` tags), which is how
+agents find the doc they need. A new doc gets an entry in the same commit, and a substantial
+rewrite updates its summary. `web-app/test/lint/docs_manifest_test.rb` fails on a missing or
+dead entry; it cannot catch a stale summary.
+
 ### When to Create Feature Documentation
 
 - New features spanning multiple classes

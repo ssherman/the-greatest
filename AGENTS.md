@@ -268,11 +268,18 @@ wrong place.
 
 ## Deeper docs
 
+- **`docs/manifest.yml` — start here.** The index of every doc in `docs/features/`,
+  `docs/data-quality/` and `docs/guides/`: a short summary of what each covers, plus `domains`
+  (books/music/games/shared) and `kind` tags. Read it first when you need to understand a part
+  of the system, then open the docs it points you to. `shared` marks one implementation serving
+  several sites, so when working on one site, read its entries and the `shared` ones. Adding, renaming or substantially
+  rewriting one of those docs means adding or updating its entry;
+  `web-app/test/lint/docs_manifest_test.rb` fails on a missing or dead entry, but cannot tell
+  when a summary has gone stale.
 - `docs/dev-core-values.md` — full development principles
 - `docs/testing.md` — complete testing guide · `docs/features/e2e-testing.md` — Playwright
 - `docs/summary.md` — architecture & goals · `docs/dev_setup.md` — local setup
-- `docs/features/` — feature docs (data_importers, authentication, rankings, search,
-  saved_searches, ...)
+- `docs/features/` — feature docs, listed in `docs/manifest.yml`
 - `docs/data-quality/` — measured findings about the data we already hold, with the script
   that produced them. Regenerate before acting: the numbers describe a moment, not a rule.
 - `docs/documentation.md` — documentation philosophy. **Code is the source of truth: there is no
