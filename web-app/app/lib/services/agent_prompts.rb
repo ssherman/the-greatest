@@ -50,6 +50,9 @@ module Services
       ERB.new(file.read, trim_mode: "-").result_with_hash(locals)
     end
 
+    UNAPPROVED_STATUS_RULE = "Do not change `status` with `update_admin_list`: reject a list only with `reject_list`, " \
+      "and a list goes live only through `finish_list_audit`."
+
     # The queue prompt for unapproved books lists, worked through claim_unapproved_lists.
     # With a list, it works that one list and shows its current state, as the one-list audit
     # prompt does; without, it works the queue.
@@ -58,9 +61,10 @@ module Services
       locals = {mcp_url: mcp_url, counts: ::Services::Lists::Intake::Queue.counts, list: list,
                 list_block: list && list_audit_block(list), ranking_table: ranking_table,
                 page_rule: page_rule,
-                year_rules: render_partial("list_year_ranking_rules", year: "YYYY"),
+                year_rules: render_partial("list_year_ranking_rules", year: nil),
                 research_rules: render_partial("list_research_rules", ranking_label: "the main ranking",
-                  voter_rule_sentence: voter_rule_sentence(::Books::RankingConfiguration.default_primary, "the main ranking")),
+                  voter_rule_sentence: voter_rule_sentence(::Books::RankingConfiguration.default_primary, "the main ranking"),
+                  status_rule: UNAPPROVED_STATUS_RULE),
                 series_rule: render_partial("list_series_rule"),
                 poets_rule: render_partial("list_poets_rule"),
                 request_rules: render_partial("list_request_rules"),

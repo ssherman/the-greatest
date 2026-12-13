@@ -869,9 +869,44 @@ module Services
     end
 
     test "the year-ranking rules render in both the new-lists and the unapproved-lists prompts" do
-      rule = "In this year ranking, leave `num_years_covered` blank and `yearly_award` false."
-      assert_includes AgentPrompts.for_new_lists(ranking_configuration: ranking_configurations(:books_year_2025)), rule
-      assert_includes AgentPrompts.for_unapproved_lists, rule
+      rule = "leave `num_years_covered` blank and `yearly_award` false."
+      assert_includes AgentPrompts.for_new_lists(ranking_configuration: ranking_configurations(:books_year_2025)), "In this year ranking, #{rule}"
+      prompt = AgentPrompts.for_unapproved_lists
+      assert_includes prompt, rule
+      assert_includes prompt, "override the research rules"
+      assert_includes prompt, "recognised by the year in its name"
+      refute_includes prompt, "YYYY"
+    end
+
+    test "unapproved lists prompt does not say every write takes the lease token" do
+      prompt = AgentPrompts.for_unapproved_lists
+      refute_includes prompt, "every write on the list"
+      refute_includes prompt, "and the `lease_token`, so"
+      assert_includes prompt, "take no token"
+      assert_includes prompt, "`open_audit.id`"
+    end
+
+    test "unapproved lists prompt lets reject_list reject and keeps the audit status sentence elsewhere" do
+      old = "It cannot be changed here. If a list should be rejected or archived, say so in your note."
+      refute_includes AgentPrompts.for_unapproved_lists, old
+      assert_includes AgentPrompts.for_unapproved_lists, "reject a list only with `reject_list`"
+      assert_includes AgentPrompts.for_list_audit, old
+      assert_includes AgentPrompts.for_new_lists(ranking_configuration: ranking_configurations(:books_global)), old
+    end
+
+    test "unapproved lists prompt chooses the ranking before it fills fields" do
+      prompt = AgentPrompts.for_unapproved_lists
+      assert prompt.index("**Choose the ranking first**") < prompt.index("**Research and fill**")
+      assert_includes prompt, "ignore the claimed list's own id"
+      assert_includes prompt, "`ranking_configuration_id` (leave it out for the main ranking)"
+      refute_includes prompt, "10. **Report.**\n"
+    end
+
+    test "unapproved lists prompt says one list is waiting in the singular" do
+      ::Services::Lists::Intake::Queue.stubs(:counts).returns({waiting: 1, submissions: 0, needs_human: 0})
+      prompt = AgentPrompts.for_unapproved_lists
+      assert_includes prompt, "There is 1 list waiting"
+      refute_includes prompt, "There are 1 lists"
     end
   end
 end
