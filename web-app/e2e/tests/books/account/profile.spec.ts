@@ -50,6 +50,41 @@ test.describe('Books reader profile', () => {
     }
   });
 
+  test('the Greatest books read card shows a bar for each of the top 100, 250 and 500', async ({ page }) => {
+    await page.goto('/my/profile');
+    const card = page.getByTestId('profile-canon-progress');
+    await expect(card).toBeVisible();
+    await expect(card.getByRole('heading', { name: 'Greatest books read' })).toBeVisible();
+    // The E2E account's read count is not fixed, so assert the structure, not the numbers.
+    await expect(card.getByTestId('canon-tier')).toHaveCount(3);
+    await expect(card.getByRole('progressbar')).toHaveCount(3);
+  });
+
+  test('a full-width shelf keeps the card gap below the two-column cards above it', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/my/profile');
+    await expect(page.getByTestId('profile-cards')).toBeVisible();
+    // In CSS columns the browser truncates the bottom margin of the last card in the
+    // tallest column where a column-span:all shelf ends the column set, which left the
+    // shelf touching the card above it.
+    const gaps = await page.getByTestId('profile-cards').evaluate((container) => {
+      const result: number[] = [];
+      let columnBottoms: number[] = [];
+      for (const card of Array.from(container.children) as HTMLElement[]) {
+        const rect = card.getBoundingClientRect();
+        if (getComputedStyle(card).columnSpan === 'all') {
+          if (columnBottoms.length > 0) result.push(rect.top - Math.max(...columnBottoms));
+          columnBottoms = [];
+        } else {
+          columnBottoms.push(rect.bottom);
+        }
+      }
+      return result;
+    });
+    expect(gaps.length).toBeGreaterThan(0);
+    for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(15);
+  });
+
   test('the page does not scroll sideways on a phone', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/my/profile');
@@ -70,6 +105,7 @@ test.describe('Books reader profile', () => {
     await page.getByLabel('Display name').fill('E2E Sharing Reader');
     await page.getByLabel('Reading stats').check();
     await page.getByLabel('Highest rated').check();
+    await page.getByLabel('Greatest books read').check();
     await page.getByRole('button', { name: 'Save settings' }).click();
     await expect(page.getByTestId('profile-settings-notice')).toBeVisible();
 
@@ -86,6 +122,9 @@ test.describe('Books reader profile', () => {
       await expect(guest.getByTestId('profile-top-rated')).toBeVisible();
       await expect(guest.getByTestId('profile-reviews')).toHaveCount(0);
       await expect(guest.getByTestId('profile-reviews-prompt')).toHaveCount(0);
+      // Switched on, but the E2E account has read none of the top 500 (its lists are
+      // emptied every run), so visitors get no card rather than empty bars.
+      await expect(guest.getByTestId('profile-canon-progress')).toHaveCount(0);
       await expect(guest.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
 
       // The owner's preview shows the same page and the banner only the owner sees.
