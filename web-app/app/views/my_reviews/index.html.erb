@@ -1,9 +1,11 @@
 <% content_for :page_title, "My Reviews" %>
 
-<div class="container mx-auto px-4 py-8"
-     data-controller="reviews--my-reviews"
-     data-action="turbo:submit-end@document->reviews--my-reviews#submitted">
-  <h1 class="text-3xl font-bold mb-6">My Reviews</h1>
+<%= render PageComponent.new(shape: :wide, data: {
+      controller: "reviews--my-reviews",
+      action: "turbo:submit-end@document->reviews--my-reviews#submitted"
+    }) do %>
+  <%= render PageHeaderComponent.new(title: "My Reviews",
+        description: "Every rating and review you've written, in one place.") %>
 
   <%= render Reviews::My::ProfileStripComponent.new(
         stats: @stats,
@@ -11,8 +13,9 @@
         path_for_rating: ->(rating) { my_reviews_path(filter_params(rating: rating)) }
       ) %>
 
+  <%= render PanelComponent.new(tag: :div) do %>
   <% if @reviewable_classes.size > 1 %>
-    <div role="tablist" class="tabs tabs-box mb-4">
+    <div role="tablist" class="tabs tabs-box">
       <% @reviewable_classes.each do |klass| %>
         <%= link_to klass.model_name.human.pluralize,
               my_reviews_path(filter_params(reviewable: klass.name)),
@@ -23,7 +26,7 @@
     </div>
   <% end %>
 
-  <div class="flex flex-wrap items-end gap-4 mb-4">
+  <div class="flex flex-wrap items-end gap-4">
     <%= form_with url: my_reviews_path, method: :get, class: "flex gap-2" do |form| %>
       <% hidden_filter_params.each do |key, value| %>
         <%= hidden_field_tag key, value %>
@@ -59,17 +62,22 @@
       </select>
     </label>
   </div>
+  <% end %>
 
   <% if @reviews.any? %>
-    <ul class="mb-6">
-      <% @reviews.each do |review| %>
-        <%= render Reviews::My::RowComponent.new(review: review, last_on_page: @reviews.size == 1) %>
-      <% end %>
-    </ul>
+    <%= render PanelComponent.new(tag: :div) do %>
+      <ul>
+        <% @reviews.each do |review| %>
+          <%= render Reviews::My::RowComponent.new(review: review, last_on_page: @reviews.size == 1) %>
+        <% end %>
+      </ul>
+    <% end %>
     <%== @pagy.series_nav %>
   <% else %>
-    <p class="py-12 text-center text-base-content/70">
-      Nothing here yet. Rate a book and it will show up on this page.
-    </p>
+    <%= render PanelComponent.new(tag: :div, class: "text-center") do %>
+      <p class="py-8 text-base-content/70">
+        Nothing here yet. Rate a book and it will show up on this page.
+      </p>
+    <% end %>
   <% end %>
-</div>
+<% end %>

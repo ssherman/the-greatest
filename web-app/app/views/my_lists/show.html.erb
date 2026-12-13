@@ -14,24 +14,27 @@
   sort_options << ["Ranking", "ranking"] if @ranking_available
 %>
 
-<div class="container mx-auto px-4 py-8" data-controller="user-list-completion">
-  <div class="flex flex-wrap items-end justify-between gap-4 mb-6">
-    <div>
-      <% if @owner %>
+<%= render PageComponent.new(shape: :wide, data: {controller: "user-list-completion"}) do %>
+  <%= render PageHeaderComponent.new(title: @list.name) do |header| %>
+    <% if @owner %>
+      <% header.with_before_title do %>
         <%= link_to my_lists_path,
               class: "text-sm text-base-content/60 hover:text-primary",
               data: { testid: "back-to-lists" } do %>
           ← My Lists
         <% end %>
       <% end %>
-      <h1 class="text-3xl font-bold [overflow-wrap:anywhere]"><%= @list.name %></h1>
-      <% if !@owner && @list.user.display_name.present? %>
+    <% end %>
+    <% if !@owner && @list.user.display_name.present? %>
+      <% header.with_after_title do %>
         <p class="text-sm text-base-content/60" data-testid="list-owner">
           A list by <%= @list.user.display_name %>
         </p>
       <% end %>
-    </div>
+    <% end %>
+  <% end %>
 
+  <%= render PanelComponent.new(tag: :div) do %>
     <div class="flex flex-wrap items-center gap-x-6 gap-y-3" data-testid="list-toolbar">
       <div class="flex items-center gap-2">
         <span class="text-xs font-semibold uppercase tracking-wide text-base-content/50">Sort</span>
@@ -68,13 +71,17 @@
             ) %>
       </div>
     </div>
-  </div>
+  <% end %>
 
   <% if @owner %>
-    <%= render UserLists::FavoritesNoteComponent.new(user_list: @list) %>
-    <%= render UserLists::Show::AddItemComponent.new(list: @list) %>
-    <% if @list.is_a?(Books::UserList) %>
-      <%= render Books::BookSubmissions::MountComponent.new(list: @list) %>
+    <%= render PanelComponent.new(tag: :div) do %>
+      <div class="space-y-4">
+        <%= render UserLists::FavoritesNoteComponent.new(user_list: @list) %>
+        <%= render UserLists::Show::AddItemComponent.new(list: @list) %>
+        <% if @list.is_a?(Books::UserList) %>
+          <%= render Books::BookSubmissions::MountComponent.new(list: @list) %>
+        <% end %>
+      </div>
     <% end %>
   <% end %>
 
@@ -86,16 +93,16 @@
     </p>
 
     <% if @pagy.count.zero? %>
-      <div class="text-center py-16" data-testid="empty-list">
-        <p class="text-base-content/70">No items in this list yet.</p>
-      </div>
+      <%= render PanelComponent.new(tag: :div, class: "text-center", data: {testid: "empty-list"}) do %>
+        <p class="py-4 text-base-content/70">No items in this list yet.</p>
+      <% end %>
     <% else %>
       <% if @pagy.pages > 1 %>
         <div class="flex justify-center mb-6"><%== @pagy.series_nav(anchor_string: 'data-turbo-frame="list_items"') %></div>
       <% end %>
 
       <% if table_layout %>
-        <div class="overflow-x-auto">
+        <%= render PanelComponent.new(padded: false) do %>
           <table class="table">
             <thead>
               <tr>
@@ -113,7 +120,7 @@
               <% end %>
             </tbody>
           </table>
-        </div>
+        <% end %>
       <% else %>
         <div class="<%= UserLists::Show::ItemComponent.grid_container_class(@list.class.listable_class) %>">
           <% @items.each_with_index do |item, index| %>
@@ -131,4 +138,4 @@
   <% if @owner && show_completed %>
     <%= render UserLists::Show::CompletionDialogComponent.new %>
   <% end %>
-</div>
+<% end %>

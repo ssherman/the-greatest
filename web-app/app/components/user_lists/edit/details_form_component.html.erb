@@ -1,4 +1,4 @@
-<section id="list-details" class="card bg-base-100 shadow-sm mb-6">
+<section id="list-details" class="<%= PanelComponent::PANEL_CLASSES %>">
   <%= form_with model: user_list, scope: :user_list, url: helpers.my_list_path(user_list), method: :patch, class: "card-body gap-3" do |f| %>
     <div class="flex items-end gap-4">
       <fieldset class="fieldset flex-1">
