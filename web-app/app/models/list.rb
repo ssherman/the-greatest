@@ -8,14 +8,18 @@
 #  auto_generated_kind   :integer
 #  auto_generated_year   :integer
 #  category_specific     :boolean
+#  claims                :integer          default(0), not null
 #  creator_specific      :boolean
 #  description           :text
 #  estimated_quality     :integer          default(0), not null
 #  high_quality_source   :boolean
 #  items_json            :jsonb
 #  items_need_revision   :boolean          default(FALSE), not null
+#  lease_expires_at      :datetime
+#  lease_token           :string
 #  location_specific     :boolean
 #  name                  :string           not null
+#  needs_human_at        :datetime
 #  num_years_covered     :integer
 #  number_of_voters      :integer
 #  raw_content           :text
@@ -37,18 +41,21 @@
 #  yearly_award          :boolean
 #  created_at            :datetime         not null
 #  updated_at            :datetime         not null
+#  claimed_by_id         :bigint
 #  musicbrainz_series_id :string
 #  submitted_by_id       :bigint
 #
 # Indexes
 #
 #  index_lists_on_activated_at                           (activated_at)
+#  index_lists_on_claimed_by_id                          (claimed_by_id)
 #  index_lists_on_submitted_at                           (submitted_at)
 #  index_lists_on_submitted_by_id                        (submitted_by_id)
 #  index_lists_on_type_and_auto_generated_kind_and_year  (type,auto_generated_kind,auto_generated_year) UNIQUE NULLS NOT DISTINCT WHERE (auto_generated_kind IS NOT NULL)
 #
 # Foreign Keys
 #
+#  fk_rails_...  (claimed_by_id => users.id)
 #  fk_rails_...  (submitted_by_id => users.id)
 #
 class List < ApplicationRecord
@@ -65,6 +72,7 @@ class List < ApplicationRecord
   # Associations
   has_many :list_items, dependent: :destroy
   belongs_to :submitted_by, class_name: "User", optional: true
+  belongs_to :claimed_by, class_name: "User", optional: true
   has_many :list_penalties, dependent: :destroy, inverse_of: :list
   has_many :penalties, through: :list_penalties, inverse_of: :lists
   has_many :ai_chats, as: :parent, dependent: :destroy
