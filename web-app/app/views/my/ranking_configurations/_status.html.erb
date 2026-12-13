@@ -1,6 +1,6 @@
 <% config = ranking_configuration %>
 <% can_tune = local_assigns.fetch(:can_tune, false) %>
-<section id="ranking-status" class="card bg-base-100 border border-base-300 shadow-sm"
+<section id="ranking-status" class="<%= PanelComponent::PANEL_CLASSES %>"
          data-controller="ranking-configuration-status"
          data-ranking-configuration-status-url-value="<%= state_my_ranking_configuration_path(config) %>"
          data-ranking-configuration-status-active-value="<%= config.refresh_in_progress? && !config.refresh_stale? %>">
