@@ -14,6 +14,10 @@ module Services
       class ParseRows
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
         POSTGRES_ERRORS = [ActiveRecord::StatementInvalid, ActiveRecord::ConnectionNotEstablished].freeze
+        # Rows written between touches of the import, which the recovery sweep
+        # reads as this run's heartbeat (RecoverImports). Rows are written one
+        # at a time, so a 10,000-row file takes minutes.
+        HEARTBEAT_EVERY = 250
 
         def self.call(import:, rows:)
           new(import: import, rows: rows).call
@@ -26,10 +30,13 @@ module Services
 
         def call
           written = @import.rows.pluck(:row_number).to_set
+          count = 0
           @rows.each do |row|
             next if written.include?(row.row_number)
 
             write(row)
+            count += 1
+            @import.touch if (count % HEARTBEAT_EVERY).zero?
           end
           @import.update!(
             rows_count: @import.rows.count,

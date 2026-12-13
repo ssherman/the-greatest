@@ -16,6 +16,15 @@ module Services
           @import = ::Books::GoodreadsImport.create!(user: users(:editor_user), status: :parsing)
         end
 
+        test "a long file touches the import every HEARTBEAT_EVERY rows written" do
+          rows = Array.new(ParseRows::HEARTBEAT_EVERY * 2 + 1) do |i|
+            {"Book Id" => (95_000_000 + i).to_s, "Title" => "Heartbeat #{i}", "Author" => "Anna Brenner"}
+          end
+          ::Books::GoodreadsImport.any_instance.expects(:touch).twice
+
+          ParseRows.call(import: @import, rows: goodreads_rows(*rows))
+        end
+
         test "writes a row per CSV row and an edition per Goodreads id and signature" do
           ParseRows.call(import: @import, rows: goodreads_rows(DUNE, DUNE.merge("Exclusive Shelf" => "to-read")))
 
