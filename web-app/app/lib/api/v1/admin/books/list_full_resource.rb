@@ -37,6 +37,22 @@ module Api
             list.raw_content.present?
           end
 
+          attribute :simplified_content do |list|
+            list.simplified_content.presence&.slice(0, ::Services::Lists::ContentText::CAP)
+          end
+
+          attribute :simplified_content_truncated do |list|
+            list.simplified_content.to_s.length > ::Services::Lists::ContentText::CAP
+          end
+
+          attribute :raw_content_text do |list|
+            ::Services::Lists::ContentText.call(list.raw_content)&.slice(0, ::Services::Lists::ContentText::CAP)
+          end
+
+          attribute :raw_content_text_truncated do |list|
+            ::Services::Lists::ContentText.call(list.raw_content).to_s.length > ::Services::Lists::ContentText::CAP
+          end
+
           attribute :penalties do |list|
             params[:penalties].map do |penalty|
               {
