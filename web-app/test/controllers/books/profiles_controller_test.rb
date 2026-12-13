@@ -70,6 +70,23 @@ class Books::ProfilesControllerTest < ActionDispatch::IntegrationTest
     assert_not_includes response.body, "War and Peace"
   end
 
+  test "the Greatest books read card follows its switch" do
+    progress = Services::Books::Profiles::CanonProgress::Data.new(
+      tiers: [Services::Books::Profiles::CanonProgress::Tier.new(size: 100, read: 4, percentile: 50)]
+    )
+    Services::Books::Profiles::CanonProgress.stubs(:call)
+      .returns(Services::Books::Profiles::CanonProgress::Result.new(success?: true, data: progress, errors: []))
+
+    get books_profile_path(@profile), headers: {"HOST" => @host}
+    assert_select "[data-testid='profile-canon-progress']", count: 1
+
+    @profile.update!(show_canon_progress: false)
+    get books_profile_path(@profile), headers: {"HOST" => @host}
+
+    assert_response :success
+    assert_select "[data-testid='profile-canon-progress']", count: 0
+  end
+
   test "a provisional book is not in the response" do
     book = books_books(:war_and_peace)
     favorite(book)

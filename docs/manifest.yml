@@ -496,7 +496,8 @@ docs:
     title: Reader Profile
     summary: >-
       The signed-in reader's /my/profile page and opt-in public /profiles/:id page on the books
-      site: sections (stats, favorites, reading goals, taste), empty-state rules, per-section
+      site: sections (stats, favorites, reading goals, greatest books read with its percentile, taste),
+      empty-state rules, per-section
       sharing, caching and purge, and noindex/moderation handling.
     domains: [books]
     kind: feature

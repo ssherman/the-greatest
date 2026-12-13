@@ -115,6 +115,16 @@ class Books::My::ProfilesControllerTest < ActionDispatch::IntegrationTest
     assert_equal ["Reader One", true, true, false], [profile.display_name, profile.public?, profile.show_stats, profile.show_reviews]
   end
 
+  test "update saves the Greatest books read switch" do
+    sign_in_as users(:regular_user), stub_auth: true
+
+    patch books_my_profile_settings_path, headers: {"HOST" => @host},
+      params: {books_profile: {public: "1", display_name: "Reader One", show_canon_progress: "1"}}
+
+    assert_redirected_to books_my_profile_settings_path
+    assert users(:regular_user).reload.books_profile.show_canon_progress
+  end
+
   test "update with public on and a blank display name re-renders 422 and saves nothing" do
     sign_in_as users(:regular_user), stub_auth: true
 
