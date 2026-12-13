@@ -21,7 +21,7 @@ module Services
               after = ::Services::Lists::Audits::Snapshot.call(list)
               audit.update!(
                 status: :released, finished_at: Time.current,
-                after: after, field_changes: ::Services::Lists::Audits::Diff.call(before: audit.before, after: after),
+                after: after, field_changes: audit.before.present? ? ::Services::Lists::Audits::Diff.call(before: audit.before, after: after) : {},
                 note: [audit.note.presence, note.presence].compact.join("\n").presence
               )
               list.update!(::Services::WorkQueue::Lease.released) if held

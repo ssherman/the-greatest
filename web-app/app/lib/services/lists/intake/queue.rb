@@ -116,7 +116,7 @@ module Services
             after = ::Services::Lists::Audits::Snapshot.call(audit.list)
             audit.update_columns(
               status: ::ListAudit.statuses[:released], finished_at: now, note: ABANDONED, updated_at: now,
-              after: after, field_changes: ::Services::Lists::Audits::Diff.call(before: audit.before, after: after)
+              after: after, field_changes: audit.before.present? ? ::Services::Lists::Audits::Diff.call(before: audit.before, after: after) : {}
             )
           end
         end
