@@ -38,6 +38,21 @@ module Services
           assert_equal 2, ::MatchDecision.where(subject_type: "Books::GoodreadsEdition", subject_id: @import.editions.select(:id)).count
         end
 
+        test "each edition resolved touches the import, the recovery sweep's heartbeat" do
+          parse(WAR_AND_PEACE, QUIET_YEAR)
+          ::Books::GoodreadsImport.any_instance.expects(:touch).twice
+
+          ResolveImport.call(import: @import)
+        end
+
+        test "an edition that fails still touches the import" do
+          parse(WAR_AND_PEACE)
+          ResolveEdition.stubs(:call).raises(ArgumentError, "boom")
+          ::Books::GoodreadsImport.any_instance.expects(:touch).once
+
+          ResolveImport.call(import: @import)
+        end
+
         test "an import rejected mid-run resolves no further editions" do
           parse(WAR_AND_PEACE, QUIET_YEAR)
           import_id = @import.id

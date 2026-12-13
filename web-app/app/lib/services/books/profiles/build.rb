@@ -8,7 +8,7 @@ module Services
       class Build
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
         Header = Struct.new(:name, :member_since_year, keyword_init: true)
-        Data = Struct.new(:audience, :header, :stats, :favorites, :goals, :reading_now, :taste,
+        Data = Struct.new(:audience, :header, :stats, :favorites, :goals, :canon_progress, :reading_now, :taste,
           :recently_read, :top_rated, :recent_reviews, :recommendations, keyword_init: true) do
           # The shelf list and the goal stay on the structs for every audience;
           # the public page may only link to them when they are public too.
@@ -46,6 +46,7 @@ module Services
             stats: library.stats,
             favorites: library.favorites,
             goals: library.goals,
+            canon_progress: CanonProgress.call(user: @user).data,
             reading_now: library.reading_now,
             taste: taste,
             recently_read: library.recently_read,
@@ -69,6 +70,7 @@ module Services
             stats: section(:stats) { library.stats }&.then { |stats| stats unless stats.to_a.all?(&:nil?) },
             favorites: shelf(:favorites) { library.favorites },
             goals: section(:goals) { library.goals }.presence,
+            canon_progress: section(:canon_progress) { CanonProgress.call(user: @user).data }&.then { |progress| progress if progress.any_read? },
             reading_now: shelf(:reading_now) { library.reading_now },
             taste: section(:taste) { taste }&.then { |taste_data| taste_data if taste_data.ready },
             recently_read: shelf(:recently_read) { library.recently_read },

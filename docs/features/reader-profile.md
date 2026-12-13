@@ -18,6 +18,12 @@ choosing which sections visitors see. Sharing is off until the reader turns it o
 - **Favorites.** The cover shelf from the reader's Favorites list, with a "See all (N)" link to the
   list page.
 - **Reading goal.** Every active goal with progress and days left, plus the books being read now.
+- **Greatest books read.** How many of the top 100, 250 and 500 books of the main ranking (the
+  books default primary ranking) are on the reader's Read list: a bar and "N of 100" per tier,
+  then "More than P% of readers", or a "Read them all" badge once every book in the tier is read.
+  The badge is worked out from the live count and stored nowhere, so when a new book enters the
+  top 100 it goes until the reader has read that book too. A tier shows only when the ranking
+  holds at least that many ranked books; tiers are by position, so ties in rank cannot grow one.
 - **Taste.** Favorite genres as bars scaled to the strongest, and favorite subjects as badges,
   both derived from the reader's default lists (Favorites, Read, Reading, Want to Read, not
   custom lists) plus reviewed books. Taste needs at least 10 favorited, read or rated books.
@@ -29,7 +35,7 @@ choosing which sections visitors see. Sharing is off until the reader turns it o
 
 Layout: the cover shelves (Favorites, Recently read, Highest rated, Recommended for you) run the
 full width, eight covers to a row on desktop and four on a phone. The small cards between them
-(Reading goal, Taste, Recent reviews) flow in two columns, each sitting directly under the one
+(Reading goal, Greatest books read, Taste, Recent reviews) flow in two columns, each sitting directly under the one
 above it, so a missing or short card leaves no hole. On the page the order is Favorites, Recently
 read, the small cards, Highest rated, then Recommended for you.
 
@@ -38,6 +44,9 @@ read, the small cards, Highest rated, then Recommended for you.
 - **Primary cards** (Favorites, Reading goal, Reviews, Taste, Recommendations) show a prompt to
   the owner when empty, with a button to the place that fills them: find books, set a goal, and
   so on.
+- **Greatest books read** shows the owner zeroed bars and a link to the main ranking when none of
+  the top 500 is read. Visitors see it only once something is. With no default primary ranking,
+  or one with fewer than 100 ranked books, it renders for nobody.
 - **Taste** needs a minimum number of qualifying books (`Services::Books::Profiles::Taste::MIN_BOOKS`);
   below it the owner sees "N of M" progress instead.
 - **Recently read** and **Highest rated** are secondary: when empty each renders nothing and
@@ -53,8 +62,10 @@ read, the small cards, Highest rated, then Recommended for you.
   the profile is private. `/my/profile/settings` shows and saves the form, `/my/profile/preview`
   shows the owner exactly what a visitor would see (public audience, even while private, once a profile row exists; with no row it redirects to settings).
 - The row holds `public`, a `display_name` (2 to 40 characters, required while public; nothing is
-  ever derived from the email address) and eight switches, all off by default: stats, favorites,
-  goals, reading now, taste, recently read, highest rated, reviews.
+  ever derived from the email address) and nine switches, all off by default: stats, favorites,
+  goals, Greatest books read (`show_canon_progress`), reading now, taste, recently read, highest
+  rated, reviews. Greatest books read has its own switch rather than riding on stats, so the new
+  numbers never appeared on a profile whose owner had not chosen to show them.
 - The page header on `/my/profile` shows the sharing status and a "Share settings" link; the
   public page shows only the name and "Member since".
 - The settings page shows the public link whenever the stored profile is public; read it from
@@ -82,6 +93,19 @@ same input the recommendations use. The 10-book minimum counts only favorited, r
 books. The public page shows only genre and subject names and each genre's relative strength,
 never the books behind them. The result
 is cached an hour per user, and only when ready.
+
+## Greatest books read: the percentile
+
+Readers are compared only with readers whose books Read list holds at least 10 books
+(`Services::Books::Profiles::CanonProgress::COMPARISON_MIN_BOOKS`): most Read lists are empty
+or nearly so, and counting them would put almost everyone near the top. The percentile is the
+share of that group with strictly fewer books read in the tier, rounded down and capped at 99;
+it is hidden when the reader has read none of the tier or nobody in the group has read fewer.
+
+The reader's own counts are live on every load. The comparison needs every reader's counts, one
+sequential pass over all Read-list items (about 670 ms on a production restore), so only its
+result, a histogram per tier, is cached for an hour, keyed on the ranking configuration. Rails.cache
+is a per-container file store in production, so each container computes it at most once an hour.
 
 ## Caching and purge
 
@@ -121,7 +145,7 @@ if ever needed, would be a new feature.
   `web-app/app/controllers/books/profiles_controller.rb` (public `books_profile`).
 - Model: `Books::Profile` (switches in `SECTIONS`).
 - Services: `web-app/app/lib/services/books/profiles/` (`Build` assembles everything for either audience;
-  `Library`, `Taste` and `Recommended` supply the parts; `SaveSettings` saves and purges;
+  `Library`, `Taste`, `CanonProgress` and `Recommended` supply the parts; `SaveSettings` saves and purges;
   `CachedUrls` lists the URLs to purge).
 - Components: `web-app/app/components/books/profiles/`, one per card.
 - Views: `web-app/app/views/books/my/profiles/show.html.erb` and the shared body

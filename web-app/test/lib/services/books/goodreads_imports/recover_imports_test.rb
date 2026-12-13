@@ -1,0 +1,134 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+module Services
+  module Books
+    module GoodreadsImports
+      class RecoverImportsTest < ActiveSupport::TestCase
+        include GoodreadsImportHelper
+
+        # Sidekiq runs inline in tests: each test names the jobs it expects.
+        setup do
+          ::Books::Goodreads::RunImportJob.stubs(:perform_async)
+          ::Books::Goodreads::FetchPageJob.stubs(:request)
+          RunImport.stubs(:resume_waiting)
+        end
+
+        def import_in(status, updated_at:, user: users(:editor_user), **attributes)
+          ::Books::GoodreadsImport.create!(user: user, status: status, **attributes)
+            .tap { |import| import.update_column(:updated_at, updated_at) }
+        end
+
+        def another_user(name)
+          User.create!(email: "#{name}@example.com", role: :user, email_verified: false)
+        end
+
+        test "a run quiet for longer than recover_after is handed back and queued once" do
+          import = import_in(:resolving, updated_at: 61.minutes.ago)
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(import.id).once
+
+          RecoverImports.call
+          RecoverImports.call
+
+          assert_equal "queued", import.reload.status
+        end
+
+        test "reports the imports it queued" do
+          import = import_in(:parsing, updated_at: 2.hours.ago)
+
+          assert_equal [import.id], RecoverImports.call.data[:requeued]
+        end
+
+        test "a run that progressed within recover_after is left alone, even past one hung AI call" do
+          import = import_in(:resolving, updated_at: 59.minutes.ago)
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).never
+
+          RecoverImports.call
+
+          assert_equal "resolving", import.reload.status
+        end
+
+        test "only parsing, resolving and writing are recovered; queued, verifying and finished imports are not" do
+          imports = %i[queued verifying complete failed].map do |status|
+            import_in(status, updated_at: 2.hours.ago, user: another_user("recover-#{status}"))
+          end
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).never
+
+          RecoverImports.call
+
+          assert_equal %w[queued verifying complete failed], imports.map { |import| import.reload.status }
+        end
+
+        test "a replay import is never recovered" do
+          import = import_in(:resolving, updated_at: 2.hours.ago, source: :legacy_replay, legacy_import_id: 999_001)
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).never
+
+          RecoverImports.call
+
+          assert_equal "resolving", import.reload.status
+        end
+
+        test "a rejected import is never recovered" do
+          import = import_in(:resolving, updated_at: 2.hours.ago, review_status: :rejected)
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).never
+
+          RecoverImports.call
+
+          assert_equal "resolving", import.reload.status
+        end
+
+        test "a finishing-legacy import is recovered like an upload" do
+          import = import_in(:writing, updated_at: 2.hours.ago, finishes_legacy_import_id: 999_002)
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(import.id).once
+
+          RecoverImports.call
+        end
+
+        test "resumes verifying imports with nothing left to wait for" do
+          RunImport.expects(:resume_waiting).with
+
+          RecoverImports.call
+        end
+
+        test "requests a page for an edition a member import has waited on too long, and only for those" do
+          import = import_in(:verifying, updated_at: 1.minute.ago)
+          late = goodreads_edition(goodreads_book_id: 96_000_001, verification: :pending)
+          recent = goodreads_edition(goodreads_book_id: 96_000_002, verification: :pending)
+          orphan = goodreads_edition(goodreads_book_id: 96_000_003, verification: :pending)
+          [late, recent].each_with_index { |edition, i| import.rows.create!(row_number: i + 1, goodreads_edition: edition) }
+          late.update_column(:updated_at, 8.hours.ago)
+          recent.update_column(:updated_at, 2.hours.ago)
+          orphan.update_column(:updated_at, 8.hours.ago)
+          ::Books::Goodreads::FetchPageJob.expects(:request).with([96_000_001])
+
+          assert_equal [96_000_001], RecoverImports.call.data[:fetches]
+        end
+
+        test "a late edition is requested once per waiting window, not on every sweep" do
+          import = import_in(:verifying, updated_at: 1.minute.ago)
+          late = goodreads_edition(goodreads_book_id: 96_000_005, verification: :pending)
+          import.rows.create!(row_number: 1, goodreads_edition: late)
+          late.update_column(:updated_at, 8.hours.ago)
+          requested = []
+          ::Books::Goodreads::FetchPageJob.stubs(:request).with { |ids| requested << ids }
+
+          RecoverImports.call
+          RecoverImports.call
+
+          assert_equal [[96_000_005]], requested
+        end
+
+        test "an edition only a finished import names gets no request" do
+          import = import_in(:complete, updated_at: 1.minute.ago)
+          edition = goodreads_edition(goodreads_book_id: 96_000_004, verification: :pending)
+          import.rows.create!(row_number: 1, goodreads_edition: edition)
+          edition.update_column(:updated_at, 8.hours.ago)
+          ::Books::Goodreads::FetchPageJob.expects(:request).never
+
+          RecoverImports.call
+        end
+      end
+    end
+  end
+end

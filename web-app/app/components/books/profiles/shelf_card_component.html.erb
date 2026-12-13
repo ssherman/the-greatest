@@ -1,5 +1,5 @@
 <% if prompt? %>
-  <section class="card card-dash border-base-300 bg-base-100 md:[column-span:all]" data-testid="profile-<%= kind.to_s.dasherize %>-prompt">
+  <section class="card card-dash border-base-300 bg-base-100 md:[column-span:all] md:mt-4 md:first:mt-0" data-testid="profile-<%= kind.to_s.dasherize %>-prompt">
     <div class="card-body items-start">
       <h2 class="card-title"><%= title %></h2>
       <p class="text-base-content/70"><%= copy.fetch(:empty) %></p>
@@ -7,7 +7,7 @@
     </div>
   </section>
 <% else %>
-  <section class="card bg-base-100 border border-base-300 shadow-sm md:[column-span:all]" data-testid="profile-<%= kind.to_s.dasherize %>">
+  <section class="card bg-base-100 border border-base-300 shadow-sm md:[column-span:all] md:mt-4 md:first:mt-0" data-testid="profile-<%= kind.to_s.dasherize %>">
     <div class="card-body gap-4">
       <div class="flex items-baseline justify-between gap-4">
         <h2 class="card-title"><%= title %></h2>

@@ -35,6 +35,9 @@ module Services
             break if rejected?
 
             outcomes[resolve(edition)] += 1
+            # The recovery sweep reads updated_at as this run's heartbeat
+            # (RecoverImports): a failed edition is progress too.
+            @import.touch
           end
           recount
           Result.new(success?: true, data: {import: @import, outcomes: outcomes}, errors: [])

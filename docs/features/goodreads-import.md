@@ -207,7 +207,21 @@ queues `Books::Goodreads::RunImportJob`.
 - Every phase can run again. The run claims the import with a conditional `UPDATE` from `queued` or `verifying`, so
   however many triggers ask for a run, only one does it.
 - An import with editions waiting on Goodreads stops in `verifying`. `SettleEditionsJob` resumes it once nothing it
-  names is pending, and the verify sweep resumes any whose resume was lost.
+  names is pending.
+- **A deploy mid-run.** Sidekiq pushes a running job back onto the queue when it stops, but the pushed-back run only
+  claims an import from `queued` or `verifying`. So `RunImportJob` rescues `Sidekiq::Shutdown`, sets an import still in
+  `parsing`, `resolving` or `writing` back to `queued`, and re-raises; the pushed-back job then runs it again.
+- **The recovery sweep** (`Books::Goodreads::RecoverImportsJob`, every 10 minutes, `RecoverImports`). A run touches its
+  import after each edition it resolves and every 250 rows it parses. The sweep, for member imports only:
+  - hands back and re-queues a run in `parsing`, `resolving` or `writing` untouched for `recover_after` (60 minutes: one edition
+    can wait about 30 on a hung AI call), the trace of a crash or a lost pushed-back job; rejected imports are left alone;
+  - resumes `verifying` imports that wait on nothing (`RunImport.resume_waiting`), for a wake-up that was lost;
+  - requests the page again (`FetchPageJob.request`) for editions an in-progress import waits on longer than a full
+    day's fetch line plus an hour (`GoodreadsEdition.waiting_too_long`), for a fetch job that was lost, and restarts
+    that wait, so each is requested once per window: every request spends a turn in the fetch line.
+
+  It does not re-check provisional books created unverified: `books:goodreads:verify_unverified` still does that, on
+  request, because it spends Goodreads fetches.
 - A failure fails the import with its error. The admin page's Rerun puts the unwritten failed rows back to pending
   and runs it again.
 - Each member import, complete or failed, sends `AdminMailer#goodreads_import_finished` to `notify_to`

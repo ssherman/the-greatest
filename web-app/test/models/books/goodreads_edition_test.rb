@@ -86,5 +86,17 @@ module Books
 
       assert_equal [waiting, unverified].sort_by(&:id), GoodreadsEdition.awaiting_goodreads.order(:id).to_a
     end
+
+    test "waiting_too_long: pending past a full day's fetch line plus the margin" do
+      late = GoodreadsEdition.create!(goodreads_book_id: 1, signature: "a", title: "A", primary_author: "X", verification: :pending)
+      recent = GoodreadsEdition.create!(goodreads_book_id: 2, signature: "b", title: "B", primary_author: "X", verification: :pending)
+      settled = GoodreadsEdition.create!(goodreads_book_id: 3, signature: "c", title: "C", primary_author: "X")
+      late.update_column(:updated_at, 8.hours.ago)
+      # A full day's line is 1,500 turns 15 s apart (6.25 h): two hours is a turn not yet come.
+      recent.update_column(:updated_at, 2.hours.ago)
+      settled.update_column(:updated_at, 8.hours.ago)
+
+      assert_equal [late], GoodreadsEdition.waiting_too_long.to_a
+    end
   end
 end

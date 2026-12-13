@@ -513,6 +513,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_163759) do
     t.boolean "show_reviews", default: false, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.boolean "show_canon_progress", default: false, null: false
     t.index ["user_id"], name: "index_books_profiles_on_user_id", unique: true
   end
 
