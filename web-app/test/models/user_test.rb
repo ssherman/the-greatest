@@ -295,6 +295,17 @@ class UserTest < ActiveSupport::TestCase
     assert_predicate correction, :persisted?
   end
 
+  test "destroying a user keeps the lists they claimed and clears the claimer" do
+    user = users(:regular_user)
+    list = ::Books::List.create!(name: "Claimed", status: :unapproved)
+    list.update_columns(claimed_by_id: user.id)
+
+    user.destroy!
+
+    assert_nil list.reload.claimed_by_id
+    assert_predicate list, :persisted?
+  end
+
   test "destroying a user keeps the corrections they claimed" do
     user = users(:admin_user)
     correction = corrections(:war_and_peace_pending)

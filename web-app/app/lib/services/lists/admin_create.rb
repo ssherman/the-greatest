@@ -57,7 +57,6 @@ module Services
         return "ranking_configuration_id #{id} is a member's ranking, not a global books ranking" unless ranking.global?
         "ranking_configuration_id #{id} is archived" if ranking.archived?
       end
-      private_class_method :refusal_for
 
       def self.failure(errors)
         Result.new(success?: false, data: {}, errors: errors)

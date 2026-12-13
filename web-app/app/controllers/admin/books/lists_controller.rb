@@ -1,6 +1,16 @@
 class Admin::Books::ListsController < Admin::ListsBaseController
   include Admin::DomainScopedAuth
 
+  helper_method :unapproved_lists_prompt, :new_lists_prompt
+
+  # An admin puts a list an agent handed to a person back in the agents' queue.
+  def return_to_queue
+    @list = list_class.find(params[:id])
+    authorize @list, :update?, policy_class: policy_class
+    ::Services::Lists::Intake::Queue.return_to_queue(@list)
+    redirect_to admin_books_list_path(@list), notice: "List returned to the queue."
+  end
+
   AUDIT_FILTERS = %w[not_audited verified unverifiable in_progress].freeze
 
   private
@@ -31,7 +41,16 @@ class Admin::Books::ListsController < Admin::ListsBaseController
 
   def items_need_revision_filter = params[:items_need_revision] == "1"
 
+  def needs_human_filter = params[:needs_human] == "1"
+
+  def unapproved_lists_prompt = ::Services::AgentPrompts.for_unapproved_lists
+
+  def new_lists_prompt
+    ::Services::AgentPrompts.for_new_lists(ranking_configuration: ::Books::RankingConfiguration.default_primary)
+  end
+
   def apply_extra_filters(scope)
+    scope = scope.needing_a_person if needs_human_filter
     scope = scope.where(items_need_revision: true) if items_need_revision_filter
     case audit_filter
     when "not_audited" then scope.where.not(id: ::ListAudit.done.select(:list_id))

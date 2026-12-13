@@ -848,6 +848,10 @@ Rails.application.routes.draw do
             post "list_audits", to: "list_audits#start"
             post "list_audits/:id/finish", to: "list_audits#finish", constraints: {id: /\d+/}
             post "list_audits/:id/release", to: "list_audits#release", constraints: {id: /\d+/}
+            post "list_intakes/claims", to: "list_intakes#claim"
+            post "list_intakes/:id/reject", to: "list_intakes#reject", constraints: {id: /\d+/}
+            post "list_intakes/:id/skip", to: "list_intakes#skip", constraints: {id: /\d+/}
+            post "list_intakes/:id/renew", to: "list_intakes#renew", constraints: {id: /\d+/}
             get "penalties", to: "penalties#index"
             get "series", to: "series#index"
             get "series/:id", to: "series#show", constraints: {id: /\d+/}
@@ -1009,6 +1013,9 @@ Rails.application.routes.draw do
       end
 
       resources :lists do
+        member do
+          post :return_to_queue
+        end
         # The list wizard core (books list wizard spec §1).
         resource :wizard, only: [:show], controller: "list_wizard" do
           get "step/:step", action: :show_step, as: :step

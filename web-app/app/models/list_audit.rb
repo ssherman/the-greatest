@@ -43,8 +43,8 @@ class ListAudit < ApplicationRecord
   # unique index still lets it block the list.
   validates :lease_expires_at, presence: true, if: :in_progress?
 
-  scope :open, -> { in_progress.where("lease_expires_at > ?", Time.current) }
-  scope :expired, -> { in_progress.where("lease_expires_at <= ?", Time.current) }
+  scope :open, -> { in_progress.where("list_audits.lease_expires_at > ?", Time.current) }
+  scope :expired, -> { in_progress.where("list_audits.lease_expires_at <= ?", Time.current) }
   scope :done, -> { finished }
 
   # Each list's most recent finished audit: the one whose verdict counts.

@@ -13,11 +13,18 @@ module Services
         # rows_match_source: true clears the list's items_need_revision flag. It is the
         # only way an agent clears it (AdminUpdate refuses false), so it is tied to a
         # verified finish with no book request still in flight for the list.
-        def self.call(audit:, user:, verdict:, note:, sources:, rows_match_source: false)
-          new(audit: audit, user: user, verdict: verdict, note: note, sources: sources, rows_match_source: rows_match_source).call
+        #
+        # A list claimed from the unapproved-lists queue is finished with the lease
+        # token, and a verified finish with every row in place activates it on one
+        # global books ranking (ranking_configuration_id, else the primary one).
+        def self.call(audit:, user:, verdict:, note:, sources:, rows_match_source: false, lease_token: nil, ranking_configuration_id: nil)
+          new(audit: audit, user: user, verdict: verdict, note: note, sources: sources, rows_match_source: rows_match_source,
+            lease_token: lease_token, ranking_configuration_id: ranking_configuration_id).call
         end
 
-        def initialize(audit:, user:, verdict:, note:, sources:, rows_match_source: false)
+        def initialize(audit:, user:, verdict:, note:, sources:, rows_match_source: false, lease_token: nil, ranking_configuration_id: nil)
+          @lease_token = lease_token
+          @ranking_configuration_id = ranking_configuration_id
           @audit = audit
           @user = user
           @verdict = verdict.to_s
@@ -26,34 +33,62 @@ module Services
           @rows_match_source = rows_match_source == true
         end
 
+        # Lock order everywhere: the list row, then its audit row.
         def call
-          @audit.with_lock do
-            unless @audit.in_progress? && @audit.user_id == @user.id
-              next failure(["Audit #{@audit.id} is not yours to finish"], conflict: true)
-            end
-
-            problems = validation_errors
-            next failure(problems) if problems.any?
-
-            pending = pending_submissions
-            if @rows_match_source
-              next failure(["rows_match_source needs a verified verdict"]) unless @verdict == "verified"
-              if pending.any?
-                next failure(["rows_match_source cannot be used while book requests for this list are pending: #{pending.join(", ")}"])
+          @audit.list.with_lock do
+            @audit.with_lock do
+              unless @audit.in_progress? && @audit.user_id == @user.id
+                next failure(["Audit #{@audit.id} is not yours to finish"], conflict: true)
               end
-              @audit.list.update!(items_need_revision: false) if @audit.list.items_need_revision
+
+              @intake = ::Services::Lists::Intake::Queue.held?(@audit.list)
+              if @intake
+                if (failed = ::Services::WorkQueue::Lease.lease_failure(@audit.list, @lease_token, "api"))
+                  next failure([failed.errors.first[:detail]], conflict: true)
+                end
+              elsif @ranking_configuration_id
+                next failure(["ranking_configuration_id is only for a list claimed from the unapproved-lists queue"])
+              end
+
+              problems = validation_errors
+              next failure(problems) if problems.any?
+
+              if @intake && @ranking_configuration_id
+                @ranking = ::Books::RankingConfiguration.find_by(id: @ranking_configuration_id)
+                refusal = ::Services::Lists::AdminCreate.refusal_for(@ranking, @ranking_configuration_id)
+                next failure([refusal]) if refusal
+              end
+
+              pending = pending_submissions
+              if @rows_match_source
+                next failure(["rows_match_source needs a verified verdict"]) unless @verdict == "verified"
+                if pending.any?
+                  next failure(["rows_match_source cannot be used while book requests for this list are pending: #{pending.join(", ")}"])
+                end
+              end
+
+              activated = activate?(pending)
+              if @intake && activated && !@ranking_configuration_id
+                @ranking = ::Books::RankingConfiguration.default_primary
+                refusal = @ranking ? ::Services::Lists::AdminCreate.refusal_for(@ranking, @ranking.id) : "there is no main books ranking; pass ranking_configuration_id"
+                next failure([refusal]) if refusal
+              end
+
+              @audit.list.update!(items_need_revision: false) if @rows_match_source && @audit.list.items_need_revision
+              @audit.list.update!(status: :active, activate_after_audit: false) if activated
+              if @intake
+                ::RankedList.find_or_create_by!(list: @audit.list, ranking_configuration: @ranking) if activated
+                @audit.list.update!(::Services::WorkQueue::Lease.released.merge(activated ? {} : {needs_human_at: Time.current}))
+              end
+
+              after = Snapshot.call(@audit.list)
+              @audit.update!(
+                verdict: @verdict, note: @note, sources: @sources, after: after,
+                field_changes: Diff.call(before: @audit.before, after: after).merge("pending_submissions" => pending),
+                status: :finished, finished_at: Time.current, lease_expires_at: nil
+              )
+              Result.new(success?: true, data: {audit: @audit, activated: activated, ranking_configuration_id: (@ranking.id if activated && @intake)}, errors: [])
             end
-
-            activated = activate?(pending)
-            @audit.list.update!(status: :active, activate_after_audit: false) if activated
-
-            after = Snapshot.call(@audit.list)
-            @audit.update!(
-              verdict: @verdict, note: @note, sources: @sources, after: after,
-              field_changes: Diff.call(before: @audit.before, after: after).merge("pending_submissions" => pending),
-              status: :finished, finished_at: Time.current, lease_expires_at: nil
-            )
-            Result.new(success?: true, data: {audit: @audit, activated: activated}, errors: [])
           end
         end
 
@@ -66,8 +101,8 @@ module Services
         def activate?(pending)
           list = @audit.list
           list.lock!
-          @verdict == "verified" && list.activate_after_audit && list.unapproved? &&
-            !list.items_need_revision && pending.empty?
+          @verdict == "verified" && (list.activate_after_audit || @intake) && list.unapproved? &&
+            (@rows_match_source || !list.items_need_revision) && pending.empty?
         end
 
         # Admin requests for new books on this list that are still queued or being

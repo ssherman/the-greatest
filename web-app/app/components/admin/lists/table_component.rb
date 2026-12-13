@@ -20,6 +20,7 @@ class Admin::Lists::TableComponent < ViewComponent::Base
       submitted: helpers.params[:submitted],
       audit: helpers.params[:audit],
       items_need_revision: helpers.params[:items_need_revision],
+      needs_human: helpers.params[:needs_human],
       q: helpers.params[:q]
     }.compact.to_query
   end

@@ -19,8 +19,7 @@ For each entry:
 
 This is a year ranking for <%= year %>:
 
-- In this year ranking, leave `num_years_covered` blank and `yearly_award` false. Every list here covers that one year, the year ranking leaves out the time-scope penalties, and the lists already here are all set this way. This overrides any other rule that says a yearly list is `yearly_award` true.
-- `year_published` is the year the list was published, which for a "best of <%= year %>" list is normally <%= year %>.
+<%= year_rules -%>
 - Add the list only to this ranking. A year list never goes on the main ranking.
 - `get_admin_list`'s `weight` and `value_on_primary` describe the main ranking, not this year ranking, so a null weight is expected.
 <% end -%>
@@ -36,6 +35,7 @@ This ranking's median voter count moves as lists are added to it; on a ranking w
 Rows:
 
 - Add only entries the source names, and never tally ballots.
+- <%= page_rule %>
 <%= series_rule -%>
 <%= poets_rule -%>
 <%= request_rules -%>

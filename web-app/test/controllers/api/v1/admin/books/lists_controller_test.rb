@@ -20,6 +20,32 @@ module Api
             get "/api/v1/admin/lists", params: {per_page: 100}.merge(params), headers: bearer(READ)
           end
 
+          test "a full list carries its own books text, capped" do
+            @list.update_columns(simplified_content: "x" * 100_001, raw_content: "<ul><li>Beloved</li><li>Ulysses</li></ul>")
+            get "/api/v1/admin/lists/#{@list.id}", headers: bearer(READ)
+            assert_api_response_conform(status: 200, api: :admin)
+
+            data = json[:data]
+            assert_equal [100_000, true], [data[:simplified_content].length, data[:simplified_content_truncated]]
+            assert_equal ["Beloved\nUlysses", false], [data[:raw_content_text], data[:raw_content_text_truncated]]
+          end
+
+          test "raw books text over the cap is cut and flagged" do
+            @list.update_columns(raw_content: "y" * 100_001)
+            get "/api/v1/admin/lists/#{@list.id}", headers: bearer(READ)
+
+            data = json[:data]
+            assert_equal [100_000, true], [data[:raw_content_text].length, data[:raw_content_text_truncated]]
+          end
+
+          test "a full list with no books text answers nil and false" do
+            @list.update_columns(simplified_content: nil, raw_content: nil)
+            get "/api/v1/admin/lists/#{@list.id}", headers: bearer(READ)
+
+            data = json[:data]
+            assert_equal [nil, false, nil, false], [data[:simplified_content], data[:simplified_content_truncated], data[:raw_content_text], data[:raw_content_text_truncated]]
+          end
+
           test "search returns only books lists" do
             search
             assert_api_response_conform(status: 200, api: :admin)

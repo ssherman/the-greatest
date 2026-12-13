@@ -34,6 +34,16 @@ class Admin::Lists::ShowComponent < ViewComponent::Base
     ::Services::AgentPrompts.for_list_audit(list: list)
   end
 
+  # An unapproved books list not waiting on activation after its audit belongs to the
+  # intake queue: its prompt works the list from claim to close.
+  def unapproved_list_prompt?
+    ::Services::Lists::Intake::Queue.claimable_by_id?(list)
+  end
+
+  def unapproved_list_prompt
+    ::Services::AgentPrompts.for_unapproved_lists(list: list)
+  end
+
   private
 
   attr_reader :list, :domain_config

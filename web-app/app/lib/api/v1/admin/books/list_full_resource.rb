@@ -23,7 +23,9 @@ module Api
             new(list, params: lookups([list]).merge(
               ranked: ranked, values: values, audits: audits,
               open_audit: list.list_audits.open.includes(:user).first,
-              penalties: list.penalties.order(:id).to_a
+              penalties: list.penalties.order(:id).to_a,
+              simplified_content: ::Services::Lists::ContentText.cap(list.simplified_content.presence),
+              raw_content_text: ::Services::Lists::ContentText.capped(list.raw_content)
             )).to_h
           end
 
@@ -35,6 +37,22 @@ module Api
 
           attribute :has_raw_content do |list|
             list.raw_content.present?
+          end
+
+          attribute :simplified_content do |list|
+            params[:simplified_content].first
+          end
+
+          attribute :simplified_content_truncated do |list|
+            params[:simplified_content].last
+          end
+
+          attribute :raw_content_text do |list|
+            params[:raw_content_text].first
+          end
+
+          attribute :raw_content_text_truncated do |list|
+            params[:raw_content_text].last
           end
 
           attribute :penalties do |list|

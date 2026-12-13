@@ -111,6 +111,15 @@ module Services
         assert_equal @user, public_list.user
       end
 
+      test "seeds one claimable unapproved books list, and puts it back on a rerun" do
+        assert prepare.success?
+        list = ::Books::List.find_by!(name: Prepare::UNAPPROVED_LIST_NAME)
+        list.update_columns(status: ::List.statuses[:active], activate_after_audit: true)
+        assert prepare.success?
+        assert_equal 1, ::Books::List.where(name: Prepare::UNAPPROVED_LIST_NAME).count
+        assert ::Services::Lists::Intake::Queue.claimable_by_id?(list.reload)
+      end
+
       test "recreates the edit list with every item in position order and leaves a bystander's same-named list alone" do
         bystander_list = ::Books::UserList.create!(user: @bystander, name: Prepare::EDIT_LIST_NAME, list_type: :custom)
         bystander_list.user_list_items.create!(listable: books_books(:war_and_peace))

@@ -4,13 +4,16 @@ module Services
       class Start
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
 
-        def self.call(user:, list: nil)
-          new(user: user, list: list).call
+        # from_intake_claim: true is the intake queue opening the audit for the
+        # lease it has just set; any other start on a leased list is refused.
+        def self.call(user:, list: nil, from_intake_claim: false)
+          new(user: user, list: list, from_intake_claim: from_intake_claim).call
         end
 
-        def initialize(user:, list:)
+        def initialize(user:, list:, from_intake_claim: false)
           @user = user
           @list = list
+          @from_intake_claim = from_intake_claim
         end
 
         def call
@@ -20,6 +23,16 @@ module Services
         private
 
         def start_on_list
+          if !@from_intake_claim && ::Services::Lists::Intake::Queue.held?(@list)
+            live = @list.lease_expires_at && @list.lease_expires_at > Time.current
+            how = if live
+              "is claimed from the unapproved-lists queue until #{@list.lease_expires_at.iso8601}; renew it with renew_list_claim"
+            else
+              "was claimed from the unapproved-lists queue and its claim has expired; claim it again with claim_unapproved_lists and list_id #{@list.id}"
+            end
+            return Result.new(success?: false, data: {conflict: true}, errors: ["List #{@list.id} #{how}"])
+          end
+
           # Conditional write: renew only if the row is still ours and unexpired at
           # write time (a concurrent Finish/Release/Start may have changed it).
           renewed = ::ListAudit.open.where(list_id: @list.id, user_id: @user.id)

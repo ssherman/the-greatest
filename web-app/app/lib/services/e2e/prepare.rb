@@ -36,6 +36,8 @@ module Services
       EDIT_LIST_ITEMS = 12
       CREATED_LIST_PREFIX = "E2E Created List "
       READ_ONLY_RANKING_NAME = "E2E read-only ranking"
+      # The unapproved books list the unapproved-lists prompts spec opens by name.
+      UNAPPROVED_LIST_NAME = "E2E Unapproved Queue List"
       COMP_NOTE = "Playwright member account (bin/rails e2e:prepare)"
       # The catalog rows specs assume survive a refresh (famous books keep
       # their slugs). Checked last, so a renamed slug fails in one line here
@@ -91,6 +93,7 @@ module Services
         reset_profile(accounts[:user])
         clear_scratch_books(accounts)
         seed_category_scratch
+        seed_unapproved_list
         sync_stripe(errors)
         return failure(errors) if errors.any?
 
@@ -323,6 +326,14 @@ module Services
         target = ::Books::Category.find_or_create_by!(name: MERGE_TARGET_NAME, category_type: :location, deleted: false)
         # The merge spec appends its source name to this every run.
         target.update!(alternative_names: []) if target.alternative_names.present?
+      end
+
+      # Idempotent. One unapproved books list the agent queue could claim: not
+      # auto-generated, no activate-after-audit, no wizard state. Reset on each run
+      # in case a spec or a person changed it.
+      def seed_unapproved_list
+        list = ::Books::List.find_or_initialize_by(name: UNAPPROVED_LIST_NAME)
+        list.update!(status: :unapproved, activate_after_audit: false, auto_generated_kind: nil, wizard_state: {})
       end
 
       # Anyone else's review on a scratch book is reported, never deleted:

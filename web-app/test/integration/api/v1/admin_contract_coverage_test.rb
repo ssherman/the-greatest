@@ -390,6 +390,74 @@ module Api
         ["POST", "/api/v1/admin/list_audits/{id}/release", "409"] => -> { post "/api/v1/admin/list_audits/#{list_audits(:books_verified_audit).id}/release", params: {}, as: :json, headers: bearer(MERGE) },
         ["POST", "/api/v1/admin/list_audits/{id}/release", "422"] => -> { post "/api/v1/admin/list_audits/#{list_audits(:books_verified_audit).id}/release", params: {extra: 1}, as: :json, headers: bearer(MERGE) },
         ["POST", "/api/v1/admin/list_audits/{id}/release", "429"] => -> { with_exhausted_limit { post "/api/v1/admin/list_audits/#{list_audits(:books_verified_audit).id}/release", params: {}, as: :json, headers: bearer(MERGE) } },
+        ["POST", "/api/v1/admin/list_intakes/claims", "200"] => -> { post "/api/v1/admin/list_intakes/claims", params: {list_id: intake_unclaimed.id}, as: :json, headers: bearer(MERGE) },
+        ["POST", "/api/v1/admin/list_intakes/claims", "400"] => -> { post "/api/v1/admin/list_intakes/claims", params: {limit: 4}, as: :json, headers: bearer(MERGE) },
+        ["POST", "/api/v1/admin/list_intakes/claims", "401"] => -> { post "/api/v1/admin/list_intakes/claims", params: {}, as: :json },
+        ["POST", "/api/v1/admin/list_intakes/claims", "403"] => -> { post "/api/v1/admin/list_intakes/claims", params: {}, as: :json, headers: bearer(READ) },
+        ["POST", "/api/v1/admin/list_intakes/claims", "404"] => -> { post "/api/v1/admin/list_intakes/claims", params: {list_id: 999999999}, as: :json, headers: bearer(MERGE) },
+        ["POST", "/api/v1/admin/list_intakes/claims", "409"] => -> { post "/api/v1/admin/list_intakes/claims", params: {list_id: intake_claimed[0].id}, as: :json, headers: bearer(MERGE) },
+        ["POST", "/api/v1/admin/list_intakes/claims", "422"] => -> { post "/api/v1/admin/list_intakes/claims", params: {extra: 1}, as: :json, headers: bearer(MERGE) },
+        ["POST", "/api/v1/admin/list_intakes/claims", "429"] => -> { with_exhausted_limit { post "/api/v1/admin/list_intakes/claims", params: {}, as: :json, headers: bearer(MERGE) } },
+        ["POST", "/api/v1/admin/list_intakes/{id}/reject", "200"] => -> {
+          list, token = intake_claimed
+          post "/api/v1/admin/list_intakes/#{list.id}/reject", params: {lease_token: token, reason: "Spam"}, as: :json, headers: bearer(MERGE)
+        },
+        ["POST", "/api/v1/admin/list_intakes/{id}/reject", "400"] => -> {
+          list, = intake_claimed
+          post "/api/v1/admin/list_intakes/#{list.id}/reject", params: {lease_token: 5, reason: "Spam"}, as: :json, headers: bearer(MERGE)
+        },
+        ["POST", "/api/v1/admin/list_intakes/{id}/reject", "401"] => -> { post "/api/v1/admin/list_intakes/1/reject", params: {}, as: :json },
+        ["POST", "/api/v1/admin/list_intakes/{id}/reject", "403"] => -> { post "/api/v1/admin/list_intakes/1/reject", params: {}, as: :json, headers: bearer(READ) },
+        ["POST", "/api/v1/admin/list_intakes/{id}/reject", "404"] => -> { post "/api/v1/admin/list_intakes/0/reject", params: {lease_token: "x", reason: "Spam"}, as: :json, headers: bearer(MERGE) },
+        ["POST", "/api/v1/admin/list_intakes/{id}/reject", "409"] => -> {
+          list, = intake_claimed
+          post "/api/v1/admin/list_intakes/#{list.id}/reject", params: {lease_token: "wrong", reason: "Spam"}, as: :json, headers: bearer(MERGE)
+        },
+        ["POST", "/api/v1/admin/list_intakes/{id}/reject", "422"] => -> {
+          list, token = intake_claimed
+          post "/api/v1/admin/list_intakes/#{list.id}/reject", params: {lease_token: token, reason: " "}, as: :json, headers: bearer(MERGE)
+        },
+        ["POST", "/api/v1/admin/list_intakes/{id}/reject", "429"] => -> { with_exhausted_limit { post "/api/v1/admin/list_intakes/1/reject", params: {}, as: :json, headers: bearer(MERGE) } },
+        ["POST", "/api/v1/admin/list_intakes/{id}/skip", "200"] => -> {
+          list, token = intake_claimed
+          post "/api/v1/admin/list_intakes/#{list.id}/skip", params: {lease_token: token, reason: "Unsure"}, as: :json, headers: bearer(MERGE)
+        },
+        ["POST", "/api/v1/admin/list_intakes/{id}/skip", "400"] => -> {
+          list, = intake_claimed
+          post "/api/v1/admin/list_intakes/#{list.id}/skip", params: {lease_token: 5, reason: "Unsure"}, as: :json, headers: bearer(MERGE)
+        },
+        ["POST", "/api/v1/admin/list_intakes/{id}/skip", "401"] => -> { post "/api/v1/admin/list_intakes/1/skip", params: {}, as: :json },
+        ["POST", "/api/v1/admin/list_intakes/{id}/skip", "403"] => -> { post "/api/v1/admin/list_intakes/1/skip", params: {}, as: :json, headers: bearer(READ) },
+        ["POST", "/api/v1/admin/list_intakes/{id}/skip", "404"] => -> { post "/api/v1/admin/list_intakes/0/skip", params: {lease_token: "x", reason: "Unsure"}, as: :json, headers: bearer(MERGE) },
+        ["POST", "/api/v1/admin/list_intakes/{id}/skip", "409"] => -> {
+          list, = intake_claimed
+          post "/api/v1/admin/list_intakes/#{list.id}/skip", params: {lease_token: "wrong", reason: "Unsure"}, as: :json, headers: bearer(MERGE)
+        },
+        ["POST", "/api/v1/admin/list_intakes/{id}/skip", "422"] => -> {
+          list, token = intake_claimed
+          post "/api/v1/admin/list_intakes/#{list.id}/skip", params: {lease_token: token, reason: " "}, as: :json, headers: bearer(MERGE)
+        },
+        ["POST", "/api/v1/admin/list_intakes/{id}/skip", "429"] => -> { with_exhausted_limit { post "/api/v1/admin/list_intakes/1/skip", params: {}, as: :json, headers: bearer(MERGE) } },
+        ["POST", "/api/v1/admin/list_intakes/{id}/renew", "200"] => -> {
+          list, token = intake_claimed
+          post "/api/v1/admin/list_intakes/#{list.id}/renew", params: {lease_token: token}, as: :json, headers: bearer(MERGE)
+        },
+        ["POST", "/api/v1/admin/list_intakes/{id}/renew", "400"] => -> {
+          list, = intake_claimed
+          post "/api/v1/admin/list_intakes/#{list.id}/renew", params: {lease_token: 5}, as: :json, headers: bearer(MERGE)
+        },
+        ["POST", "/api/v1/admin/list_intakes/{id}/renew", "401"] => -> { post "/api/v1/admin/list_intakes/1/renew", params: {}, as: :json },
+        ["POST", "/api/v1/admin/list_intakes/{id}/renew", "403"] => -> { post "/api/v1/admin/list_intakes/1/renew", params: {}, as: :json, headers: bearer(READ) },
+        ["POST", "/api/v1/admin/list_intakes/{id}/renew", "404"] => -> { post "/api/v1/admin/list_intakes/0/renew", params: {lease_token: "x"}, as: :json, headers: bearer(MERGE) },
+        ["POST", "/api/v1/admin/list_intakes/{id}/renew", "409"] => -> {
+          list, = intake_claimed
+          post "/api/v1/admin/list_intakes/#{list.id}/renew", params: {lease_token: "wrong"}, as: :json, headers: bearer(MERGE)
+        },
+        ["POST", "/api/v1/admin/list_intakes/{id}/renew", "422"] => -> {
+          list, token = intake_claimed
+          post "/api/v1/admin/list_intakes/#{list.id}/renew", params: {lease_token: token, extra: 1}, as: :json, headers: bearer(MERGE)
+        },
+        ["POST", "/api/v1/admin/list_intakes/{id}/renew", "429"] => -> { with_exhausted_limit { post "/api/v1/admin/list_intakes/1/renew", params: {}, as: :json, headers: bearer(MERGE) } },
         ["GET", "/api/v1/admin/penalties", "200"] => -> { get "/api/v1/admin/penalties", headers: bearer(READ) },
         ["GET", "/api/v1/admin/penalties", "401"] => -> { get "/api/v1/admin/penalties" },
         ["GET", "/api/v1/admin/penalties", "403"] => -> { get "/api/v1/admin/penalties", headers: bearer(MEMBER) },
@@ -924,6 +992,18 @@ module Api
       # An open audit held by the admin the MERGE token belongs to.
       def coverage_audit
         ListAudit.create!(list: (list = coverage_list), before: ::Services::Lists::Audits::Snapshot.call(list), user: users(:admin_user), status: :in_progress, started_at: Time.current, lease_expires_at: 1.hour.from_now)
+      end
+
+      # An unapproved list nobody holds, for the intake queue's exercises.
+      def intake_unclaimed
+        ::Books::List.create!(name: "Coverage Intake #{SecureRandom.hex(4)}", status: :unapproved)
+      end
+
+      # [list, lease_token] for an unapproved list the MERGE token's owner has claimed.
+      def intake_claimed
+        list = intake_unclaimed
+        result = ::Services::Lists::Intake::Queue.claim(user: users(:admin_user), list_id: list.id)
+        [list, result.data[:lease_token]]
       end
 
       teardown do

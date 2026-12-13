@@ -80,6 +80,17 @@ A requirement about where a book was **published**, or that an edition exists in
 - The books admin list page has **Copy audit prompt** (the prompt pinned to that list, with its current weight lines) and the list's audit history.
 - The lists index has a "Last audit" column and an `audit` filter with the same four values as the tool.
 
+## The unapproved lists intake queue
+
+Spec: `docs/superpowers/specs/2026-12-13-unapproved-lists-agent-queue-design.md`. A second queue, over `Books::List` rows with status `unapproved` that are not waiting on `activate_after_audit` and have not been handed to a person (`needs_human_at` is blank), built on the shared work queue core (`docs/features/work-queue.md`). Code: `Services::Lists::Intake::Queue`. An agent works through it with `claim_unapproved_lists`, `reject_list`, `skip_list` and `renew_list_claim` (see "Unapproved lists queue" in `docs/features/mcp-server.md`).
+
+- **A claim holds the list for 3 hours** under a `lease_token` (`meta.lease_token` of the claim) and opens an audit for the caller, so the audit rules above apply to it.
+- **Finish needs the token.** `finish_list_audit` and `release_list_audit` on a claimed list take its `lease_token` (wrong or missing is a 409). Finish also takes an optional `ranking_configuration_id` (default the main ranking) that the list is put on, and a verified finish with `rows_match_source: true` activates it. `reject_list` closes the list as rejected (duplicate, not a books list, spam), `skip_list` hands it to a person with a reason: it sets `needs_human_at` and drops it from the queue until an admin clicks **Return to queue**.
+- **Start refuses a held list.** `start_list_audit` on a list under a live intake lease is a 409 naming `renew_list_claim`; the lease is the only way to keep working it.
+- **Three claims and out.** A list handed out three times without an answer goes to a person (`needs_human_at`), like a correction.
+
+Admin pages: the books lists page has **Copy unapproved lists prompt** (`copy-unapproved-lists-prompt`, the queue prompt) and **Copy new lists prompt** (`copy-new-lists-prompt`, the new-list prompt for the default primary ranking), and a **Needs a person** filter (`needs_human=1`). An unapproved list's page (not waiting on activation after audit) shows **Copy unapproved list prompt** (`copy-unapproved-list-prompt`, pinned to that list) in place of Copy audit prompt, and a list with `needs_human_at` shows a Needs a person notice with a **Return to queue** button (`POST /admin/lists/:id/return_to_queue`, `Intake::Queue.return_to_queue`, which clears the flag and the claim count).
+
 ## New-list prompt
 
 The books ranking configuration page (`app/views/admin/ranking_configurations/show.html.erb`) has a Copy prompt button (`data-testid="copy-agent-prompt"`, the same `clipboard-copy` markup as the list audits page). It shows only when `Services::AgentPrompts.for_new_lists(ranking_configuration:)` returns a prompt, which it does for a global, unarchived `Books::RankingConfiguration`. Member, archived, authors, music and games pages get no button (`agent_prompt_for` is nil in the base controller, overridden in `Admin::Books::RankingConfigurationsController`).

@@ -31,6 +31,7 @@ Rows:
 <%= request_wait_rules -%>
 - Keep `items_need_revision` true while anything is left unfixed, and say what in the note. When every row now matches the source (you fixed them all, or an earlier flag no longer applies), finish with `rows_match_source: true` and say in the note that the rows match. Never pass `rows_match_source` while anything is left unfixed or a book request is still pending. It is the only way the flag is cleared: `update_admin_list` refuses false.
 - Auto-generated lists cannot be edited by row; leave them and say so.
+- <%= page_rule %>
 
 Tools:
 

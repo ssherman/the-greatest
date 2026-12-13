@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_12_232356) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_13_163759) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -1316,7 +1316,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_12_232356) do
     t.text "voter_details"
     t.boolean "items_need_revision", default: false, null: false
     t.boolean "activate_after_audit", default: false, null: false
+    t.string "lease_token"
+    t.datetime "lease_expires_at"
+    t.bigint "claimed_by_id"
+    t.integer "claims", default: 0, null: false
+    t.datetime "needs_human_at"
     t.index ["activated_at"], name: "index_lists_on_activated_at"
+    t.index ["claimed_by_id"], name: "index_lists_on_claimed_by_id"
     t.index ["submitted_at"], name: "index_lists_on_submitted_at"
     t.index ["submitted_by_id"], name: "index_lists_on_submitted_by_id"
     t.index ["type", "auto_generated_kind", "auto_generated_year"], name: "index_lists_on_type_and_auto_generated_kind_and_year", unique: true, where: "(auto_generated_kind IS NOT NULL)", nulls_not_distinct: true
@@ -2139,6 +2145,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_12_232356) do
   add_foreign_key "list_items", "lists"
   add_foreign_key "list_penalties", "lists"
   add_foreign_key "list_penalties", "penalties"
+  add_foreign_key "lists", "users", column: "claimed_by_id"
   add_foreign_key "lists", "users", column: "submitted_by_id"
   add_foreign_key "match_decisions", "ai_chats", on_delete: :nullify
   add_foreign_key "match_decisions", "users", column: "reviewed_by_id", on_delete: :nullify

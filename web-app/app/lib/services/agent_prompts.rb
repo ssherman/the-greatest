@@ -40,6 +40,7 @@ module Services
       file = Rails.root.join("config", "mcp", "books", "prompts", "list_audit.md.erb")
       locals = {mcp_url: mcp_url, remaining: list ? nil : ::Services::Lists::Audits::Queue.remaining, list: list,
                 list_block: list && list_audit_block(list),
+                page_rule: page_rule,
                 research_rules: render_partial("list_research_rules", ranking_label: "the main ranking",
                   voter_rule_sentence: voter_rule_sentence(::Books::RankingConfiguration.default_primary, "the main ranking")),
                 series_rule: render_partial("list_series_rule"),
@@ -47,6 +48,41 @@ module Services
                 request_rules: render_partial("list_request_rules"),
                 request_wait_rules: render_partial("list_request_wait_rules")}
       ERB.new(file.read, trim_mode: "-").result_with_hash(locals)
+    end
+
+    UNAPPROVED_STATUS_RULE = "Do not change `status` with `update_admin_list`: reject a list only with `reject_list`, " \
+      "and a list goes live only through `finish_list_audit`."
+
+    # The queue prompt for unapproved books lists, worked through claim_unapproved_lists.
+    # With a list, it works that one list and shows its current state, as the one-list audit
+    # prompt does; without, it works the queue.
+    def self.for_unapproved_lists(list: nil)
+      file = Rails.root.join("config", "mcp", "books", "prompts", "unapproved_lists.md.erb")
+      locals = {mcp_url: mcp_url, counts: ::Services::Lists::Intake::Queue.counts, list: list,
+                list_block: list && list_audit_block(list), ranking_table: ranking_table,
+                page_rule: page_rule,
+                year_rules: render_partial("list_year_ranking_rules", year: nil),
+                research_rules: render_partial("list_research_rules", ranking_label: "the main ranking",
+                  voter_rule_sentence: voter_rule_sentence(::Books::RankingConfiguration.default_primary, "the main ranking"),
+                  status_rule: UNAPPROVED_STATUS_RULE),
+                series_rule: render_partial("list_series_rule"),
+                poets_rule: render_partial("list_poets_rule"),
+                request_rules: render_partial("list_request_rules"),
+                request_wait_rules: render_partial("list_request_wait_rules")}
+      ERB.new(file.read, trim_mode: "-").result_with_hash(locals)
+    end
+
+    # The rankings an agent may put a claimed list on: global, unarchived books rankings.
+    # The year column shows only where a ranking has one.
+    def self.ranking_table
+      rankings = ::Books::RankingConfiguration.global.where(archived: false).order(:id).to_a
+      with_year = rankings.any?(&:year)
+      header = with_year ? ["| id | name | year |", "| --- | --- | --- |"] : ["| id | name |", "| --- | --- |"]
+      rows = rankings.map do |rc|
+        name = rc.default_primary? ? "#{rc.name} (the main ranking)" : rc.name
+        with_year ? "| #{rc.id} | #{name} | #{rc.year} |" : "| #{rc.id} | #{name} |"
+      end
+      (header + rows).join("\n") + "\n"
     end
 
     # The prompt for adding new lists to one ranking through create_admin_list. Nil unless
@@ -57,7 +93,8 @@ module Services
       return unless ranking.is_a?(::Books::RankingConfiguration) && ranking.global? && !ranking.archived?
 
       file = Rails.root.join("config", "mcp", "books", "prompts", "new_lists.md.erb")
-      locals = {mcp_url: mcp_url, ranking: ranking, year: ranking.year,
+      locals = {mcp_url: mcp_url, ranking: ranking, year: ranking.year, page_rule: page_rule,
+                year_rules: ranking.year ? render_partial("list_year_ranking_rules", year: ranking.year) : "",
                 research_rules: render_partial("list_research_rules", ranking_label: "this ranking",
                   voter_rule_sentence: voter_rule_sentence(ranking, "this ranking")),
                 series_rule: render_partial("list_series_rule"),
@@ -124,7 +161,7 @@ module Services
 
     def self.value_text(value) = value.nil? ? "null" : value.to_s
 
-    private_class_method :list_audit_block, :weight_lines, :value_text
+    private_class_method :ranking_table, :list_audit_block, :weight_lines, :value_text
 
     def self.mcp_url = "#{::Api::Host.base_url}/api/mcp/admin"
 
