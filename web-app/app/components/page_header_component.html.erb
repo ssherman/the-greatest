@@ -1,0 +1,13 @@
+<header class="flex flex-wrap items-start justify-between gap-4">
+  <div class="min-w-0 space-y-1">
+    <%= before_title if before_title? %>
+    <h1 class="text-3xl sm:text-4xl font-bold [overflow-wrap:anywhere]"><%= @title %></h1>
+    <% if @description.present? %>
+      <p class="mt-2 text-base-content/70"><%= @description %></p>
+    <% end %>
+    <%= after_title if after_title? %>
+  </div>
+  <% if actions? %>
+    <div class="flex flex-wrap items-center gap-2"><%= actions %></div>
+  <% end %>
+</header>
