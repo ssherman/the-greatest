@@ -108,6 +108,10 @@ class List < ApplicationRecord
   # The activate-after-audit marker only means something while the list waits unapproved; a hand
   # status change ends the wait, so a later finish cannot override it. Only clears, never sets.
   before_save :clear_activate_after_audit, if: -> { status_changed? && !unapproved? }
+  # A claim or a hand-off only means something while the list waits unapproved. A person moving it
+  # on (admin form, wizard) must not leave a lease token that wedges the plain audit flow, or a
+  # "needs a person" flag that never drains.
+  before_save :clear_agent_queue_state, if: -> { status_changed? && !unapproved? }
   before_destroy :prevent_destroy_when_auto_generated
 
   # Validations
@@ -228,6 +232,12 @@ class List < ApplicationRecord
 
   def clear_activate_after_audit
     self.activate_after_audit = false
+  end
+
+  def clear_agent_queue_state
+    self.lease_token = nil
+    self.lease_expires_at = nil
+    self.needs_human_at = nil
   end
 
   def stamp_activated_at

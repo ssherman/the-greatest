@@ -26,6 +26,13 @@ module Services
           assert_equal "Needs a person", audit.note
         end
 
+        test "the released audit keeps what the agent changed" do
+          @list.update!(description: "Agent wrote this")
+          assert skip.success?
+          audit = @list.list_audits.last
+          assert audit.field_changes["fields"].key?("description"), audit.field_changes.inspect
+        end
+
         test "a blank reason is invalid" do
           assert_equal :invalid, skip(reason: "").errors.first[:code]
           assert_nil @list.reload.needs_human_at

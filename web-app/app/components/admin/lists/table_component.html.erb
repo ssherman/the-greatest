@@ -228,7 +228,7 @@
 
   <% if pagy %>
     <div class="flex justify-center py-4 border-t border-base-300">
-      <%== pagy.series_nav(querify: ->(p) { p.merge!(helpers.params.permit(:sort, :direction, :status, :submitted, :audit, :q).to_h.stringify_keys) }) if pagy.pages > 1 %>
+      <%== pagy.series_nav(querify: ->(p) { p.merge!(helpers.params.permit(:sort, :direction, :status, :submitted, :audit, :items_need_revision, :needs_human, :q).to_h.stringify_keys) }) if pagy.pages > 1 %>
     </div>
   <% end %>
 <% else %>

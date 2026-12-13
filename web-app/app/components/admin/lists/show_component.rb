@@ -37,7 +37,7 @@ class Admin::Lists::ShowComponent < ViewComponent::Base
   # An unapproved books list not waiting on activation after its audit belongs to the
   # intake queue: its prompt works the list from claim to close.
   def unapproved_list_prompt?
-    list.is_a?(::Books::List) && list.unapproved? && !list.activate_after_audit
+    ::Services::Lists::Intake::Queue.claimable_by_id?(list)
   end
 
   def unapproved_list_prompt

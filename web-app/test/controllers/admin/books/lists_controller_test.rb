@@ -206,9 +206,17 @@ module Admin
         assert_not_includes response.body, lists(:books_list).name
       end
 
+      test "index needs_human=1 leaves out a flagged list that is no longer unapproved" do
+        sign_in_as(@admin_user, stub_auth: true)
+        lists(:books_list).update_columns(needs_human_at: Time.current, status: List.statuses[:active])
+        get admin_books_lists_path(needs_human: "1", status: "all")
+        assert_response :success
+        assert_not_includes response.body, lists(:books_list).name
+      end
+
       test "index needs_human=1 returns only lists handed to a person" do
         sign_in_as(@admin_user, stub_auth: true)
-        lists(:books_list).update_columns(needs_human_at: Time.current)
+        lists(:books_list).update_columns(needs_human_at: Time.current, status: List.statuses[:unapproved])
         get admin_books_lists_path(needs_human: "1", status: "all")
         assert_response :success
         assert_includes response.body, lists(:books_list).name

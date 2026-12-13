@@ -68,6 +68,13 @@ class Admin::Lists::ShowComponentTest < ViewComponent::TestCase
     assert_selector "[data-testid='copy-list-audit-prompt']"
   end
 
+  test "the one-list prompt is hidden for a list the queue would refuse" do
+    list = lists(:books_list)
+    list.update_columns(status: List.statuses[:unapproved], activate_after_audit: false, wizard_state: {"step" => "review"})
+    render_show(list)
+    assert_no_selector "[data-testid='copy-unapproved-list-prompt']"
+  end
+
   test "a list handed to a person shows the flag and a Return to queue button" do
     list = lists(:books_list)
     list.update_columns(needs_human_at: Time.current)

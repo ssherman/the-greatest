@@ -29,6 +29,22 @@ class Admin::Lists::IndexComponentTest < ViewComponent::TestCase
     assert_no_selector "[data-testid='copy-new-lists-prompt']"
   end
 
+  test "sort links keep the Needs a person and items-need-revision filters" do
+    config = {
+      item_label: "Book", item_label_plural: "Books", lists_path: "/lists",
+      list_path_proc: ->(l) { "/lists/#{l.id}" }, new_list_path: "/lists/new",
+      edit_list_path_proc: ->(l) { "/lists/#{l.id}/edit" }, wizard_path_proc: ->(l) {},
+      items_count_method: "to_param", extra_fields: [], extra_show_fields: [], list_audits: true
+    }
+    pagy = Pagy::Offset.new(count: 0, page: 1, limit: 25)
+    with_request_url("/admin/lists?needs_human=1&items_need_revision=1", host: Rails.application.config.domains[:books]) do
+      render_inline(Admin::Lists::TableComponent.new(lists: [lists(:books_list)], pagy: pagy, domain_config: config, search_query: nil))
+    end
+    href = page.find_all("a[href*='sort=']").first[:href]
+    assert_includes href, "needs_human=1"
+    assert_includes href, "items_need_revision=1"
+  end
+
   test "renders the Needs a person filter on a domain with audits" do
     render_index
     assert_selector "[data-testid='needs-human-filter']"

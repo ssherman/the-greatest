@@ -18,6 +18,12 @@ module Services
           assert_not_nil @audit.finished_at
         end
 
+        test "records the agent's changes on the released audit" do
+          @audit.list.update!(description: "Changed by the agent")
+          Release.call(audit: @audit, user: @user)
+          assert @audit.reload.field_changes["fields"].key?("description")
+        end
+
         test "another user cannot" do
           result = Release.call(audit: @audit, user: @other)
           assert_not result.success?

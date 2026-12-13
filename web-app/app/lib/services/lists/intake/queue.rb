@@ -62,14 +62,18 @@ module Services
 
         # The list was claimed and not closed, whether or not the lease is live.
         def self.held?(list)
-          list.lease_token.present?
+          list.unapproved? && list.lease_token.present?
+        end
+
+        # Whether a one-list claim would accept this list (it may still be held).
+        def self.claimable_by_id?(list)
+          list.is_a?(::Books::List) && list.unapproved? && list.auto_generated_kind.nil? &&
+            !list.activate_after_audit && list.wizard_state.blank?
         end
 
         def self.claim_one(user:, list_id:)
           list = ::Books::List.unapproved.find_by(id: list_id)
-          if list.nil? || list.auto_generated_kind || list.activate_after_audit || list.wizard_state.present?
-            return conflict(list_id)
-          end
+          return conflict(list_id) unless list && claimable_by_id?(list)
 
           # A person is sending the list back: forget the give-up, unless an
           # agent or an audit holds it right now. One transaction, so a lost
@@ -108,8 +112,13 @@ module Services
         def self.give_up(ids)
           now = Time.current
           ::Books::List.where(id: ids).update_all({needs_human_at: now, updated_at: now}.merge(WorkQueue::Lease.released))
-          ::ListAudit.expired.where(list_id: ids)
-            .update_all(status: ::ListAudit.statuses[:released], finished_at: now, note: ABANDONED, updated_at: now)
+          ::ListAudit.expired.where(list_id: ids).includes(:list).find_each do |audit|
+            after = ::Services::Lists::Audits::Snapshot.call(audit.list)
+            audit.update_columns(
+              status: ::ListAudit.statuses[:released], finished_at: now, note: ABANDONED, updated_at: now,
+              after: after, field_changes: ::Services::Lists::Audits::Diff.call(before: audit.before, after: after)
+            )
+          end
         end
         private_class_method :give_up
 

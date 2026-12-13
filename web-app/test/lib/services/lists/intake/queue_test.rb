@@ -148,6 +148,42 @@ module Services
           assert ::Services::Lists::Intake::Queue.held?(@waiting)
         end
 
+        test "held? is false once a person has moved the list off unapproved" do
+          @waiting.update_columns(lease_token: "t", lease_expires_at: 1.hour.ago, status: ::List.statuses[:active])
+          assert_not ::Services::Lists::Intake::Queue.held?(@waiting)
+        end
+
+        test "a hand status change clears the lease and the needs-a-person flag" do
+          @waiting.update_columns(lease_token: "t", lease_expires_at: 1.hour.from_now, needs_human_at: Time.current)
+          @waiting.update!(status: :active)
+          @waiting.reload
+          assert_equal [nil, nil, nil], [@waiting.lease_token, @waiting.lease_expires_at, @waiting.needs_human_at]
+        end
+
+        test "a hand-activated claimed list can be audited and finished by the plain audit flow" do
+          token = ::Services::Lists::Intake::Queue.claim(user: @admin).data[:lease_token]
+          assert token
+          @waiting.update!(status: :active)
+          # the open intake audit is still there; the agent releases it by hand
+          @waiting.list_audits.open.each { |a| a.update!(status: :released, finished_at: Time.current) }
+          started = ::Services::Lists::Audits::Start.call(user: @admin, list: @waiting)
+          assert started.success?, started.errors.inspect
+          finished = ::Services::Lists::Audits::Finish.call(audit: started.data[:audit], user: @admin, verdict: "unverifiable", note: "n", sources: [])
+          assert finished.success?, finished.errors.inspect
+        end
+
+        test "claimable_by_id? matches what a one-list claim accepts" do
+          assert ::Services::Lists::Intake::Queue.claimable_by_id?(@waiting)
+          @waiting.update_columns(activate_after_audit: true)
+          assert_not ::Services::Lists::Intake::Queue.claimable_by_id?(@waiting)
+          @waiting.update_columns(activate_after_audit: false, auto_generated_kind: 1)
+          assert_not ::Services::Lists::Intake::Queue.claimable_by_id?(@waiting)
+          @waiting.update_columns(auto_generated_kind: nil, wizard_state: {"step" => "x"})
+          assert_not ::Services::Lists::Intake::Queue.claimable_by_id?(@waiting)
+          @waiting.update_columns(wizard_state: {}, status: ::List.statuses[:active])
+          assert_not ::Services::Lists::Intake::Queue.claimable_by_id?(@waiting)
+        end
+
         test "return_to_queue clears needs_human_at and claims" do
           @waiting.update!(needs_human_at: 1.day.ago, claims: 3)
           ::Services::Lists::Intake::Queue.return_to_queue(@waiting)
