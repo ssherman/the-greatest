@@ -146,12 +146,16 @@ module Services
           assert_match(/renew_list_claim/, result.errors.first)
         end
 
-        test "once the intake lease has expired, start works as before" do
+        test "once the intake lease has expired, start still refuses and says to claim again" do
           ::Books::List.unapproved.update_all(status: ::List.statuses[:approved])
           list = ::Books::List.create!(name: "Intake", status: :unapproved)
           ::Services::Lists::Intake::Queue.claim(user: @user)
           travel 3.hours + 1.minute do
-            assert Start.call(user: @other, list: list.reload).success?
+            result = Start.call(user: @other, list: list.reload)
+            refute result.success?
+            assert result.data[:conflict]
+            assert_match(/claim_unapproved_lists and list_id #{list.id}/, result.errors.first)
+            assert_equal 1, list.list_audits.where(status: :in_progress).count
           end
         end
       end

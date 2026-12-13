@@ -51,6 +51,13 @@ module Services
           other = ::Books::List.create!(name: "Never claimed", status: :unapproved)
           assert_equal :conflict, reject(list: other, lease_token: "x").errors.first[:code]
         end
+
+        test "an expired lease is a conflict" do
+          travel 3.hours + 1.minute do
+            assert_equal :conflict, reject.errors.first[:code]
+          end
+          assert @list.reload.unapproved?
+        end
       end
     end
   end

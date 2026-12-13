@@ -35,6 +35,13 @@ module Services
           assert_equal :conflict, skip(lease_token: "nope").errors.first[:code]
           assert_nil @list.reload.needs_human_at
         end
+
+        test "an expired lease is a conflict" do
+          travel 3.hours + 1.minute do
+            assert_equal :conflict, skip.errors.first[:code]
+          end
+          assert_nil @list.reload.needs_human_at
+        end
       end
     end
   end

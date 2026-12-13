@@ -23,11 +23,14 @@ module Services
         private
 
         def start_on_list
-          if !@from_intake_claim && @list.lease_token.present? && @list.lease_expires_at && @list.lease_expires_at > Time.current
-            return Result.new(
-              success?: false, data: {conflict: true},
-              errors: ["List #{@list.id} is claimed from the unapproved-lists queue until #{@list.lease_expires_at.iso8601}; renew it with renew_list_claim"]
-            )
+          if !@from_intake_claim && ::Services::Lists::Intake::Queue.held?(@list)
+            live = @list.lease_expires_at && @list.lease_expires_at > Time.current
+            how = if live
+              "is claimed from the unapproved-lists queue until #{@list.lease_expires_at.iso8601}; renew it with renew_list_claim"
+            else
+              "was claimed from the unapproved-lists queue and its claim has expired; claim it again with claim_unapproved_lists and list_id #{@list.id}"
+            end
+            return Result.new(success?: false, data: {conflict: true}, errors: ["List #{@list.id} #{how}"])
           end
 
           # Conditional write: renew only if the row is still ours and unexpired at

@@ -336,6 +336,66 @@ module Services
           assert r.data[:activated]
           assert_nil r.data[:ranking_configuration_id]
         end
+
+        test "intake: a verified finish without rows_match_source hands the list to a person" do
+          list, audit, token = claim_intake
+          assert intake_finish(audit, token, rows_match_source: false).success?
+          list.reload
+          assert list.unapproved?
+          assert list.needs_human_at
+          assert_equal 0, RankedList.where(list: list).count
+        end
+
+        test "intake: rows_match_source is refused while an admin book request is pending" do
+          list, audit, token = claim_intake
+          ::Books::BookSubmission.create!(
+            user: @user, origin: :admin, input_method: :title_authors, typed_title: "Requested",
+            typed_author_names: ["Y"], status: :queued, list: list
+          )
+          r = intake_finish(audit, token)
+          refute r.success?
+          refute r.data[:conflict]
+          assert audit.reload.in_progress?
+          assert list.reload.unapproved?
+          assert_equal token, list.lease_token
+        end
+
+        test "intake: an explicit invalid ranking is refused even for an unverifiable finish" do
+          list, audit, token = claim_intake
+          r = intake_finish(audit, token, verdict: "unverifiable", rows_match_source: false, ranking_configuration_id: ranking_configurations(:books_user).id)
+          refute r.success?
+          assert audit.reload.in_progress?
+          assert_equal token, list.reload.lease_token
+        end
+
+        test "intake: with no main ranking an activating finish is refused and nothing is written" do
+          list, audit, token = claim_intake
+          ::Books::RankingConfiguration.stubs(:default_primary).returns(nil)
+          r = intake_finish(audit, token)
+          refute r.success?
+          assert_includes r.errors.first, "there is no main books ranking; pass ranking_configuration_id"
+          assert audit.reload.in_progress?
+          assert list.reload.unapproved?
+          assert_equal token, list.lease_token
+        end
+
+        test "intake: with no main ranking an unverifiable hand-off still works" do
+          list, audit, token = claim_intake
+          ::Books::RankingConfiguration.stubs(:default_primary).returns(nil)
+          assert intake_finish(audit, token, verdict: "unverifiable", rows_match_source: false).success?
+          assert list.reload.needs_human_at
+        end
+
+        test "locks the list row before the audit row" do
+          _list, audit, token = claim_intake
+          locks = []
+          sub = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+            locks << payload[:sql][/FROM "(\w+)"/, 1] if payload[:sql].include?("FOR UPDATE")
+          end
+          intake_finish(audit, token)
+          ActiveSupport::Notifications.unsubscribe(sub)
+          assert_operator locks.index("lists"), :<, locks.index("list_audits")
+        end
       end
     end
   end

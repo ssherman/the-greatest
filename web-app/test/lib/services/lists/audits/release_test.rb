@@ -55,6 +55,24 @@ module Services
           assert audit.reload.released?
           assert_nil list.reload.lease_token
         end
+
+        test "intake: an admin release needs no token and clears the list's lease" do
+          list, audit, _token = claim_intake
+          assert Release.call(audit: audit, user: @other, admin: true).success?
+          assert audit.reload.released?
+          assert_nil list.reload.lease_token
+        end
+
+        test "locks the list row before the audit row" do
+          _list, audit, token = claim_intake
+          locks = []
+          sub = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+            locks << payload[:sql][/FROM "(\w+)"/, 1] if payload[:sql].include?("FOR UPDATE")
+          end
+          Release.call(audit: audit, user: @user, lease_token: token)
+          ActiveSupport::Notifications.unsubscribe(sub)
+          assert_operator locks.index("lists"), :<, locks.index("list_audits")
+        end
       end
     end
   end
