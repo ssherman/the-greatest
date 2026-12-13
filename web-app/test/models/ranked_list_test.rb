@@ -141,4 +141,15 @@ class RankedListTest < ActiveSupport::TestCase
     assert_equal test_config, ranked_list.ranking_configuration
     assert_equal test_list, ranked_list.list
   end
+
+  test "with_active_list keeps ranked lists whose list is active and drops the rest" do
+    config = Books::RankingConfiguration.create!(name: "Scope Config #{SecureRandom.hex(4)}", global: true, min_list_weight: 1)
+    active = RankedList.create!(ranking_configuration: config, list: Books::List.create!(name: "Active Scope List", status: :active))
+    inactive = RankedList.create!(ranking_configuration: config, list: Books::List.create!(name: "Inactive Scope List", status: :approved))
+
+    scoped = config.ranked_lists.with_active_list
+
+    assert_includes scoped, active
+    refute_includes scoped, inactive
+  end
 end
