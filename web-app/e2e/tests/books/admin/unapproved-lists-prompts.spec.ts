@@ -19,8 +19,9 @@ test.describe("Books admin — unapproved lists prompts", () => {
   });
 
   test("an unapproved list's page offers the one-list prompt, not the audit prompt", async ({ page }) => {
-    await page.goto("/admin/lists?status=unapproved");
-    await page.locator("table tbody a[href^='/admin/lists/']").first().click();
+    // Seeded by bin/rails e2e:prepare: an unapproved list the queue could claim.
+    await page.goto("/admin/lists?status=unapproved&q=E2E+Unapproved+Queue+List");
+    await page.getByRole("link", { name: "E2E Unapproved Queue List" }).first().click();
 
     await expect(page.getByRole("button", { name: "Copy unapproved list prompt" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Copy audit prompt" })).toHaveCount(0);
