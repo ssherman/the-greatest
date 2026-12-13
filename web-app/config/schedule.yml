@@ -106,3 +106,8 @@ books_bookshop_check_scheduler:
   class: Books::BookshopCheckSchedulerJob
   cron: "* * * * *"
   description: "Top up the bookshop_check queue with books whose Bookshop.org link is due a stock check, ranked books first (does nothing unless BOOKS_BOOKSHOP_CHECKS_ENABLED is set)"
+
+goodreads_import_recovery:
+  class: Books::Goodreads::RecoverImportsJob
+  cron: "*/10 * * * *"
+  description: "Hand back member Goodreads imports a deploy or crash left stuck, and resume ones whose wake-up was lost"

@@ -18,6 +18,19 @@ class Books::Goodreads::FetchPageJob
 
   sidekiq_options queue: :goodreads_fetch, retry: 3
 
+  # Asks for an answer for each id: settled at once from a page already
+  # cached, otherwise fetched through the line.
+  def self.request(goodreads_book_ids)
+    answered = ::Books::GoodreadsPage.conclusive.where(goodreads_book_id: goodreads_book_ids).pluck(:goodreads_book_id).to_set
+    goodreads_book_ids.each do |goodreads_book_id|
+      if answered.include?(goodreads_book_id)
+        ::Books::Goodreads::SettleEditionsJob.perform_async(goodreads_book_id)
+      else
+        perform_async(goodreads_book_id)
+      end
+    end
+  end
+
   def perform(goodreads_book_id, due = false, attempt = 1)
     return settle(goodreads_book_id) if ::Books::GoodreadsPage.conclusive.exists?(goodreads_book_id: goodreads_book_id)
     return unless ::Books::GoodreadsEdition.awaiting_goodreads.exists?(goodreads_book_id: goodreads_book_id)
