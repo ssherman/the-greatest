@@ -391,12 +391,12 @@ module Api
         ["POST", "/api/v1/admin/list_audits/{id}/release", "422"] => -> { post "/api/v1/admin/list_audits/#{list_audits(:books_verified_audit).id}/release", params: {extra: 1}, as: :json, headers: bearer(MERGE) },
         ["POST", "/api/v1/admin/list_audits/{id}/release", "429"] => -> { with_exhausted_limit { post "/api/v1/admin/list_audits/#{list_audits(:books_verified_audit).id}/release", params: {}, as: :json, headers: bearer(MERGE) } },
         ["POST", "/api/v1/admin/list_intakes/claims", "200"] => -> { post "/api/v1/admin/list_intakes/claims", params: {list_id: intake_unclaimed.id}, as: :json, headers: bearer(MERGE) },
-        ["POST", "/api/v1/admin/list_intakes/claims", "400"] => -> { post "/api/v1/admin/list_intakes/claims", params: {limit: "x"}, as: :json, headers: bearer(MERGE) },
+        ["POST", "/api/v1/admin/list_intakes/claims", "400"] => -> { post "/api/v1/admin/list_intakes/claims", params: {limit: 4}, as: :json, headers: bearer(MERGE) },
         ["POST", "/api/v1/admin/list_intakes/claims", "401"] => -> { post "/api/v1/admin/list_intakes/claims", params: {}, as: :json },
         ["POST", "/api/v1/admin/list_intakes/claims", "403"] => -> { post "/api/v1/admin/list_intakes/claims", params: {}, as: :json, headers: bearer(READ) },
         ["POST", "/api/v1/admin/list_intakes/claims", "404"] => -> { post "/api/v1/admin/list_intakes/claims", params: {list_id: 999999999}, as: :json, headers: bearer(MERGE) },
         ["POST", "/api/v1/admin/list_intakes/claims", "409"] => -> { post "/api/v1/admin/list_intakes/claims", params: {list_id: intake_claimed[0].id}, as: :json, headers: bearer(MERGE) },
-        ["POST", "/api/v1/admin/list_intakes/claims", "422"] => -> { post "/api/v1/admin/list_intakes/claims", params: {limit: 4}, as: :json, headers: bearer(MERGE) },
+        ["POST", "/api/v1/admin/list_intakes/claims", "422"] => -> { post "/api/v1/admin/list_intakes/claims", params: {extra: 1}, as: :json, headers: bearer(MERGE) },
         ["POST", "/api/v1/admin/list_intakes/claims", "429"] => -> { with_exhausted_limit { post "/api/v1/admin/list_intakes/claims", params: {}, as: :json, headers: bearer(MERGE) } },
         ["POST", "/api/v1/admin/list_intakes/{id}/reject", "200"] => -> {
           list, token = intake_claimed

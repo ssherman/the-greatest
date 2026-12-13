@@ -44,10 +44,13 @@ module Services
           claim_one(user: user, list_id: list_id)
         end
 
+        # Lists still waiting for an agent: one COUNT.
+        def self.waiting_count = unleased(claimable).count
+
         def self.counts
           waiting = unleased(claimable)
           {
-            waiting: waiting.count,
+            waiting: waiting_count,
             submissions: waiting.where("lists.submitted_at IS NOT NULL OR lists.submitted_by_id IS NOT NULL").count,
             needs_human: ::Books::List.unapproved.where.not(needs_human_at: nil).count
           }
@@ -93,7 +96,7 @@ module Services
         private_class_method :claim_one
 
         def self.conflict(list_id)
-          WorkQueue::Lease.failure(:conflict, "list #{list_id} is held by another agent or audit")
+          WorkQueue::Lease.failure(:conflict, "list #{list_id} cannot be claimed: another agent or an open audit holds it, or it is not an unapproved list an agent may take (auto-generated, being built in the wizard, or created by create_admin_list)")
         end
         private_class_method :conflict
 

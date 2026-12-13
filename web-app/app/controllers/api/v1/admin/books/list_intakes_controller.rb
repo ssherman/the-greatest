@@ -19,14 +19,17 @@ module Api
           require_scope "books:admin:write"
 
           def claim
+            return forbidden_update(::Books::List.new) unless allowed?(::Books::List.new)
+
             body = body_for(%w[limit list_id]) or return
-            limit = body.fetch("limit", 1)
-            return bad_body("limit must be an integer") unless limit.is_a?(Integer)
+            limit = body["limit"]
+            max = ::Services::Lists::Intake::Queue::MAX_LIMIT
+            limit = 1 if limit.nil?
+            return bad_body("limit must be an integer from 1 to #{max}") unless limit.is_a?(Integer) && (1..max).cover?(limit)
 
             list_id = body["list_id"]
-            return bad_body("list_id must be an integer") if body.key?("list_id") && !list_id.is_a?(Integer)
+            return bad_body("list_id must be an integer") unless list_id.nil? || list_id.is_a?(Integer)
 
-            return forbidden_update(::Books::List.new) unless allowed?(::Books::List.new)
             if list_id && !::Books::List.exists?(id: list_id)
               return render_problem(::Api::Problem.new(:not_found, detail: "No books list #{list_id}."))
             end
@@ -40,7 +43,7 @@ module Api
               data: data[:items].map { |list| ListFullResource.for(list.reload) },
               # The queue's own count, also for a one-list claim, which the core narrows to that list.
               meta: {lease_token: data[:lease_token], lease_expires_at: data[:lease_expires_at],
-                     remaining: ::Services::Lists::Intake::Queue.counts[:waiting]}
+                     remaining: ::Services::Lists::Intake::Queue.waiting_count}
             }
           end
 

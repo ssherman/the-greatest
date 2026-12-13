@@ -49,9 +49,17 @@ module Api
             assert_equal 1, json[:data].size
           end
 
-          test "claim of a limit above the maximum is 422" do
+          test "claim of a limit outside 1 to 3 is 400" do
             claim({limit: 4})
-            assert_api_response_conform(status: 422, api: :admin)
+            assert_api_response_conform(status: 400, api: :admin)
+            claim({limit: 0})
+            assert_response :bad_request
+          end
+
+          test "claim with null limit and list_id uses the defaults" do
+            claim({limit: nil, list_id: nil})
+            assert_response :success
+            assert_equal 1, json[:data].size
           end
 
           test "claim with a non-integer limit or list_id is 400" do
@@ -101,6 +109,9 @@ module Api
             act(@list.id, "reject", {lease_token: token, reason: "Duplicate.", duplicate_of_list_id: @other.id})
             assert_response :success
             assert @list.reload.rejected?
+            note = ListAudit.where(list_id: @list.id).order(:id).last.note
+            assert_includes note, "Duplicate."
+            assert_includes note, "duplicate of list #{@other.id}"
           end
 
           test "reject with a non-integer duplicate_of_list_id is 400" do
@@ -212,6 +223,20 @@ module Api
             post "/api/v1/admin/list_audits/#{audit.id}/release", params: {lease_token: token, note: "back"}.to_json,
               headers: bearer(WRITE).merge("CONTENT_TYPE" => "application/json")
             assert_response :success
+            assert_nil @list.reload.lease_token
+          end
+
+          test "finish and release of a claimed list without a lease_token are 409" do
+            claimed_token
+            audit = ListAudit.in_progress.find_by!(list_id: @list.id)
+            post "/api/v1/admin/list_audits/#{audit.id}/finish",
+              params: {verdict: "unverifiable", note: "n", sources: []}.to_json,
+              headers: bearer(WRITE).merge("CONTENT_TYPE" => "application/json")
+            assert_response :conflict
+            post "/api/v1/admin/list_audits/#{audit.id}/release", params: {}.to_json,
+              headers: bearer(WRITE).merge("CONTENT_TYPE" => "application/json")
+            assert_response :conflict
+            assert audit.reload.in_progress?
           end
 
           def other_admin_token
