@@ -11,5 +11,13 @@ Rails.application.config.x.goodreads_imports = ActiveSupport::OrderedOptions.new
   notify_to: "contact@thegreatestbooks.org",
   # An import in progress for longer than this is flagged stuck on the admin
   # page and can be run again.
-  stuck_after: 2.hours.to_i
+  stuck_after: 2.hours.to_i,
+  # A run in parsing, resolving or writing whose import has not been touched
+  # for this long is handed back and queued again (RecoverImports): a crash
+  # or a lost pushed-back job stopped it. A run touches its import only
+  # between editions, and one edition can wait on a hung AI call for about
+  # 30 minutes (the OpenAI client's 600 s timeout, retried twice), so this
+  # sits well above that and below stuck_after. A slower edition would see
+  # its run taken over; the conditional phase changes then stop all but one.
+  recover_after: 60.minutes.to_i
 )

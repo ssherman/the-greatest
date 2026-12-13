@@ -64,6 +64,18 @@ module Books
     # resolution, so a deletion sticks.
     scope :awaiting_goodreads, -> { verification_pending.or(created.verification_unverified.where.not(book_id: nil)) }
 
+    # Past the longest legitimate wait for a page: a full day's fetch line
+    # (daily_fetch_cap turns, fetch_interval apart) plus this margin. Sooner,
+    # a second fetch would be queued for editions still waiting their turn.
+    WAIT_MARGIN = 1.hour
+
+    # Waiting on a page for longer than any turn in the line takes: its fetch
+    # job was lost (a crash, a Redis flush).
+    scope :waiting_too_long, -> {
+      config = Rails.application.config.x.goodreads
+      verification_pending.where(updated_at: ...((config.daily_fetch_cap * config.fetch_interval).seconds + WAIT_MARGIN).ago)
+    }
+
     validates :goodreads_book_id, :signature, :title, :primary_author, presence: true
     validates :signature, uniqueness: {scope: :goodreads_book_id}
   end

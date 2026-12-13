@@ -26,6 +26,14 @@ class Books::Goodreads::FetchPageJobTest < ActiveSupport::TestCase
     FETCH::Result.new(success?: true, data: {outcome: outcome, page: nil}, errors: [])
   end
 
+  test "request settles an id whose page is cached and fetches the rest" do
+    goodreads_page(goodreads_book_id: 97_000_001)
+    Books::Goodreads::SettleEditionsJob.expects(:perform_async).with(97_000_001)
+    Books::Goodreads::FetchPageJob.expects(:perform_async).with(97_000_002)
+
+    Books::Goodreads::FetchPageJob.request([97_000_001, 97_000_002])
+  end
+
   test "runs on the goodreads_fetch queue with three retries" do
     options = Books::Goodreads::FetchPageJob.get_sidekiq_options
 
