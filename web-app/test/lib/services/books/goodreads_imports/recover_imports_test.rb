@@ -25,7 +25,7 @@ module Services
         end
 
         test "a run quiet for longer than recover_after is handed back and queued once" do
-          import = import_in(:resolving, updated_at: 31.minutes.ago)
+          import = import_in(:resolving, updated_at: 61.minutes.ago)
           ::Books::Goodreads::RunImportJob.expects(:perform_async).with(import.id).once
 
           RecoverImports.call
@@ -40,8 +40,8 @@ module Services
           assert_equal [import.id], RecoverImports.call.data[:requeued]
         end
 
-        test "a run that progressed recently is left alone" do
-          import = import_in(:resolving, updated_at: 29.minutes.ago)
+        test "a run that progressed within recover_after is left alone, even past one hung AI call" do
+          import = import_in(:resolving, updated_at: 59.minutes.ago)
           ::Books::Goodreads::RunImportJob.expects(:perform_async).never
 
           RecoverImports.call
@@ -103,6 +103,20 @@ module Services
           ::Books::Goodreads::FetchPageJob.expects(:request).with([96_000_001])
 
           assert_equal [96_000_001], RecoverImports.call.data[:fetches]
+        end
+
+        test "a late edition is requested once per waiting window, not on every sweep" do
+          import = import_in(:verifying, updated_at: 1.minute.ago)
+          late = goodreads_edition(goodreads_book_id: 96_000_005, verification: :pending)
+          import.rows.create!(row_number: 1, goodreads_edition: late)
+          late.update_column(:updated_at, 8.hours.ago)
+          requested = []
+          ::Books::Goodreads::FetchPageJob.stubs(:request).with { |ids| requested << ids }
+
+          RecoverImports.call
+          RecoverImports.call
+
+          assert_equal [[96_000_005]], requested
         end
 
         test "an edition only a finished import names gets no request" do
