@@ -27,12 +27,12 @@
   <% end %>
 
   <div class="flex flex-wrap items-end gap-4">
-    <%= form_with url: my_reviews_path, method: :get, class: "flex gap-2" do |form| %>
+    <%= form_with url: my_reviews_path, method: :get, class: "flex w-full gap-2 sm:w-auto" do |form| %>
       <% hidden_filter_params.each do |key, value| %>
         <%= hidden_field_tag key, value %>
       <% end %>
       <%= form.search_field :q, value: @query.term, placeholder: "Search your reviews",
-            class: "input w-64", "aria-label": "Search your reviews" %>
+            class: "input min-w-0 flex-1 sm:w-64 sm:flex-none", "aria-label": "Search your reviews" %>
       <%= form.submit "Search", class: "btn" %>
     <% end %>
 

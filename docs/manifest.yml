@@ -655,3 +655,12 @@ docs:
       configuration, SendGrid sending domain, and post-deploy verification.
     domains: [shared]
     kind: guide
+  - path: docs/guides/style-guide.md
+    title: Page layout style guide
+    summary: >-
+      How a books page is laid out: PageComponent's wide and narrow shapes, PageHeaderComponent,
+      PanelComponent and its PANEL_CLASSES and SURFACE_CLASSES constants, white panels on the cream
+      background, empty states, toolbars and tables, and the lint that stops views adding their own
+      container. Music and games have not been moved onto it yet.
+    domains: [shared]
+    kind: guide

@@ -228,6 +228,10 @@ Server-first + progressive enhancement: Turbo Frames, minimal Stimulus controlle
 DaisyUI 5 on Tailwind CSS 4. JS bundled by Rollup into per-domain IIFE bundles; CSS built per domain.
 No Rails asset pipeline — builds are served from `public/`.
 
+**Page layout:** new and changed pages use `PageComponent` (shape `:wide` or `:narrow`),
+`PageHeaderComponent` and `PanelComponent`, and never add their own `container` (the layout's `<main>`
+provides it; `test/lint/page_container_test.rb` enforces this). See `docs/guides/style-guide.md`.
+
 **DaisyUI is 5.7.x, Tailwind is v4.** These classes were removed in v5 and fail **silently** — absent
 from the compiled CSS, no build error, no visual change: `form-control`, `label-text`,
 `label-text-alt`, `input-bordered`, `select-bordered`, `textarea-bordered`, `file-input-bordered`,
