@@ -30,6 +30,14 @@ module Api
             assert_equal ["Beloved\nUlysses", false], [data[:raw_content_text], data[:raw_content_text_truncated]]
           end
 
+          test "raw books text over the cap is cut and flagged" do
+            @list.update_columns(raw_content: "y" * 100_001)
+            get "/api/v1/admin/lists/#{@list.id}", headers: bearer(READ)
+
+            data = json[:data]
+            assert_equal [100_000, true], [data[:raw_content_text].length, data[:raw_content_text_truncated]]
+          end
+
           test "a full list with no books text answers nil and false" do
             @list.update_columns(simplified_content: nil, raw_content: nil)
             get "/api/v1/admin/lists/#{@list.id}", headers: bearer(READ)
