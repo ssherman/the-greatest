@@ -60,6 +60,31 @@ test.describe('Books reader profile', () => {
     await expect(card.getByRole('progressbar')).toHaveCount(3);
   });
 
+  test('a full-width shelf keeps the card gap below the two-column cards above it', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/my/profile');
+    await expect(page.getByTestId('profile-cards')).toBeVisible();
+    // In CSS columns the browser truncates the bottom margin of the last card in the
+    // tallest column where a column-span:all shelf ends the column set, which left the
+    // shelf touching the card above it.
+    const gaps = await page.getByTestId('profile-cards').evaluate((container) => {
+      const result: number[] = [];
+      let columnBottoms: number[] = [];
+      for (const card of Array.from(container.children) as HTMLElement[]) {
+        const rect = card.getBoundingClientRect();
+        if (getComputedStyle(card).columnSpan === 'all') {
+          if (columnBottoms.length > 0) result.push(rect.top - Math.max(...columnBottoms));
+          columnBottoms = [];
+        } else {
+          columnBottoms.push(rect.bottom);
+        }
+      }
+      return result;
+    });
+    expect(gaps.length).toBeGreaterThan(0);
+    for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(15);
+  });
+
   test('the page does not scroll sideways on a phone', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/my/profile');

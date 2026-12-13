@@ -25,7 +25,10 @@
         under the one above it, whichever cards happen to render. The cover
         shelves (favorites, recently read, highest rated, recommendations) set
         column-span: all on themselves, so they run the full width and the small
-        cards between them balance across the two columns. %>
+        cards between them balance across the two columns. The browser truncates
+        the bottom margin of the last card in the tallest column where a shelf
+        ends the column set, so each shelf also carries md:mt-4 (collapsing with
+        the margin above it, and dropped when it is first). %>
     <div class="md:columns-2 gap-4 -mb-4 *:mb-4 *:break-inside-avoid" data-testid="profile-cards">
       <%= cards %>
     </div>
