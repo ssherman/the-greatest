@@ -43,4 +43,12 @@ class PanelComponentTest < ViewComponent::TestCase
 
     assert_text "cached"
   end
+
+  test "the bare surface matches the panel's look without the card layout" do
+    surface = PanelComponent::SURFACE_CLASSES.split
+    panel = PanelComponent::PANEL_CLASSES.split
+
+    assert_equal panel - ["card"], surface - ["rounded-box"]
+    assert_not_includes surface, "card"
+  end
 end

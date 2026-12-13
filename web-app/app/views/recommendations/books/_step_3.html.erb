@@ -1,5 +1,5 @@
 <div class="grid gap-8 lg:grid-cols-3">
-  <section class="lg:col-span-2 space-y-6">
+  <section class="lg:col-span-2 space-y-6 p-6 <%= PanelComponent::SURFACE_CLASSES %>">
     <h2 class="text-2xl font-semibold">Step 3: rate what you have read</h2>
     <p>Four and five stars push a book's traits up. One and two stars push them down. A three changes nothing.</p>
 
@@ -34,7 +34,7 @@
   </section>
 
   <aside class="space-y-4">
-    <div class="card bg-base-200"><div class="card-body">
+    <div class="<%= PanelComponent::PANEL_CLASSES %>"><div class="card-body">
       <h3 class="card-title text-lg">Why ratings matter</h3>
       <p>They tell us which books to learn from, and which to steer away from.</p>
     </div></div>

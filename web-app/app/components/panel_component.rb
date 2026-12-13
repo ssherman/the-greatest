@@ -6,6 +6,10 @@
 # padded: false drops the card body so a table can run edge to edge inside an
 # overflow wrapper; a title needs the body, so the two can't be combined.
 class PanelComponent < ViewComponent::Base
+  # The white surface on its own, for a block that brings its own padding and
+  # layout (a grid column, a centered call to action). PANEL_CLASSES adds
+  # daisyUI's card, which is a flex column that stretches its children.
+  SURFACE_CLASSES = "rounded-box bg-base-100 border border-base-300 shadow-sm"
   PANEL_CLASSES = "card bg-base-100 border border-base-300 shadow-sm"
 
   def initialize(title: nil, title_id: nil, padded: true, tag: :section, **html_options)

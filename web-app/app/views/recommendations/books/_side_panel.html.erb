@@ -1,5 +1,5 @@
 <div class="space-y-6">
-  <section class="card bg-base-200">
+  <section class="<%= PanelComponent::PANEL_CLASSES %>">
     <div class="card-body">
       <h2 class="card-title text-lg">Your settings</h2>
       <% if @groups.empty? %>
@@ -24,7 +24,7 @@
   </section>
 
   <% if @profile && !@profile.empty? %>
-    <section class="card bg-base-200">
+    <section class="<%= PanelComponent::PANEL_CLASSES %>">
       <div class="card-body">
         <h2 class="card-title text-lg">Your taste</h2>
         <%= render Recommendations::TasteComponent.new(profile: @profile, names: @taste_names) %>

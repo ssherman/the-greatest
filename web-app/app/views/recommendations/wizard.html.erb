@@ -1,10 +1,11 @@
 <% content_for :page_title, "Recommendation wizard, step #{@step}" %>
-<div class="container mx-auto max-w-5xl px-4 py-8">
-  <header class="text-center mb-6">
-    <h1 class="text-3xl font-bold">Your next great read</h1>
-    <p class="text-base-content/70">Four short steps. Each one makes the recommendations better.</p>
+<%= render PageComponent.new(shape: :wide) do %>
+  <%# Centered on purpose: the wizard reads as one guided flow under its progress steps. %>
+  <header class="text-center">
+    <h1 class="text-3xl sm:text-4xl font-bold [overflow-wrap:anywhere]">Your next great read</h1>
+    <p class="mt-2 text-base-content/70">Four short steps. Each one makes the recommendations better.</p>
   </header>
   <%= render Recommendations::ProgressComponent.new(current_step: @step, unlocked: @unlocked) %>
   <%= render "recommendations/alert" %>
   <%= render "recommendations/#{Current.domain}/step_#{@step}" %>
-</div>
+<% end %>

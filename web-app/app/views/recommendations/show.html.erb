@@ -2,11 +2,13 @@
   <%= render "recommendations/#{Current.domain}/pitch" %>
 <% else %>
 <% content_for :page_title, "Your recommendations" %>
-<div class="container mx-auto px-4 py-8">
+<%= render PageComponent.new(shape: :wide) do %>
   <%= render "recommendations/alert" %>
   <div class="flex flex-col lg:flex-row gap-8">
-    <main class="flex-1 min-w-0">
-      <h1 class="text-3xl font-bold mb-6">Your recommendations</h1>
+    <%# A div, not <main>: the layout already has the page's one <main>. %>
+    <div class="flex-1 min-w-0 space-y-6">
+      <%= render PageHeaderComponent.new(title: "Your recommendations",
+            description: "Picked from the ranked books to fit your lists and ratings, with the reason for each.") %>
 
       <% case @state %>
       <% when :ok %>
@@ -34,11 +36,11 @@
           <span>Recommendations are unavailable right now. Try again in a few minutes.</span>
         </div>
       <% end %>
-    </main>
+    </div>
 
     <aside class="w-full lg:w-80 shrink-0" data-testid="recommendations-side-panel">
       <%= render "recommendations/#{Current.domain}/side_panel" %>
     </aside>
   </div>
-</div>
+<% end %>
 <% end %>
