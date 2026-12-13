@@ -36,6 +36,6 @@ class PanelComponent < ViewComponent::Base
   private
 
   def heading
-    tag.h2(@title, id: @title_id, class: "card-title") if @title
+    tag.h2(@title, id: @title_id, class: "card-title min-w-0 [overflow-wrap:anywhere]") if @title
   end
 end

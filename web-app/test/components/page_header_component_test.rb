@@ -45,4 +45,10 @@ class PageHeaderComponentTest < ViewComponent::TestCase
 
     assert_selector "h1", text: "A cached page"
   end
+
+  test "description wraps long words" do
+    render_inline(PageHeaderComponent.new(title: "Goals", description: "x" * 200))
+
+    assert_selector "header p.\\[overflow-wrap\\:anywhere\\]"
+  end
 end

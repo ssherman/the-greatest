@@ -51,4 +51,10 @@ class PanelComponentTest < ViewComponent::TestCase
     assert_equal panel - ["card"], surface - ["rounded-box"]
     assert_not_includes surface, "card"
   end
+
+  test "title wraps long words" do
+    render_inline(PanelComponent.new(title: "New token: #{"x" * 60}")) { "x" }
+
+    assert_selector "h2.card-title.min-w-0.\\[overflow-wrap\\:anywhere\\]"
+  end
 end
