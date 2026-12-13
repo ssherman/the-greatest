@@ -576,4 +576,15 @@ class ListTest < ActiveSupport::TestCase
     assert_equal "Guardian 100 (2003)", Books::List.new(name: "Guardian 100", year_published: 2003).name_with_source
     assert_equal "Guardian 100", Books::List.new(name: "Guardian 100").name_with_source
   end
+
+  test "needing_a_person holds only unapproved lists handed to a person" do
+    handed = Books::List.create!(name: "Handed over", status: :unapproved)
+    handed.update_columns(needs_human_at: Time.current)
+    resolved = Books::List.create!(name: "Resolved by hand", status: :unapproved)
+    resolved.update_columns(needs_human_at: Time.current, status: List.statuses[:active])
+    waiting = Books::List.create!(name: "Still waiting", status: :unapproved)
+
+    ids = Books::List.needing_a_person.where(id: [handed.id, resolved.id, waiting.id]).pluck(:id)
+    assert_equal [handed.id], ids
+  end
 end

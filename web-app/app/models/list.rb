@@ -143,6 +143,9 @@ class List < ApplicationRecord
   scope :high_quality, -> { where(high_quality_source: true) }
   scope :by_year, ->(year) { where(year_published: year) }
   scope :yearly_awards, -> { where(yearly_award: true) }
+  # Unapproved lists the agent queue handed to a person. A list a person has since
+  # activated or rejected is resolved, so it drops out (its status change clears the flag too).
+  scope :needing_a_person, -> { unapproved.where.not(needs_human_at: nil) }
   scope :search_by_name, ->(query) {
     return all if query.blank?
     sanitized = "%" + sanitize_sql_like(query.to_s.strip) + "%"

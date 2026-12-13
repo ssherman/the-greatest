@@ -112,11 +112,15 @@ module Services
           assert_not @waiting.items_need_revision
         end
 
-        test "give up releases only expired audits" do
+        test "a list with a live audit is neither handed out nor given up on, and its audit stays open" do
           @waiting.update!(claims: 3)
           live = ListAudit.create!(list: @waiting, user: @admin, status: :in_progress, started_at: 1.hour.ago, lease_expires_at: 1.hour.from_now, before: {})
-          ::Services::Lists::Intake::Queue.send(:give_up, [@waiting.id])
+
+          result = ::Services::Lists::Intake::Queue.claim(user: @admin)
+
+          assert_not_includes result.data[:items].map(&:id), @waiting.id
           assert live.reload.in_progress?
+          assert_nil @waiting.reload.needs_human_at
         end
 
         test "a conflicting one-list claim leaves a person's list untouched" do

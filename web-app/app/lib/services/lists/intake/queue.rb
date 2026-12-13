@@ -52,7 +52,7 @@ module Services
           {
             waiting: waiting_count,
             submissions: waiting.where("lists.submitted_at IS NOT NULL OR lists.submitted_by_id IS NOT NULL").count,
-            needs_human: ::Books::List.unapproved.where.not(needs_human_at: nil).count
+            needs_human: ::Books::List.needing_a_person.count
           }
         end
 

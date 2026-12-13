@@ -50,7 +50,7 @@ class Admin::Books::ListsController < Admin::ListsBaseController
   end
 
   def apply_extra_filters(scope)
-    scope = scope.where.not(needs_human_at: nil).where(status: :unapproved) if needs_human_filter
+    scope = scope.needing_a_person if needs_human_filter
     scope = scope.where(items_need_revision: true) if items_need_revision_filter
     case audit_filter
     when "not_audited" then scope.where.not(id: ::ListAudit.done.select(:list_id))
