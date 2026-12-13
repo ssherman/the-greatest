@@ -136,6 +136,24 @@ module Services
           assert result.success?
           assert_nil result.data[:audit]
         end
+        test "a list under a live intake lease is refused and names renew_list_claim" do
+          ::Books::List.unapproved.update_all(status: ::List.statuses[:approved])
+          list = ::Books::List.create!(name: "Intake", status: :unapproved)
+          ::Services::Lists::Intake::Queue.claim(user: @user)
+          result = Start.call(user: @user, list: list.reload)
+          refute result.success?
+          assert result.data[:conflict]
+          assert_match(/renew_list_claim/, result.errors.first)
+        end
+
+        test "once the intake lease has expired, start works as before" do
+          ::Books::List.unapproved.update_all(status: ::List.statuses[:approved])
+          list = ::Books::List.create!(name: "Intake", status: :unapproved)
+          ::Services::Lists::Intake::Queue.claim(user: @user)
+          travel 3.hours + 1.minute do
+            assert Start.call(user: @other, list: list.reload).success?
+          end
+        end
       end
     end
   end

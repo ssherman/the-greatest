@@ -113,7 +113,7 @@ module Services
         # Opens the audit inside the claim's transaction. A list that cannot be
         # audited goes back to the queue, not out to an agent.
         def self.keep(user, row)
-          started = ::Services::Lists::Audits::Start.call(user: user, list: row)
+          started = ::Services::Lists::Audits::Start.call(user: user, list: row, from_intake_claim: true)
           if started.success?
             row.update_columns(items_need_revision: true, updated_at: Time.current)
             true

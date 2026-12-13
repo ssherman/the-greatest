@@ -244,6 +244,98 @@ module Services
           assert_not finish(verdict: "maybe").success?
           assert @audit.reload.in_progress?
         end
+        def claim_intake
+          ::Books::List.unapproved.update_all(status: ::List.statuses[:approved])
+          list = ::Books::List.create!(name: "Intake", status: :unapproved)
+          token = ::Services::Lists::Intake::Queue.claim(user: @user).data[:lease_token]
+          [list, list.list_audits.open.sole, token]
+        end
+
+        def intake_finish(audit, token, **opts)
+          Finish.call(audit: audit, user: @user, verdict: "verified", note: "ok", sources: ["https://example.com/list"], rows_match_source: true, lease_token: token, **opts)
+        end
+
+        test "intake: a verified finish with every row activates the list on the main ranking and clears the lease" do
+          list, audit, token = claim_intake
+          r = intake_finish(audit, token)
+          assert r.success?
+          assert list.reload.active?
+          assert RankedList.exists?(list: list, ranking_configuration: ranking_configurations(:books_global))
+          assert_nil list.lease_token
+          assert_equal ranking_configurations(:books_global).id, r.data[:ranking_configuration_id]
+        end
+
+        test "intake: ranking_configuration_id puts the list on that ranking instead" do
+          list, audit, token = claim_intake
+          year = ranking_configurations(:books_year_2025)
+          assert intake_finish(audit, token, ranking_configuration_id: year.id).success?
+          assert RankedList.exists?(list: list, ranking_configuration: year)
+          refute RankedList.exists?(list: list, ranking_configuration: ranking_configurations(:books_global))
+        end
+
+        test "intake: a ranking already holding the list is not added twice" do
+          list, audit, token = claim_intake
+          RankedList.create!(list: list, ranking_configuration: ranking_configurations(:books_global))
+          assert intake_finish(audit, token).success?
+          assert_equal 1, RankedList.where(list: list, ranking_configuration: ranking_configurations(:books_global)).count
+        end
+
+        test "intake: a finish that does not activate hands the list to a person" do
+          list, audit, token = claim_intake
+          assert intake_finish(audit, token, verdict: "unverifiable", rows_match_source: false).success?
+          list.reload
+          assert list.unapproved?
+          assert list.needs_human_at
+          assert_nil list.lease_token
+          assert_equal 0, RankedList.where(list: list).count
+        end
+
+        test "intake: a missing or wrong lease token is a conflict and changes nothing" do
+          list, audit, token = claim_intake
+          [nil, "wrong"].each do |bad|
+            r = intake_finish(audit, bad)
+            refute r.success?
+            assert r.data[:conflict]
+          end
+          assert audit.reload.in_progress?
+          assert list.reload.unapproved?
+          assert_equal token, list.lease_token
+        end
+
+        test "intake: an expired lease is a conflict" do
+          _list, audit, token = claim_intake
+          travel 3.hours + 1.minute do
+            r = intake_finish(audit, token)
+            refute r.success?
+            assert r.data[:conflict]
+          end
+        end
+
+        test "intake: a member's, archived or non-books ranking is refused before anything is written" do
+          list, audit, token = claim_intake
+          archived = ::Books::RankingConfiguration.create!(name: "Old", global: true, primary: false, archived: true)
+          [ranking_configurations(:books_user), archived, ranking_configurations(:games_global)].each do |ranking|
+            r = intake_finish(audit, token, ranking_configuration_id: ranking.id)
+            refute r.success?
+            assert audit.reload.in_progress?
+            assert list.reload.unapproved?
+            assert_equal token, list.lease_token
+          end
+        end
+
+        test "ranking_configuration_id on a list that is not intake-held is refused" do
+          r = Finish.call(audit: @audit, user: @user, verdict: "verified", note: "ok", sources: ["https://example.com/a"], ranking_configuration_id: ranking_configurations(:books_global).id)
+          refute r.success?
+          assert @audit.reload.in_progress?
+        end
+
+        test "a create_admin_list list still activates without a lease token" do
+          marked!
+          r = finish(rows_match_source: true)
+          assert r.success?
+          assert r.data[:activated]
+          assert_nil r.data[:ranking_configuration_id]
+        end
       end
     end
   end
