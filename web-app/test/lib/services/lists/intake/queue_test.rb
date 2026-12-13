@@ -25,7 +25,7 @@ module Services
           ListAudit.create!(list: out.last, user: @admin, status: :in_progress, started_at: Time.current, lease_expires_at: 1.hour.from_now, before: {})
 
           ids = [@waiting.id] + out.map(&:id)
-          assert_equal [@waiting.id], Queue.claimable.where(id: ids).pluck(:id)
+          assert_equal [@waiting.id], ::Services::Lists::Intake::Queue.claimable.where(id: ids).pluck(:id)
         end
 
         test "reader submissions come first, oldest first, then the backlog by id" do
@@ -34,12 +34,17 @@ module Services
           by_only.update_columns(created_at: 2.days.ago)
           at_set = ::Books::List.create!(name: "At set", status: :unapproved, submitted_at: 1.day.ago)
 
-          ordered = Queue.claimable.order(*Queue.definition(user: @admin).order).pluck(:id)
+          ordered = ::Services::Lists::Intake::Queue.claimable.order(*::Services::Lists::Intake::Queue.definition(user: @admin).order).pluck(:id)
           assert_equal [by_only.id, at_set.id, backlog.id], ordered
+
+          newer = ::Books::List.create!(name: "Backlog newer id", status: :unapproved)
+          newer.update_columns(created_at: 10.days.ago)
+          ordered = ::Services::Lists::Intake::Queue.claimable.order(*::Services::Lists::Intake::Queue.definition(user: @admin).order).pluck(:id)
+          assert_equal [by_only.id, at_set.id, backlog.id, newer.id], ordered
         end
 
         test "claim leases one list for three hours and opens an audit on it" do
-          result = Queue.claim(user: @admin)
+          result = ::Services::Lists::Intake::Queue.claim(user: @admin)
           list = result.data[:items].sole.reload
           assert_equal result.data[:lease_token], list.lease_token
           assert_in_delta 3.hours.from_now, list.lease_expires_at, 5.seconds
@@ -50,14 +55,14 @@ module Services
         end
 
         test "claim refuses a limit outside 1 to 3" do
-          assert_equal :invalid, Queue.claim(user: @admin, limit: 4).errors.first[:code]
-          assert_equal :invalid, Queue.claim(user: @admin, limit: 0).errors.first[:code]
+          assert_equal :invalid, ::Services::Lists::Intake::Queue.claim(user: @admin, limit: 4).errors.first[:code]
+          assert_equal :invalid, ::Services::Lists::Intake::Queue.claim(user: @admin, limit: 0).errors.first[:code]
         end
 
         test "a list handed out three times unanswered goes to a person and its audit is released" do
           @waiting.update!(claims: 3)
           audit = ListAudit.create!(list: @waiting, user: @admin, status: :in_progress, started_at: 4.hours.ago, lease_expires_at: 1.hour.ago, before: {})
-          Queue.claim(user: @admin)
+          ::Services::Lists::Intake::Queue.claim(user: @admin)
           assert @waiting.reload.needs_human_at
           assert_nil @waiting.lease_token
           audit.reload
@@ -67,29 +72,65 @@ module Services
 
         test "one-list claim takes a list handed to a person and resets it" do
           @waiting.update!(needs_human_at: 1.day.ago, claims: 3)
-          result = Queue.claim(user: @admin, list_id: @waiting.id)
+          result = ::Services::Lists::Intake::Queue.claim(user: @admin, list_id: @waiting.id)
           assert_equal [@waiting.id], result.data[:items].map(&:id)
           assert_nil @waiting.reload.needs_human_at
           assert_equal 1, @waiting.claims
         end
 
         test "one-list claim on a held list is a conflict and resets nothing" do
-          Queue.claim(user: @admin, list_id: @waiting.id)
+          ::Services::Lists::Intake::Queue.claim(user: @admin, list_id: @waiting.id)
           @waiting.update_columns(needs_human_at: 1.day.ago)
-          result = Queue.claim(user: @admin, list_id: @waiting.id)
+          result = ::Services::Lists::Intake::Queue.claim(user: @admin, list_id: @waiting.id)
           assert_equal :conflict, result.errors.first[:code]
           assert @waiting.reload.needs_human_at
         end
 
         test "one-list claim refuses a list the new-lists prompt made" do
           @waiting.update!(activate_after_audit: true)
-          assert_equal :conflict, Queue.claim(user: @admin, list_id: @waiting.id).errors.first[:code]
+          assert_equal :conflict, ::Services::Lists::Intake::Queue.claim(user: @admin, list_id: @waiting.id).errors.first[:code]
         end
 
         test "one-list claim refuses a missing or out-of-scope list" do
           game = ::Games::List.create!(name: "Game", status: :unapproved)
-          assert_equal :conflict, Queue.claim(user: @admin, list_id: game.id).errors.first[:code]
-          assert_equal :conflict, Queue.claim(user: @admin, list_id: 0).errors.first[:code]
+          assert_equal :conflict, ::Services::Lists::Intake::Queue.claim(user: @admin, list_id: game.id).errors.first[:code]
+          assert_equal :conflict, ::Services::Lists::Intake::Queue.claim(user: @admin, list_id: 0).errors.first[:code]
+        end
+
+        test "a failed audit start undoes the claim completely" do
+          @waiting.update_columns(claims: 1)
+          failure = ::Services::Lists::Audits::Start::Result.new(success?: false, data: nil, errors: ["no"])
+          ::Services::Lists::Audits::Start.stubs(:call).returns(failure)
+
+          result = ::Services::Lists::Intake::Queue.claim(user: @admin)
+
+          assert_empty result.data[:items]
+          @waiting.reload
+          assert_nil @waiting.lease_token
+          assert_nil @waiting.claimed_by_id
+          assert_equal 1, @waiting.claims
+          assert_not @waiting.items_need_revision
+        end
+
+        test "give up releases only expired audits" do
+          @waiting.update!(claims: 3)
+          live = ListAudit.create!(list: @waiting, user: @admin, status: :in_progress, started_at: 1.hour.ago, lease_expires_at: 1.hour.from_now, before: {})
+          ::Services::Lists::Intake::Queue.send(:give_up, [@waiting.id])
+          assert live.reload.in_progress?
+        end
+
+        test "a conflicting one-list claim leaves a person's list untouched" do
+          @waiting.update!(needs_human_at: 1.day.ago, claims: 3)
+          ::Services::Lists::Audits::Start.stubs(:call).returns(
+            ::Services::Lists::Audits::Start::Result.new(success?: false, data: nil, errors: ["no"])
+          )
+
+          result = ::Services::Lists::Intake::Queue.claim(user: @admin, list_id: @waiting.id)
+
+          assert_equal :conflict, result.errors.first[:code]
+          @waiting.reload
+          assert @waiting.needs_human_at
+          assert_equal 3, @waiting.claims
         end
 
         test "counts" do
@@ -98,18 +139,18 @@ module Services
           held = ::Books::List.create!(name: "Leased", status: :unapproved)
           held.update_columns(lease_token: "t", lease_expires_at: 1.hour.from_now)
 
-          assert_equal({waiting: 2, submissions: 1, needs_human: 1}, Queue.counts)
+          assert_equal({waiting: 2, submissions: 1, needs_human: 1}, ::Services::Lists::Intake::Queue.counts)
         end
 
         test "held? is true while a lease token is present, live or expired" do
-          assert_not Queue.held?(@waiting)
+          assert_not ::Services::Lists::Intake::Queue.held?(@waiting)
           @waiting.update_columns(lease_token: "t", lease_expires_at: 1.hour.ago)
-          assert Queue.held?(@waiting)
+          assert ::Services::Lists::Intake::Queue.held?(@waiting)
         end
 
         test "return_to_queue clears needs_human_at and claims" do
           @waiting.update!(needs_human_at: 1.day.ago, claims: 3)
-          Queue.return_to_queue(@waiting)
+          ::Services::Lists::Intake::Queue.return_to_queue(@waiting)
           @waiting.reload
           assert_nil @waiting.needs_human_at
           assert_equal 0, @waiting.claims

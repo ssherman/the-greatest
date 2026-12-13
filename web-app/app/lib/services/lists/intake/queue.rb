@@ -26,7 +26,7 @@ module Services
             # Reader submissions first (oldest first), then the backlog by id.
             order: [
               Arel.sql("(lists.submitted_at IS NULL AND lists.submitted_by_id IS NULL)"),
-              Arel.sql("COALESCE(lists.submitted_at, lists.created_at)"),
+              Arel.sql("CASE WHEN lists.submitted_at IS NULL AND lists.submitted_by_id IS NULL THEN NULL ELSE COALESCE(lists.submitted_at, lists.created_at) END"),
               :id
             ],
             lease_duration: ::ListAudit::LEASE,
@@ -69,19 +69,25 @@ module Services
           end
 
           # A person is sending the list back: forget the give-up, unless an
-          # agent or an audit holds it right now.
-          now = Time.current
-          ::Books::List.where(id: list.id)
-            .where("lists.lease_expires_at IS NULL OR lists.lease_expires_at <= ?", now)
-            .where.not(id: ::ListAudit.open.select(:list_id))
-            .update_all(needs_human_at: nil, claims: 0, updated_at: now)
+          # agent or an audit holds it right now. One transaction, so a lost
+          # claim rolls the reset back too.
+          result = nil
+          ::Books::List.transaction(requires_new: true) do
+            now = Time.current
+            ::Books::List.where(id: list.id)
+              .where("lists.lease_expires_at IS NULL OR lists.lease_expires_at <= ?", now)
+              .where.not(id: ::ListAudit.open.select(:list_id))
+              .update_all(needs_human_at: nil, claims: 0, updated_at: now)
 
-          result = WorkQueue::Claim.call(
-            queue: definition(user: user), user: user, limit: 1,
-            scope: ->(relation) { relation.where(id: list.id) }
-          )
-          return conflict(list.id) if result.success? && result.data[:items].empty?
-
+            result = WorkQueue::Claim.call(
+              queue: definition(user: user), user: user, limit: 1,
+              scope: ->(relation) { relation.where(id: list.id) }
+            )
+            if result.success? && result.data[:items].empty?
+              result = conflict(list.id)
+              raise ActiveRecord::Rollback
+            end
+          end
           result
         end
         private_class_method :claim_one
@@ -99,7 +105,7 @@ module Services
         def self.give_up(ids)
           now = Time.current
           ::Books::List.where(id: ids).update_all({needs_human_at: now, updated_at: now}.merge(WorkQueue::Lease.released))
-          ::ListAudit.in_progress.where(list_id: ids)
+          ::ListAudit.expired.where(list_id: ids)
             .update_all(status: ::ListAudit.statuses[:released], finished_at: now, note: ABANDONED, updated_at: now)
         end
         private_class_method :give_up
@@ -112,7 +118,8 @@ module Services
             row.update_columns(items_need_revision: true, updated_at: Time.current)
             true
           else
-            row.update_columns(WorkQueue::Lease.released)
+            # Never handed out: undo the claim, including its count.
+            row.update_columns(WorkQueue::Lease.released.merge(claimed_by_id: nil, claims: [row.claims - 1, 0].max, updated_at: Time.current))
             false
           end
         end
