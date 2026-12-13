@@ -41,6 +41,29 @@ module Services
           assert import.rows.sole.applied?
         end
 
+        test "an import handed back by a shutdown mid-resolve completes on the pushed-back run" do
+          import = start(goodreads_csv(cached_row(@book)))
+          ResolveImport.stubs(:call).raises(::Sidekiq::Shutdown)
+
+          assert_raises(::Sidekiq::Shutdown) { ::Books::Goodreads::RunImportJob.new.perform(import.id) }
+          assert_equal "queued", import.reload.status
+          assert_equal 1, import.rows.count
+
+          ResolveImport.unstub(:call)
+          ::Books::Goodreads::RunImportJob.new.perform(import.id)
+
+          import.reload
+          assert_equal ["complete", 1, 1], [import.status, import.rows.count, import.matched_count]
+        end
+
+        test "a shutdown passes through the run without failing the import" do
+          import = start(goodreads_csv(cached_row(@book)))
+          ResolveImport.stubs(:call).raises(::Sidekiq::Shutdown)
+
+          assert_raises(::Sidekiq::Shutdown) { RunImport.call(import: import) }
+          assert_equal ["resolving", nil], import.reload.slice(:status, :error).values
+        end
+
         test "an import that is not queued or verifying is left alone" do
           import = start(goodreads_csv(cached_row(@book)))
           import.update!(status: :resolving)
