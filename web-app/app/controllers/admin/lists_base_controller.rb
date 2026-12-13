@@ -12,6 +12,7 @@ class Admin::ListsBaseController < Admin::BaseController
     @search_query = params[:q].presence
     @selected_audit = audit_filter
     @selected_items_need_revision = items_need_revision_filter
+    @selected_needs_human = needs_human_filter
   end
 
   def show
@@ -117,6 +118,9 @@ class Admin::ListsBaseController < Admin::BaseController
 
   # Whether the index is limited to lists flagged items_need_revision; only books has it.
   def items_need_revision_filter = false
+
+  # Whether the index is limited to lists handed to a person; only books has it.
+  def needs_human_filter = false
 
   def sortable_column(column)
     allowed_columns = {

@@ -38,7 +38,13 @@
         </button>
       <% end %>
 
-      <% if list_audits_supported? %>
+      <% if unapproved_list_prompt? %>
+        <div data-controller="clipboard-copy">
+          <textarea hidden readonly data-clipboard-copy-target="source"><%= unapproved_list_prompt %></textarea>
+          <button type="button" class="btn btn-secondary btn-outline" data-action="clipboard-copy#copy"
+                  data-clipboard-copy-target="button" data-testid="copy-unapproved-list-prompt">Copy unapproved list prompt</button>
+        </div>
+      <% elsif list_audits_supported? %>
         <div data-controller="clipboard-copy">
           <textarea hidden readonly data-clipboard-copy-target="source"><%= list_audit_prompt %></textarea>
           <button type="button" class="btn btn-secondary btn-outline" data-action="clipboard-copy#copy"
@@ -217,6 +223,17 @@
               <% end %>
             </div>
           </div>
+        </div>
+      <% end %>
+
+      <% if list_audits_supported? && list.needs_human_at.present? %>
+        <div class="alert alert-warning" data-testid="needs-human-badge">
+          <span class="badge badge-warning">Needs a person</span>
+          <span>Agents handed this list to a person on <%= l(list.needs_human_at, format: :long) %>.</span>
+          <% if helpers.current_user_can_write? %>
+            <%= button_to "Return to queue", helpers.return_to_queue_admin_books_list_path(list), method: :post,
+                  class: "btn btn-sm", data: {testid: "return-to-queue"} %>
+          <% end %>
         </div>
       <% end %>
 

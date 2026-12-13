@@ -206,6 +206,32 @@ module Admin
         assert_not_includes response.body, lists(:books_list).name
       end
 
+      test "index needs_human=1 returns only lists handed to a person" do
+        sign_in_as(@admin_user, stub_auth: true)
+        lists(:books_list).update_columns(needs_human_at: Time.current)
+        get admin_books_lists_path(needs_human: "1", status: "all")
+        assert_response :success
+        assert_includes response.body, lists(:books_list).name
+        assert_not_includes response.body, @list.name
+      end
+
+      test "return_to_queue clears the flag and redirects to the list" do
+        sign_in_as(@admin_user, stub_auth: true)
+        @list.update_columns(needs_human_at: Time.current, claims: 3)
+        post return_to_queue_admin_books_list_path(@list)
+        assert_redirected_to admin_books_list_path(@list)
+        assert_equal [nil, 0], [@list.reload.needs_human_at, @list.claims]
+      end
+
+      test "return_to_queue is refused for a read-only user" do
+        @regular_user.domain_roles.create!(domain: :books, permission_level: :viewer)
+        sign_in_as(@regular_user, stub_auth: true)
+        flagged_at = Time.current.change(usec: 0)
+        @list.update_columns(needs_human_at: flagged_at)
+        post return_to_queue_admin_books_list_path(@list)
+        assert_not_nil @list.reload.needs_human_at
+      end
+
       test "the form can set and clear items_need_revision" do
         sign_in_as(@admin_user, stub_auth: true)
         patch admin_books_list_path(@list), params: {books_list: {items_need_revision: "1"}}

@@ -4,7 +4,21 @@
       <h1 class="text-3xl font-bold"><%= domain_config[:item_label] %> Lists</h1>
       <p class="text-sm text-base-content/70 mt-1">Manage <%= domain_config[:item_label].downcase %> lists and their rankings</p>
     </div>
-    <div class="flex gap-2">
+    <div class="flex flex-wrap gap-2">
+      <% if unapproved_lists_prompt.present? %>
+        <div data-controller="clipboard-copy">
+          <textarea hidden readonly data-clipboard-copy-target="source"><%= unapproved_lists_prompt %></textarea>
+          <button type="button" class="btn btn-secondary btn-outline" data-action="clipboard-copy#copy"
+                  data-clipboard-copy-target="button" data-testid="copy-unapproved-lists-prompt">Copy unapproved lists prompt</button>
+        </div>
+      <% end %>
+      <% if new_lists_prompt.present? %>
+        <div data-controller="clipboard-copy">
+          <textarea hidden readonly data-clipboard-copy-target="source"><%= new_lists_prompt %></textarea>
+          <button type="button" class="btn btn-secondary btn-outline" data-action="clipboard-copy#copy"
+                  data-clipboard-copy-target="button" data-testid="copy-new-lists-prompt">Copy new lists prompt</button>
+        </div>
+      <% end %>
       <%= link_to domain_config[:new_list_path], class: "btn btn-primary" do %>
         <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
           <path fill-rule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clip-rule="evenodd" />
@@ -63,6 +77,10 @@
             <label class="label cursor-pointer gap-2">
               <%= f.check_box :items_need_revision, { checked: selected_items_need_revision, class: "checkbox checkbox-sm", onchange: "this.form.requestSubmit()" }, "1", nil %>
               <span>Needs item revision</span>
+            </label>
+            <label class="label cursor-pointer gap-2" data-testid="needs-human-filter">
+              <%= f.check_box :needs_human, { checked: selected_needs_human, class: "checkbox checkbox-sm", onchange: "this.form.requestSubmit()" }, "1", nil %>
+              <span>Needs a person</span>
             </label>
           <% end %>
         <% end %>

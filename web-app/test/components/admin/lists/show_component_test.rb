@@ -45,6 +45,42 @@ class Admin::Lists::ShowComponentTest < ViewComponent::TestCase
     end
   end
 
+  test "an unapproved books list shows the one-list prompt instead of the audit prompt" do
+    list = lists(:books_list)
+    list.update_columns(status: List.statuses[:unapproved], activate_after_audit: false)
+    render_show(list)
+    assert_selector "[data-testid='copy-unapproved-list-prompt']"
+    assert_no_selector "[data-testid='copy-list-audit-prompt']"
+  end
+
+  test "an unapproved books list awaiting activation after audit keeps the audit prompt" do
+    list = lists(:books_list)
+    list.update_columns(status: List.statuses[:unapproved], activate_after_audit: true)
+    render_show(list)
+    assert_selector "[data-testid='copy-list-audit-prompt']"
+    assert_no_selector "[data-testid='copy-unapproved-list-prompt']"
+  end
+
+  test "an approved books list keeps the audit prompt" do
+    list = lists(:books_list)
+    list.update_columns(status: List.statuses[:approved])
+    render_show(list)
+    assert_selector "[data-testid='copy-list-audit-prompt']"
+  end
+
+  test "a list handed to a person shows the flag and a Return to queue button" do
+    list = lists(:books_list)
+    list.update_columns(needs_human_at: Time.current)
+    render_show(list)
+    assert_selector "[data-testid='needs-human-badge']"
+    assert_selector "[data-testid='return-to-queue']"
+  end
+
+  test "a list not handed to a person shows no flag" do
+    render_show(lists(:books_list))
+    assert_no_selector "[data-testid='needs-human-badge']"
+  end
+
   test "renders the unlinked stat with its count on a books list that has unlinked rows" do
     list = wizard_list
     wizard_row(list, position: 1, title: "Linked", listable: books_books(:got), wizard: {bucket: "matched"})

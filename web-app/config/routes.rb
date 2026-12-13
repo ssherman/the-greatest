@@ -1013,6 +1013,9 @@ Rails.application.routes.draw do
       end
 
       resources :lists do
+        member do
+          post :return_to_queue
+        end
         # The list wizard core (books list wizard spec §1).
         resource :wizard, only: [:show], controller: "list_wizard" do
           get "step/:step", action: :show_step, as: :step

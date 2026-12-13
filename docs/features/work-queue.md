@@ -27,6 +27,10 @@ A lease lasts 30 minutes. A row handed out 3 times without an answer is given up
 
 `Services::Corrections::Queue` is the example: `claimable` is pending corrections, ordered oldest first, and `give_up` moves a row to `needs_human` with the note `abandoned by agents`. `Queue.claim(user:, domain:)` narrows to the domain's correctable types. The five admin tools (`claim_corrections`, `get_correction`, `resolve_correction`, `reject_correction`, `skip_correction`), the admin page's "Needs a person" tab and the Copy prompt are in `docs/features/mcp-server.md`, "The corrections queue".
 
+## Unapproved lists: the second queue
+
+`Services::Lists::Intake::Queue` puts unapproved books lists on the same core: `claimable` is `Books::List` rows that are `unapproved`, not waiting on `activate_after_audit` and with no `needs_human_at`; `lease_duration` is `ListAudit::LEASE` (3 hours); a claim takes 1 to 3 lists (default 1), or one named list through `list_id`, which is an admin saying "do this one" and so refuses a list another agent holds; `give_up` sets `needs_human_at`. `Queue.return_to_queue(list)` clears `needs_human_at` and the claim count. Tools, outcomes and pages: `docs/features/list-audits.md`, "The unapproved lists intake queue".
+
 ## Later moves
 
 The enrichment queue (`docs/features/enrichment-queue.md`) and book submissions (`docs/features/mcp-server.md`) keep their own claim code for now. Each moves onto this core in a later change, supplying a definition and keeping its own API.
