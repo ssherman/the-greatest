@@ -28,16 +28,19 @@ class FirebaseSharedUidsRakeTest < ActiveSupport::TestCase
 
     assert_match(/DRY RUN/, out)
     assert_match(/abcd12/, out)
-    assert_match(/revoked_tokens=3 revoked_connections=1/, out)
+    assert_match(/would_revoke_tokens=3 would_revoke_connections=1/, out)
     assert_match(/cleared=\[?2\]?/, out)
     refute_includes out, "@"
   end
 
-  test "APPLY=1 applies" do
-    Services::SharedAuthUidCleanup.expects(:call).with(apply: true).returns(@result)
+  test "APPLY=1 applies and reports revoked counts" do
+    Services::SharedAuthUidCleanup.expects(:call).with(apply: true).multiple_yields([@result.data[:groups].first]).returns(@result)
     ENV["APPLY"] = "1"
 
-    capture_io { @task.invoke }
+    out, = capture_io { @task.invoke }
+
+    assert_match(/revoked_tokens=3 revoked_connections=1/, out)
+    refute_match(/would_revoke/, out)
   ensure
     ENV.delete("APPLY")
   end

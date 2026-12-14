@@ -176,9 +176,10 @@ namespace :firebase do
     apply = ENV["APPLY"] == "1"
     puts apply ? "APPLYING" : "DRY RUN -- nothing will be written (APPLY=1 to write)"
 
+    verb = apply ? "revoked" : "would_revoke"
     result = Services::SharedAuthUidCleanup.call(apply: apply) do |g|
       puts "#{g[:uid_prefix]} #{g[:decision]} rows=#{g[:row_ids]} kept=#{g[:kept_id].inspect} cleared=#{g[:cleared_ids]} " \
-        "revoked_tokens=#{g[:revoked_tokens]} revoked_connections=#{g[:revoked_connections]} #{g[:reason]}".strip
+        "#{verb}_tokens=#{g[:revoked_tokens]} #{verb}_connections=#{g[:revoked_connections]} #{g[:reason]}".strip
     end
     abort "Cleanup failed: #{result.errors.join(", ")}" unless result.success?
     puts "same-person groups (untouched): #{result.data[:same_person_groups]}"

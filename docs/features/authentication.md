@@ -101,15 +101,15 @@ sequenceDiagram
 
 `auth_uid` is not unique in the database: rows copied in from the legacy site can carry a uid that belongs to a different account. `UserAuthenticationService` therefore picks one row deterministically when several person rows hold the uid:
 
-1. The row whose email matches the trusted email resolved for this sign-in wins.
-2. If several rows match, the one with the most recent `last_sign_in_at` wins (never-signed-in rows last), then the lowest id.
+1. If every row holds the same non-blank email (compared case-insensitively), the rows are one person's duplicates: the one with the most recent `last_sign_in_at` wins (never-signed-in rows last), then the lowest id. This needs no trusted email and never calls the email resolver, so people are not locked out of their own account.
+2. Otherwise the row whose email matches the trusted email resolved for this sign-in wins; if several match, the same recency tie-break applies.
 3. If none match, or there is no trusted email, it raises `AmbiguousAccount`. `AuthenticationService` maps that to error code `:ambiguous_account` ("We couldn't sign you in to your account. Please contact us.") and no session starts.
 
 The legacy user sync (`BooksMigration::UserMigrator`) does not add to the problem: a new legacy row whose uid another account already holds, or that another new row in the same batch carries, is inserted with a blank uid and counted as `blanked_auth_uids` in the result.
 
 #### Cleanup task
 
-`bin/rails firebase:clear_foreign_auth_uids` (in `lib/tasks/firebase_migration.rake`, logic in `Services::SharedAuthUidCleanup`) repairs existing data. It is a dry run by default; `APPLY=1` writes. For each group of person rows sharing a uid under different emails, it asks Firebase which email owns the uid, then on the other rows clears the uid (and identity fields matching the Firebase provider record), destroys sessions and API tokens, and revokes OAuth connections. Groups where Firebase gives no conclusive answer are reported and left alone. Output never shows emails. Run it dry, review, then run with `APPLY=1`.
+`bin/rails firebase:clear_foreign_auth_uids` (in `lib/tasks/firebase_migration.rake`, logic in `Services::SharedAuthUidCleanup`) repairs existing data. It is a dry run by default; `APPLY=1` writes. For each group of person rows sharing a uid under different emails, it asks Firebase which email owns the uid, counting only provider records from the trusted providers (`AuthenticationService::TRUSTED_EMAIL_PROVIDERS`; a password record's address is unverified and never proves ownership), then on the other rows clears the uid, `provider_data` and `auth_data` unconditionally (and identity fields matching the Firebase provider record), destroys sessions and API tokens, and revokes OAuth connections. Groups where Firebase gives no conclusive answer are reported and left alone. Output never shows emails. A dry run prints the revocation counts an apply would produce (`would_revoke_tokens`, `would_revoke_connections`). Run it dry, review, then run with `APPLY=1`.
 
 ## Sessions
 

@@ -15,7 +15,7 @@ module Services
     end
 
     test "dry run reports a fix and writes nothing" do
-      stub_lookup("uid-x", [{"email" => @owner.email}])
+      stub_lookup("uid-x", [{"providerId" => "google.com", "email" => @owner.email}])
 
       result = SharedAuthUidCleanup.call(project_id: "p")
 
@@ -28,7 +28,7 @@ module Services
     test "apply clears the stray row and keeps the owner" do
       @stray.update_columns(external_provider_uid: "g-1", display_name: "Owner Name", auth_data: {"a" => 1})
       @stray.sessions.create!(last_active_at: Time.current)
-      stub_lookup("uid-x", [{"email" => @owner.email, "rawId" => "g-1", "displayName" => "Owner Name"}])
+      stub_lookup("uid-x", [{"providerId" => "google.com", "email" => @owner.email, "rawId" => "g-1", "displayName" => "Owner Name"}])
 
       SharedAuthUidCleanup.call(apply: true, project_id: "p")
 
@@ -40,7 +40,7 @@ module Services
     end
 
     test "a lookup that matches no row leaves the group alone" do
-      stub_lookup("uid-x", [{"email" => "nobody@example.com"}])
+      stub_lookup("uid-x", [{"providerId" => "google.com", "email" => "nobody@example.com"}])
 
       result = SharedAuthUidCleanup.call(apply: true, project_id: "p")
 
@@ -49,12 +49,33 @@ module Services
       assert_equal ["uid-x", "uid-x"], [@owner.reload.auth_uid, @stray.reload.auth_uid]
     end
 
+    test "an address only a password record carries owns nothing" do
+      stub_lookup("uid-x", [{"providerId" => "password", "email" => @owner.email}])
+
+      result = SharedAuthUidCleanup.call(apply: true, project_id: "p")
+
+      group = result.data[:groups].sole
+      assert_equal [:inconclusive, "no owner match"], [group[:decision], group[:reason]]
+      assert_equal ["uid-x", "uid-x"], [@owner.reload.auth_uid, @stray.reload.auth_uid]
+    end
+
+    test "trusted entries matching two different rows are inconclusive" do
+      stub_lookup("uid-x", [{"providerId" => "google.com", "email" => @owner.email},
+        {"providerId" => "apple.com", "email" => @stray.email}])
+
+      result = SharedAuthUidCleanup.call(apply: true, project_id: "p")
+
+      group = result.data[:groups].sole
+      assert_equal [:inconclusive, "several owner matches"], [group[:decision], group[:reason]]
+      assert_equal ["uid-x", "uid-x"], [@owner.reload.auth_uid, @stray.reload.auth_uid]
+    end
+
     test "a failed lookup is inconclusive and the run continues" do
       a = users(:regular_user)
       b = users(:admin_user)
       [a, b].each { |u| u.update_columns(auth_uid: "uid-y") }
       FirebaseAccountLookup.stubs(:call).with("uid-x", project_id: "p").raises(FirebaseAccountLookup::Error, "boom")
-      stub_lookup("uid-y", [{"email" => a.email}])
+      stub_lookup("uid-y", [{"providerId" => "google.com", "email" => a.email}])
 
       result = SharedAuthUidCleanup.call(apply: true, project_id: "p")
 
@@ -103,7 +124,7 @@ module Services
       b = users(:admin_user)
       [a, b].each { |u| u.update_columns(auth_uid: "uid-y") }
       FirebaseAccountLookup.stubs(:call).with("uid-x", project_id: "p").raises(GoogleServiceAccountToken::Error, "no key")
-      stub_lookup("uid-y", [{"email" => a.email}])
+      stub_lookup("uid-y", [{"providerId" => "google.com", "email" => a.email}])
 
       result = SharedAuthUidCleanup.call(apply: true, project_id: "p")
 
@@ -116,8 +137,8 @@ module Services
       a = users(:regular_user)
       b = users(:admin_user)
       [a, b].each { |u| u.update_columns(auth_uid: "uid-y") }
-      stub_lookup("uid-x", [{"email" => @owner.email}])
-      stub_lookup("uid-y", [{"email" => a.email}])
+      stub_lookup("uid-x", [{"providerId" => "google.com", "email" => @owner.email}])
+      stub_lookup("uid-y", [{"providerId" => "google.com", "email" => a.email}])
 
       yielded = []
       result = SharedAuthUidCleanup.call(project_id: "p") { |g| yielded << g }
@@ -130,7 +151,7 @@ module Services
       stray = users(:regular_user)
       kept = users(:admin_user)
       [stray, kept].each { |u| u.update_columns(auth_uid: "uid-y") }
-      stub_lookup("uid-y", [{"email" => kept.email}])
+      stub_lookup("uid-y", [{"providerId" => "google.com", "email" => kept.email}])
       stub_lookup("uid-x", [])
       kept_tokens = kept.api_tokens.count
       stray_tokens = stray.api_tokens.count
@@ -148,11 +169,25 @@ module Services
       assert_equal kept.oauth_connections.count, kept.oauth_connections.live.count
     end
 
+    test "dry run reports the counts an apply would revoke" do
+      stray = users(:regular_user)
+      kept = users(:admin_user)
+      [stray, kept].each { |u| u.update_columns(auth_uid: "uid-y") }
+      stub_lookup("uid-y", [{"providerId" => "google.com", "email" => kept.email}])
+      stub_lookup("uid-x", [])
+
+      result = SharedAuthUidCleanup.call(project_id: "p")
+
+      group = result.data[:groups].find { |g| g[:decision] == :fix }
+      assert_equal [stray.api_tokens.count, stray.oauth_connections.live.count], [group[:revoked_tokens], group[:revoked_connections]]
+      assert_operator group[:revoked_tokens], :>, 0
+    end
+
     test "dry run touches neither tokens nor connections" do
       stray = users(:regular_user)
       kept = users(:admin_user)
       [stray, kept].each { |u| u.update_columns(auth_uid: "uid-y") }
-      stub_lookup("uid-y", [{"email" => kept.email}])
+      stub_lookup("uid-y", [{"providerId" => "google.com", "email" => kept.email}])
       stub_lookup("uid-x", [])
 
       assert_no_difference ["ApiToken.count", "OauthConnection.live.count"] do

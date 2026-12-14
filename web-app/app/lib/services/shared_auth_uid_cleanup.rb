@@ -6,8 +6,9 @@ module Services
   #
   # Some rows were copied in carrying a uid that belongs to another person's
   # account. Which row owns the uid is decided by Firebase, not by us: the
-  # owner is the one row whose email appears on a provider record of that
-  # Firebase account. Anything we cannot prove (blank email, failed lookup,
+  # owner is the one row whose email appears on a TRUSTED provider record of
+  # that Firebase account (the same provider list sign-in trusts; a password
+  # record's address is unverified and counts for nothing). Anything we cannot prove (blank email, failed lookup,
   # zero or several matches) is reported and left alone.
   #
   # Dry run by default; pass apply: true to write.
@@ -60,15 +61,22 @@ module Services
         return group.merge(reason: "lookup failed")
       end
 
-      owner_emails = entries.filter_map { |e| e["email"]&.downcase.presence }
+      trusted = AuthenticationService::TRUSTED_EMAIL_PROVIDERS
+      owner_emails = entries.filter_map { |e| e["email"]&.downcase.presence if trusted.include?(e["providerId"]) }
       owners = rows.select { |u| owner_emails.include?(u.email.downcase) }
       return group.merge(reason: "no owner match") if owners.empty?
       return group.merge(reason: "several owner matches") if owners.size > 1
 
       kept = owners.first
       stray = rows - [kept]
-      counts = @apply ? clear(stray, entries) : {}
+      counts = @apply ? clear(stray, entries) : would_revoke(stray)
       group.merge(decision: :fix, kept_id: kept.id, cleared_ids: stray.map(&:id)).merge(counts)
+    end
+
+    # Dry-run counterpart of clear: what an apply would revoke, without writing.
+    def would_revoke(rows)
+      {revoked_tokens: rows.sum { |u| u.api_tokens.count },
+       revoked_connections: rows.sum { |u| u.oauth_connections.live.count }}
     end
 
     def clear(rows, entries)

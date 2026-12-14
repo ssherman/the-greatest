@@ -1,6 +1,6 @@
 # Deterministic account selection at sign-in
 
-Date: 2026-12-13 · Size: small change · Status: approved approach (1), design awaiting review
+Date: 2026-12-13 · Size: small change · Status: approved; implemented on this branch
 
 ## Intent
 
