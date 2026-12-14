@@ -31,17 +31,24 @@ module Services
       HEADING_SELECTOR = "h1,h2,h3,h4,h5,h6".freeze
 
       COMMONMARKER_OPTIONS = {
-        # hardbreaks: true is commonmarker's own default, pinned here
-        # deliberately rather than inherited. It makes a single newline inside
-        # a paragraph render as <br>, which is what an author typing in the
-        # admin textarea expects from pressing Enter once. A gem upgrade that
-        # flipped the default would otherwise reflow every post body silently.
+        # Every option is spelled out, never inherited. commonmarker 3.0 switched
+        # to comrak's plain-CommonMark defaults (everything off), and 2.x had the
+        # opposite defaults, so an inherited option changes meaning across a
+        # major upgrade.
+        #
+        # hardbreaks: true makes a single newline inside a paragraph render as
+        # <br>, which is what an author typing in the admin textarea expects
+        # from pressing Enter once.
         render: {unsafe: false, hardbreaks: true},
-        # header_ids: nil suppresses commonmarker's default anchor injection.
-        # With it on, every heading gets <a href="#slug" class="anchor"></a>;
-        # the sanitizer drops class but keeps href, leaving an empty link
-        # inside every heading.
-        extension: {header_ids: nil, table: true, strikethrough: true, autolink: true}
+        # header_ids: nil keeps headings free of <a href="#slug" class="anchor">
+        # links; the sanitizer would drop class and keep href, leaving an empty
+        # link inside every heading. shortcodes renders :emoji: codes and
+        # tasklist renders "- [ ]" items as list items (the sanitizer strips
+        # the checkbox), as 2.x did by default.
+        extension: {
+          header_ids: nil, table: true, strikethrough: true, autolink: true,
+          shortcodes: true, tasklist: true
+        }
       }.freeze
 
       def self.call(markdown) = new(markdown).call

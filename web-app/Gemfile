@@ -36,11 +36,11 @@ gem "nokogiri"
 gem "weighted_list_rank"
 gem "ruby-vips"
 gem "vacuum", "~> 5.1"
-gem "down", "~> 5.0"
+gem "down", "~> 6.1"
 
 # Markdown for news post bodies. Rendered at read time; the stored body is
 # always the author's Markdown source.
-gem "commonmarker", "~> 2.9"
+gem "commonmarker", "~> 3.0"
 
 # Windows does not include zoneinfo files, so bundle the tzinfo-data gem
 gem "tzinfo-data", platforms: %i[windows jruby]
@@ -53,7 +53,7 @@ gem "thruster", require: false
 
 gem "countries"
 gem "openai"
-gem "stripe", "~> 20.1"
+gem "stripe", "~> 21.1"
 gem "opensearch-ruby"
 gem "sidekiq"
 gem "sidekiq-cron"

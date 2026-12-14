@@ -27,6 +27,10 @@ class SidekiqConfigTest < ActiveSupport::TestCase
   test "the publisher_fetch capsule is one thread on its own queue" do
     config = Sidekiq::Config.new
     Sidekiq.stubs(:configure_server).yields(config)
+    # Reloading the initializer would otherwise set config.redis= again on the
+    # real client config. Sidekiq 8.1.8 raises when that pool already exists,
+    # which it does whenever an earlier test in this worker pushed a job.
+    Sidekiq.stubs(:configure_client)
     Sidekiq::Cron::Job.stubs(:load_from_hash)
     load Rails.root.join("config/initializers/sidekiq.rb")
 

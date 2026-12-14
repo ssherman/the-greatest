@@ -116,7 +116,7 @@ class Games::CoverArtDownloadJobTest < ActiveSupport::TestCase
     tempfile.write("fake image data")
     tempfile.rewind
     Down.expects(:download)
-      .with("https://images.igdb.com/igdb/image/upload/t_1080p/abc123.jpg", max_size: 10 * 1024 * 1024)
+      .with("https://images.igdb.com/igdb/image/upload/t_1080p/abc123.jpg", max_size: 10 * 1024 * 1024, allow_private: false)
       .returns(tempfile)
 
     Games::CoverArtDownloadJob.new.perform(@game.id)
