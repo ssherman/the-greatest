@@ -129,7 +129,7 @@ the Reading Goals mismatch).
 |---|---|---|
 | `books/my/goodreads_imports/index` | narrow | Instructions, upload form and the imports table each go in a panel. |
 | `books/my/goodreads_imports/show` | wide | Stats and the rows table in panels. |
-| `books/my/reading_goals/index` | wide | Empty states sit in the goal grid. |
+| `books/my/reading_goals/index` | narrow | Goal cards stack one per row; empty states the same width. (Changed from wide after review: a few large cards in a wide 2-column grid look left-aligned.) |
 | `books/my/reading_goals/new`, `edit` | narrow | `_form` already uses the panel classes; switch to the component. |
 | `books/reading_goals/show` | wide | Public goal page reached from "View". |
 | `books/my/profiles/settings` | narrow | |
@@ -139,7 +139,7 @@ the Reading Goals mismatch).
 | `my_lists/index`, `show` | wide | Drop the nested container. Music/games too. |
 | `my_lists/edit` | narrow | Drop the nested container. |
 | `my_reviews/index` | wide | Drop the nested container. |
-| `my/ranking_configurations/index` | wide | Already close; move onto components. |
+| `my/ranking_configurations/index` | narrow | Ranking cards stack one per row (at most 5 per member). Changed from wide for the same reason. |
 | `my/ranking_configurations/show`, `edit`, `new`, `choose_kind` | narrow | Normalise `max-w-2xl` to the narrow shape. |
 | `my/ranking_configurations/lists/index` | wide | Currently `max-w-4xl`; it is a list picker. |
 | `saved_searches/index`, `show` | wide | Index gains a description (below). |
@@ -167,7 +167,7 @@ after this work (roughly 20 files; `recommendations/books/_pitch` is migrated, n
 ### Style guide
 
 `docs/guides/style-guide.md`, with a `docs/manifest.yml` entry (`domains: [shared]`). Covers:
-- the two shapes and the rule for choosing one (grid/table of items → wide; form or prose → narrow);
+- the two shapes and the rule for choosing one (grid of many small items or wide table → wide; form, prose, or a handful of large cards → narrow);
 - the three components with a short example each;
 - white panels always — no page content directly on the page background;
 - empty states, tables inside panels, header actions (primary on the right);

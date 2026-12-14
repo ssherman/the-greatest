@@ -17,11 +17,14 @@ reference. It is pinned at the installed version (5.7.x).
    `<main class="container mx-auto px-4 py-8">`. A view never adds its own `container`, page-level
    `px-*` or `py-*`. `test/lint/page_container_test.rb` fails on a new `container` class.
 2. **Every page starts with `PageComponent`**, in one of two shapes:
-   - `:wide`: the full layout width. Use it for pages that are mainly a grid or table of items
-     (Reading Goals, My Rankings, My Lists, Saved Searches, Recommendations).
-   - `:narrow`: one centered column, `max-w-3xl` (768px). Use it for forms and pages led by text
-     (Goodreads import, Members, API tokens, every new/edit page). Long lines of prose are hard to
-     read, and a form stretched across a wide screen is hard to scan.
+   - `:wide`: the full layout width. Use it for a grid of many small items, such as book covers,
+     or a wide table (My Lists, Saved Searches, My Reviews, Recommendations).
+   - `:narrow`: one centered column, `max-w-3xl` (768px). Use it for forms, pages led by text, and
+     pages holding a handful of large cards, stacked one per row (Goodreads import, Members, API
+     tokens, Reading Goals, My Rankings, every new/edit page). Long lines of prose are hard to
+     read, and a form stretched across a wide screen is hard to scan. A few large cards in a wide
+     grid fill the left half of the screen and leave the right half empty, so the page looks
+     left-aligned.
 3. **One header, from `PageHeaderComponent`**: the page's only `<h1>`, a one-line description of
    what the page is for, and the main action on the right.
 4. **Content sits on white.** On books the page background is cream (`base-200`) and panels are
@@ -95,16 +98,17 @@ constants instead:
 
 ## Common layouts
 
-**Empty states** are a panel with muted text. On a page whose items are a grid of cards, the empty
-panel goes inside the same grid, so it is one card wide and doesn't stretch across the whole row:
+**Empty states** are a panel with muted text, the same width as the cards it stands in for. On a
+multi-column grid, put the empty panel inside the grid so it is one card wide instead of
+stretching across the whole row:
 
 ```erb
-<div class="grid gap-4 lg:grid-cols-2">
-  <% if goals.any? %>
-    <% goals.each do |goal| %> ... <% end %>
+<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+  <% if lists.any? %>
+    <% lists.each do |list| %> ... <% end %>
   <% else %>
     <%= render PanelComponent.new do %>
-      <p class="text-base-content/70">You have no active reading goals.</p>
+      <p class="text-base-content/70">You have no lists yet.</p>
     <% end %>
   <% end %>
 </div>

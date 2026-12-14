@@ -1,6 +1,6 @@
 <% content_for :page_title, "Reading Goals | The Greatest Books" %>
 
-<%= render PageComponent.new(shape: :wide) do %>
+<%= render PageComponent.new(shape: :narrow) do %>
   <%= render PageHeaderComponent.new(title: "Reading Goals",
         description: "Track completed books across any date range.") do |header| %>
     <% header.with_actions do %>
@@ -16,8 +16,8 @@
     <section class="space-y-4" aria-labelledby="<%= heading.parameterize %>">
       <h2 id="<%= heading.parameterize %>" class="text-2xl font-bold"><%= heading %></h2>
 
-      <%# The empty state sits in the same grid as the cards, so it is one card wide. %>
-      <div class="grid gap-4 lg:grid-cols-2">
+      <%# A few large cards: one per row in the narrow column, the empty state the same width. %>
+      <div class="grid gap-4">
         <% if goals.any? %>
           <% goals.each do |goal| %>
             <%= render Books::ReadingGoals::GoalCardComponent.new(
