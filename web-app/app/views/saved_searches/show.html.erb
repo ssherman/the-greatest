@@ -4,26 +4,27 @@
     "#{number_with_delimiter(@pagy.count)} #{"result".pluralize(@pagy.count)}"
 %>
 
-<div class="space-y-6">
-  <div class="space-y-1">
+<%= render PageComponent.new(shape: :wide) do %>
+  <%= render PageHeaderComponent.new(title: @search.display_name, description: @search.description.presence) do |header| %>
     <% if @owner %>
-      <%= link_to saved_searches_path,
-            class: "text-sm text-base-content/60 hover:text-primary",
-            data: {testid: "back-to-searches"} do %>
-        ← My Saved Searches
+      <% header.with_before_title do %>
+        <%= link_to saved_searches_path,
+              class: "text-sm text-base-content/60 hover:text-primary",
+              data: {testid: "back-to-searches"} do %>
+          ← My Saved Searches
+        <% end %>
       <% end %>
     <% end %>
-    <h1 class="text-3xl font-bold"><%= @search.display_name %></h1>
-    <% if @search.description.present? %>
-      <p class="text-base-content/70"><%= @search.description %></p>
-    <% end %>
     <% if !@owner && @search.user.display_name.present? %>
-      <p class="text-sm text-base-content/60" data-testid="search-owner">
-        A saved search by <%= @search.user.display_name %>
-      </p>
+      <% header.with_after_title do %>
+        <p class="text-sm text-base-content/60" data-testid="search-owner">
+          A saved search by <%= @search.user.display_name %>
+        </p>
+      <% end %>
     <% end %>
-  </div>
+  <% end %>
 
+  <%= render PanelComponent.new(tag: :div) do %>
   <div class="flex flex-wrap gap-2">
     <% if @owner %>
       <%= link_to "Edit", edit_saved_search_path(@search), class: "btn btn-sm btn-outline" %>
@@ -38,6 +39,7 @@
           ) %>
     </div>
   </div>
+  <% end %>
 
   <%= render "saved_searches/#{Current.domain}/active_filters", groups: @filter_groups %>
 
@@ -51,4 +53,4 @@
       Page <%= number_with_delimiter(@pagy.page) %> of <%= number_with_delimiter(@pagy.last) %>
     </p>
   <% end %>
-</div>
+<% end %>

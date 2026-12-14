@@ -2,18 +2,20 @@
   content_for :page_title, "My Saved Searches | #{domain_name}"
 %>
 
-<div class="space-y-6">
-  <div class="flex items-center justify-between gap-4">
-    <h1 class="text-3xl font-bold">My Saved Searches</h1>
-    <%= link_to "New Saved Search", new_saved_search_path, class: "btn btn-primary" %>
-  </div>
+<%= render PageComponent.new(shape: :wide) do %>
+  <%= render PageHeaderComponent.new(title: "My Saved Searches",
+        description: "Build a search the quick filters can't express, and keep it to run again.") do |header| %>
+    <% header.with_actions do %>
+      <%= link_to "New Saved Search", new_saved_search_path, class: "btn btn-primary" %>
+    <% end %>
+  <% end %>
 
   <% if @searches.any? %>
     <ul class="space-y-3" data-testid="saved-search-list">
       <% @searches.each do |search| %>
         <li>
           <%= link_to saved_search_path(search),
-                class: "card bg-base-100 shadow-sm hover:shadow-md transition-shadow" do %>
+                class: "#{PanelComponent::PANEL_CLASSES} hover:shadow-md transition-shadow" do %>
             <div class="card-body gap-1">
               <h2 class="card-title text-lg"><%= search.display_name %></h2>
               <% if search.description.present? %>
@@ -40,9 +42,9 @@
       <div class="flex justify-center"><%== @pagy.series_nav(slots: 5) %></div>
     <% end %>
   <% else %>
-    <div class="text-center py-16" data-testid="empty-saved-searches">
+    <%= render PanelComponent.new(tag: :div, class: "text-center", data: {testid: "empty-saved-searches"}) do %>
       <p class="text-base-content/70">You haven't saved any searches yet.</p>
-      <%= link_to "Create your first search", new_saved_search_path, class: "btn btn-primary mt-4" %>
-    </div>
+      <div><%= link_to "Create your first search", new_saved_search_path, class: "btn btn-primary mt-2" %></div>
+    <% end %>
   <% end %>
-</div>
+<% end %>

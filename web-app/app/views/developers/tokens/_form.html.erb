@@ -2,8 +2,7 @@
     Root id is the Turbo Stream target both write actions replace. The value
     locals are only ever passed by create.turbo_stream.erb after a failed
     submission, so what the member typed survives the error. %>
-<section id="developers_token_form">
-  <h2 class="text-xl font-semibold mb-3">Create a token</h2>
+<%= render PanelComponent.new(id: "developers_token_form", title: "Create a token") do %>
   <% cap = Rails.application.config.x.api.max_tokens_per_user %>
   <% if tokens.size >= cap %>
     <p class="text-base-content/70" data-testid="token-cap-reached">
@@ -11,7 +10,7 @@
     </p>
   <% else %>
     <% if local_assigns[:errors].present? %>
-      <div class="alert alert-error mb-4" role="alert" data-testid="token-form-error">
+      <div class="alert alert-error" role="alert" data-testid="token-form-error">
         <span class="font-bold">Problem:</span>
         <span><%= errors.to_sentence %></span>
       </div>
@@ -64,4 +63,4 @@
       <%= form.submit "Create token", class: "btn btn-primary" %>
     <% end %>
   <% end %>
-</section>
+<% end %>

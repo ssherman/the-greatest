@@ -1,14 +1,17 @@
 <% content_for :page_title, "Goodreads import | The Greatest Books" %>
 
-<div class="space-y-8">
-  <header class="space-y-2">
-    <p><%= link_to "Back to your imports", books_my_goodreads_imports_path, class: "link" %></p>
-    <h1 class="text-3xl sm:text-4xl font-bold">Goodreads import</h1>
-    <p class="text-base-content/70">
-      Uploaded <%= @import.created_at.strftime("%B %-d, %Y at %H:%M") %>.
-      Status: <span data-testid="import-status"><%= @import.status.humanize %></span>
-    </p>
-  </header>
+<%= render PageComponent.new(shape: :wide) do %>
+  <%= render PageHeaderComponent.new(title: "Goodreads import") do |header| %>
+    <% header.with_before_title do %>
+      <p><%= link_to "Back to your imports", books_my_goodreads_imports_path, class: "link" %></p>
+    <% end %>
+    <% header.with_after_title do %>
+      <p class="text-base-content/70">
+        Uploaded <%= @import.created_at.strftime("%B %-d, %Y at %H:%M") %>.
+        Status: <span data-testid="import-status"><%= @import.status.humanize %></span>
+      </p>
+    <% end %>
+  <% end %>
 
   <% if @import.in_progress? %>
     <div role="status" class="alert alert-info alert-soft">
@@ -31,7 +34,7 @@
     </div>
   <% end %>
 
-  <div class="stats stats-vertical sm:stats-horizontal bg-base-100 border border-base-300">
+  <div class="stats stats-vertical sm:stats-horizontal bg-base-100 border border-base-300 shadow-sm">
     <% [["Matched", @import.matched_count], ["New, waiting for review", @import.created_count],
         ["Not sure", @import.flagged_count], ["Not found on Goodreads", @import.parked_count],
         ["Already on your lists", @import.skipped_count]].each do |label, count| %>
@@ -45,8 +48,8 @@
   <section class="space-y-4" aria-labelledby="import-rows">
     <h2 id="import-rows" class="text-2xl font-bold">Your books</h2>
     <% if @rows.any? %>
-      <div class="overflow-x-auto">
-        <table class="table bg-base-100">
+      <%= render PanelComponent.new(padded: false) do %>
+        <table class="table">
           <thead>
             <tr><th>#</th><th>Book</th><th>Result</th><th></th></tr>
           </thead>
@@ -78,12 +81,14 @@
             <% end %>
           </tbody>
         </table>
-      </div>
+      <% end %>
       <% if @pagy.pages > 1 %>
         <div class="flex justify-center"><%== @pagy.series_nav %></div>
       <% end %>
     <% else %>
-      <p class="text-base-content/70">No rows yet.</p>
+      <%= render PanelComponent.new do %>
+        <p class="text-base-content/70">No rows yet.</p>
+      <% end %>
     <% end %>
   </section>
-</div>
+<% end %>

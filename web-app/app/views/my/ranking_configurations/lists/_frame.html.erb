@@ -12,7 +12,7 @@
     <div class="alert alert-success" role="status"><span><%= @frame_notice %></span></div>
   <% end %>
 
-  <section class="card bg-base-100 border border-base-300 shadow-sm">
+  <section class="<%= PanelComponent::PANEL_CLASSES %>">
     <div class="card-body gap-3">
       <div class="flex flex-wrap items-center gap-3">
         <h2 class="card-title">Status</h2>
@@ -28,7 +28,7 @@
     </div>
   </section>
 
-  <section class="card bg-base-100 border border-base-300 shadow-sm">
+  <section class="<%= PanelComponent::PANEL_CLASSES %>">
     <div class="card-body gap-4">
       <h2 class="card-title">Add lists</h2>
       <%= form_with url: my_ranking_configuration_lists_path(config), method: :post,
@@ -53,7 +53,7 @@
     </div>
   </section>
 
-  <section class="card bg-base-100 border border-base-300 shadow-sm">
+  <section class="<%= PanelComponent::PANEL_CLASSES %>">
     <div class="card-body gap-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <h2 class="card-title">In the official rankings but not in yours (<%= number_with_delimiter(@missing.size) %>)</h2>
@@ -94,7 +94,7 @@
     </div>
   </section>
 
-  <section class="card bg-base-100 border border-base-300 shadow-sm">
+  <section class="<%= PanelComponent::PANEL_CLASSES %>">
     <div class="card-body gap-4">
       <h2 class="card-title">Your lists (<%= number_with_delimiter(@pagy.count) %>)</h2>
       <% if @ranked_lists.any? %>

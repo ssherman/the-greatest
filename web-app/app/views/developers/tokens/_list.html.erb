@@ -1,7 +1,6 @@
 <%# The member's tokens. Root id is the Turbo Stream target both write actions
     replace, so the empty state and the row set always agree with the database. %>
-<section id="developers_tokens" class="mb-10">
-  <h2 class="text-xl font-semibold mb-3">Your tokens</h2>
+<%= render PanelComponent.new(id: "developers_tokens", title: "Your tokens") do %>
   <% if tokens.empty? %>
     <p class="text-base-content/70">You have no tokens yet.</p>
   <% else %>
@@ -42,4 +41,4 @@
       </table>
     </div>
   <% end %>
-</section>
+<% end %>

@@ -1,8 +1,8 @@
 <%= form_with model: reading_goal, scope: :reading_goal,
       url: reading_goal.persisted? ? books_my_reading_goal_path(reading_goal) : books_my_reading_goals_path,
       class: "space-y-6" do |form| %>
-  <div class="card bg-base-100 border border-base-300 shadow-sm">
-    <div class="card-body gap-5">
+  <%= render PanelComponent.new(tag: :div) do %>
+    <div class="flex flex-col gap-5">
       <fieldset class="fieldset">
         <%= form.label :name, "Name", class: "fieldset-legend" %>
         <%= form.text_field :name, required: true,
@@ -85,7 +85,7 @@
         </div>
       </fieldset>
     </div>
-  </div>
+  <% end %>
 
   <div class="flex flex-wrap gap-2">
     <%= form.submit reading_goal.persisted? ? "Save Changes" : "Create Reading Goal",

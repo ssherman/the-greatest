@@ -1,11 +1,11 @@
 <% content_for :page_title, "Book recommendations" %>
-<div class="container mx-auto max-w-3xl px-4 py-10 space-y-10">
+<%= render PageComponent.new(shape: :narrow) do %>
   <header class="text-center">
-    <h1 class="text-3xl font-bold mb-4">Book recommendations built from what you have read</h1>
+    <h1 class="text-3xl sm:text-4xl font-bold [overflow-wrap:anywhere] mb-4">Book recommendations built from what you have read</h1>
     <p class="text-lg text-base-content/80">Tell us your favorites, what you have read and how you rated it. We match that against every ranked book on the site and show you what fits, with a reason for each pick.</p>
   </header>
 
-  <section class="card bg-base-200">
+  <section class="<%= PanelComponent::PANEL_CLASSES %>">
     <div class="card-body">
       <h2 class="card-title">How it works</h2>
       <ul class="list-disc pl-5 space-y-2">
@@ -17,8 +17,8 @@
     </div>
   </section>
 
-  <section class="text-center">
+  <section class="<%= PanelComponent::SURFACE_CLASSES %> p-6 text-center">
     <p class="mb-4">A free account gets <%= Rails.application.config.x.recommendations[:free_limit] %> recommendations. Members get <%= Rails.application.config.x.recommendations[:member_limit] %> and every setting.</p>
     <button class="btn btn-primary btn-lg" onclick="login_modal.showModal()" data-testid="pitch-sign-in">Sign in or create an account</button>
   </section>
-</div>
+<% end %>

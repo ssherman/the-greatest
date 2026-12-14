@@ -13,14 +13,12 @@
   }
 %>
 
-<div class="mx-auto max-w-2xl space-y-6">
-  <div>
-    <h1 class="text-3xl sm:text-4xl font-bold">Share settings</h1>
-    <p class="mt-2 text-base-content/70">
-      Choose whether your profile has a public page and what is on it. Only books from the catalog are ever shown,
-      and a section you leave off is never sent to visitors.
-    </p>
-  </div>
+<%= render PageComponent.new(shape: :narrow) do %>
+  <%= render PageHeaderComponent.new(
+        title: "Share settings",
+        description: "Choose whether your profile has a public page and what is on it. Only books from the " \
+          "catalog are ever shown, and a section you leave off is never sent to visitors."
+      ) %>
 
   <%# Public layouts render no flash, so this page shows its own. It is uncached and private. %>
   <% if flash[:notice] %>
@@ -31,8 +29,8 @@
   <% end %>
 
   <%= form_with model: @profile, scope: :books_profile, url: books_my_profile_settings_path, method: :patch, class: "space-y-6" do |form| %>
-    <div class="card bg-base-100 border border-base-300 shadow-sm">
-      <div class="card-body gap-5">
+    <%= render PanelComponent.new(tag: :div) do %>
+      <div class="flex flex-col gap-5">
         <% if @profile.errors.any? %>
           <div role="alert" class="alert alert-error" data-testid="profile-settings-errors">
             <ul class="list-disc pl-5">
@@ -72,10 +70,10 @@
           </fieldset>
         <% end %>
       </div>
-    </div>
+    <% end %>
 
-    <div class="card bg-base-100 border border-base-300 shadow-sm">
-      <div class="card-body gap-4">
+    <%= render PanelComponent.new(tag: :div) do %>
+      <div class="flex flex-col gap-4">
         <fieldset class="fieldset">
           <legend class="fieldset-legend">What visitors see</legend>
           <% sections.each do |attribute, (label, help)| %>
@@ -89,7 +87,7 @@
           <% end %>
         </fieldset>
       </div>
-    </div>
+    <% end %>
 
     <div class="flex flex-wrap gap-2">
       <%= form.submit "Save settings", class: "btn btn-primary" %>
@@ -97,4 +95,4 @@
       <%= link_to "Back to my profile", books_my_profile_path, class: "btn btn-ghost" %>
     </div>
   <% end %>
-</div>
+<% end %>
