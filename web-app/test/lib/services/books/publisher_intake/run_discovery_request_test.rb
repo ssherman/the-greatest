@@ -65,6 +65,11 @@ module Services
         # Production, 2026-11-27: the reads of a first run used the day's cap by
         # 05:35 UTC and the daily job's 06:20 run waited until midnight for a turn.
         test "a discovery request takes its turn at once while reads hold the line and have spent their share of the cap" do
+          # The 90 reads below fill a 900-second line, and each counts against
+          # the UTC day it starts on. Within 15 minutes of midnight the line
+          # crosses into a fresh day's cap and the 91st read is granted, so the
+          # clock is pinned well inside one day.
+          travel_to Time.utc(2026, 11, 27, 6, 20)
           config = ActiveSupport::OrderedOptions.new.merge(fetch_interval: 10, daily_fetch_cap: 100,
             block_cooldown: 6.hours.to_i, priority_reserved: 10)
           gate = ::Books::FetchGate.new(key: "test:gate:slice", config: config, label: "test_source",
