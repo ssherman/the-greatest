@@ -4,6 +4,12 @@
 #
 #   0. account_kind: service rows are excluded from every step below.
 #   1. auth_uid == the token's `sub`. Exact, and it came out of a signature.
+#      One matching row is the answer. Several rows sharing the uid are chosen
+#      among deterministically, or refused: only a TRUSTED email may pick, and
+#      only among rows holding that address (newest sign-in wins a tie, then
+#      lowest id). An untrusted, missing, or unmatched email raises
+#      AmbiguousAccount -- never a guess, never the email-link path below, and
+#      never a new row.
 #   2. a VERIFIED email. Control of an address proves ownership of the account
 #      that uses it, so this relinks -- a V1 user imported under one uid who
 #      later signs in with Google presents a different sub, and refusing would
@@ -25,6 +31,10 @@ module Services
     # Raised at step 3. Callers turn this into "verify your email, then sign in
     # again" -- never into a new account, and never into a link.
     class UnverifiedEmailConflict < StandardError; end
+
+    # Raised at step 1 when several rows share the uid and the token cannot
+    # single one out. Callers refuse the sign-in; nothing is written.
+    class AmbiguousAccount < StandardError; end
 
     def self.call(provider_data:, signup_domain: nil, email_resolver: nil)
       new(provider_data, signup_domain, email_resolver).call
@@ -79,8 +89,9 @@ module Services
       # API tokens and must never be reachable through sign-in. Scoping here makes
       # it invisible to the uid AND the email path, rather than merely unlikely
       # to match -- the email path is the documented takeover route.
-      by_uid = User.person.find_by(auth_uid: uid)
-      return by_uid if by_uid
+      by_uid = User.person.where(auth_uid: uid).order(:id).to_a
+      return by_uid.first if by_uid.size == 1
+      return select_among(by_uid) if by_uid.size > 1
       return nil if email.nil?
 
       # .order(:id).first, not find_by: the database currently holds
@@ -92,6 +103,19 @@ module Services
       raise UnverifiedEmailConflict, "untrusted email matches an existing account" unless email_trusted?
 
       by_email
+    end
+
+    # Several rows share the uid. Only an address the provider vouched for may
+    # choose between them, and only among the rows that hold it; anything else
+    # refuses rather than guessing. Reads the memoised `email`, so the resolver
+    # runs at most once.
+    def select_among(rows)
+      matches = (email_trusted? && email) ? rows.select { |row| row.email.to_s.downcase == email } : []
+      if matches.empty?
+        raise AmbiguousAccount, "uid #{uid.to_s[0, 6]} matches #{rows.size} accounts"
+      end
+
+      matches.min_by { |row| [row.last_sign_in_at ? 0 : 1, -(row.last_sign_in_at&.to_f || 0), row.id] }
     end
 
     def update_existing(user)

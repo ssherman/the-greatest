@@ -94,6 +94,13 @@ module Services
         error: "Please verify your email address, then sign in again.",
         error_code: :email_verification_required
       }
+    rescue UserAuthenticationService::AmbiguousAccount => e
+      Rails.logger.warn "Ambiguous sign-in: #{e.message}"
+      {
+        success: false,
+        error: "We couldn't sign you in to your account. Please contact us.",
+        error_code: :ambiguous_account
+      }
     rescue FirebaseAccountLookup::Error, GoogleServiceAccountToken::Error => e
       # Refuse rather than guess. Without the address we cannot tell a new user
       # from an existing one adding a provider, and proceeding would silently
