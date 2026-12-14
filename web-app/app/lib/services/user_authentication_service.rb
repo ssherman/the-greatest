@@ -64,6 +64,7 @@ module Services
 
     # Lazily resolved, and memoised so one sign-in costs at most one lookup.
     #
+    # Unless several rows share the uid (see select_among, which does read it),
     # find_user returns on the auth_uid match before reading this, so a
     # returning user whose row already has an address never triggers the
     # resolver at all -- update_existing's `user.email.presence ||` short-

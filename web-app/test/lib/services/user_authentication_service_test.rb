@@ -605,6 +605,24 @@ class UserAuthenticationServiceTest < ActiveSupport::TestCase
     assert_equal users(:google_user).id, user.id
   end
 
+  test "a shared uid picks the matching row even when it has the higher id" do
+    share_uid
+
+    user = call(user_id: "shared-uid", email: "googleuser@example.com", email_trusted: true, provider: "google")
+
+    assert_equal users(:google_user).id, user.id
+  end
+
+  test "a shared uid tie-break ranks a row that never signed in last" do
+    share_uid
+    users(:google_user).update_columns(email: "Same@example.com", last_sign_in_at: nil)
+    users(:password_user).update_columns(email: "same@example.com", last_sign_in_at: 1.year.ago)
+
+    user = call(user_id: "shared-uid", email: "same@example.com", email_trusted: true, provider: "google")
+
+    assert_equal users(:password_user).id, user.id
+  end
+
   test "a shared uid whose trusted email matches no row refuses" do
     share_uid
 
