@@ -15,18 +15,20 @@ class FirebaseSharedUidsRakeTest < ActiveSupport::TestCase
       success?: true,
       errors: [],
       data: {applied: false, same_person_groups: 2, groups: [
-        {uid_prefix: "abcd1234", row_ids: [1, 2], kept_id: 1, cleared_ids: [2], decision: :fix, reason: nil}
+        {uid_prefix: "abcd12", row_ids: [1, 2], kept_id: 1, cleared_ids: [2], decision: :fix, reason: nil,
+         revoked_tokens: 3, revoked_connections: 1}
       ]}
     )
   end
 
   test "prints a dry run line without any address" do
-    Services::SharedAuthUidCleanup.expects(:call).with(apply: false).returns(@result)
+    Services::SharedAuthUidCleanup.expects(:call).with(apply: false).multiple_yields([@result.data[:groups].first]).returns(@result)
 
     out, = capture_io { @task.invoke }
 
     assert_match(/DRY RUN/, out)
-    assert_match(/abcd1234/, out)
+    assert_match(/abcd12/, out)
+    assert_match(/revoked_tokens=3 revoked_connections=1/, out)
     assert_match(/cleared=\[?2\]?/, out)
     refute_includes out, "@"
   end

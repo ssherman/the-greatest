@@ -14,8 +14,8 @@ module Services
   class SharedAuthUidCleanup
     Result = Struct.new(:success?, :data, :errors, keyword_init: true)
 
-    def self.call(apply: false, project_id: Rails.application.config.x.firebase_project_id)
-      new(apply: apply, project_id: project_id).call
+    def self.call(apply: false, project_id: Rails.application.config.x.firebase_project_id, &block)
+      new(apply: apply, project_id: project_id).call(&block)
     end
 
     def initialize(apply:, project_id:)
@@ -23,6 +23,8 @@ module Services
       @project_id = project_id
     end
 
+    # Yields each group as soon as it is decided (and applied), so a caller can
+    # report progress that survives a later crash.
     def call
       same_person = 0
       groups = []
@@ -33,7 +35,9 @@ module Services
           same_person += 1
           next
         end
-        groups << process(uid, rows)
+        group = process(uid, rows)
+        groups << group
+        yield group if block_given?
       end
 
       Result.new(success?: true, errors: [], data: {applied: @apply, same_person_groups: same_person, groups: groups})
@@ -46,12 +50,13 @@ module Services
     end
 
     def process(uid, rows)
-      group = {uid_prefix: uid.first(8), row_ids: rows.map(&:id), kept_id: nil, cleared_ids: [], decision: :inconclusive, reason: nil}
+      group = {uid_prefix: uid.first(6), row_ids: rows.map(&:id), kept_id: nil, cleared_ids: [], decision: :inconclusive, reason: nil,
+               revoked_tokens: 0, revoked_connections: 0}
       return group.merge(reason: "blank email") if rows.any? { |u| u.email.blank? }
 
       entries = begin
         FirebaseAccountLookup.call(uid, project_id: @project_id)
-      rescue FirebaseAccountLookup::Error
+      rescue FirebaseAccountLookup::Error, GoogleServiceAccountToken::Error
         return group.merge(reason: "lookup failed")
       end
 
@@ -62,8 +67,8 @@ module Services
 
       kept = owners.first
       stray = rows - [kept]
-      clear(stray, entries) if @apply
-      group.merge(decision: :fix, kept_id: kept.id, cleared_ids: stray.map(&:id))
+      counts = @apply ? clear(stray, entries) : {}
+      group.merge(decision: :fix, kept_id: kept.id, cleared_ids: stray.map(&:id)).merge(counts)
     end
 
     def clear(rows, entries)
@@ -71,9 +76,16 @@ module Services
       names = entries.filter_map { |e| e["displayName"] }
       photos = entries.filter_map { |e| e["photoUrl"] }
 
+      tokens = 0
+      connections = 0
       User.transaction do
         rows.each do |user|
           user.sessions.destroy_all
+          tokens += user.api_tokens.destroy_all.size
+          user.oauth_connections.live.each do |connection|
+            Oauth::Connections.revoke!(connection)
+            connections += 1
+          end
           attrs = {auth_uid: nil, provider_data: {}, auth_data: nil, updated_at: Time.current}
           attrs[:external_provider_uid] = nil if raw_ids.include?(user.external_provider_uid)
           attrs[:display_name] = nil if names.include?(user.display_name)
@@ -81,6 +93,7 @@ module Services
           user.update_columns(attrs)
         end
       end
+      {revoked_tokens: tokens, revoked_connections: connections}
     end
   end
 end

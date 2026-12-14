@@ -97,5 +97,67 @@ module Services
       assert_empty result.data[:groups]
       assert_equal 0, result.data[:same_person_groups]
     end
+
+    test "a token-service failure is inconclusive and the next group still fixes" do
+      a = users(:regular_user)
+      b = users(:admin_user)
+      [a, b].each { |u| u.update_columns(auth_uid: "uid-y") }
+      FirebaseAccountLookup.stubs(:call).with("uid-x", project_id: "p").raises(GoogleServiceAccountToken::Error, "no key")
+      stub_lookup("uid-y", [{"email" => a.email}])
+
+      result = SharedAuthUidCleanup.call(apply: true, project_id: "p")
+
+      by_decision = result.data[:groups].index_by { |g| g[:decision] }
+      assert_equal "lookup failed", by_decision[:inconclusive][:reason]
+      assert_equal a.id, by_decision[:fix][:kept_id]
+    end
+
+    test "yields each group in order as it is decided" do
+      a = users(:regular_user)
+      b = users(:admin_user)
+      [a, b].each { |u| u.update_columns(auth_uid: "uid-y") }
+      stub_lookup("uid-x", [{"email" => @owner.email}])
+      stub_lookup("uid-y", [{"email" => a.email}])
+
+      yielded = []
+      result = SharedAuthUidCleanup.call(project_id: "p") { |g| yielded << g }
+
+      assert_equal result.data[:groups], yielded
+      assert_equal 2, yielded.size
+    end
+
+    test "apply revokes the cleared row's api tokens and oauth connections only" do
+      stray = users(:regular_user)
+      kept = users(:admin_user)
+      [stray, kept].each { |u| u.update_columns(auth_uid: "uid-y") }
+      stub_lookup("uid-y", [{"email" => kept.email}])
+      stub_lookup("uid-x", [])
+      kept_tokens = kept.api_tokens.count
+      stray_tokens = stray.api_tokens.count
+      stray_connections = stray.oauth_connections.live.count
+      assert_operator stray_tokens, :>, 0
+      assert_operator stray_connections, :>, 0
+
+      result = SharedAuthUidCleanup.call(apply: true, project_id: "p")
+
+      group = result.data[:groups].find { |g| g[:decision] == :fix }
+      assert_equal [stray_tokens, stray_connections], [group[:revoked_tokens], group[:revoked_connections]]
+      assert_equal 0, stray.api_tokens.count
+      assert_equal 0, stray.oauth_connections.live.count
+      assert_equal kept_tokens, kept.api_tokens.count
+      assert_equal kept.oauth_connections.count, kept.oauth_connections.live.count
+    end
+
+    test "dry run touches neither tokens nor connections" do
+      stray = users(:regular_user)
+      kept = users(:admin_user)
+      [stray, kept].each { |u| u.update_columns(auth_uid: "uid-y") }
+      stub_lookup("uid-y", [{"email" => kept.email}])
+      stub_lookup("uid-x", [])
+
+      assert_no_difference ["ApiToken.count", "OauthConnection.live.count"] do
+        SharedAuthUidCleanup.call(project_id: "p")
+      end
+    end
   end
 end
