@@ -170,4 +170,18 @@ namespace :firebase do
 
     abort "Backfill failed: #{result.errors.join(", ")}" unless result.success?
   end
+
+  desc "Remove a sign-in uid from accounts it does not belong to. Dry run unless APPLY=1."
+  task clear_foreign_auth_uids: :environment do
+    apply = ENV["APPLY"] == "1"
+    puts apply ? "APPLYING" : "DRY RUN -- nothing will be written (APPLY=1 to write)"
+
+    result = Services::SharedAuthUidCleanup.call(apply: apply)
+    abort "Cleanup failed: #{result.errors.join(", ")}" unless result.success?
+
+    result.data[:groups].each do |g|
+      puts "#{g[:uid_prefix]} #{g[:decision]} rows=#{g[:row_ids]} kept=#{g[:kept_id].inspect} cleared=#{g[:cleared_ids]} #{g[:reason]}".strip
+    end
+    puts "same-person groups (untouched): #{result.data[:same_person_groups]}"
+  end
 end
