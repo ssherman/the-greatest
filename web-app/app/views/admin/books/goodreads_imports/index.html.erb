@@ -38,12 +38,14 @@
           <% @imports.each do |import| %>
             <tr data-testid="import-row" data-import-id="<%= import.id %>">
               <td>
-                <% if import.member? && import.complete? && import.review_pending? && current_user_can_write? %>
+                <% if import.approvable? && current_user_can_write? %>
                   <%= check_box_tag "ids[]", import.id, false, id: "import_#{import.id}", class: "checkbox checkbox-sm",
                         form: "bulk-approve-form", aria: {label: "Select import #{import.id}"} %>
                 <% end %>
               </td>
-              <td class="[overflow-wrap:anywhere]"><%= link_to import.user.email, admin_books_goodreads_import_path(import), class: "link" %></td>
+              <td class="[overflow-wrap:anywhere]"><%= link_to import.user.email, admin_books_goodreads_import_path(import), class: "link" %>
+                <% if import.user.display_name.present? %><div class="text-xs text-base-content/60"><%= import.user.display_name %></div><% end %>
+              </td>
               <td class="whitespace-nowrap"><%= import.created_at.strftime("%Y-%m-%d %H:%M") %></td>
               <td>
                 <span class="badge badge-ghost badge-sm"><%= import.status.humanize %></span>
@@ -63,7 +65,7 @@
       </table>
     </div>
 
-    <% if current_user_can_write? %>
+    <% if current_user_can_write? && @imports.any?(&:approvable?) %>
       <%= form_with url: bulk_approve_admin_books_goodreads_imports_path(filter_params), method: :post, id: "bulk-approve-form" do |form| %>
         <%= form.submit "Approve selected", class: "btn btn-sm btn-primary" %>
       <% end %>

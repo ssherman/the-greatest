@@ -119,5 +119,26 @@ module Books
     test "keeps the upload on the private imports service" do
       assert_equal :private_imports, Books::GoodreadsImport.reflect_on_attachment(:file).options[:service_name]
     end
+
+    test "approvable? is true only for a completed member import awaiting review" do
+      user = User.create!(email: "approvable@example.com", role: :user, email_verified: false)
+      import = user.goodreads_imports.create!(status: :complete)
+      assert import.approvable?
+
+      assert_not user.goodreads_imports.create!(status: :complete, source: :legacy_replay, legacy_import_id: 9301).approvable?
+      import.update!(review_status: :approved)
+      assert_not import.approvable?
+      import.update!(review_status: :rejected)
+      assert_not import.approvable?
+    end
+
+    test "approvable? is false while the import is still in progress" do
+      user = User.create!(email: "approvable-2@example.com", role: :user, email_verified: false)
+      Books::GoodreadsImport::IN_PROGRESS.each do |status|
+        import = user.goodreads_imports.create!(status: status)
+        assert_not import.approvable?, status
+        import.update!(status: :failed)
+      end
+    end
   end
 end
