@@ -6,9 +6,11 @@ module Books
   module Goodreads
     class FetchGateTest < ActiveSupport::TestCase
       # CI has no Redis; FakeRedis models the hash commands and expiry. The
-      # clock is frozen so a second passing mid-test cannot shift a wait.
+      # clock is frozen so a second passing mid-test cannot shift a wait, and
+      # pinned mid-day so a line of reservations cannot cross UTC midnight,
+      # where the gate starts a new day's count.
       setup do
-        freeze_time
+        travel_to Time.utc(2026, 10, 5, 12, 0, 0)
         @config = ActiveSupport::OrderedOptions.new.merge(fetch_interval: 15, daily_fetch_cap: 3, block_cooldown: 6.hours.to_i)
         @gate = FetchGate.new(redis: ::Books::OpenLibrary::FakeRedis.new, config: @config)
       end
