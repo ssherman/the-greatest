@@ -123,6 +123,24 @@ class AuthenticationServiceTest < ActiveSupport::TestCase
     assert_equal :email_verification_required, result[:error_code]
   end
 
+  test "refuses a sign-in whose uid is shared and whose email matches no row" do
+    users(:google_user).update_columns(auth_uid: "uid-shared")
+    users(:password_user).update_columns(auth_uid: "uid-shared")
+    Services::FirebaseAccountLookup.stubs(:call).returns([
+      {"providerId" => "google.com", "email" => "nobody@example.com"}
+    ])
+    token = FirebaseTokenHelper.token({
+      "sub" => "uid-shared",
+      "firebase" => {"sign_in_provider" => "google.com"}
+    })
+
+    result = call(token)
+
+    refute result[:success]
+    assert_equal :ambiguous_account, result[:error_code]
+    assert_equal "We couldn't sign you in to your account. Please contact us.", result[:error]
+  end
+
   test "passes the signup domain through to user creation" do
     token = FirebaseTokenHelper.token({"sub" => "uid-dom-1", "email" => "domain.person@example.com"})
 
