@@ -9,13 +9,15 @@
   <% end %>
 <% end %>
 
-<div class="container mx-auto px-4 py-8">
-  <div class="flex items-center justify-between gap-4 mb-6">
-    <h1 class="text-3xl font-bold">My Lists</h1>
-    <button type="button" class="btn btn-primary btn-sm"
-            onclick="document.getElementById('new-list-dialog').showModal()"
-            data-testid="new-list-button">+ New list</button>
-  </div>
+<%= render PageComponent.new(shape: :wide) do %>
+  <%= render PageHeaderComponent.new(title: "My Lists",
+        description: "Your built-in lists and the ones you've made.") do |header| %>
+    <% header.with_actions do %>
+      <button type="button" class="btn btn-primary"
+              onclick="document.getElementById('new-list-dialog').showModal()"
+              data-testid="new-list-button">+ New list</button>
+    <% end %>
+  <% end %>
 
   <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" data-testid="my-lists-dashboard">
     <% @user_lists.each do |list| %>
@@ -25,6 +27,6 @@
           ) %>
     <% end %>
   </div>
-</div>
+<% end %>
 
 <%= render UserLists::Dashboard::NewListDialogComponent.new(types: @types) %>

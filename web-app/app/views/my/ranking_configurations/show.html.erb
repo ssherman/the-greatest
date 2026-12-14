@@ -1,31 +1,32 @@
 <% content_for :page_title, "#{@ranking_configuration.name} | #{domain_name}" %>
 
-<div class="mx-auto max-w-3xl space-y-8">
+<%= render PageComponent.new(shape: :narrow) do %>
   <%= render "my/ranking_configurations/notice" %>
 
-  <header class="space-y-3">
-    <div class="flex flex-wrap items-start justify-between gap-3">
-      <h1 class="text-3xl sm:text-4xl font-bold [overflow-wrap:anywhere]"><%= @ranking_configuration.name %></h1>
+  <%= render PageHeaderComponent.new(title: @ranking_configuration.name) do |header| %>
+    <% header.with_actions do %>
       <span class="badge badge-outline"><%= @ranking_configuration.user_shared? ? "Shared" : "Private" %></span>
-    </div>
-    <% if @ranking_configuration.description.present? %>
-      <p class="text-base-content/70 [overflow-wrap:anywhere]"><%= @ranking_configuration.description %></p>
     <% end %>
-    <% if @ranking_configuration.user_shared? %>
-      <div data-controller="clipboard-copy" class="flex flex-wrap items-center gap-2">
-        <label class="sr-only" for="ranking-share-url">Share link</label>
-        <%= text_field_tag nil, request.base_url + @entry.results_path.call(@ranking_configuration),
-              id: "ranking-share-url", readonly: true, class: "input input-sm w-full max-w-md",
-              data: {"clipboard-copy-target": "source"} %>
-        <button type="button" class="btn btn-sm btn-primary" data-action="clipboard-copy#copy">Copy link</button>
-      </div>
+    <% header.with_after_title do %>
+      <% if @ranking_configuration.description.present? %>
+        <p class="mt-2 text-base-content/70 [overflow-wrap:anywhere]"><%= @ranking_configuration.description %></p>
+      <% end %>
+      <% if @ranking_configuration.user_shared? %>
+        <div data-controller="clipboard-copy" class="mt-3 flex flex-wrap items-center gap-2">
+          <label class="sr-only" for="ranking-share-url">Share link</label>
+          <%= text_field_tag nil, request.base_url + @entry.results_path.call(@ranking_configuration),
+                id: "ranking-share-url", readonly: true, class: "input input-sm w-full max-w-md",
+                data: {"clipboard-copy-target": "source"} %>
+          <button type="button" class="btn btn-sm btn-primary" data-action="clipboard-copy#copy">Copy link</button>
+        </div>
+      <% end %>
     <% end %>
-  </header>
+  <% end %>
 
   <%= render "my/ranking_configurations/status", ranking_configuration: @ranking_configuration, can_tune: @can_tune %>
 
   <% unless @can_tune %>
-    <section class="card bg-base-100 border border-base-300 shadow-sm" data-testid="members-prompt">
+    <section class="<%= PanelComponent::PANEL_CLASSES %>" data-testid="members-prompt">
       <div class="card-body gap-4">
         <p><%= My::RankingConfigurationsController::MEMBERS_ONLY_ALERT %></p>
         <div><%= link_to "Become a member", membership_path, class: "btn btn-primary btn-sm" %></div>
@@ -35,7 +36,7 @@
     </section>
   <% end %>
 
-  <section class="card bg-base-100 border border-base-300 shadow-sm">
+  <section class="<%= PanelComponent::PANEL_CLASSES %>">
     <div class="card-body gap-4">
       <div class="flex items-center justify-between">
         <h2 class="card-title">Settings and penalties</h2>
@@ -69,7 +70,7 @@
     </div>
   </section>
 
-  <section class="card bg-base-100 border border-base-300 shadow-sm">
+  <section class="<%= PanelComponent::PANEL_CLASSES %>">
     <div class="card-body gap-4">
       <div class="flex items-center justify-between">
         <h2 class="card-title">Lists</h2>
@@ -87,4 +88,4 @@
           class: "btn btn-error btn-outline ml-auto",
           form: {data: {turbo_confirm: "Delete this ranking? This cannot be undone."}} %>
   </div>
-</div>
+<% end %>

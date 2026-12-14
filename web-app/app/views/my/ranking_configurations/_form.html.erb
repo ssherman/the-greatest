@@ -20,7 +20,7 @@
     </div>
   <% end %>
 
-  <section class="card bg-base-100 border border-base-300 shadow-sm">
+  <section class="<%= PanelComponent::PANEL_CLASSES %>">
     <div class="card-body gap-5">
       <h2 class="card-title">Details</h2>
 
@@ -57,7 +57,7 @@
     </div>
   </section>
 
-  <section class="card bg-base-100 border border-base-300 shadow-sm">
+  <section class="<%= PanelComponent::PANEL_CLASSES %>">
     <div class="card-body gap-5">
       <h2 class="card-title">Settings</h2>
       <p class="text-sm text-base-content/70">
@@ -169,7 +169,7 @@
     </div>
   </section>
 
-  <section class="card bg-base-100 border border-base-300 shadow-sm">
+  <section class="<%= PanelComponent::PANEL_CLASSES %>">
     <div class="card-body gap-5">
       <h2 class="card-title">Penalties</h2>
       <p class="text-sm text-base-content/70">
@@ -218,7 +218,7 @@
   </section>
 
   <% if !persisted && start == :official %>
-    <section class="card bg-base-100 border border-base-300 shadow-sm">
+    <section class="<%= PanelComponent::PANEL_CLASSES %>">
       <div class="card-body gap-3">
         <h2 class="card-title">Lists</h2>
         <fieldset class="fieldset">

@@ -1,22 +1,25 @@
 <% content_for :page_title, "Edit #{@list.name} - My Lists" %>
 
-<div class="container mx-auto max-w-3xl px-4 py-8" data-controller="user-list-completion user-list-edit user-list-position"
-     data-user-list-position-url-value="<%= move_my_list_item_path(@list, "__ID__") %>"
-     data-user-list-edit-move-url-value="<%= move_my_list_item_path(@list, "__ID__") %>"
-     data-user-list-edit-page-value="<%= @pagy.page %>">
-  <div class="mb-6">
-    <%= link_to my_list_path(@list), class: "text-sm text-base-content/60 hover:text-primary", data: {testid: "back-to-list"} do %>
-      ← Back to list
+<%= render PageComponent.new(shape: :narrow, data: {
+      controller: "user-list-completion user-list-edit user-list-position",
+      "user-list-position-url-value": move_my_list_item_path(@list, "__ID__"),
+      "user-list-edit-move-url-value": move_my_list_item_path(@list, "__ID__"),
+      "user-list-edit-page-value": @pagy.page
+    }) do %>
+  <%= render PageHeaderComponent.new(title: tag.span(@list.name, id: "list-name-heading")) do |header| %>
+    <% header.with_before_title do %>
+      <%= link_to my_list_path(@list), class: "text-sm text-base-content/60 hover:text-primary", data: {testid: "back-to-list"} do %>
+        ← Back to list
+      <% end %>
     <% end %>
-    <div class="flex flex-wrap items-center gap-3">
-      <h1 class="text-3xl font-bold [overflow-wrap:anywhere]"><span id="list-name-heading"><%= @list.name %></span></h1>
+    <% header.with_after_title do %>
       <% if @list.default? %>
         <span class="badge badge-ghost gap-1"><%= icon "lock", library: "lucide", class: "size-3", aria_hidden: "true" %>Built-in</span>
       <% end %>
-    </div>
-  </div>
+      <%= render UserLists::FavoritesNoteComponent.new(user_list: @list) %>
+    <% end %>
+  <% end %>
 
-  <%= render UserLists::FavoritesNoteComponent.new(user_list: @list) %>
   <%= render UserLists::Edit::DetailsFormComponent.new(user_list: @list) %>
 
   <%= render UserLists::Edit::RowsComponent.new(user_list: @list, items: @items, pagy: @pagy) %>
@@ -30,4 +33,4 @@
   <% if @list.completed_on_enabled? %>
     <%= render UserLists::Show::CompletionDialogComponent.new %>
   <% end %>
-</div>
+<% end %>

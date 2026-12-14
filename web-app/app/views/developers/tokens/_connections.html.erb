@@ -1,8 +1,7 @@
 <%# Apps the member signed in to over OAuth (AI assistants and the like). The
     root id is the Turbo Stream target a revoke replaces. %>
-<section id="developers_connections" class="mb-10">
-  <h2 class="text-xl font-semibold mb-3">Connected apps</h2>
-  <p class="text-base-content/70 mb-3">
+<%= render PanelComponent.new(id: "developers_connections", title: "Connected apps") do %>
+  <p class="text-base-content/70">
     These are AI assistants and other apps you signed in to. Revoking one signs it out.
   </p>
   <% if connections.empty? %>
@@ -42,4 +41,4 @@
       </table>
     </div>
   <% end %>
-</section>
+<% end %>

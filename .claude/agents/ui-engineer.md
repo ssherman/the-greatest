@@ -522,6 +522,7 @@ export default class extends Controller {
 ### Primary References
 - **Tailwind CSS v4**: no local pin exists (Tailwind publishes no llms.txt) — see the v4 deltas above, then https://tailwindcss.com/docs/upgrade-guide
 - **daisyUI 5**: `docs/external-libraries/daisyui-llms.txt` (pinned at 5.7.x — READ IT before writing form markup)
+- **Page layout**: `docs/guides/style-guide.md` — every page uses `PageComponent`, `PageHeaderComponent` and `PanelComponent`; never add a `container`
 - **Hotwire**: https://hotwired.dev/
 - **ViewComponent**: https://viewcomponent.org/
 - **Stimulus**: https://stimulus.hotwired.dev/

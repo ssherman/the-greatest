@@ -7,7 +7,9 @@
     <% end %>
   </div>
   <% if pagy.count.zero? %>
-    <p class="py-8 text-center text-base-content/70" data-testid="empty-list">No items in this list yet.</p>
+    <%= render PanelComponent.new(tag: :div, class: "text-center", data: {testid: "empty-list"}) do %>
+      <p class="py-4 text-base-content/70">No items in this list yet.</p>
+    <% end %>
   <% else %>
     <%# Only the rows live in this container, so Sortable's indices match row order. %>
     <div class="flex flex-col gap-2" data-user-list-edit-target="rows">
