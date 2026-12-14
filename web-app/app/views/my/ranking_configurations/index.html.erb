@@ -1,6 +1,6 @@
 <% content_for :page_title, "My Rankings | #{domain_name}" %>
 
-<%= render PageComponent.new(shape: :wide) do %>
+<%= render PageComponent.new(shape: :narrow) do %>
   <%= render "my/ranking_configurations/notice" %>
 
   <%# Non-members get the pitch; with no rankings of their own it is the whole page. %>
@@ -28,7 +28,7 @@
   <% end %>
 
   <% if @ranking_configurations.any? %>
-    <div class="grid gap-4 lg:grid-cols-2">
+    <div class="grid gap-4">
       <% @ranking_configurations.each do |config| %>
         <% entry = ::RankingConfigurations::Registry.for_config(config) %>
         <article class="<%= PanelComponent::PANEL_CLASSES %>">
