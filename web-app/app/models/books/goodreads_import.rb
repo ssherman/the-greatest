@@ -69,6 +69,11 @@ module Books
       IN_PROGRESS.include?(status)
     end
 
+    # A finished member upload still waiting for an admin's approval.
+    def approvable?
+      member? && complete? && review_pending?
+    end
+
     def stuck?(now = Time.current)
       in_progress? && (started_at || created_at) < now - Rails.application.config.x.goodreads_imports.stuck_after
     end

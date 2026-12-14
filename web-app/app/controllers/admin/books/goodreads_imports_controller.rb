@@ -55,7 +55,13 @@ class Admin::Books::GoodreadsImportsController < Admin::Books::BaseController
   end
 
   def bulk_approve
-    approved = ::Books::GoodreadsImport.where(id: Array(params[:ids]).map(&:to_i)).count do |import|
+    imports = ::Books::GoodreadsImport.where(id: Array(params[:ids]).map(&:to_i)).select(&:approvable?)
+    if imports.empty?
+      redirect_to admin_books_goodreads_imports_path(filter_params), alert: "No completed imports were selected."
+      return
+    end
+
+    approved = imports.count do |import|
       Services::Books::GoodreadsImports::Approve.call(import: import, reviewer: current_user).success?
     end
     redirect_to admin_books_goodreads_imports_path(filter_params), notice: "Approved #{approved}."

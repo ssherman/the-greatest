@@ -108,6 +108,41 @@ module Admin
         assert_equal [true, true], [@import.reload.review_approved?, second.reload.review_approved?]
       end
 
+      test "bulk approve with nothing selected approves nothing and says so" do
+        sign_in_as(@admin, stub_auth: true)
+        Services::Books::GoodreadsImports::Approve.expects(:call).never
+
+        post bulk_approve_admin_books_goodreads_imports_path
+
+        assert_redirected_to admin_books_goodreads_imports_path
+        assert flash[:alert].present?
+      end
+
+      test "bulk approve with only a non-approvable import approves nothing" do
+        running = User.create!(email: "admin-import-3@example.com", role: :user, email_verified: false)
+          .goodreads_imports.create!(status: :resolving)
+        sign_in_as(@admin, stub_auth: true)
+        Services::Books::GoodreadsImports::Approve.expects(:call).never
+
+        post bulk_approve_admin_books_goodreads_imports_path, params: {ids: [running.id]}
+
+        assert_redirected_to admin_books_goodreads_imports_path
+        assert flash[:alert].present?
+      end
+
+      test "bulk approve ignores non-approvable ids among approvable ones" do
+        running = User.create!(email: "admin-import-4@example.com", role: :user, email_verified: false)
+          .goodreads_imports.create!(status: :resolving)
+        sign_in_as(@admin, stub_auth: true)
+        Services::Books::GoodreadsImports::Approve.expects(:call).once.with { |args| args[:import] == @import }
+          .returns(Struct.new(:success?).new(true))
+
+        post bulk_approve_admin_books_goodreads_imports_path, params: {ids: [@import.id, running.id]}
+
+        assert_redirected_to admin_books_goodreads_imports_path
+        assert_nil flash[:alert]
+      end
+
       test "reject reverts the import" do
         sign_in_as(@admin, stub_auth: true)
 
