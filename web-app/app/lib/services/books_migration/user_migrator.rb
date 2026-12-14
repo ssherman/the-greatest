@@ -19,6 +19,12 @@ module Services
     # (Billing::ReconcileCustomer#resolve_user). Profile fields follow whichever
     # side changed last (updated_at), so what a sign-in here wrote is not rewound
     # by an older legacy row.
+    #
+    # A row new to users is never inserted with a uid another account already
+    # holds, or that another new row in the same batch carries: that would make a
+    # sign-in uid ambiguous. Such a row is inserted with a blank auth_uid and counted
+    # in the result as blanked_auth_uids. Blank uids are never "shared", and uids are
+    # compared exactly because Firebase uids are case-sensitive.
     class UserMigrator < BulkUpsertMigrator
       PROFILE_COLUMNS = %w[name display_name photo_url sign_in_count last_sign_in_at legacy_v1_data legacy_migrated].freeze
 
@@ -36,6 +42,36 @@ module Services
       end
 
       private
+
+      def preload_context
+        @blanked_auth_uids = 0
+      end
+
+      def extra_result_data
+        {blanked_auth_uids: @blanked_auth_uids}
+      end
+
+      def flush(rows)
+        super(blank_shared_auth_uids(rows))
+      end
+
+      def blank_shared_auth_uids(rows)
+        existing_ids = User.where(id: rows.map { |r| r[:id] }).pluck(:id).to_set
+        uids = rows.filter_map { |r| r[:auth_uid].presence }.uniq
+        holders = User.where(auth_uid: uids).pluck(:id, :auth_uid)
+        held_by = holders.group_by(&:last).transform_values { |pairs| pairs.map(&:first) }
+        batch_counts = rows.reject { |r| existing_ids.include?(r[:id]) }.filter_map { |r| r[:auth_uid].presence }.tally
+
+        rows.map do |row|
+          uid = row[:auth_uid]
+          next row if uid.blank? || existing_ids.include?(row[:id])
+          shared = held_by.fetch(uid, []).any? { |id| id != row[:id] } || batch_counts[uid] > 1
+          next row unless shared
+
+          @blanked_auth_uids += 1
+          row.merge(auth_uid: nil)
+        end
+      end
 
       def on_duplicate
         Arel.sql(ON_DUPLICATE)
