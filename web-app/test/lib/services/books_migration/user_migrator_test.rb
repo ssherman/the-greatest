@@ -264,4 +264,41 @@ class Services::BooksMigration::UserMigratorTest < ActiveSupport::TestCase
     assert_equal ["user", "New"], User.find(90001).then { |u| [u.role, u.display_name] }
     assert_equal "user", User.find(90030).role
   end
+
+  test "a new legacy row whose uid another account holds is inserted with a blank uid" do
+    users(:google_user).update_columns(auth_uid: "fb-held")
+    result = run_migrator([legacy_attrs("id" => 90101, "auth_uid" => "fb-held")])
+    assert_nil User.find(90101).auth_uid
+    assert_equal 1, result[:data][:blanked_auth_uids]
+  end
+
+  test "two new legacy rows sharing a uid in one batch are both inserted blank" do
+    result = run_migrator([legacy_attrs("id" => 90102, "auth_uid" => "fb-twin"), legacy_attrs("id" => 90103, "email" => "u90103@example.com", "auth_uid" => "fb-twin")])
+    assert_equal [nil, nil], [User.find(90102).auth_uid, User.find(90103).auth_uid]
+    assert_equal 2, result[:data][:blanked_auth_uids]
+  end
+
+  test "a new legacy row with an unshared uid keeps it" do
+    result = run_migrator([legacy_attrs("id" => 90104, "auth_uid" => "fb-own")])
+    assert_equal "fb-own", User.find(90104).auth_uid
+    assert_equal 0, result[:data][:blanked_auth_uids]
+  end
+
+  test "an existing row that shares a uid is not counted on later runs" do
+    users(:google_user).update_columns(auth_uid: "fb-held")
+    run_migrator([legacy_attrs("id" => 90105, "auth_uid" => "fb-held")])
+    result = run_migrator([legacy_attrs("id" => 90105, "auth_uid" => "fb-held")])
+    assert_equal 0, result[:data][:blanked_auth_uids]
+  end
+
+  test "blank legacy uids are never treated as shared" do
+    result = run_migrator([legacy_attrs("id" => 90106, "auth_uid" => ""), legacy_attrs("id" => 90107, "email" => "u90107@example.com", "auth_uid" => nil)])
+    assert_equal [0, ""], [result[:data][:blanked_auth_uids], User.find(90106).auth_uid]
+  end
+
+  test "uids that differ only in case are not shared" do
+    users(:google_user).update_columns(auth_uid: "fb-Case")
+    run_migrator([legacy_attrs("id" => 90108, "auth_uid" => "fb-case")])
+    assert_equal "fb-case", User.find(90108).auth_uid
+  end
 end

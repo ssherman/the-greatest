@@ -577,4 +577,143 @@ class UserAuthenticationServiceTest < ActiveSupport::TestCase
 
     assert_equal person, result
   end
+
+  # --- Several rows share the uid ---
+
+  def share_uid
+    users(:google_user).update_columns(auth_uid: "shared-uid")
+    users(:password_user).update_columns(auth_uid: "shared-uid")
+  end
+
+  test "a shared uid picks the row whose email matches the trusted address" do
+    share_uid
+
+    user = call(user_id: "shared-uid", email: "passworduser@example.com", email_trusted: true, provider: "google")
+
+    assert_equal users(:password_user).id, user.id
+  end
+
+  test "a shared uid with the same email on several rows takes the most recently signed in" do
+    share_uid
+    # Differing case only: the table holds case-insensitive duplicates, and
+    # exact-case duplicates would trip the model's uniqueness validation.
+    users(:google_user).update_columns(email: "Same@example.com", last_sign_in_at: 1.day.ago)
+    users(:password_user).update_columns(email: "same@example.com", last_sign_in_at: 1.year.ago)
+
+    user = call(user_id: "shared-uid", email: "same@example.com", email_trusted: true, provider: "google")
+
+    assert_equal users(:google_user).id, user.id
+  end
+
+  test "a shared uid picks the matching row even when it has the higher id" do
+    share_uid
+
+    user = call(user_id: "shared-uid", email: "googleuser@example.com", email_trusted: true, provider: "google")
+
+    assert_equal users(:google_user).id, user.id
+  end
+
+  test "a shared uid tie-break ranks a row that never signed in last" do
+    share_uid
+    users(:google_user).update_columns(email: "Same@example.com", last_sign_in_at: nil)
+    users(:password_user).update_columns(email: "same@example.com", last_sign_in_at: 1.year.ago)
+
+    user = call(user_id: "shared-uid", email: "same@example.com", email_trusted: true, provider: "google")
+
+    assert_equal users(:password_user).id, user.id
+  end
+
+  def share_email(a_sign_in: 1.day.ago, b_sign_in: 1.year.ago)
+    share_uid
+    users(:google_user).update_columns(email: "Same@example.com", last_sign_in_at: a_sign_in)
+    users(:password_user).update_columns(email: "same@example.com", last_sign_in_at: b_sign_in)
+  end
+
+  test "same-email rows with an untrusted password sign-in pick the most recent" do
+    share_email
+
+    user = call(user_id: "shared-uid", email: "same@example.com", email_trusted: false, email_verified: false, provider: "password")
+
+    assert_equal users(:google_user).id, user.id
+  end
+
+  test "same-email rows with no email pick the most recent" do
+    share_email(a_sign_in: 1.year.ago, b_sign_in: 1.day.ago)
+
+    user = call(user_id: "shared-uid", email: nil, provider: "password")
+
+    assert_equal users(:password_user).id, user.id
+  end
+
+  test "same-email rows never call the resolver" do
+    share_email
+    resolver = mock
+    resolver.expects(:call).never
+
+    user = Services::UserAuthenticationService.call(
+      provider_data: provider_data(user_id: "shared-uid", email: nil, provider: "password"),
+      email_resolver: resolver
+    )
+
+    assert_equal users(:google_user).id, user.id
+  end
+
+  test "a group where one row has a blank email still goes through the trusted-email rule" do
+    share_uid
+    users(:google_user).update_columns(email: nil)
+
+    assert_raises(Services::UserAuthenticationService::AmbiguousAccount) do
+      call(user_id: "shared-uid", email: "passworduser@example.com", email_trusted: false, provider: "password")
+    end
+    user = call(user_id: "shared-uid", email: "passworduser@example.com", email_trusted: true, provider: "google")
+    assert_equal users(:password_user).id, user.id
+  end
+
+  test "a shared uid whose trusted email matches no row refuses" do
+    share_uid
+
+    assert_raises(Services::UserAuthenticationService::AmbiguousAccount) do
+      call(user_id: "shared-uid", email: "someone.else@example.com", email_trusted: true, provider: "google")
+    end
+  end
+
+  test "a shared uid with an untrusted email refuses even when it matches a row" do
+    share_uid
+
+    assert_raises(Services::UserAuthenticationService::AmbiguousAccount) do
+      call(user_id: "shared-uid", email: "passworduser@example.com", email_trusted: false, email_verified: false, provider: "password")
+    end
+  end
+
+  test "a shared uid with no email refuses" do
+    share_uid
+
+    assert_raises(Services::UserAuthenticationService::AmbiguousAccount) do
+      call(user_id: "shared-uid", email: nil, provider: "google")
+    end
+  end
+
+  test "a shared uid refusal creates no user and changes no row" do
+    share_uid
+
+    assert_no_difference -> { User.count } do
+      assert_raises(Services::UserAuthenticationService::AmbiguousAccount) do
+        call(user_id: "shared-uid", email: "someone.else@example.com", email_trusted: true, provider: "google")
+      end
+    end
+    assert_equal "googleuser@example.com", users(:google_user).reload.email
+  end
+
+  test "a shared uid resolves the email exactly once" do
+    share_uid
+    resolver = mock
+    resolver.expects(:call).once.returns("passworduser@example.com")
+
+    user = Services::UserAuthenticationService.call(
+      provider_data: provider_data(user_id: "shared-uid", email: nil, provider: "google", email_trusted: true),
+      email_resolver: resolver
+    )
+
+    assert_equal users(:password_user).id, user.id
+  end
 end

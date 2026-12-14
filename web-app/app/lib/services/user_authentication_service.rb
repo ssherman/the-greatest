@@ -4,6 +4,14 @@
 #
 #   0. account_kind: service rows are excluded from every step below.
 #   1. auth_uid == the token's `sub`. Exact, and it came out of a signature.
+#      One matching row is the answer. Several rows sharing the uid are chosen
+#      among deterministically, or refused. If every row holds the same
+#      address they are one person's duplicates and the newest sign-in wins
+#      (then lowest id), whatever the token says. Otherwise only a TRUSTED
+#      email may pick, and only among rows holding that address (same
+#      tie-break). An untrusted, missing, or unmatched email raises
+#      AmbiguousAccount -- never a guess, never the email-link path below, and
+#      never a new row.
 #   2. a VERIFIED email. Control of an address proves ownership of the account
 #      that uses it, so this relinks -- a V1 user imported under one uid who
 #      later signs in with Google presents a different sub, and refusing would
@@ -25,6 +33,10 @@ module Services
     # Raised at step 3. Callers turn this into "verify your email, then sign in
     # again" -- never into a new account, and never into a link.
     class UnverifiedEmailConflict < StandardError; end
+
+    # Raised at step 1 when several rows share the uid and the token cannot
+    # single one out. Callers refuse the sign-in; nothing is written.
+    class AmbiguousAccount < StandardError; end
 
     def self.call(provider_data:, signup_domain: nil, email_resolver: nil)
       new(provider_data, signup_domain, email_resolver).call
@@ -54,6 +66,7 @@ module Services
 
     # Lazily resolved, and memoised so one sign-in costs at most one lookup.
     #
+    # Unless several rows share the uid (see select_among, which does read it),
     # find_user returns on the auth_uid match before reading this, so a
     # returning user whose row already has an address never triggers the
     # resolver at all -- update_existing's `user.email.presence ||` short-
@@ -79,8 +92,9 @@ module Services
       # API tokens and must never be reachable through sign-in. Scoping here makes
       # it invisible to the uid AND the email path, rather than merely unlikely
       # to match -- the email path is the documented takeover route.
-      by_uid = User.person.find_by(auth_uid: uid)
-      return by_uid if by_uid
+      by_uid = User.person.where(auth_uid: uid).order(:id).to_a
+      return by_uid.first if by_uid.size == 1
+      return select_among(by_uid) if by_uid.size > 1
       return nil if email.nil?
 
       # .order(:id).first, not find_by: the database currently holds
@@ -92,6 +106,28 @@ module Services
       raise UnverifiedEmailConflict, "untrusted email matches an existing account" unless email_trusted?
 
       by_email
+    end
+
+    # Several rows share the uid. When they all hold one non-blank address
+    # they are the same person's duplicates: take the newest sign-in without
+    # reading the token's email (so the resolver is not called). Otherwise only
+    # an address the provider vouched for may choose between them, and only
+    # among the rows that hold it; anything else refuses rather than guessing.
+    # That path reads the memoised `email`, so the resolver runs at most once.
+    def select_among(rows)
+      row_emails = rows.map { |row| row.email.to_s.strip.downcase }
+      return newest_sign_in(rows) if row_emails.none?(&:blank?) && row_emails.uniq.size == 1
+
+      matches = (email_trusted? && email) ? rows.select { |row| row.email.to_s.downcase == email } : []
+      if matches.empty?
+        raise AmbiguousAccount, "uid #{uid.to_s[0, 6]} matches #{rows.size} accounts"
+      end
+
+      newest_sign_in(matches)
+    end
+
+    def newest_sign_in(rows)
+      rows.min_by { |row| [row.last_sign_in_at ? 0 : 1, -(row.last_sign_in_at&.to_f || 0), row.id] }
     end
 
     def update_existing(user)
