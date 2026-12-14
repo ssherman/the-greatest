@@ -331,6 +331,8 @@ module Services
       assert_includes prompt, "Submitting only fills blanks"
       assert_includes prompt, "is recorded and nothing is written"
       assert_includes prompt, "Book type and series are recorded and not written"
+      assert_includes prompt, "Only edit an existing summary if the admin has explicitly authorised description corrections"
+      %w[get_book_descriptions shown_description_id update_description].each { assert_includes prompt, it }
       assert_includes prompt, "the origin step reads them as supporting evidence"
       assert_includes prompt, "are added to the ones the book already holds"
     end
