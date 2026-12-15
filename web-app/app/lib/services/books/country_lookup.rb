@@ -24,15 +24,23 @@ module Services
         "hong kongese" => "Hong Konger", "icelander" => "Icelandic", "kirghiz" => "Kyrgyz",
         "mosotho" => "Lesothoan", "myanmarian" => "Burmese", "maldivan" => "Maldivian",
         "slovene" => "Slovenian", "surinamer" => "Surinamese", "tadzhik" => "Tajikistani",
-        "east timorese" => "Timorese", "vatican citizen" => "Vatican"
+        "east timorese" => "Timorese", "vatican citizen" => "Vatican",
+        # Names the country cleanup merged away (config/books/country_cleanup.yml),
+        # pointed at the row that survives so the lookup never targets a deleted row.
+        "english" => "British", "northern irish" => "Irish", "hong kong" => "Hong Konger",
+        "vatican city" => "Vatican", "myanmar" => "Burmese", "botswana" => "Botswanan",
+        "tchadian" => "Chadian", "somalian" => "Somali", "uzbekistani" => "Uzbek",
+        "kyrgyzstani" => "Kyrgyz", "laotian" => "Lao", "nepali" => "Nepalese",
+        "kazakh" => "Kazakhstani", "equatorial guinean" => "Equatoguinean",
+        "genevan" => "Swiss", "arabic" => "Arab"
       }.freeze
 
       # Country names the countries gem resolves to the wrong nationality or
-      # not at all (countries 8.1.0): England maps to British, Scotland and
-      # Wales to nothing. This file keeps the home nations apart on purpose.
+      # not at all (countries 8.1.0). The home nations stay apart except England,
+      # which is British, and Northern Ireland, which is Irish (the whole island).
       COUNTRY_NAMES = {
-        "england" => "English", "scotland" => "Scottish", "wales" => "Welsh",
-        "northern ireland" => "Northern Irish"
+        "england" => "British", "scotland" => "Scottish", "wales" => "Welsh",
+        "northern ireland" => "Irish"
       }.freeze
 
       # ISO codes whose gem demonym is wrong: NE (Niger) comes back "Nigerian",
@@ -50,8 +58,8 @@ module Services
       HISTORICAL = {
         "Q174193" => "British", # United Kingdom of Great Britain and Ireland
         "Q161885" => "British", # Kingdom of Great Britain
-        "Q179876" => "English", # Kingdom of England
-        "Q21" => "English", "Q22" => "Scottish", "Q25" => "Welsh", "Q26" => "Northern Irish",
+        "Q179876" => "British", # Kingdom of England
+        "Q21" => "British", "Q22" => "Scottish", "Q25" => "Welsh", "Q26" => "Irish",
         "Q215530" => "Irish", # Kingdom of Ireland
         "Q172579" => "Italian", # Kingdom of Italy
         "Q1747689" => "Roman", # Ancient Rome
