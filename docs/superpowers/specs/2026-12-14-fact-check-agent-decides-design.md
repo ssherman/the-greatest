@@ -118,6 +118,10 @@ Changes page, the replay task) and its `docs/manifest.yml` entry if the summary 
 - Person-set protection stays absolute (`Protection.for`).
 - Fact-check writes are never recorded as a person's edit; Revert is.
 - The replay must respect "changed since": it never overwrites a value edited after the check.
+- Fact check runs on the older `Services::EnrichmentQueue` engine, not the newer `Services::WorkQueue` core
+  (corrections, unapproved lists). Shane plans to move enrichment types onto WorkQueue later. Nothing here
+  touches claiming, leases or queue rows: the rules live in `RecordAnswer` (and the shared decision code), so
+  that move carries them over unchanged.
 
 ## Calls made (Claude's, not confirmed by Shane)
 
