@@ -72,5 +72,16 @@ module Books
     test "search_by_name escapes a literal percent instead of treating it as a wildcard" do
       assert_empty Books::Country.search_by_name("%")
     end
+
+    test "real excludes every placeholder slug and keeps real countries" do
+      Books::Country::PLACEHOLDER_SLUGS.each do |slug|
+        Books::Country.find_or_create_by!(slug: slug) { |c| c.name = slug.capitalize }
+      end
+
+      real = Books::Country.real
+
+      assert_includes real, books_countries(:french)
+      assert_empty real.where(slug: Books::Country::PLACEHOLDER_SLUGS)
+    end
   end
 end

@@ -40,7 +40,7 @@ module Services
       ISO_NATIONALITIES = {"NE" => "Nigerien"}.freeze
 
       # Rows that are not nationalities.
-      PLACEHOLDERS = %w[unknown multiple mulitple mixed].freeze
+      PLACEHOLDERS = ::Books::Country::PLACEHOLDER_SLUGS
 
       # Wikidata items for states with no ISO code (or one the countries gem
       # lacks), keyed by item. Sized from 2,000 of our authors' Open Library
