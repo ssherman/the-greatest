@@ -156,4 +156,15 @@ After the next weekly sync:
 
 ### Dev rehearsal results
 
-Record the dev rehearsal's counts here before the production run.
+Run on 2026-12-14 against a fresh production restore (ranking configuration 8). Weights and
+rankings were not recalculated in dev.
+
+| Step | Result |
+|---|---|
+| Before | 256 countries, 24 tagged western, 664 books with more than one origin. `/non-western`: 3,061 books, none with a western origin (the filter fix alone removes them) |
+| Cleanup dry run | 49 actions, 0 skipped, 36 books predicted to be left without an origin. Largest: `english → british` (743 books, 584 authors, 51 saved searches) |
+| Cleanup apply | Same 49 actions in about 17 seconds. A second apply: 0 actions, 49 skipped |
+| Integrity after cleanup | 207 countries; no retired slug left; no saved search with a dangling country id; every `book_count` correct |
+| Codex prompt | 594 multi-origin books plus the 36 cleanup ids = 630 books. 214 of the 594 are a real country plus Unknown or Multiple (84 "American + Unknown"); the largest real pairs are American + British (77) and American + Canadian (30) |
+| Labels dry run | 73 label changes, 0 missing, 0 unknown, 30 lists crossing the 90% threshold (all upward; some are Eastern European or Nordic lists, e.g. Big Read (Bulgarian), the Nordic Council Literature Prize). A second apply: 0 changes |
+| After | 62 countries tagged western. `/non-western`: 2,281 books. Western baseline over 669 lists: 40 crossed 90% upward and 1 downward; median 94% → 95%; lists at or above 90%: 460 → 499 |
