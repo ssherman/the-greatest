@@ -109,19 +109,29 @@ Production is the master catalog, and this runs before the books cutover. The we
 `data_migration:sync` keeps running and honours the cleanup map, so it does not re-create merged
 or deleted countries.
 
-Before step 1 and after step 8, record the books ranking so the effect can be compared. The owner
-expects the rankings to move. Two things exist for this: the "Download CSV" button on the books
-rankings page (a member gets the full ranked file; see `docs/features/csv-exports.md`), and the
-"Lists crossing the western penalty threshold" section of the `books:countries:labels` dry run,
-which gives each affected list's western percentage before and after. There is no other export of
-per-list western percentages. Save the CSV before step 1 and again after step 8.
+Before step 1 and after step 8, record the books ranking and each list's western percentage so the
+effect can be compared. The owner expects the rankings to move. Two exports:
 
+- The "Download CSV" button on the books rankings page (a member gets the full ranked file; see
+  `docs/features/csv-exports.md`).
+- `OUT=<path> bin/rails books:countries:western_baseline` prints `list_id,name,percentage_western`
+  for every list the western penalty applies to. Capture it before step 1 and again after step 8
+  (the label recalculation). The diff of the two files is the full western shift. The
+  `books:countries:labels` dry run's crossings section does not show it: the english to british
+  merge alone moves hundreds of books into a western country, and that only appears in the
+  baseline diff.
+
+0. Snapshot dev (`bin/snapshot-dev-db.sh --label pre-origin-cleanup`) and rehearse the cleanup and
+   labels steps there first.
 1. Deploy the branch. The `/non-western` filter fix helps on its own.
 2. Take a database snapshot. Deletions cannot be undone.
 3. The owner signs off `config/books/country_cleanup.yml`.
 4. `bin/rails books:countries:cleanup` (dry run, read it), then
    `APPLY=1 bin/rails books:countries:cleanup`. Keep the printed "Book ids left without an
-   origin".
+   origin". Sanity check the dry run first: in dev it had 49 actions and 0 skipped. A skipped slug
+   in production means slugs drifted from the map; stop and investigate before APPLY (the sync
+   remap also matches on slug). Right after the APPLY, purge the Cloudflare cache for the books
+   site (merged-slug 301s and collection pages); step 9 purges again at the end.
 5. `EXTRA_IDS=<those ids> OUT=<path> bin/rails books:origin:codex_prompt`.
 6. Run the Codex batch from that prompt against production through the admin MCP server. Each
    book gets one `set_book_origin` call.
@@ -146,6 +156,4 @@ After the next weekly sync:
 
 ### Dev rehearsal results
 
-TODO (controller): fill in the before and after counts from the dev rehearsal, and the check
-that `/non-western` has no book with a western origin and none of *Hamlet*, *Jane Eyre*,
-*Frankenstein* or *The Hobbit* in its top 50.
+Record the dev rehearsal's counts here before the production run.

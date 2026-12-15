@@ -7,7 +7,11 @@ namespace :books do
       apply = ENV["APPLY"] == "1"
       map = ENV["MAP"].present? ? Services::Books::Countries::CleanupMap.load(ENV["MAP"]) : Services::Books::Countries::CleanupMap.load
       result = Services::Books::Countries::Cleanup.call(map: map, apply: apply)
-      abort result.errors.join("\n") unless result.success?
+      unless result.success?
+        ids = result.data && result.data[:book_ids_touched]
+        warn "Book ids already touched before the failure: #{ids.sort.join(",")}" if ids.present?
+        abort result.errors.join("\n")
+      end
       d = result.data
       puts(apply ? "APPLYING country cleanup" : "DRY RUN (APPLY=1 to write)")
       d[:actions].each do |a|
@@ -15,9 +19,9 @@ namespace :books do
         puts "  #{a[:action]} #{a[:slug]} -> #{target}: #{a[:books]} books, #{a[:authors]} authors, #{a[:saved_searches]} saved searches"
       end
       puts "#{d[:actions].size} actions, #{d[:skipped].size} skipped (not present)."
-      puts "#{d[:book_ids_left_without_origin].size} books left without an origin."
-      if apply && d[:book_ids_left_without_origin].any?
-        puts "Book ids left without an origin: #{d[:book_ids_left_without_origin].sort.join(",")}"
+      puts "#{d[:book_ids_left_without_origin].size} books left without an origin#{" (predicted)" unless apply}."
+      if d[:book_ids_left_without_origin].any?
+        puts "Book ids left without an origin#{" (predicted)" unless apply}: #{d[:book_ids_left_without_origin].sort.join(",")}"
       end
       puts "Next: run books:origin:codex_prompt EXTRA_IDS=<those ids> (or EXTRA_IDS_FILE=path) to re-judge them and every multi-origin book."
     end
@@ -39,6 +43,24 @@ namespace :books do
       puts "In file but no such country (#{d[:unknown_in_file].size}): #{d[:unknown_in_file].join(", ")}"
       puts "Lists crossing the western penalty threshold (#{d[:crossings].size}):"
       d[:crossings].each { |x| puts "  ##{x[:list_id]} #{x[:name]}: #{x[:before]}% -> #{x[:after]}%" }
+    end
+  end
+
+  namespace :countries do
+    desc "Print each list's western percentage as CSV (list_id,name,percentage_western); OUT=path writes a file"
+    task western_baseline: :environment do
+      require "csv"
+      rows = Services::Books::Countries::WesternBaseline.call.data[:rows]
+      csv = CSV.generate do |out|
+        out << %w[list_id name percentage_western]
+        rows.each { |r| out << [r[:list_id], r[:name], r[:percentage_western]] }
+      end
+      if ENV["OUT"].present?
+        File.write(ENV["OUT"], csv)
+        warn "Wrote #{rows.size} lists to #{ENV["OUT"]}"
+      else
+        puts csv
+      end
     end
   end
 

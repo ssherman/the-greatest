@@ -88,6 +88,18 @@ module Services
           assert_match(/boom/, result.errors.first)
         end
 
+        test "a failed deletion keeps the orphan ids already collected" do
+          ok = Delete::Result.new(success?: true, data: {book_ids: [@orphan.id]}, errors: [])
+          bad = Delete::Result.new(success?: false, data: nil, errors: ["boom"])
+          Delete.stubs(:call).returns(ok, bad)
+
+          result = Cleanup.call(map: @map, apply: true)
+
+          assert_not result.success?
+          assert_equal [@orphan.id], result.data[:book_ids_touched]
+          assert_match(/book ids already touched: #{@orphan.id}/, result.errors.first)
+        end
+
         test "refuses and writes nothing when a survivor is missing" do
           @british.destroy!
           assert_no_difference ["::Books::Country.count", "::Books::BookCountry.count"] do

@@ -9,8 +9,6 @@ module Services
       class CodexPrompt
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
 
-        PLACEHOLDER_SLUGS = %w[unknown multiple mulitple mixed].freeze
-
         HOME_NATIONS = <<~TEXT.chomp.freeze
           Home nations: British means England and Great Britain as a whole, in any era. Use Scottish and Welsh for writers from those nations. Use Irish for anywhere on the island of Ireland, before and after 1921. Never answer English or Northern Irish.
         TEXT
@@ -48,7 +46,7 @@ module Services
         end
 
         def allowed_names
-          ::Books::Country.where.not(slug: PLACEHOLDER_SLUGS).order(:name).pluck(:name) + %w[Multiple Unknown]
+          ::Books::Country.where.not(slug: ::Books::Country::PLACEHOLDER_SLUGS).order(:name).pluck(:name) + %w[Multiple Unknown]
         end
 
         def wrapped_ids(ids)

@@ -18,6 +18,8 @@ module Api
           require_scopes create: "books:admin:write"
 
           ALLOWED = %w[country].freeze
+          # Placeholder rows left from old data; only unknown and multiple are valid answers.
+          JUNK_SLUGS = %w[mulitple mixed].freeze
 
           def create
             body = json_body
@@ -38,6 +40,12 @@ module Api
               log("unknown_country", book)
               return render_problem(::Api::Problem.new(:unprocessable,
                 detail: "No country #{value.strip.inspect}. Use a name from the allowed list: an existing country name, Unknown or Multiple. Nothing changed."))
+            end
+
+            if JUNK_SLUGS.include?(country.slug)
+              log("junk_placeholder", book)
+              return render_problem(::Api::Problem.new(:unprocessable,
+                detail: "#{country.name.inspect} is not an allowed answer. Use Unknown or Multiple. Nothing changed."))
             end
 
             result = ::Services::Books::Origin::Replace.call(book: book, country: country)

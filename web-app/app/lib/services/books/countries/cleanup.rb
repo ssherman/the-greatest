@@ -35,7 +35,7 @@ module Services
             actions << {slug: slug, action: :merge, into: into_slug, books: country.book_countries.count, authors: country.author_countries.count, saved_searches: SavedSearchIds.count(country.id)}
             if @apply
               merged = Merge.call(from: country, into: into)
-              return failure(slug, merged) unless merged.success?
+              return failure(slug, merged, touched) unless merged.success?
             end
           end
 
@@ -46,7 +46,7 @@ module Services
             actions << {slug: slug, action: :delete, into: targets.map(&:slug), books: country.book_countries.count, authors: country.author_countries.count, saved_searches: SavedSearchIds.count(country.id)}
             if @apply
               deleted = Delete.call(country: country, authors_to: targets)
-              return failure(slug, deleted) unless deleted.success?
+              return failure(slug, deleted, touched) unless deleted.success?
               touched.concat(deleted.data[:book_ids])
             else
               touched.concat(country.book_countries.pluck(:book_id))
@@ -58,8 +58,13 @@ module Services
 
         private
 
-        def failure(slug, result)
-          Result.new(success?: false, data: nil, errors: ["#{slug}: #{result.errors.join(", ")}"])
+        # The orphan ids collected before the failing step ride along, so a partial run does
+        # not lose the books it already left without an origin.
+        def failure(slug, result, touched)
+          ids = touched.uniq.sort
+          message = "#{slug}: #{result.errors.join(", ")}"
+          message += " (book ids already touched: #{ids.join(",")})" if ids.any?
+          Result.new(success?: false, data: {book_ids_touched: ids}, errors: [message])
         end
 
         def all_slugs

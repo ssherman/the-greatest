@@ -74,6 +74,17 @@ module Api
             assert_equal ["Multiple"], names
           end
 
+          test "the junk placeholder rows are a 422 and nothing changes" do
+            %w[Mulitple Mixed].each do |name|
+              ::Books::Country.create!(name: name)
+
+              post_origin({country: name})
+
+              assert_api_response_conform(status: 422, api: :admin)
+              assert_equal ["English", "French"], names
+            end
+          end
+
           test "a name not in the catalog is a 422 and nothing changes" do
             assert_no_difference -> { @book.book_countries.count } do
               assert_no_difference -> { SearchIndexRequest.count } do
