@@ -47,6 +47,15 @@ module Api
             assert_equal ["French"], names
           end
 
+          test "a slug that differs from the lowercased name resolves" do
+            ::Books::Country.create!(name: "Austro Hungarian", slug: "austro-hungarian")
+
+            post_origin({country: "austro-hungarian"})
+
+            assert_api_response_conform(status: 200, api: :admin)
+            assert_equal "Austro Hungarian", json[:data][:current]
+          end
+
           test "repeating the answer is 200 with changed false" do
             post_origin({country: "French"})
             post_origin({country: "French"})
@@ -67,7 +76,9 @@ module Api
 
           test "a name not in the catalog is a 422 and nothing changes" do
             assert_no_difference -> { @book.book_countries.count } do
-              post_origin({country: "Englishh"})
+              assert_no_difference -> { SearchIndexRequest.count } do
+                post_origin({country: "Englishh"})
+              end
             end
 
             assert_api_response_conform(status: 422, api: :admin)

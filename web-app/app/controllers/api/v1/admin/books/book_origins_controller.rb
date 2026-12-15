@@ -37,7 +37,7 @@ module Api
             if country.nil?
               log("unknown_country", book)
               return render_problem(::Api::Problem.new(:unprocessable,
-                detail: "No country #{value.strip.inspect}. Use a name from the allowed list (list_countries), or Unknown or Multiple. Nothing changed."))
+                detail: "No country #{value.strip.inspect}. Use a name from the allowed list: an existing country name, Unknown or Multiple. Nothing changed."))
             end
 
             result = ::Services::Books::Origin::Replace.call(book: book, country: country)
