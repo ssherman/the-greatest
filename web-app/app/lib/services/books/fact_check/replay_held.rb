@@ -87,7 +87,8 @@ module Services
           book.update!(column => decision[:write])
           written = entry.merge("applied" => true, "reason" => decision[:reason], "replayed_at" => Time.current.iso8601)
           if field == "original_language"
-            written.merge!("value" => decision[:language].name, "value_id" => decision[:language].id)
+            written["value"] = decision[:language].name
+            written["value_id"] = decision[:language].id
           else
             written["value"] = book.public_send(column)
           end
