@@ -59,6 +59,7 @@ the 2026-11-26 evidence because nothing has touched them since. DONE means the e
 | List audits | ONGOING | 813 audits finished, 4 released, the last on 2026-12-06. Guidance reloaded 2026-12-09 (13 and 18 overwritten; every row now matches the YAML). Voters For Full Credit is 100, exponent 1.5. Penalty 13's public description is still the old text (section 4, step 12). |
 | User-added books | PARTIAL | 608 added, 22 waiting for details. The Amazon `get_items` check and the three end-to-end adds are not recorded (section 4, step 14). |
 | Title notes repair | DONE 2026-11-26 | Repeats weekly for the books the sync adds (section 3, step 7). |
+| Book origins | DONE 2026-12-14 | PR #629. Country cleanup, placeholder drop, Codex re-judging of 425 books, region labels applied, weights and rankings recalculated. 0 books with more than one origin. Section 3, step 14 checks it weekly. |
 | Affiliate buy links | MOSTLY DONE | 75,240 links carry a legacy Bookshop.org code. `BOOKS_BOOKSHOP_CHECKS_ENABLED=1` (65,938 available, 4,286 unavailable, 44,957 not yet checked) and `BOOKS_AMAZON_REFRESH_ENABLED=1` with `BOOKS_AMAZON_FIRST_PASS_CUTOFF` 2026-11-28T21:00:00Z. The Amazon link backfill (section 4, step 26) and the book-page button check (step 28) are not recorded. |
 | V1 Firebase accounts | NOT RUN | 0 users carry a `tgbv1-` uid. A cutover step. |
 | Membership emails, search indexing | NOT YET (correct) | `MEMBERSHIP_EMAIL_SCOPE` and `BOOKS_PUBLIC_INDEXING` are unset; `BOOKS_DOMAIN` is `new.thegreatestbooks.org`. Hostname-switch steps. |
@@ -133,6 +134,13 @@ Do not merge to `main` (a merge deploys) while the sync runs.
     worker log). It picks up the books the sync added. Idempotent: it only ever adds `legacy_code` to a
     row that already has a code, a pin, a hide or a stock check, and fills `code` only on a row that has
     never been checked and has none. Keep running it until legacy goes offline.
+14. **Origin checks.** Run before step 12. All three are read-only and should find nothing:
+    `bin/rails books:countries:cleanup` (expect `0 actions, 49 skipped`), `bin/rails books:countries:labels`
+    (expect `Label changes (0)` and both "missing" lines `(0)`), and
+    `bin/rails books:origin:codex_prompt OUT=/dev/null` (expect `0 books in the prompt`). If the cleanup
+    shows actions, run it with `APPLY=1`, then `books:origin:drop_placeholders` (and `APPLY=1`). If books
+    remain in the prompt, drop `OUT=/dev/null` to get the prompt and run it through Codex with the admin MCP
+    server. Details: `docs/features/books-origin.md`.
 
 The recommendations export (02:30 UTC), training (04:00 UTC) and model load (hourly) pick up the
 synced data by themselves.
@@ -468,6 +476,17 @@ In order. Each step says whether it is safe now or what it waits for.
       merge.
     - Privacy & messaging: publish the European and US state messages and turn on both consent-mode
       settings.
+37. **`location_specific` list audit.** Safe now; give it to a Codex agent. Lists that only cover one
+    country or language should carry the `location_specific` flag (`update_admin_list` sets it): they
+    then skip the western penalty and pay penalty #15 ("only covers 1 specific location") instead. The
+    flag is about what a list covers, not who voted: a Bulgarian readers' poll of world literature stays
+    unflagged. Candidates from a dev scan on 2026-12-14: #429 Strega Prize, #1118 Prix Goncourt, #789
+    100 Notable Books in Ukrainian, #450 The 50 best French language books, #480 The 30 Books of the
+    Heisei Era, #487 and #488 (Dutch-language lists), #882 (Filipino), #586 Nordic Council Literature
+    Prize; judgment calls #473 Bram Stoker Award and #348 Britain's Favourite Ten Children's Books. Since
+    the origin labels went in, Italian, French and Ukrainian lists sit at 94-100% western, so until they
+    are flagged they pay the full western penalty. Afterwards, Refresh Rankings on the books primary
+    ranking configuration.
 
 ## 5. Cutover, hostname switch, after launch
 
@@ -524,6 +543,9 @@ In order. Each step says whether it is safe now or what it waits for.
    4. Hide every monthly archive made before launch ("November 2026", "December 2026", and any later one).
       They are snapshots of this app's work-in-progress ranking, which readers never saw. Hide, do not
       delete: the daily job recreates a deleted current-month archive.
+10. **Origin checks, once more.** After step 3 (the `FINAL=1` sync). Same three commands as section 3,
+    step 14; each should find nothing. After this no sync runs, so nothing can bring a retired country
+    back.
 
 ### 5.2 Hostname switch (thegreatestbooks.org points here)
 
@@ -760,3 +782,11 @@ Finished one-off steps, with what someone needs to run them again. Newest areas 
   `2026-12-03-single-voter-location-penalty-waiver-design.md`, `2026-12-03-list-audit-award-panel-voter-count-design.md`,
   `2026-12-04-penalty-10-book-people-design.md`, `2026-12-05-voter-count-full-credit-setting-design.md`.
   What remains: section 4, step 12.2 and 12.3.
+- **Book origins** (PR #629, run 2026-12-14). Every book has one origin: a country, Unknown or Multiple.
+  `books:countries:cleanup` merged and deleted 49 country rows (English into British, Northern Irish into
+  Irish, the junk rows) and rewrote the saved searches that named them; `books:origin:drop_placeholders`
+  removed Unknown/Multiple from 213 books that also had a real country; Codex re-judged 425 books through
+  `set_book_origin` (log: `book-origin-cleanup-2026-12-14.csv` in Shane's checkout);
+  `books:countries:labels` tagged all of Europe western. Weights and rankings were recalculated after.
+  `/non-western` keeps a book only if its origin is a real, non-western country. What remains: section 3,
+  step 14 (weekly), section 4, step 37, and section 5.1, step 10. Details: `docs/features/books-origin.md`.
