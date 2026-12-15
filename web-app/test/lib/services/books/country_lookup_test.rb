@@ -132,6 +132,27 @@ module Services
         end
       end
 
+      test "the accented and unhyphenated duplicates alias to their survivors" do
+        burkinabe = country("Burkinabe")
+        austro_hungarian = country("Austro-Hungarian")
+
+        assert_equal [burkinabe], CountryLookup.from_text(["Burkinabé"]).countries
+        assert_equal [austro_hungarian], CountryLookup.from_text(["Austro Hungarian"]).countries
+      end
+
+      test "every merged-away country has an alias for its retired name" do
+        retired_names = {
+          "burkinabe-f490d6f0-40e4-4b18-ae9d-ba4ca37dc323" => "burkinabé",
+          "austro-hungarian-75a65147-d33d-4e0d-819b-d6d939e651cd" => "austro hungarian"
+        }
+        merges = Services::Books::Countries::CleanupMap.load.merges.except("mulitple", "mixed")
+
+        merges.each_key do |slug|
+          name = retired_names.fetch(slug) { slug.tr("-", " ") }
+          assert CountryLookup::ALIASES.key?(name), "no alias for #{name}"
+        end
+      end
+
       test "deleted cleanup names have no alias, so once their rows are gone they stay unmatched" do
         names = ["Hebrew", "Yiddish", "Latin", "Jewish", "African", "Caribbean", "Krakatoa"]
 

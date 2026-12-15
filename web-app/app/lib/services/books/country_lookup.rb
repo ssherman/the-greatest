@@ -32,7 +32,8 @@ module Services
         "tchadian" => "Chadian", "somalian" => "Somali", "uzbekistani" => "Uzbek",
         "kyrgyzstani" => "Kyrgyz", "laotian" => "Lao", "nepali" => "Nepalese",
         "kazakh" => "Kazakhstani", "equatorial guinean" => "Equatoguinean",
-        "genevan" => "Swiss", "arabic" => "Arab"
+        "genevan" => "Swiss", "arabic" => "Arab",
+        "burkinabé" => "Burkinabe", "austro hungarian" => "Austro-Hungarian"
       }.freeze
 
       # Country names the countries gem resolves to the wrong nationality or
