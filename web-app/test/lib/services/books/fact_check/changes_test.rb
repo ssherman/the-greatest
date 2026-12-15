@@ -22,37 +22,29 @@ module Services
         end
 
         test "scope written holds rows with an applied field, newest first" do
-          assert_includes Changes.scope("written"), @written
-          assert_not_includes Changes.scope("written"), @held
-          assert_not_includes Changes.scope("written"), @none
+          assert_includes Changes.scope, @written
+          assert_not_includes Changes.scope, @held
+          assert_not_includes Changes.scope, @none
           other = row(@book, {"first_published_year" => entry(applied: true, reason: "filled")})
           other.update_columns(created_at: 1.day.from_now)
-          assert_equal other, Changes.scope("written").first
-        end
-
-        test "scope held holds rows with a held field" do
-          scope = Changes.scope("held")
-          assert_includes scope, @held
-          assert_includes scope, @written
-          assert_not_includes scope, @none
+          assert_equal other, Changes.scope.first
         end
 
         test "written lines are one per applied field and revertable" do
-          lines = Changes.lines(@written, "written")
+          lines = Changes.lines(@written)
           assert_equal ["first_published_year"], lines.map(&:field)
           assert_equal [1971, 1967], [lines.first.old, lines.first.new]
           assert lines.first.revertable?
         end
 
-        test "held lines come only from field keys and are not revertable" do
-          lines = Changes.lines(@written, "held")
-          assert_equal ["title"], lines.map(&:field)
-          assert_not lines.first.revertable?
+        test "lines skip held and other unapplied fields" do
+          assert_equal ["first_published_year"], Changes.lines(@written).map(&:field)
+          assert_empty Changes.lines(@held)
         end
 
         test "a reverted line is not revertable" do
           reverted = row(@book, {"first_published_year" => entry(applied: true, reason: "corrected", reverted_at: Time.current.iso8601, reverted_by_id: 1)})
-          assert_not Changes.lines(reverted, "written").first.revertable?
+          assert_not Changes.lines(reverted).first.revertable?
         end
       end
     end

@@ -1,5 +1,5 @@
-# The fact check queue's Changes page: every field the check wrote or held, and
-# Revert on a written one (see Services::Books::FactCheck::Revert).
+# The fact check queue's Changes page: every field the check wrote, and
+# Revert on each (see Services::Books::FactCheck::Revert).
 class Admin::Books::FactCheckChangesController < Admin::BaseController
   include Admin::DomainScopedAuth
   include Admin::QueuePageHelpers
@@ -12,10 +12,9 @@ class Admin::Books::FactCheckChangesController < Admin::BaseController
 
   def index
     @type = type
-    @filter = filter
     @counts = status_counts(@type)
-    @pagy, rows = pagy(::Services::Books::FactCheck::Changes.scope(@filter).includes(:enrichable), limit: PER_PAGE)
-    @lines = rows.flat_map { |row| ::Services::Books::FactCheck::Changes.lines(row, @filter) }
+    @pagy, rows = pagy(::Services::Books::FactCheck::Changes.scope.includes(:enrichable), limit: PER_PAGE)
+    @lines = rows.flat_map { |row| ::Services::Books::FactCheck::Changes.lines(row) }
     @users = ::User.where(id: @lines.filter_map(&:reverted_by_id)).index_by(&:id)
     # The queue row each answer came from, loaded once for the page.
     request_ids = rows.filter_map { |row| row.facts.dig("queue_request_id", "value") }
@@ -25,7 +24,7 @@ class Admin::Books::FactCheckChangesController < Admin::BaseController
   def revert
     row = ::Enrichment.where(kind: ::Services::Books::FactCheck::RecordAnswer::KIND).find(params[:id])
     result = ::Services::Books::FactCheck::Revert.call(enrichment: row, field: params[:field], user: current_user)
-    back = admin_books_fact_check_changes_path(filter: filter, page: params[:page].presence)
+    back = admin_books_fact_check_changes_path(page: params[:page].presence)
     if result.success?
       redirect_to back, notice: "Put the old value back."
     else
@@ -39,10 +38,6 @@ class Admin::Books::FactCheckChangesController < Admin::BaseController
 
   def type
     ::Services::EnrichmentQueue::Registry.find(domain: :books, slug: "fact_check")
-  end
-
-  def filter
-    ::Services::Books::FactCheck::Changes::FILTERS.include?(params[:filter]) ? params[:filter] : "written"
   end
 
   # Same signatures as the queue controller's helpers, for the shared status tabs.
