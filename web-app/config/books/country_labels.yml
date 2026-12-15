@@ -1,0 +1,244 @@
+# Country region tags. One slug per line: western, asian, african, latin_american, or ~ for none.
+# Read by books:countries:labels (dry run prints the impact; APPLY=1 writes). Countries not
+# listed here keep their current labels. Drafted from the dev database minus every slug the
+# cleanup map retires. The owner signs this file off before production.
+# Run books:countries:labels only after books:countries:cleanup has been applied.
+#
+# Rules: western = every European nationality (current or historical) plus American, Canadian,
+# Australian and New Zealand. asian = Asia including the Middle East, Central Asia and the
+# Caucasus, plus Turkish, Iranian, Sumerian, Israelite. african = Africa including North Africa.
+# latin_american = Spanish-, Portuguese- and French-speaking Latin America and Caribbean, plus
+# Mayan. ~ = unknown, multiple and anything that fits none of these.
+#
+# OWNER REVIEW (draft choice, then why)
+#   israeli: asian          Middle East counts as Asia here; the state is not European.
+#   cypriot: western        Moved from asian. EU member, European in most classifications; geography says Asia.
+#   arab: ~                 Spans Africa and Asia, so no single region fits.
+#   andalusian: western     A region of Spain, so European.
+#   greenlandic: western    Danish realm, but geographically North American and Inuit; draft follows the Danish tie.
+#   jamaican, trinidadian, barbadian, bahamian, antiguan, grenadian, saint-lucian, belizean: ~
+#                           English-speaking Caribbean is outside "Spanish/Portuguese/French-speaking", so untagged.
+#   guyanese: ~             Changed from latin_american today; English-speaking, so grouped with the Caribbean above.
+#   surinamese: latin_american  Kept as today; Dutch-speaking, which the language rule does not cover.
+#   guadeloupean, martinican: latin_american  French-speaking Caribbean (French overseas departments).
+#   puerto-rican: latin_american  Kept as today; US territory but Spanish-speaking.
+#   ottoman: asian          An empire spanning Europe, Asia and Africa; follows Turkish (asian).
+#   kurdish: asian          Stateless; the Kurdish homelands are in Turkey, Iran, Iraq and Syria.
+#   tibetan: asian          Region of China; Asia.
+#   hong-konger: asian      Asia; Chinese territory.
+#   palestinian: asian      Middle East; Asia.
+#   kosovar, bosnian, albanian, macedonian, montenegrin: western  Balkan nationalities, European.
+#   belarusian, ukrainian, moldovan: western  Eastern European nationalities, so western under the European rule.
+#   russian, soviet: western  European rule (Russian is already western today); the cultural split with Asia is not modelled.
+#   equatoguinean: african  Spanish-speaking, but in Africa; geography wins.
+#   somali: african         Merge survivor of somalian; African as before.
+#   hawaiian, native-american: ~  US peoples but not "American" the nationality; no region fits.
+#   mayan: latin_american   Per the rule, though it is an indigenous people, not a nation.
+#   georgian, armenian, azerbaijani: asian  Kept as today (Caucasus counts as Asia).
+afghan: asian
+albanian: western
+algerian: african
+american: western
+andalusian: western
+andorran: western
+angolan: african
+antiguan: ~
+arab: ~
+argentinian: latin_american
+armenian: asian
+australian: western
+austrian: western
+austro-hungarian: western
+azerbaijani: asian
+bahamian: ~
+bahraini: asian
+bangladeshi: asian
+barbadian: ~
+belarusian: western
+belgian: western
+belizean: ~
+beninese: african
+bhutanese: asian
+bolivian: latin_american
+bosnian: western
+botswanan: african
+brazilian: latin_american
+british: western
+bruneian: asian
+bulgarian: western
+burkinabe: african
+burmese: asian
+burundian: african
+byzantine: western
+cambodian: asian
+cameroonian: african
+canadian: western
+cape-verdean: african
+catalan: western
+central-african: african
+chadian: african
+chilean: latin_american
+chinese: asian
+colombian: latin_american
+comoran: african
+congolese: african
+costa-rican: latin_american
+croatian: western
+cuban: latin_american
+cypriot: western
+czech: western
+czechoslovak: western
+danish: western
+djiboutian: african
+dominican: latin_american
+dutch: western
+ecuadorian: latin_american
+egyptian: african
+emirati: asian
+equatoguinean: african
+eritrean: african
+estonian: western
+ethiopian: african
+faroese: western
+filipino: asian
+finnish: western
+french: western
+gabonese: african
+galician: western
+gambian: african
+georgian: asian
+german: western
+ghanaian: african
+greek: western
+greenlandic: western
+grenadian: ~
+guadeloupean: latin_american
+guatemalan: latin_american
+guinea-bissauan: african
+guinean: african
+guyanese: ~
+haitian: latin_american
+hawaiian: ~
+honduran: latin_american
+hong-konger: asian
+hungarian: western
+icelandic: western
+indian: asian
+indonesian: asian
+iranian: asian
+iraqi: asian
+irish: western
+israeli: asian
+israelite: asian
+italian: western
+ivorian: african
+jamaican: ~
+japanese: asian
+jordanian: asian
+kazakhstani: asian
+kenyan: african
+korean: asian
+kosovar: western
+kurdish: asian
+kuwaiti: asian
+kyrgyz: asian
+lao: asian
+latvian: western
+lebanese: asian
+lesothoan: african
+liberian: african
+libyan: african
+liechtensteiner: western
+lithuanian: western
+macedonian: western
+malagasy: african
+malawian: african
+malaysian: asian
+maldivian: asian
+malian: african
+maltese: western
+manx: western
+martinican: latin_american
+mauritanian: african
+mauritian: african
+mayan: latin_american
+mexican: latin_american
+moldovan: western
+mongolian: asian
+montenegrin: western
+moroccan: african
+mozambican: african
+multiple: ~
+namibian: african
+native-american: ~
+nepalese: asian
+new-zealand: western
+nicaraguan: latin_american
+nigerian: african
+nigerien: african
+norman: western
+north-korean: asian
+norwegian: western
+omani: asian
+ottoman: asian
+pakistani: asian
+palestinian: asian
+panamanian: latin_american
+paraguayan: latin_american
+peruvian: latin_american
+polish: western
+portuguese: western
+puerto-rican: latin_american
+roman: western
+romanian: western
+russian: western
+rwandan: african
+saint-lucian: ~
+salvadoran: latin_american
+sao-tomean: african
+saudi: asian
+scottish: western
+senegalese: african
+serbian: western
+seychellois: african
+sierra-leonean: african
+singaporean: asian
+slovak: western
+slovenian: western
+somali: african
+south-african: african
+south-sudanese: african
+soviet: western
+spanish: western
+sri-lankan: asian
+sudanese: african
+sumerian: asian
+surinamese: latin_american
+swazi: african
+swedish: western
+swiss: western
+syrian: asian
+taiwanese: asian
+tajikistani: asian
+tanzanian: african
+thai: asian
+tibetan: asian
+timorese: asian
+togolese: african
+trinidadian: ~
+tunisian: african
+turkish: asian
+turkmen: asian
+ugandan: african
+ukrainian: western
+unknown: ~
+uruguayan: latin_american
+uzbek: asian
+vatican: western
+venezuelan: latin_american
+vietnamese: asian
+welsh: western
+yemeni: asian
+yugoslav: western
+zambian: african
+zimbabwean: african

@@ -77,12 +77,15 @@ module Books
           .where(author_id: Books::Author.where(gender: filter[:author_gender]).select(:id))
           .select(:book_id))
       else
-        countries = if filter[:exclude]
-          Books::Country.without_label(filter[:country_label])
+        label = filter[:country_label]
+        if filter[:exclude]
+          # Keep a book only when it has a real origin outside the label and none inside it.
+          relation
+            .where(item_id: Books::BookCountry.where(country_id: Books::Country.real.without_label(label).select(:id)).select(:book_id))
+            .where.not(item_id: Books::BookCountry.where(country_id: Books::Country.with_label(label).select(:id)).select(:book_id))
         else
-          Books::Country.with_label(filter[:country_label])
+          relation.where(item_id: Books::BookCountry.where(country_id: Books::Country.with_label(label).select(:id)).select(:book_id))
         end
-        relation.where(item_id: Books::BookCountry.where(country_id: countries.select(:id)).select(:book_id))
       end
     end
     private_class_method :with_collection

@@ -29,8 +29,9 @@ module Books
     end
 
     Result = Struct.new(:categories, :countries, :year_start, :year_end, :redirect, keyword_init: true) do
-      # True when a category slug resolved through a merge or a pre-rename slug;
-      # the page should 301 to the canonical URL built from `categories`.
+      # True when a category slug resolved through a merge or a pre-rename slug, or a
+      # country slug through a country merge; the page should 301 to the canonical URL
+      # built from `categories` and `countries`.
       def redirect? = redirect == true
     end
 
@@ -44,14 +45,15 @@ module Books
 
     def call
       year = validated_year("year", @params[:year])
-      categories, redirect = resolve_categories(@params[:category_id])
+      categories, category_redirect = resolve_categories(@params[:category_id])
+      countries, country_redirect = resolve_countries(@params[:country_id])
 
       Result.new(
         categories: categories,
-        countries: resolve("country_id", Books::Country.all, @params[:country_id], MAX_COUNTRIES),
+        countries: countries,
         year_start: year || validated_year("published_start", @params[:published_start]),
         year_end: year || validated_year("published_end", @params[:published_end]),
-        redirect: redirect
+        redirect: category_redirect || country_redirect
       )
     end
 
@@ -69,21 +71,23 @@ module Books
       [(active.values + replacements).uniq.sort_by(&:slug), true]
     end
 
+    def resolve_countries(raw)
+      slugs = parse_slugs("country_id", raw, MAX_COUNTRIES)
+      return [[], false] if slugs.empty?
+
+      live = Books::Country.where(slug: slugs).index_by(&:slug)
+      missing = slugs - live.keys
+      return [live.values.sort_by(&:slug), false] if missing.empty?
+
+      replacements = missing.map { |slug| Books::CountrySlugResolver.call(slug) || raise(UnknownFilter.new("country_id", slug)) }
+      [(live.values + replacements).uniq.sort_by(&:slug), true]
+    end
+
     def parse_slugs(param, raw, max)
       slugs = raw.to_s.split(",").map(&:strip).reject(&:blank?).uniq
       raise InvalidFilter.new(param, "at most #{max} values allowed") if slugs.size > max
 
       slugs
-    end
-
-    def resolve(param, scope, raw, max)
-      slugs = parse_slugs(param, raw, max)
-      return [] if slugs.empty?
-
-      records = scope.where(slug: slugs).sort_by(&:slug)
-      raise UnknownFilter.new(param, (slugs - records.map(&:slug)).first) if records.size != slugs.size
-
-      records
     end
 
     def validated_year(param, raw)

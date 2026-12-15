@@ -25,6 +25,10 @@ module Services
     # cutover sum-invariant check. It is also forward-defensive: if
     # books_book_countries ever gains an updatable column, the upsert becomes a
     # real DO UPDATE and the batch-abort hazard becomes live.
+    #
+    # In sync mode a legacy link to a country the cleanup map merged is written to its
+    # survivor, and a link to a deleted one is dropped; the map goes with the sync and
+    # retires at cutover.
     class BookCountryMigrator < BulkUpsertMigrator
       private
 
@@ -47,6 +51,7 @@ module Services
       def preload_context
         @country_ids = ::Books::Country.pluck(:id).to_set
         @seen = Set.new
+        @remap = sync ? RetiredCountryRemap.build : {}
       end
 
       def sync_filter
@@ -54,7 +59,9 @@ module Services
       end
 
       def build_rows(attrs)
-        country_id = attrs["country_id"]
+        country_id = @remap.fetch(attrs["country_id"], attrs["country_id"])
+        return [] if country_id == :drop
+
         unless @country_ids.include?(country_id)
           raise "no migrated Books::Country for legacy book_countries.country_id=#{country_id} (run the countries migrator first)"
         end

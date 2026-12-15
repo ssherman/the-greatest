@@ -4,6 +4,7 @@ require "test_helper"
 
 class Services::BooksMigration::SavedSearchMigratorTest < ActiveSupport::TestCase
   include SequenceIsolation
+  include BooksLegacySyncHelper
 
   isolate_sequences "saved_searches"
 
@@ -184,5 +185,51 @@ class Services::BooksMigration::SavedSearchMigratorTest < ActiveSupport::TestCas
     run_migrator([legacy_row({"included_category_ids" => ["55555", "66666", "77777"]})])
 
     assert_equal [@category.id, merged.id], SavedSearch.find(15_001).criteria["included_category_ids"]
+  end
+
+  def run_sync_migrator(rows, legacy_slugs)
+    Services::BooksMigration::RetiredCountryRemap.any_instance.stubs(:legacy_country_slugs).returns(legacy_slugs)
+    m = Services::BooksMigration::SavedSearchMigrator.new(sync: sync_scope)
+    m.stubs(:legacy_each).multiple_yields(*rows.zip)
+    m.stubs(:delete_searches_legacy_lacks)
+    m.stubs(:extra_result_data).returns({})
+    m.call
+  end
+
+  test "sync mode rewrites a merged country id to its survivor, deduped" do
+    british = ::Books::Country.find_or_create_by!(name: "British")
+    british.update_column(:slug, "british")
+
+    result = run_sync_migrator(
+      [legacy_row({"included_country_ids" => ["9301", british.id.to_s], "excluded_country_ids" => ["9301"]})],
+      {9301 => "english"}
+    )
+
+    assert result[:success], result[:error]
+    criteria = SavedSearch.find(15_001).criteria
+    assert_equal [british.id], criteria["included_country_ids"]
+    assert_equal [british.id], criteria["excluded_country_ids"]
+  end
+
+  test "sync mode drops a deleted country id" do
+    result = run_sync_migrator([legacy_row({"included_country_ids" => ["9302", "7"]})], {9302 => "hebrew"})
+
+    assert result[:success], result[:error]
+    assert_equal [7], SavedSearch.find(15_001).criteria["included_country_ids"]
+  end
+
+  test "sync mode leaves a search with no retired country untouched" do
+    result = run_sync_migrator([legacy_row({"included_country_ids" => ["7"]})], {9301 => "english"})
+
+    assert result[:success], result[:error]
+    assert_equal [7], SavedSearch.find(15_001).criteria["included_country_ids"]
+  end
+
+  test "full mode does not rewrite country ids" do
+    Services::BooksMigration::RetiredCountryRemap.expects(:build).never
+
+    run_migrator([legacy_row({"included_country_ids" => ["9301"]})])
+
+    assert_equal [9301], SavedSearch.find(15_001).criteria["included_country_ids"]
   end
 end

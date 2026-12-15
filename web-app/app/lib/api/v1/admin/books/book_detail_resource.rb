@@ -37,6 +37,11 @@ module Api
             end
           end
 
+          # Country names, sorted: a book should have exactly one (a country, Unknown or Multiple).
+          attribute :origins do |book|
+            book.countries.map(&:name).sort
+          end
+
           attribute :cleared_fields do |book|
             book.cleared_fields.map(&:field_name).sort
           end

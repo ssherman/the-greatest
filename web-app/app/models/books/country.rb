@@ -27,12 +27,16 @@ module Books
     has_many :books, through: :book_countries, class_name: "Books::Book"
     has_many :author_countries, class_name: "Books::AuthorCountry", dependent: :destroy
 
+    # Rows that are not nationalities: never a real origin.
+    PLACEHOLDER_SLUGS = %w[unknown multiple mulitple mixed].freeze
+
     validates :name, presence: true
 
     scope :with_label, ->(label) { where("labels @> ARRAY[?]::varchar[]", label) }
     scope :without_label, ->(label) {
       where.not("labels @> ARRAY[?]::varchar[]", label).or(where(labels: []))
     }
+    scope :real, -> { where.not(slug: PLACEHOLDER_SLUGS) }
     scope :sorted_by_name, -> { order(:name) }
     scope :filterable, -> { where.not(slug: "unknown") }
     scope :search_by_name, ->(name) { where("name ILIKE ?", "%" + sanitize_sql_like(name) + "%") }

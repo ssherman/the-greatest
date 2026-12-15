@@ -57,6 +57,7 @@ class Services::BooksMigration::SyncTest < ActiveSupport::TestCase
   end
 
   def stub_legacy(rows)
+    Services::BooksMigration::RetiredCountryRemap.any_instance.stubs(:legacy_country_slugs).returns({})
     SYNC_MIGRATORS.each do |name|
       stub = Services::BooksMigration.const_get(name).any_instance.stubs(:legacy_each)
       stub.multiple_yields(*rows[name].zip) if rows[name]

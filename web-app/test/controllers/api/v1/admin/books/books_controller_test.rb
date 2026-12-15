@@ -118,12 +118,13 @@ module Api
             assert_api_response_conform(status: 200, api: :admin)
 
             data = json[:data]
-            assert_equal %i[id slug title subtitle sort_title first_published_year page_range word_count book_length book_kind original_language alternate_titles provisional authors series cleared_fields], data.keys
+            assert_equal %i[id slug title subtitle sort_title first_published_year page_range word_count book_length book_kind original_language alternate_titles provisional authors series origins cleared_fields], data.keys
             assert_equal [@war.id, "War and Peace", 1869, "standalone", ["Voyna i mir"], false],
               [data[:id], data[:title], data[:first_published_year], data[:book_kind], data[:alternate_titles], data[:provisional]]
             assert_equal({id: @war.original_language_id, name: @war.original_language.name}, data[:original_language])
             assert_equal @war.authors.map(&:id).sort, data[:authors].map { |a| a[:id] }.sort
             assert_equal %w[first_published_year subtitle], data[:cleared_fields]
+            assert_equal %w[French], data[:origins]
           end
 
           test "show lists each author with the role, position and credited name of the join row" do

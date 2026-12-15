@@ -190,6 +190,46 @@ module Books
       refute_includes results.map(&:item_id), books_books(:war_and_peace).id
     end
 
+    test "non-western drops a book that also has a western origin" do
+      english = ::Books::Country.create!(name: "English", slug: "english", labels: [])
+      ::Books::BookCountry.create!(book: books_books(:war_and_peace), country: english)
+
+      ids = Books::RankedBooksQuery.call(ranking_configuration: @rc, collection: collection("non-western")).map(&:item_id)
+
+      refute_includes ids, books_books(:war_and_peace).id
+    end
+
+    test "non-western drops a book whose only origins are placeholders" do
+      book = books_books(:crime_and_punishment)
+      book.book_countries.each(&:destroy!)
+      multiple = ::Books::Country.create!(name: "Multiple", slug: "multiple", labels: [])
+      ::Books::BookCountry.create!(book: book, country: books_countries(:unknown))
+      ::Books::BookCountry.create!(book: book, country: multiple)
+
+      ids = Books::RankedBooksQuery.call(ranking_configuration: @rc, collection: collection("non-western")).map(&:item_id)
+
+      refute_includes ids, book.id
+    end
+
+    test "non-western keeps a book with a placeholder and one real non-western origin" do
+      RankedItem.create!(item: books_books(:of_mice_and_men), ranking_configuration: @rc, rank: 3, score: 80)
+      ::Books::BookCountry.create!(book: books_books(:of_mice_and_men), country: books_countries(:unknown))
+
+      ids = Books::RankedBooksQuery.call(ranking_configuration: @rc, collection: collection("non-western")).map(&:item_id)
+
+      assert_includes ids, books_books(:of_mice_and_men).id
+    end
+
+    test "non-western keeps a book from an untagged real country" do
+      book = books_books(:crime_and_punishment)
+      book.book_countries.each(&:destroy!)
+      ::Books::BookCountry.create!(book: book, country: books_countries(:algerian))
+
+      ids = Books::RankedBooksQuery.call(ranking_configuration: @rc, collection: collection("non-western")).map(&:item_id)
+
+      assert_includes ids, book.id
+    end
+
     test "an asia collection keeps only books from asian-labelled countries" do
       # war_and_peace -> french (western); of_mice_and_men -> japanese (asian)
       RankedItem.create!(item: books_books(:of_mice_and_men), ranking_configuration: @rc, rank: 3, score: 80)

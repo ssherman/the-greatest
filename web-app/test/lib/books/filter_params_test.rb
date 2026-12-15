@@ -6,6 +6,12 @@ module Books
       Books::FilterParams.call(ActionController::Parameters.new(hash))
     end
 
+    def stub_country_merge(merges)
+      Services::Books::Countries::CleanupMap.stubs(:load).returns(
+        Services::Books::Countries::CleanupMap.new(merges: merges, deletions: {})
+      )
+    end
+
     test "no params resolves to empty filters" do
       result = resolve({})
 
@@ -197,6 +203,36 @@ module Books
       assert_nothing_raised do
         Books::FilterParams.call(ActionController::Parameters.new(category_id: repeated))
       end
+    end
+
+    test "a merged country slug resolves to the survivor and asks for a redirect" do
+      stub_country_merge("francais" => "french")
+
+      result = resolve(country_id: "francais")
+
+      assert result.redirect?
+      assert_equal [books_countries(:french)], result.countries
+    end
+
+    test "a merged country slug beside its survivor collapses to one" do
+      stub_country_merge("francais" => "french")
+
+      result = resolve(country_id: "francais,french")
+
+      assert result.redirect?
+      assert_equal [books_countries(:french)], result.countries
+    end
+
+    test "a live country slug needs no redirect" do
+      stub_country_merge("francais" => "french")
+
+      refute resolve(country_id: "french").redirect?
+    end
+
+    test "an unknown country slug still raises beside a merged one" do
+      stub_country_merge("francais" => "french")
+
+      assert_raises(Books::FilterParams::UnknownFilter) { resolve(country_id: "nope") }
     end
 
     test "an active slug needs no redirect" do
