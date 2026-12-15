@@ -42,7 +42,9 @@ module Services
       # that lost the race), as GoodreadsImports::ResolveEdition does. When the
       # run raises (except a Postgres error, whose connection cannot be trusted)
       # the same happens before it re-raises, and the job's final failure does it
-      # for the rest. An AI "none of these" that leads to a new book is flagged.
+      # for the rest. An AI "none of these" that leads to a new book is flagged
+      # only when the finder flagged it (medium or low confidence, or a confident
+      # answer with a source down, which the finder records as medium).
       class ProcessSubmission
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
         ListAddFailed = Class.new(StandardError)
