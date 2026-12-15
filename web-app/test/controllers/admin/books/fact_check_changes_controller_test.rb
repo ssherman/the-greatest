@@ -24,7 +24,7 @@ module Admin
         assert_response :success
       end
 
-      test "the held filter renders" do
+      test "an old filter=held link still renders the written list" do
         sign_in_as(@admin, stub_auth: true)
         get admin_books_fact_check_changes_path(filter: "held")
         assert_response :success
@@ -33,7 +33,7 @@ module Admin
       test "a writer reverts a line and is sent back to the index" do
         sign_in_as(@admin, stub_auth: true)
         post revert_admin_books_fact_check_change_path(@written, field: "first_published_year")
-        assert_redirected_to admin_books_fact_check_changes_path(filter: "written")
+        assert_redirected_to admin_books_fact_check_changes_path
         assert_equal 1971, @book.reload.first_published_year
       end
 

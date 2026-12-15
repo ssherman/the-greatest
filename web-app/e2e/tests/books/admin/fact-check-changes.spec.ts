@@ -21,16 +21,11 @@ test.describe("Books admin — fact check changes", () => {
     rails("e2e:fact_check_cleanup");
   });
 
-  test("lists the written line by default and the held line under Held, without Revert", async ({ page }) => {
+  test("lists the written line and not the held line, which has no filter", async ({ page }) => {
     await page.goto("/admin/fact_check_changes");
     await expect(page.getByTestId(`change-${seed.enrichment_id}-first_published_year`)).toBeVisible();
     await expect(page.getByTestId(`change-${seed.enrichment_id}-subtitle`)).toHaveCount(0);
-
-    await page.getByTestId("filter-held").click();
-    const held = page.getByTestId(`change-${seed.enrichment_id}-subtitle`);
-    await expect(held).toBeVisible();
-    await expect(held).toContainText("A Held Subtitle");
-    await expect(page.getByRole("button", { name: "Revert" })).toHaveCount(0);
+    await expect(page.getByTestId("filter-held")).toHaveCount(0);
   });
 
   test("the queue-row link opens the fact check queue on that request only", async ({ page }) => {

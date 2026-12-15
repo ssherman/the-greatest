@@ -2,6 +2,8 @@
 
 Full design (project). Books only. Drafted 2026-12-01.
 
+Amended by `2026-12-14-fact-check-agent-decides-design.md`: medium corrections and title word changes are written; nothing is held.
+
 ## Why
 
 The first list audits that used `request_book` (2026-12-01) created 20 public books. Codex then checked them
