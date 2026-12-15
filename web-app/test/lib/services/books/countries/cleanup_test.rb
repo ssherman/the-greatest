@@ -100,6 +100,28 @@ module Services
           assert_match(/book ids already touched: #{@orphan.id}/, result.errors.first)
         end
 
+        test "a deletion that raises still reports the orphan ids already collected" do
+          ok = Delete::Result.new(success?: true, data: {book_ids: [@orphan.id]}, errors: [])
+          Delete.stubs(:call).returns(ok).then.raises(ActiveRecord::Deadlocked, "deadlock detected")
+
+          result = Cleanup.call(map: @map, apply: true)
+
+          assert_not result.success?
+          assert_equal [@orphan.id], result.data[:book_ids_touched]
+          assert_match(/korean-american|krakatoa/, result.errors.first)
+          assert_match(/deadlock detected/, result.errors.first)
+          assert_match(/book ids already touched: #{@orphan.id}/, result.errors.first)
+        end
+
+        test "a merge that raises fails the run without raising" do
+          Merge.stubs(:call).raises(ActiveRecord::Deadlocked, "deadlock detected")
+
+          result = Cleanup.call(map: @map, apply: true)
+
+          assert_not result.success?
+          assert_match(/english: .*deadlock detected/, result.errors.first)
+        end
+
         test "refuses and writes nothing when a survivor is missing" do
           @british.destroy!
           assert_no_difference ["::Books::Country.count", "::Books::BookCountry.count"] do

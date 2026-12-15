@@ -34,7 +34,7 @@ module Services
             into = countries.fetch(into_slug)
             actions << {slug: slug, action: :merge, into: into_slug, books: country.book_countries.count, authors: country.author_countries.count, saved_searches: SavedSearchIds.count(country.id)}
             if @apply
-              merged = Merge.call(from: country, into: into)
+              merged = step { Merge.call(from: country, into: into) }
               return failure(slug, merged, touched) unless merged.success?
             end
           end
@@ -45,7 +45,7 @@ module Services
             targets = to_slugs.map { |s| countries.fetch(@map.survivor_slug(s) || s) }
             actions << {slug: slug, action: :delete, into: targets.map(&:slug), books: country.book_countries.count, authors: country.author_countries.count, saved_searches: SavedSearchIds.count(country.id)}
             if @apply
-              deleted = Delete.call(country: country, authors_to: targets)
+              deleted = step { Delete.call(country: country, authors_to: targets) }
               return failure(slug, deleted, touched) unless deleted.success?
               touched.concat(deleted.data[:book_ids])
             else
@@ -57,6 +57,16 @@ module Services
         end
 
         private
+
+        # Each Merge/Delete commits on its own, so an exception in a later step (a deadlock, a
+        # constraint) must not escape: the steps before it are already written, and a re-run
+        # skips them, so the orphan ids collected so far would be lost. It becomes a failed
+        # step instead and goes through `failure` with those ids.
+        def step
+          yield
+        rescue => e
+          Result.new(success?: false, data: nil, errors: ["#{e.class}: #{e.message}"])
+        end
 
         # The orphan ids collected before the failing step ride along, so a partial run does
         # not lose the books it already left without an origin.
