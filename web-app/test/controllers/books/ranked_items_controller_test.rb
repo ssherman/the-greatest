@@ -596,5 +596,16 @@ module Books
       assert_response :moved_permanently
       assert_redirected_to "/the-greatest/france/books/of/1900"
     end
+
+    test "a merged country slug 301s to the survivor's filter page" do
+      Services::Books::Countries::CleanupMap.stubs(:load).returns(
+        Services::Books::Countries::CleanupMap.new(merges: {"francais" => "french"}, deletions: {})
+      )
+
+      get "/the-greatest-books/written-by/francais/authors"
+
+      assert_response :moved_permanently
+      assert_redirected_to "/the-greatest-books/written-by/french/authors"
+    end
   end
 end
