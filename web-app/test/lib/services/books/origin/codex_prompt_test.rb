@@ -39,7 +39,8 @@ module Services
           assert_equal 1, lines.count("Multiple")
           refute_includes lines, "Mulitple"
           refute_includes lines, "Mixed"
-          assert_equal names.sort_by { |n| lines.index(n) }.first(names.size - 2), names.first(names.size - 2).sort
+          db_order = ::Books::Country.where.not(slug: %w[unknown multiple mulitple mixed]).order(:name).pluck(:name)
+          assert_equal db_order, lines.select { |l| db_order.include?(l) }.uniq
         end
 
         test "lists books with several origins, not one or none" do
@@ -58,6 +59,18 @@ module Services
           refute_includes ids, missing
           assert_equal 1, ids.count(@two.id)
           assert_equal ids.sort, ids
+        end
+
+        test "parse_ids handles spaces, blanks and newlines" do
+          assert_equal [1, 2, 3, 4], CodexPrompt.parse_ids(" 1, 2\n3 ,,\n\n4 ")
+          assert_equal [], CodexPrompt.parse_ids("")
+          assert_equal [], CodexPrompt.parse_ids(nil)
+        end
+
+        test "parse_ids rejects non-numeric tokens by name" do
+          error = assert_raises(ArgumentError) { CodexPrompt.parse_ids("1,12abc,x") }
+          assert_includes error.message, "12abc"
+          assert_includes error.message, "x"
         end
       end
     end

@@ -17,6 +17,15 @@ module Services
 
         ID_LINE_WIDTH = 100
 
+        # Parses comma/whitespace separated ids. Raises ArgumentError naming every bad token.
+        def self.parse_ids(text)
+          tokens = text.to_s.split(/[,\s]+/).map(&:strip).reject(&:blank?)
+          parsed = tokens.map { |t| [t, Integer(t, 10, exception: false)] }
+          bad = parsed.select { |_, n| n.nil? }.map(&:first)
+          raise ArgumentError, "Not numeric ids: #{bad.join(", ")}" if bad.any?
+          parsed.map(&:last)
+        end
+
         def self.call(extra_ids: []) = new(extra_ids: extra_ids).call
 
         def initialize(extra_ids: [])
@@ -55,7 +64,7 @@ module Services
 
         def build(ids)
           <<~PROMPT
-            You are fixing book origins in The Greatest Books catalogue. Every book must end with exactly one origin: a country, Unknown or Multiple. The books listed below currently have several origins, or none.
+            You are fixing book origins in The Greatest Books catalogue. Every book must end with exactly one origin: a country, Unknown or Multiple. The books listed below currently have several origins, or were left without one by the country cleanup.
 
             Work the books one at a time:
             1. Read the book and its current origins with get_admin_book. The response includes an origins array of country names.
@@ -64,7 +73,8 @@ module Services
             4. Call set_book_origin exactly once, with {"country": "<name>"} where the name is copied from the allowed list below.
             5. Never invent or respell a name. When no listed name fits, send Unknown.
             6. A 422 means the name is not on the list: pick again from the list. Do not retry it as sent.
-            7. Keep a log line per book: id, title, old origins, new origin, and one reason.
+            7. If your second pick also gets a 422, send Unknown and note that in the log line.
+            8. Keep a log line per book: id, title, old origins, new origin, and one reason.
 
             Origin rules:
             #{Services::Ai::Tasks::Books::BookOriginTask::RULES}

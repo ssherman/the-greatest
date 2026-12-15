@@ -45,9 +45,17 @@ namespace :books do
   namespace :origin do
     desc "Print the Codex prompt for multi-origin books plus EXTRA_IDS=1,2 / EXTRA_IDS_FILE=path (OUT=path writes it to a file)"
     task codex_prompt: :environment do
-      extra = ENV["EXTRA_IDS"].to_s.split(/[,\s]+/)
-      extra += File.read(ENV["EXTRA_IDS_FILE"]).split(/[,\s]+/) if ENV["EXTRA_IDS_FILE"].present?
-      result = Services::Books::Origin::CodexPrompt.call(extra_ids: extra.reject(&:blank?).map(&:to_i))
+      text = ENV["EXTRA_IDS"].to_s
+      if ENV["EXTRA_IDS_FILE"].present?
+        abort "EXTRA_IDS_FILE not found: #{ENV["EXTRA_IDS_FILE"]}" unless File.file?(ENV["EXTRA_IDS_FILE"])
+        text += "," + File.read(ENV["EXTRA_IDS_FILE"])
+      end
+      extra = begin
+        Services::Books::Origin::CodexPrompt.parse_ids(text)
+      rescue ArgumentError => e
+        abort e.message
+      end
+      result = Services::Books::Origin::CodexPrompt.call(extra_ids: extra)
       abort result.errors.join("\n") unless result.success?
       prompt = result.data[:prompt]
       if ENV["OUT"].present?
