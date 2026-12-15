@@ -38,4 +38,20 @@ namespace :books do
       d[:crossings].each { |x| puts "  ##{x[:list_id]} #{x[:name]}: #{x[:before]}% -> #{x[:after]}%" }
     end
   end
+
+  namespace :origin do
+    desc "Print the Codex prompt that re-judges books without exactly one origin (OUT=path writes it to a file)"
+    task codex_prompt: :environment do
+      result = Services::Books::Origin::CodexPrompt.call
+      abort result.errors.join("\n") unless result.success?
+      prompt = result.data[:prompt]
+      if ENV["OUT"].present?
+        File.write(ENV["OUT"], prompt)
+        warn "Wrote prompt to #{ENV["OUT"]}"
+      else
+        puts prompt
+      end
+      warn "#{result.data[:book_ids].size} books in the prompt"
+    end
+  end
 end
