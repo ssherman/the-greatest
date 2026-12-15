@@ -98,7 +98,7 @@ is intended: the replay rebuilds them.
    edition as the match decision's subject. The finder does not filter provisional books, so a
    later import links to an earlier import's provisional book instead of making another.
 3. **Outcome.** A match links. The finder flags medium, low and fallback decisions. No match
-   goes to Goodreads verification (below). An AI "none of these" goes there too, and is flagged. Nothing falls back to the top search hit. A failed AI call (the finder's `fallback`
+   goes to Goodreads verification (below). An AI "none of these" goes there too; it is flagged only when the finder flagged it (medium or low confidence, or a confident answer with a source down, which the finder records as medium). A confident "none of these" is not flagged. Nothing falls back to the top search hit. A failed AI call (the finder's `fallback`
    decision) is not an answer: the edition is left unresolved for the next run, so an AI outage
    cannot fill the catalog with duplicates. A decision that does not end up as the edition's
    (the run failed, or another import resolved the edition first) is taken out of the review
@@ -251,6 +251,10 @@ queues `Books::Goodreads::RunImportJob`.
   - Raw rows.
 - Gates, as Repair Verdicts: approve, promote and rerun need write access; reject, delete and an approve that
   unticks records need delete access.
+- **Automatic approval.** When a member import finishes, `RunImport#finish` runs `Approve` with no reviewer, so
+  readers do not wait for an admin. `config.x.goodreads_imports.auto_approve` (`config/initializers/goodreads_imports.rb`,
+  default true) switches it off. A failed approval is logged and leaves the import pending here, to approve by hand.
+  The admin email still goes out. Replay imports are never auto-approved.
 - **Approve** (`Approve`, `PromoteRecords`):
   - It deletes unticked records the import created, when nothing else uses them.
   - It promotes every provisional book the import created or its rows point at, with the book's provisional authors,
@@ -374,7 +378,7 @@ rating under 1, and replay imports never write reviews, so a 0.25 or 0.5 rating 
 
 Spec §12.8. `bin/rails "books:goodreads_replay:finish_legacy[limit]"` (`FinishLegacyImports`) runs each legacy import
 that failed or never finished through the member pipeline. It makes a member import of the same user, linked by
-`finishes_legacy_import_id`, from the upload `load` kept. Admins approve or reject it under Goodreads Imports, and the
+`finishes_legacy_import_id`, from the upload `load` kept. Admins approve or reject it under Goodreads Imports (it is auto-approved when it finishes, like any member import), and the
 user sees it in their import history. Run it after `load`. `DRY_RUN=1` lists what it would do; `IDS="73 285"` picks
 imports.
 

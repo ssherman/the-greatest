@@ -267,7 +267,7 @@ The API path is `/api/v1/admin/duplicate_candidates` (list, show, `merge`, `dism
 
 `match_decisions.reviewed_via` (`admin_ui` or `api`) records the surface that reviewed a decision, next to `reviewed_by_id`. `MatchDecision#review!` reads `Current.acting_via`, so the decisions a reject cascades to are stamped the same way. The page's "Reviewed via" filter (All / Admin page / API) applies to reviewed decisions only.
 
-The API path is `/api/v1/admin/match_decisions` (list, show, `review`, `reject_link`), exposed as MCP tools; the page and the API share `Services::MatchDecisions::Filter`. The page also has a Copy prompt button. See "The match decisions queue and identifiers" in `docs/features/mcp-server.md`.
+The API path is `/api/v1/admin/match_decisions` (list, show, `review`, `reject_link`), exposed as MCP tools; the page and the API share `Services::MatchDecisions::Filter`. The page also has a Copy prompt button. A confident AI "none of these" on a book is not flagged. `bin/rails books:match_decisions:unflag_confident_creates` (dry run; `APPLY=1` writes) clears the flag on pending high-confidence AI "none of these" book-finder decisions already in the queue, without marking them reviewed. See "The match decisions queue and identifiers" in `docs/features/mcp-server.md`.
 
 ## The duplicate sweep
 
