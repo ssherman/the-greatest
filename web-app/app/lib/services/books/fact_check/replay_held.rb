@@ -8,9 +8,10 @@ module Services
       # from the answers already on the ledger, through today's Decision. No
       # research is redone. A dry run by default; apply: true writes.
       #
-      # An entry is skipped when its book is gone, the field is now protected,
-      # or the column no longer holds the entry's old value (a later edit is not
-      # ours to overwrite). A written entry is updated in place (applied, the
+      # An entry is skipped when its book is gone, the book has a newer
+      # fact-check row (a Re-queue or a merge gave it a later answer, which
+      # wins), the field is now protected, or the column no longer holds the
+      # entry's old value (a later edit is not ours to overwrite). A written entry is updated in place (applied, the
       # new reason, the stored value, replayed_at), so the Changes page lists it
       # and Revert works on it unchanged. A second run finds nothing to do.
       class ReplayHeld
@@ -73,6 +74,7 @@ module Services
         def replay_entry(row, field, entry)
           book = ::Books::Book.lock.find_by(id: row.enrichable_id) if row.enrichable_type == "Books::Book"
           return line_for(row, field, entry, "skipped", "book_gone") unless book
+          return line_for(row, field, entry, "skipped", "superseded") if superseded?(row)
 
           column = FIELDS.fetch(field)
           protected_columns = Protection.for(book)
@@ -96,6 +98,11 @@ module Services
           attrs[:outcome] = :applied if row.nothing_to_apply?
           row.update!(attrs)
           line_for(row, field, written, "written", decision[:reason])
+        end
+
+        def superseded?(row)
+          ::Enrichment.where(kind: RecordAnswer::KIND, enrichable_type: row.enrichable_type, enrichable_id: row.enrichable_id)
+            .where.not(outcome: :failed).where("id > ?", row.id).exists?
         end
 
         def changed_since?(book, field, entry)

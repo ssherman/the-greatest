@@ -113,6 +113,25 @@ module Services
           assert_equal 1922, book.reload.first_published_year
         end
 
+        test "a held entry on an older row is superseded by the book's newer check" do
+          book = ::Books::Book.create!(title: "Krakatit", first_published_year: 1922)
+          held_row(book, {"first_published_year" => entry(old: 1922, value: 1924)})
+          held_row(book, {"first_published_year" => entry(old: 1922, value: 1922, reason: "confirmed", confidence: "high")})
+
+          result = ReplayHeld.call(apply: true)
+          assert_equal [["skipped", "superseded"]], result.data[:lines].map { [it.outcome, it.reason] }
+          assert_equal 1922, book.reload.first_published_year
+        end
+
+        test "a failed newer row does not supersede the held one" do
+          book = ::Books::Book.create!(title: "Krakatit", first_published_year: 1922)
+          held_row(book, {"first_published_year" => entry(old: 1922, value: 1924)})
+          held_row(book, {}, outcome: :failed)
+
+          ReplayHeld.call(apply: true)
+          assert_equal 1924, book.reload.first_published_year
+        end
+
         test "a replayed line can be reverted, language included" do
           french = languages(:french)
           russian = languages(:russian)
