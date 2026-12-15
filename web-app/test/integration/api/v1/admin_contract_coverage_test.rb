@@ -951,12 +951,12 @@ module Api
         )
       end
 
-      # POST the book cover; stub: true serves a real 300x450 JPEG for the URL instead of the network.
       def post_origin(body: {country: "Japanese"}, id: books_books(:war_and_peace).id, token: MERGE)
         ::Books::Country.find_or_create_by!(name: "Japanese")
         post "/api/v1/admin/books/#{id}/origin", params: body, as: :json, headers: token ? bearer(token) : {}
       end
 
+      # POST the book cover; stub: true serves a real 300x450 JPEG for the URL instead of the network.
       def post_cover(url: "https://example.com/c.jpg", id: books_books(:war_and_peace).id, token: MERGE, stub: true)
         if stub
           file = Tempfile.new("cover")

@@ -109,8 +109,12 @@ Production is the master catalog, and this runs before the books cutover. The we
 `data_migration:sync` keeps running and honours the cleanup map, so it does not re-create merged
 or deleted countries.
 
-Before step 1 and after step 8, record each list's western percentage and the top 100 so the
-effect on rankings can be compared. The owner expects the rankings to move.
+Before step 1 and after step 8, record the books ranking so the effect can be compared. The owner
+expects the rankings to move. Two things exist for this: the "Download CSV" button on the books
+rankings page (a member gets the full ranked file; see `docs/features/csv-exports.md`), and the
+"Lists crossing the western penalty threshold" section of the `books:countries:labels` dry run,
+which gives each affected list's western percentage before and after. There is no other export of
+per-list western percentages. Save the CSV before step 1 and again after step 8.
 
 1. Deploy the branch. The `/non-western` filter fix helps on its own.
 2. Take a database snapshot. Deletions cannot be undone.
@@ -124,18 +128,21 @@ effect on rankings can be compared. The owner expects the rankings to move.
 7. The owner signs off `config/books/country_labels.yml`, resolving the OWNER REVIEW block at its
    top. Then `bin/rails books:countries:labels` (dry run; read the crossings), then
    `APPLY=1 bin/rails books:countries:labels`.
-8. Recalculate weights and rankings for the books global ranking configuration: the admin
-   "Bulk Calculate Weights" action (`BulkCalculateWeightsJob`), then the "Refresh Rankings" action
-   (`Services::RankingConfigurations::RequestRefresh`, which queues the ranking job). Weights come
-   first because the ranking reads them. Run both on purpose; do not wait for a side effect to
-   trigger them.
+8. Recalculate weights, then rankings, for every books ranking configuration that carries a
+   `percentage_western` penalty (on the admin Penalties page, open the penalty and see which
+   configurations use it; normally the primary books global configuration). On each
+   configuration's admin show page, open Actions and press "Recalculate List Weights"
+   (`BulkCalculateWeightsJob`). Wait for it to finish, then press "Refresh Rankings"
+   (`Services::RankingConfigurations::RequestRefresh`). Weights first, because the ranking reads
+   them. Do this on purpose; do not wait for a side effect to trigger it. (The index page's
+   "Bulk Calculate Weights" button does the same for several selected configurations at once.)
 9. Purge the Cloudflare cache for the books site (admin "Purge Cache" button).
 
 After the next weekly sync:
 
 - Re-run `books:countries:cleanup` and `books:countries:labels` as dry runs. Both should have
   nothing to do.
-- Re-run `books:origin:codex_prompt`. It should report no multi-origin books.
+- Re-run `books:origin:codex_prompt`. It should print `0 books in the prompt` on stderr.
 
 ### Dev rehearsal results
 
