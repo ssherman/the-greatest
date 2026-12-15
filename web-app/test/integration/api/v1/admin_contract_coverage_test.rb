@@ -189,6 +189,13 @@ module Api
           post_cover(stub: false)
         },
         ["POST", "/api/v1/admin/books/{id}/cover", "429"] => -> { with_exhausted_limit { post_cover(stub: false) } },
+        ["POST", "/api/v1/admin/books/{id}/origin", "200"] => -> { post_origin },
+        ["POST", "/api/v1/admin/books/{id}/origin", "400"] => -> { post_origin(body: {}) },
+        ["POST", "/api/v1/admin/books/{id}/origin", "401"] => -> { post_origin(token: nil) },
+        ["POST", "/api/v1/admin/books/{id}/origin", "403"] => -> { post_origin(token: READ) },
+        ["POST", "/api/v1/admin/books/{id}/origin", "404"] => -> { post_origin(id: 999_999_999) },
+        ["POST", "/api/v1/admin/books/{id}/origin", "422"] => -> { post_origin(body: {country: "Atlantean"}) },
+        ["POST", "/api/v1/admin/books/{id}/origin", "429"] => -> { with_exhausted_limit { post_origin } },
         ["POST", "/api/v1/admin/authors/{id}/identifiers", "200"] => -> { 2.times { post "/api/v1/admin/authors/#{books_authors(:tolstoy).id}/identifiers", params: {identifier_type: "books_author_isni", value: "0000000081226987"}, as: :json, headers: bearer(MERGE) } },
         ["POST", "/api/v1/admin/authors/{id}/identifiers", "201"] => -> { post "/api/v1/admin/authors/#{books_authors(:tolstoy).id}/identifiers", params: {identifier_type: "books_author_isni", value: "0000000120960218"}, as: :json, headers: bearer(MERGE) },
         ["POST", "/api/v1/admin/authors/{id}/identifiers", "400"] => -> { post "/api/v1/admin/authors/#{books_authors(:tolstoy).id}/identifiers", params: {identifier_type: "books_author_viaf", value: "abc"}, as: :json, headers: bearer(MERGE) },
@@ -945,6 +952,11 @@ module Api
       end
 
       # POST the book cover; stub: true serves a real 300x450 JPEG for the URL instead of the network.
+      def post_origin(body: {country: "Japanese"}, id: books_books(:war_and_peace).id, token: MERGE)
+        ::Books::Country.find_or_create_by!(name: "Japanese")
+        post "/api/v1/admin/books/#{id}/origin", params: body, as: :json, headers: token ? bearer(token) : {}
+      end
+
       def post_cover(url: "https://example.com/c.jpg", id: books_books(:war_and_peace).id, token: MERGE, stub: true)
         if stub
           file = Tempfile.new("cover")

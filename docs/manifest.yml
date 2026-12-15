@@ -211,6 +211,15 @@ docs:
       re-import hold, identifiers, and what is not synced.
     domains: [books]
     kind: feature
+  - path: docs/features/books-origin.md
+    title: Book origin
+    summary: >-
+      One origin per book and how the regional collections read it: the Non-Western exclude rule,
+      placeholder countries, the country cleanup and region label YAML files with their rake tasks,
+      the set_book_origin admin tool, the merger's one-origin rule, the Codex prompt, and the
+      production runbook.
+    domains: [books]
+    kind: feature
   - path: docs/features/books-provisional-records.md
     title: Books provisional records
     summary: >-

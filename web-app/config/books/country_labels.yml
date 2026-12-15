@@ -2,6 +2,7 @@
 # Read by books:countries:labels (dry run prints the impact; APPLY=1 writes). Countries not
 # listed here keep their current labels. Drafted from the dev database minus every slug the
 # cleanup map retires. The owner signs this file off before production.
+# Run books:countries:labels only after books:countries:cleanup has been applied.
 #
 # Rules: western = every European nationality (current or historical) plus American, Canadian,
 # Australian and New Zealand. asian = Asia including the Middle East, Central Asia and the
