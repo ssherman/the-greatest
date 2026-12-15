@@ -128,7 +128,9 @@ module Services
         assert_includes prompt, tool
         assert_includes tools, tool
       end
-      assert_includes prompt, "entity: book"
+      assert_match(/entity: [^)]*\bor book\b/, prompt)
+      assert_includes prompt, "outcome: matched or unmatched"
+      refute_includes prompt, "oldest first"
       assert_includes prompt, "Work through all four kinds"
     end
 
