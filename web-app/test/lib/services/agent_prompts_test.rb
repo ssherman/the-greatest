@@ -98,6 +98,40 @@ module Services
       assert_equal before + 1, count.call
     end
 
+    test "match decisions counts pending book matches and creates" do
+      scope = MatchDecision.needing_review.where(verify: false, finder: "DataImporters::Books::Book::Finder")
+      prompt = AgentPrompts.call(domain: :books, queue: :match_decisions)
+
+      assert_includes prompt, "#{scope.where(outcome: :matched).count} pending book match decisions"
+      assert_includes prompt, "#{scope.where(outcome: :unmatched).count} pending new-book decisions"
+    end
+
+    test "book counts exclude verify and reviewed decisions" do
+      count = -> { AgentPrompts.call(domain: :books, queue: :match_decisions)[/(\d+) pending book match decisions/, 1].to_i }
+      before = count.call
+      attrs = {finder: "DataImporters::Books::Book::Finder", outcome: :matched, confidence: :low, decided_by: :rule}
+
+      MatchDecision.create!(**attrs, needs_review: true, reviewed_at: Time.current, verify: false)
+      MatchDecision.create!(**attrs, needs_review: true, verify: true)
+      MatchDecision.create!(**attrs, needs_review: false, verify: false)
+      assert_equal before, count.call
+
+      MatchDecision.create!(**attrs, needs_review: true, verify: false)
+      assert_equal before + 1, count.call
+    end
+
+    test "match decisions tells the agent how to work book matches with tools that exist" do
+      prompt = AgentPrompts.call(domain: :books, queue: :match_decisions)
+      tools = ::Mcp::Catalog.for(document: :admin, domain: :books).operations.map(&:tool_name)
+
+      %w[search_admin_books get_admin_book find_by_identifier merge_book review_match_decision].each do |tool|
+        assert_includes prompt, tool
+        assert_includes tools, tool
+      end
+      assert_includes prompt, "entity: book"
+      assert_includes prompt, "Work through all four kinds"
+    end
+
     test "repair verdicts renders the admin MCP url and the proposed reimport match counts by confidence" do
       prompt = AgentPrompts.call(domain: :books, queue: :repair_verdicts)
 
