@@ -16,8 +16,9 @@ module Services
       #    the edition's page already cached, SettleEdition creates or parks
       #    at once; otherwise the edition waits (verification: pending) and a
       #    fetch is queued once that commits, so a rolled-back dry run queues
-      #    nothing. An AI "none of these" is flagged here and goes the same
-      #    way; nothing ever falls back to the top search hit. A failed AI call
+      #    nothing. An AI "none of these" goes the same way and is
+      #    flagged only when the finder flagged it (medium or low
+      #    confidence); nothing ever falls back to the top search hit. A failed AI call
       #    (the finder's fallback decision) is not an answer: it raises, and
       #    the edition waits for the next run instead of creating a duplicate
       #    of a book the AI never got to judge.
@@ -71,7 +72,6 @@ module Services
             raise MatchingFailed, "matching failed for Goodreads edition #{@edition.id}: #{match.reason}"
           end
 
-          match.decision&.update!(needs_review: true) if match.decided_by == :ai
           page = ::Books::GoodreadsPage.conclusive.find_by(goodreads_book_id: @edition.goodreads_book_id)
           if page
             return SettleEdition.call(edition: @edition, page: page, match: match, import: @import, importer: @importer).data[:outcome]

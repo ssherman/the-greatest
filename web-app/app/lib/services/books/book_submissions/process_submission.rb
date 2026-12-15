@@ -134,7 +134,6 @@ module Services
           end
           return fail!("matching failed: #{match.reason.presence || match.sources_failed.join(", ")}") if hard_failure?(match)
 
-          match.decision&.update!(needs_review: true) if match.unmatched? && match.decided_by == :ai
           flagged = match.decision&.needs_review?
           created = CreateBook.call(submission: @submission, resolved: facts, match: match, importer: @importer)
           case created.data[:outcome]
