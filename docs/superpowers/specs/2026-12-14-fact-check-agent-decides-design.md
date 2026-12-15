@@ -90,7 +90,7 @@ reason `held` or `different_title` that the replay below does not write simply s
 
 ### 4. Replaying the stuck corrections (one-off task)
 
-A rake task, `fact_check:replay_held`, dry run by default and writing with `APPLY=1`. It finds
+A rake task, `books:fact_check:replay_held`, dry run by default and writing with `APPLY=1`. It finds
 `books.fact_check` ledger rows with a field entry whose reason is `held` or `different_title` and, for each such
 entry:
 
