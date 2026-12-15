@@ -22,6 +22,7 @@ module Services
         included_language_ids excluded_language_ids
         included_country_ids excluded_country_ids
       ].freeze
+      COUNTRY_ID_KEYS = %w[included_country_ids excluded_country_ids].freeze
 
       # Public: Migrator.call is `new.call`. Sets up the counters before the stream.
       def call
@@ -68,10 +69,25 @@ module Services
         parsed.each_with_object({}) do |(key, value), out|
           out[key] = case key
           when *CATEGORY_ID_KEYS then remap_category_ids(value)
+          when *COUNTRY_ID_KEYS then remap_country_ids(value)
           when *PASSTHROUGH_ID_KEYS then Array(value).reject(&:blank?).map(&:to_i)
           else value
           end
         end
+      end
+
+      # Country ids pass through as integers. In a sync run a country the cleanup map retired is
+      # rewritten to its survivor (deduped) or dropped, so the weekly sync does not put back the
+      # ids the cleanup rewrote out of saved searches.
+      def remap_country_ids(value)
+        ids = Array(value).reject(&:blank?).map(&:to_i)
+        return ids unless sync
+
+        ids.map { |id| country_remap.fetch(id, id) }.reject { it == :drop }.uniq
+      end
+
+      def country_remap
+        @country_remap ||= RetiredCountryRemap.build
       end
 
       # A mapped category gone here since, or soft-deleted and not merged, is

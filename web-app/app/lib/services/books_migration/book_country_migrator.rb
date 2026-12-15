@@ -51,21 +51,7 @@ module Services
       def preload_context
         @country_ids = ::Books::Country.pluck(:id).to_set
         @seen = Set.new
-        @remap = sync ? build_remap : {}
-      end
-
-      # legacy country id => survivor country id, or :drop for a deleted country
-      def build_remap
-        map = Services::Books::Countries::CleanupMap.load
-        survivors = ::Books::Country.where(slug: map.merges.values.uniq).pluck(:slug, :id).to_h
-        legacy_country_slugs(map.merges.keys + map.deletions.keys).to_h do |legacy_id, slug|
-          survivor_id = survivors[map.survivor_slug(slug)]
-          [legacy_id, survivor_id || :drop]
-        end
-      end
-
-      def legacy_country_slugs(slugs)
-        LegacyBooks::Country.where(slug: slugs).pluck(:id, :slug).to_h
+        @remap = sync ? RetiredCountryRemap.build : {}
       end
 
       def sync_filter

@@ -116,7 +116,7 @@ class Services::BooksMigration::BookCountryMigratorTest < ActiveSupport::TestCas
     in_run = ::Books::Book.create!(title: "In The Run")
     outside = ::Books::Book.create!(title: "Outside")
     m = Services::BooksMigration::BookCountryMigrator.new(sync: sync_scope(book_ids: [in_run.id]))
-    m.stubs(:legacy_country_slugs).returns({})
+    Services::BooksMigration::RetiredCountryRemap.any_instance.stubs(:legacy_country_slugs).returns({})
     m.stubs(:legacy_each).multiple_yields(
       [{"id" => 1, "book_id" => in_run.id, "country_id" => country.id}],
       [{"id" => 2, "book_id" => outside.id, "country_id" => country.id}]
@@ -130,7 +130,7 @@ class Services::BooksMigration::BookCountryMigratorTest < ActiveSupport::TestCas
 
   def sync_migrator(book_ids, legacy_slugs, rows)
     m = Services::BooksMigration::BookCountryMigrator.new(sync: sync_scope(book_ids: book_ids))
-    m.stubs(:legacy_country_slugs).returns(legacy_slugs)
+    Services::BooksMigration::RetiredCountryRemap.any_instance.stubs(:legacy_country_slugs).returns(legacy_slugs)
     m.stubs(:legacy_each).multiple_yields(*rows.zip)
     m
   end
