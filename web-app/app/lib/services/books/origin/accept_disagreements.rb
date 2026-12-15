@@ -57,11 +57,9 @@ module Services
             # Re-check under the lock: the dry-run read may be stale.
             next unless real_countries(book.tap { it.countries.reset }) == candidate[:held]
 
-            book.book_countries.reload.each(&:destroy!)
-            book.book_countries.create_or_find_by!(country: country)
+            Replace.call(book: book, country: country)
             enrichment = ::Enrichment.find(candidate[:enrichment_id])
             enrichment.update!(facts: enrichment.facts.merge("accepted_at" => Time.current.iso8601))
-            SearchIndexRequest.create!(parent: book, action: :index_item)
             accepted = true
           end
           accepted
