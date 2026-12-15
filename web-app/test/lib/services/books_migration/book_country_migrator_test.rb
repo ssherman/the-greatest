@@ -116,6 +116,7 @@ class Services::BooksMigration::BookCountryMigratorTest < ActiveSupport::TestCas
     in_run = ::Books::Book.create!(title: "In The Run")
     outside = ::Books::Book.create!(title: "Outside")
     m = Services::BooksMigration::BookCountryMigrator.new(sync: sync_scope(book_ids: [in_run.id]))
+    m.stubs(:legacy_country_slugs).returns({})
     m.stubs(:legacy_each).multiple_yields(
       [{"id" => 1, "book_id" => in_run.id, "country_id" => country.id}],
       [{"id" => 2, "book_id" => outside.id, "country_id" => country.id}]
@@ -125,5 +126,60 @@ class Services::BooksMigration::BookCountryMigratorTest < ActiveSupport::TestCas
 
     assert ::Books::BookCountry.exists?(book_id: in_run.id, country_id: country.id)
     refute ::Books::BookCountry.exists?(book_id: outside.id)
+  end
+
+  def sync_migrator(book_ids, legacy_slugs, rows)
+    m = Services::BooksMigration::BookCountryMigrator.new(sync: sync_scope(book_ids: book_ids))
+    m.stubs(:legacy_country_slugs).returns(legacy_slugs)
+    m.stubs(:legacy_each).multiple_yields(*rows.zip)
+    m
+  end
+
+  test "sync mode writes a link to a merged country onto its survivor" do
+    british = make_country(9201, name: "British").tap { |c| c.update_column(:slug, "british") }
+    book = ::Books::Book.create!(title: "English Book")
+    m = sync_migrator([book.id], {9202 => "english"}, [{"id" => 1, "book_id" => book.id, "country_id" => 9202}])
+
+    result = m.call
+
+    assert result[:success], result[:error]
+    assert_equal 1, result[:data][:count]
+    assert_equal [british.id], ::Books::BookCountry.where(book_id: book.id).pluck(:country_id)
+  end
+
+  test "sync mode drops a link to a deleted country without raising or counting it" do
+    book = ::Books::Book.create!(title: "Hebrew Book")
+    m = sync_migrator([book.id], {9203 => "hebrew"}, [{"id" => 1, "book_id" => book.id, "country_id" => 9203}])
+
+    result = m.call
+
+    assert result[:success], result[:error]
+    assert_equal 0, result[:data][:count]
+    assert_equal 0, ::Books::BookCountry.where(book_id: book.id).count
+  end
+
+  test "sync mode gives a book one link when two legacy links share a survivor" do
+    british = make_country(9204, name: "British").tap { |c| c.update_column(:slug, "british") }
+    book = ::Books::Book.create!(title: "British And English Book")
+    m = sync_migrator([book.id], {9205 => "english"}, [
+      {"id" => 1, "book_id" => book.id, "country_id" => 9205},
+      {"id" => 2, "book_id" => book.id, "country_id" => british.id}
+    ])
+
+    result = m.call
+
+    assert result[:success], result[:error]
+    assert_equal 1, result[:data][:count]
+    assert_equal 1, ::Books::BookCountry.where(book_id: book.id, country_id: british.id).count
+  end
+
+  test "a full migration does not apply the cleanup map" do
+    english = make_country(9206, name: "English").tap { |c| c.update_column(:slug, "english") }
+    book = ::Books::Book.create!(title: "Full Run English Book")
+
+    result = run_migrator([{"id" => 1, "book_id" => book.id, "country_id" => english.id}])
+
+    assert result[:success], result[:error]
+    assert ::Books::BookCountry.exists?(book_id: book.id, country_id: english.id)
   end
 end

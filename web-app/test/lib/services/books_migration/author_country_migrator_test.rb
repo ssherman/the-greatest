@@ -132,4 +132,29 @@ class Services::BooksMigration::AuthorCountryMigratorTest < ActiveSupport::TestC
     assert ::Books::AuthorCountry.exists?(author_id: in_run.id)
     refute ::Books::AuthorCountry.exists?(author_id: outside.id)
   end
+
+  test "sync mode links an English author to the british country the map folds English into" do
+    british = ::Books::Country.create!(name: "British")
+    author = ::Books::Author.create!(name: "Sync English Author")
+    m = Services::BooksMigration::AuthorCountryMigrator.new(sync: sync_scope(author_ids: [author.id]))
+    m.stubs(:legacy_each).multiple_yields([{"id" => author.id, "nationality_text" => "English"}])
+
+    result = m.call
+
+    assert result[:success], result[:error]
+    assert_equal [british.id], author.reload.countries.pluck(:id)
+  end
+
+  test "sync mode splits Korean-American into its two countries" do
+    country("Korean")
+    country("American")
+    author = ::Books::Author.create!(name: "Sync Korean American Author")
+    m = Services::BooksMigration::AuthorCountryMigrator.new(sync: sync_scope(author_ids: [author.id]))
+    m.stubs(:legacy_each).multiple_yields([{"id" => author.id, "nationality_text" => "Korean-American"}])
+
+    result = m.call
+
+    assert result[:success], result[:error]
+    assert_equal %w[American Korean], countries_of(author)
+  end
 end

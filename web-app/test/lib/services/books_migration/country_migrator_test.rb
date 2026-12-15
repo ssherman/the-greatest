@@ -96,4 +96,27 @@ class Services::BooksMigration::CountryMigratorTest < ActiveSupport::TestCase
     assert_equal "Edited Here", ::Books::Country.find(9001).name
     assert_equal "Chilean", ::Books::Country.find(9002).name
   end
+
+  test "sync mode does not re-insert a country the cleanup map retires" do
+    migrator = Services::BooksMigration::CountryMigrator.new(sync: sync_scope)
+    migrator.stubs(:legacy_each).multiple_yields(
+      [legacy_row("id" => 9301, "name" => "English", "slug" => "english")],
+      [legacy_row("id" => 9302, "name" => "Hebrew", "slug" => "hebrew")],
+      [legacy_row("id" => 9303, "name" => "Chilean", "slug" => "chilean")]
+    )
+
+    result = migrator.call
+
+    assert result[:success], result[:error]
+    assert_not ::Books::Country.exists?(9301)
+    assert_not ::Books::Country.exists?(9302)
+    assert_equal "Chilean", ::Books::Country.find(9303).name
+  end
+
+  test "a full migration still inserts a country the cleanup map retires" do
+    result = run_migrator([legacy_row("id" => 9301, "name" => "English", "slug" => "english")])
+
+    assert result[:success], result[:error]
+    assert ::Books::Country.exists?(9301)
+  end
 end
