@@ -23,7 +23,7 @@
         <tr><th>Uploaded</th><td><%= @import.created_at.strftime("%Y-%m-%d %H:%M") %></td></tr>
         <tr><th>Started / finished</th><td><%= @import.started_at&.strftime("%Y-%m-%d %H:%M") || "–" %> / <%= @import.finished_at&.strftime("%Y-%m-%d %H:%M") || "–" %></td></tr>
         <% if @import.reviewed_at %>
-          <tr><th>Reviewed</th><td><%= @import.reviewed_by&.email %> at <%= @import.reviewed_at.strftime("%Y-%m-%d %H:%M") %></td></tr>
+          <tr><th>Reviewed</th><td><%= @import.reviewed_by&.email || "automatically" %> at <%= @import.reviewed_at.strftime("%Y-%m-%d %H:%M") %></td></tr>
         <% end %>
         <tr>
           <th>Counts</th>

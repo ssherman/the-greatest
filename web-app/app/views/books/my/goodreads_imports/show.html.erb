@@ -35,7 +35,7 @@
   <% end %>
 
   <div class="stats stats-vertical sm:stats-horizontal bg-base-100 border border-base-300 shadow-sm">
-    <% [["Matched", @import.matched_count], ["New, waiting for review", @import.created_count],
+    <% [["Matched", @import.matched_count], ["New to the catalogue", @import.created_count],
         ["Not sure", @import.flagged_count], ["Not found on Goodreads", @import.parked_count],
         ["Already on your lists", @import.skipped_count]].each do |label, count| %>
       <div class="stat">

@@ -124,7 +124,7 @@ module Services
       prompt = AgentPrompts.call(domain: :books, queue: :match_decisions)
       tools = ::Mcp::Catalog.for(document: :admin, domain: :books).operations.map(&:tool_name)
 
-      %w[search_admin_books get_admin_book find_by_identifier merge_book review_match_decision].each do |tool|
+      %w[search_admin_books get_admin_book find_by_identifier merge_book review_match_decision get_book_submission].each do |tool|
         assert_includes prompt, tool
         assert_includes tools, tool
       end

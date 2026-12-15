@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 namespace :books do
   namespace :match_decisions do
     desc "Unflag high-confidence AI book creates (never marks them reviewed). Dry run unless APPLY=1"
