@@ -33,22 +33,32 @@ module Services
                         "sources" => SOURCE, "applied" => true, "reason" => "corrected"}, row.facts["first_published_year"])
         end
 
-        test "a medium or low correction of a stored value is held" do
+        test "a medium correction is written and a low one is not" do
           book = ::Books::Book.create!(title: "Krakatit", first_published_year: 1922)
-          %w[medium low].each do |confidence|
-            row = record(book, first_published_year: corrected(1924, confidence: confidence))
-            assert_equal 1922, book.reload.first_published_year
-            assert_equal [false, "held"], row.facts["first_published_year"].values_at("applied", "reason")
-            assert_equal "nothing_to_apply", row.outcome
-          end
+          row = record(book, first_published_year: corrected(1924, confidence: "medium"))
+          assert_equal 1924, book.reload.first_published_year
+          assert_equal [true, "corrected"], row.facts["first_published_year"].values_at("applied", "reason")
+          assert_equal "applied", row.outcome
+
+          other = ::Books::Book.create!(title: "Krakatit", first_published_year: 1922)
+          row = record(other, first_published_year: corrected(1924, confidence: "low"))
+          assert_equal 1922, other.reload.first_published_year
+          assert_equal [false, "low_confidence"], row.facts["first_published_year"].values_at("applied", "reason")
+          assert_equal "nothing_to_apply", row.outcome
         end
 
-        test "a high correction with no sources is held" do
+        test "a high correction with no sources is no_source" do
           book = ::Books::Book.create!(title: "Krakatit", first_published_year: 1922)
           row = record(book, first_published_year: corrected(1924, sources: []))
 
           assert_equal 1922, book.reload.first_published_year
-          assert_equal "held", row.facts["first_published_year"]["reason"]
+          assert_equal "no_source", row.facts["first_published_year"]["reason"]
+        end
+
+        test "no new row records the reason held" do
+          book = ::Books::Book.create!(title: "Krakatit", first_published_year: 1922)
+          row = record(book, first_published_year: corrected(1924, confidence: "low"), title: corrected("Other Words", sources: []))
+          assert_not_includes row.facts.values.filter_map { it["reason"] if it.is_a?(Hash) }, "held"
         end
 
         test "a blank year is filled at medium" do
@@ -64,7 +74,7 @@ module Services
           row = record(book, first_published_year: corrected(1950, confidence: "low"))
 
           assert_nil book.reload.first_published_year
-          assert_equal "held", row.facts["first_published_year"]["reason"]
+          assert_equal "low_confidence", row.facts["first_published_year"]["reason"]
         end
 
         test "a protected field is never written" do
@@ -107,20 +117,24 @@ module Services
           assert_equal "corrected", row.facts["title"]["reason"]
         end
 
-        test "a title with different words is refused" do
+        test "a title with different words is written; the slug and alternate titles are unchanged" do
           book = ::Books::Book.create!(title: "Transit Maps of the World")
+          slug = book.slug
           row = record(book, title: corrected("Metro Maps of the World"))
 
-          assert_equal "Transit Maps of the World", book.reload.title
-          assert_equal "different_title", row.facts["title"]["reason"]
+          book.reload
+          assert_equal "Metro Maps of the World", book.title
+          assert_equal "corrected", row.facts["title"]["reason"]
+          assert_equal slug, book.slug
+          assert_not_includes book.alternate_titles, "Transit Maps of the World"
         end
 
-        test "a title that only adds accents is refused" do
+        test "a title that adds accents is written" do
           book = ::Books::Book.create!(title: "Na vlnach TSF")
           row = record(book, title: corrected("Na vlnách TSF"))
 
-          assert_equal "Na vlnach TSF", book.reload.title
-          assert_equal "different_title", row.facts["title"]["reason"]
+          assert_equal "Na vlnách TSF", book.reload.title
+          assert_equal "corrected", row.facts["title"]["reason"]
         end
 
         test "a subtitle corrected to null clears it" do
@@ -226,7 +240,7 @@ module Services
           [[""], ["ftp://x.org/a"], []].each do |sources|
             row = record(book, first_published_year: corrected(1924, sources: sources))
             assert_equal 1922, book.reload.first_published_year
-            assert_equal "held", row.facts["first_published_year"]["reason"]
+            assert_equal "no_source", row.facts["first_published_year"]["reason"]
           end
         end
 

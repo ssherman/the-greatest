@@ -8,13 +8,11 @@ module Services
       # columns directly (never through AdminUpdate, which would record the
       # write as a person's edit) and keeps the slug and alternate titles.
       #
-      # Decision per field, first match wins: unrecognized, human_set,
-      # invalid verdict, confirmed/unsure, invalid value, no_match (language),
-      # unchanged, different_title, in_title, filled (blank stored value,
-      # high or medium), corrected (high, with a source), held.
+      # Each field's decision is Decision's: the agent's corrected verdict at
+      # high or medium confidence is written (a stored value needs a URL
+      # source), low is not, and nothing is held for a person.
       class RecordAnswer
         KIND = "books.fact_check"
-        VERDICTS = %w[confirmed corrected unsure].freeze
 
         def self.call(...)
           new(...).call
@@ -42,7 +40,7 @@ module Services
 
             FIELDS.each do |key, column|
               check = (answer[:fields] || {})[key.to_sym] || {}
-              decision = decide(key, column, check, recognized, protected_columns)
+              decision = Decision.call(book: book, key: key, check: check, recognized: recognized, protected_columns: protected_columns)
               writes[column] = decision[:write] if decision[:applied]
               ledger[key] = entry_for(key, check, decision)
             end
@@ -75,70 +73,6 @@ module Services
 
         attr_reader :book, :answer, :citations, :extra_facts
 
-        def decide(key, column, check, recognized, protected_columns)
-          return skip("unrecognized") unless recognized
-          return skip("human_set") if protected_columns.include?(column)
-
-          verdict = normalized(check[:verdict])
-          return skip("invalid") unless VERDICTS.include?(verdict)
-          return skip(verdict) unless verdict == "corrected"
-
-          value = check[:value]
-          return skip("invalid") unless valid_value?(key, value)
-
-          value = value.strip if value.is_a?(String)
-          value = stored_form_of_title(value) if key == "title"
-          language = nil
-          if key == "original_language"
-            language = Language.where("lower(name) = ?", value.strip.downcase).first
-            return skip("no_match") unless language
-            value = language.id
-          end
-
-          stored = book.public_send(column)
-          return skip("unchanged", language) if stored == value || (stored.blank? && value.blank?)
-          return skip("different_title") if key == "title" && !Titles::Compare.same?(stored, value)
-          return skip("in_title") if key == "subtitle" && !value.nil? && Titles::Compare.subtitle_in_title?(book.title, value)
-
-          confidence = normalized(check[:confidence])
-          if stored.blank?
-            return write(value, "filled", language) if %w[high medium].include?(confidence)
-          elsif confidence == "high" && Array(check[:sources]).any? { |s| source?(s) }
-            return write(value, "corrected", language)
-          end
-          skip("held", language)
-        end
-
-        # The title as the model would store it (its before_validation
-        # normalization), so a quote-style change is not a change.
-        def stored_form_of_title(value)
-          ::Books::Book.new(title: value).tap(&:valid?).title
-        end
-
-        def normalized(value)
-          value.to_s.strip.downcase
-        end
-
-        def source?(value)
-          value.is_a?(String) && value.strip.match?(%r{\Ahttps?://\S+\z}i)
-        end
-
-        def valid_value?(key, value)
-          case key
-          when "first_published_year" then value.is_a?(Integer) && value <= Date.current.year + 1
-          when "original_language", "title" then value.is_a?(String) && value.strip.present?
-          when "subtitle" then value.nil? || (value.is_a?(String) && value.strip.present?)
-          end
-        end
-
-        def skip(reason, language = nil)
-          {applied: false, reason: reason, language: language}
-        end
-
-        def write(value, reason, language)
-          {applied: true, write: value, reason: reason, language: language}
-        end
-
         # Called before the book is saved, so "old" is still the stored value.
         def entry_for(key, check, decision)
           entry = {
@@ -157,6 +91,10 @@ module Services
             entry["value_id"] = language&.id
           end
           entry
+        end
+
+        def normalized(value)
+          value.to_s.strip.downcase
         end
 
         def outcome(recognized, writes)
