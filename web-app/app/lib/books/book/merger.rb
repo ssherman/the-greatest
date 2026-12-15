@@ -397,12 +397,16 @@ module Books
       # destroy!, never delete_all: Books::BookCountry declares
       # counter_cache: :book_count on country, and a raw delete leaves
       # books_countries.book_count overcounting permanently.
+      # A book has one origin. A real origin on the target wins and every source
+      # link is dropped; otherwise the target's placeholder links (Unknown,
+      # Multiple) are dropped and the source's links move across.
       def merge_book_countries
         count = 0
-        source_book.book_countries.find_each do |link|
-          if target_book.book_countries.exists?(country_id: link.country_id)
-            link.destroy!
-          else
+        if target_book.book_countries.joins(:country).merge(::Books::Country.real).exists?
+          source_book.book_countries.find_each(&:destroy!)
+        elsif source_book.book_countries.exists?
+          target_book.book_countries.find_each(&:destroy!)
+          source_book.book_countries.find_each do |link|
             link.update!(book_id: target_book.id)
             count += 1
           end

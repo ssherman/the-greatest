@@ -554,11 +554,41 @@ module Books
         assert Identifier.find_by!(identifiable: @target, identifier_type: :books_work_oclc_id, value: "424242").source_worldcat?
       end
 
-      test "moves a country the target does not already have" do
+      test "keeps only the target's real origin and destroys the source's" do
+        link = ::Books::BookCountry.create!(book: @source, country: books_countries(:japanese))
+        before = books_countries(:japanese).reload.book_count
+
+        merger = ::Books::Book::Merger.new(source: @source, target: @target)
+        merger.call
+
+        assert_equal 0, merger.stats[:book_countries]
+        assert_not ::Books::BookCountry.exists?(link.id)
+        assert_equal [books_countries(:french).id], @target.book_countries.pluck(:country_id)
+        assert_equal before - 1, books_countries(:japanese).reload.book_count
+        assert_equal 0, @target.book_countries.where(country: books_countries(:japanese)).count
+      end
+
+      test "a placeholder origin on the target is replaced by the source's real origin" do
+        @target.book_countries.destroy_all
+        ::Books::BookCountry.create!(book: @target, country: books_countries(:unknown))
+        ::Books::BookCountry.create!(book: @source, country: books_countries(:japanese))
+
+        merger = ::Books::Book::Merger.new(source: @source, target: @target)
+        merger.call
+
+        assert_equal [books_countries(:japanese).id], @target.book_countries.reload.pluck(:country_id)
+        assert_equal 0, books_countries(:unknown).reload.book_count
+        assert_equal 1, merger.stats[:book_countries]
+      end
+
+      test "a target with no origin takes the source's" do
+        @target.book_countries.destroy_all
         link = ::Books::BookCountry.create!(book: @source, country: books_countries(:japanese))
 
-        ::Books::Book::Merger.call(source: @source, target: @target)
+        merger = ::Books::Book::Merger.new(source: @source, target: @target)
+        merger.call
 
+        assert_equal 1, merger.stats[:book_countries]
         assert_equal @target.id, link.reload.book_id
       end
 
