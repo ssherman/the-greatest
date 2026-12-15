@@ -42,13 +42,22 @@ module Services
           assert_equal names.sort_by { |n| lines.index(n) }.first(names.size - 2), names.first(names.size - 2).sort
         end
 
-        test "lists books with several origins or none, not one" do
+        test "lists books with several origins, not one or none" do
           ids = @result.data[:book_ids]
           assert_includes ids, @two.id
-          assert_includes ids, @none.id
+          refute_includes ids, @none.id
           refute_includes ids, @one.id
           assert_equal ids.sort, ids
           assert_includes @prompt, @two.id.to_s
+        end
+
+        test "extra ids add books that exist and drop ones that do not" do
+          missing = ::Books::Book.maximum(:id) + 1000
+          ids = CodexPrompt.call(extra_ids: [@none.id, @two.id, missing]).data[:book_ids]
+          assert_includes ids, @none.id
+          refute_includes ids, missing
+          assert_equal 1, ids.count(@two.id)
+          assert_equal ids.sort, ids
         end
       end
     end

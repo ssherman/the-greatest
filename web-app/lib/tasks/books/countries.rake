@@ -16,7 +16,10 @@ namespace :books do
       end
       puts "#{d[:actions].size} actions, #{d[:skipped].size} skipped (not present)."
       puts "#{d[:book_ids_left_without_origin].size} books left without an origin."
-      puts "Next: run books:origin:codex_prompt to re-judge those books."
+      if apply && d[:book_ids_left_without_origin].any?
+        puts "Book ids left without an origin: #{d[:book_ids_left_without_origin].sort.join(",")}"
+      end
+      puts "Next: run books:origin:codex_prompt EXTRA_IDS=<those ids> (or EXTRA_IDS_FILE=path) to re-judge them and every multi-origin book."
     end
 
     desc "Set country region tags from config/books/country_labels.yml (dry run; APPLY=1 applies; LABELS=path overrides)"
@@ -40,9 +43,11 @@ namespace :books do
   end
 
   namespace :origin do
-    desc "Print the Codex prompt that re-judges books without exactly one origin (OUT=path writes it to a file)"
+    desc "Print the Codex prompt for multi-origin books plus EXTRA_IDS=1,2 / EXTRA_IDS_FILE=path (OUT=path writes it to a file)"
     task codex_prompt: :environment do
-      result = Services::Books::Origin::CodexPrompt.call
+      extra = ENV["EXTRA_IDS"].to_s.split(/[,\s]+/)
+      extra += File.read(ENV["EXTRA_IDS_FILE"]).split(/[,\s]+/) if ENV["EXTRA_IDS_FILE"].present?
+      result = Services::Books::Origin::CodexPrompt.call(extra_ids: extra.reject(&:blank?).map(&:to_i))
       abort result.errors.join("\n") unless result.success?
       prompt = result.data[:prompt]
       if ENV["OUT"].present?

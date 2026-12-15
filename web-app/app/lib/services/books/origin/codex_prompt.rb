@@ -17,7 +17,11 @@ module Services
 
         ID_LINE_WIDTH = 100
 
-        def self.call = new.call
+        def self.call(extra_ids: []) = new(extra_ids: extra_ids).call
+
+        def initialize(extra_ids: [])
+          @extra_ids = Array(extra_ids).map(&:to_i)
+        end
 
         def call
           ids = book_ids
@@ -26,9 +30,12 @@ module Services
 
         private
 
+        # Books with more than one origin row, plus the caller's extra ids (books the cleanup
+        # left with no origin). Books with none otherwise belong to the origin enrichment queue.
         def book_ids
-          counts = ::Books::BookCountry.group(:book_id).count
-          ::Books::Book.pluck(:id).select { |id| counts.fetch(id, 0) != 1 }.sort
+          multi = ::Books::BookCountry.group(:book_id).having("COUNT(*) > 1").pluck(:book_id)
+          extra = ::Books::Book.where(id: @extra_ids).pluck(:id)
+          (multi + extra).uniq.sort
         end
 
         def allowed_names
@@ -48,7 +55,7 @@ module Services
 
         def build(ids)
           <<~PROMPT
-            You are fixing book origins in The Greatest Books catalogue. Every book must end with exactly one origin: a country, Unknown or Multiple. The books listed below currently have none or several.
+            You are fixing book origins in The Greatest Books catalogue. Every book must end with exactly one origin: a country, Unknown or Multiple. The books listed below currently have several origins, or none.
 
             Work the books one at a time:
             1. Read the book and its current origins with get_admin_book. The response includes an origins array of country names.
