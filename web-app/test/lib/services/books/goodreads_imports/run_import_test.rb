@@ -127,6 +127,58 @@ module Services
           assert_no_enqueued_emails { RunImport.call(import: import) }
         end
 
+        test "a finished member import is approved automatically" do
+          import = start(goodreads_csv(cached_row(@book)))
+
+          RunImport.call(import: import)
+
+          import.reload
+          assert_equal ["complete", "approved"], [import.status, import.review_status]
+          assert_nil import.reviewed_by
+        end
+
+        test "auto-approval is off when the config says so" do
+          config = Rails.application.config.x.goodreads_imports
+          previous = config.auto_approve
+          config.auto_approve = false
+          import = start(goodreads_csv(cached_row(@book)))
+
+          RunImport.call(import: import)
+
+          assert_equal ["complete", "pending"], [import.reload.status, import.review_status]
+        ensure
+          config.auto_approve = previous
+        end
+
+        test "a failed import is not approved" do
+          import = start("PK\x03\x04 not a csv".b)
+
+          RunImport.call(import: import)
+
+          assert_equal ["failed", "pending"], [import.reload.status, import.review_status]
+        end
+
+        test "a legacy replay import is not approved by the run" do
+          import = start(goodreads_csv(cached_row(@book)))
+          import.update!(source: :legacy_replay, legacy_import_id: 4242)
+          Approve.expects(:call).never
+
+          RunImport.call(import: import)
+
+          assert_equal ["complete", "pending"], [import.reload.status, import.review_status]
+        end
+
+        test "an approval that raises leaves the import complete and pending and the run succeeds" do
+          import = start(goodreads_csv(cached_row(@book)))
+          Approve.stubs(:call).raises(StandardError, "boom")
+
+          result = nil
+          assert_enqueued_emails(1) { result = RunImport.call(import: import) }
+
+          assert result.success?
+          assert_equal ["complete", "pending"], [import.reload.status, import.review_status]
+        end
+
         test "resume_waiting queues verifying imports with nothing pending" do
           ready = @user.goodreads_imports.create!(status: :verifying)
           other = User.create!(email: "waiter@example.com", role: :user, email_verified: false)

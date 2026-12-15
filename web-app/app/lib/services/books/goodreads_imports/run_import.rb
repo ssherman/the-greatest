@@ -135,7 +135,19 @@ module Services
 
           @import.reload
           notify
+          auto_approve
           done(:complete)
+        end
+
+        # A failure here must not undo the finished run: the import stays
+        # complete and pending for an admin to approve by hand.
+        def auto_approve
+          return unless @import.member? && Rails.application.config.x.goodreads_imports.auto_approve
+
+          result = Approve.call(import: @import, reviewer: nil)
+          Rails.logger.error("#{self.class.name}: auto-approval of Goodreads import #{@import.id} refused: #{result.errors.join("; ")}") unless result.success?
+        rescue => e
+          Rails.logger.error("#{self.class.name}: auto-approval of Goodreads import #{@import.id} failed: #{e.class}: #{e.message}")
         end
 
         # Only an import still in progress is failed: one an admin already

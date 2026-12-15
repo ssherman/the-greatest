@@ -112,9 +112,25 @@ module Services
           assert_equal 0, ::MatchDecision.needing_review.where(subject: edition).count
         end
 
-        test "an AI 'none of these' creates a book and flags it; it never takes the top search hit" do
+        test "a confident AI 'none of these' creates a book unflagged; it never takes the top search hit" do
           ::Search::Books::Search::BookByTitleAndAuthors.stubs(:call).returns([search_hit(@war_and_peace)])
           stub_matching_ai(selected_index: 0)
+          edition = goodreads_edition(title: "War and Peace in the Garden", primary_author: "Leo Tolstoy")
+          goodreads_page(goodreads_book_id: edition.goodreads_book_id, title: "War and Peace in the Garden",
+            authors: [["Leo Tolstoy", "Author"]])
+
+          result = ResolveEdition.call(edition: edition, import: @import)
+
+          edition.reload
+          assert_equal :created, result.data[:outcome]
+          assert_not_equal @war_and_peace, edition.book
+          assert edition.book.provisional?
+          refute edition.match_decision.needs_review
+        end
+
+        test "a medium-confidence AI 'none of these' creates a book and stays flagged" do
+          ::Search::Books::Search::BookByTitleAndAuthors.stubs(:call).returns([search_hit(@war_and_peace)])
+          stub_matching_ai(selected_index: 0, confidence: "medium")
           edition = goodreads_edition(title: "War and Peace in the Garden", primary_author: "Leo Tolstoy")
           goodreads_page(goodreads_book_id: edition.goodreads_book_id, title: "War and Peace in the Garden",
             authors: [["Leo Tolstoy", "Author"]])
@@ -156,7 +172,7 @@ module Services
 
         test "a failed creation, retried, leaves only the decision that was used in the review queue" do
           ::Search::Books::Search::BookByTitleAndAuthors.stubs(:call).returns([search_hit(@war_and_peace)])
-          stub_matching_ai(selected_index: 0)
+          stub_matching_ai(selected_index: 0, confidence: "medium")
           edition = goodreads_edition(title: "War and Peace in the Garden", primary_author: "Leo Tolstoy")
           goodreads_page(goodreads_book_id: edition.goodreads_book_id, title: "War and Peace in the Garden",
             authors: [["Leo Tolstoy", "Author"]])

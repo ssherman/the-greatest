@@ -98,6 +98,65 @@ module Services
       assert_equal before + 1, count.call
     end
 
+    test "match decisions counts pending book matches and creates" do
+      scope = MatchDecision.needing_review.where(verify: false, finder: "DataImporters::Books::Book::Finder")
+      prompt = AgentPrompts.call(domain: :books, queue: :match_decisions)
+
+      assert_includes prompt, "#{scope.where(outcome: :matched).count} pending book match decisions"
+      assert_includes prompt, "#{scope.where(outcome: :unmatched).where.not(record_id: nil).count} pending new-book decisions"
+    end
+
+    # A Goodreads edition waiting for its page keeps a flagged decision with no
+    # record until its book is created; reviewing it then would let that book
+    # skip the duplicate check for good.
+    test "the new-book count leaves out decisions whose book does not exist yet" do
+      count = -> { AgentPrompts.call(domain: :books, queue: :match_decisions)[/(\d+) pending new-book decisions/, 1].to_i }
+      before = count.call
+      attrs = {finder: "DataImporters::Books::Book::Finder", outcome: :unmatched, confidence: :medium, decided_by: :ai,
+               needs_review: true, verify: false}
+
+      MatchDecision.create!(**attrs)
+      assert_equal before, count.call
+
+      MatchDecision.create!(**attrs, record: books_books(:war_and_peace))
+      assert_equal before + 1, count.call
+    end
+
+    test "match decisions tells the agent to skip a new-book decision with no record, not confirm it" do
+      prompt = AgentPrompts.call(domain: :books, queue: :match_decisions)
+
+      assert_includes prompt, "If `record` is null, skip the decision and do not review it"
+      refute_includes prompt, "the book was merged or deleted since: review confirmed"
+    end
+
+    test "book counts exclude verify and reviewed decisions" do
+      count = -> { AgentPrompts.call(domain: :books, queue: :match_decisions)[/(\d+) pending book match decisions/, 1].to_i }
+      before = count.call
+      attrs = {finder: "DataImporters::Books::Book::Finder", outcome: :matched, confidence: :low, decided_by: :rule}
+
+      MatchDecision.create!(**attrs, needs_review: true, reviewed_at: Time.current, verify: false)
+      MatchDecision.create!(**attrs, needs_review: true, verify: true)
+      MatchDecision.create!(**attrs, needs_review: false, verify: false)
+      assert_equal before, count.call
+
+      MatchDecision.create!(**attrs, needs_review: true, verify: false)
+      assert_equal before + 1, count.call
+    end
+
+    test "match decisions tells the agent how to work book matches with tools that exist" do
+      prompt = AgentPrompts.call(domain: :books, queue: :match_decisions)
+      tools = ::Mcp::Catalog.for(document: :admin, domain: :books).operations.map(&:tool_name)
+
+      %w[search_admin_books get_admin_book find_by_identifier merge_book review_match_decision get_book_submission].each do |tool|
+        assert_includes prompt, tool
+        assert_includes tools, tool
+      end
+      assert_match(/entity: [^)]*\bor book\b/, prompt)
+      assert_includes prompt, "outcome: matched or unmatched"
+      refute_includes prompt, "oldest first"
+      assert_includes prompt, "Work through all four kinds"
+    end
+
     test "repair verdicts renders the admin MCP url and the proposed reimport match counts by confidence" do
       prompt = AgentPrompts.call(domain: :books, queue: :repair_verdicts)
 

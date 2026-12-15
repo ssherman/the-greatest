@@ -246,9 +246,20 @@ module Services
           assert_equal ["looking_up", nil, Time.current], [submission.status, submission.book_id, submission.processing_started_at]
         end
 
-        test "an AI that found none of the candidates is flagged for review, as a Goodreads import flags it" do
+        test "a confident AI that found none of the candidates is not flagged" do
           submission = book_submission
-          match = finder_match(subject: submission, decided_by: :ai, needs_review: false)
+          match = finder_match(subject: submission, decided_by: :ai, confidence: :high, needs_review: false)
+          stub_finder(match)
+
+          process(submission)
+
+          refute match.decision.reload.needs_review?
+          assert submission.reload.created_book
+        end
+
+        test "a medium-confidence AI that found none of the candidates keeps the finder's flag" do
+          submission = book_submission
+          match = finder_match(subject: submission, decided_by: :ai, confidence: :medium, needs_review: true)
           stub_finder(match)
 
           process(submission)

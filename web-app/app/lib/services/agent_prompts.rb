@@ -16,6 +16,7 @@ module Services
       pending_viaf: "Services::Books::Authors::ResolveViaf",
       pending_authors: "DataImporters::Books::Author::Finder"
     }.freeze
+    BOOK_FINDER = "DataImporters::Books::Book::Finder"
 
     def self.call(domain:, queue:)
       new(domain: domain, queue: queue).call
@@ -243,7 +244,16 @@ module Services
     def decision_counts
       finders = ::DataImporters::FinderRegistry.for_domain(@domain).map(&:finder)
       pending = ::MatchDecision.needing_review.where(verify: false, finder: finders).group(:finder).count
-      DECISION_FINDERS.transform_values { |finder| pending[finder].to_i }
+      DECISION_FINDERS.transform_values { |finder| pending[finder].to_i }.merge(book_decision_counts)
+    end
+
+    # Book matches split by outcome: matched to an existing book, or a new book created.
+    def book_decision_counts
+      scope = ::MatchDecision.needing_review.where(verify: false, finder: BOOK_FINDER)
+      # A new-book decision has no record while its Goodreads edition waits for
+      # its page; the agent skips those, so they are not counted.
+      {pending_book_matched: scope.where(outcome: :matched).count,
+       pending_book_created: scope.where(outcome: :unmatched).where.not(record_id: nil).count}
     end
   end
 end
