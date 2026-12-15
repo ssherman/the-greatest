@@ -30,4 +30,23 @@ class BooksCountriesRakeTest < ActiveSupport::TestCase
   ensure
     ENV.delete("OUT")
   end
+
+  test "drop_placeholders dry run names the books and writes nothing; APPLY=1 drops the rows" do
+    task = Rake::Task["books:origin:drop_placeholders"]
+    book = Books::Book.create!(title: "Rake Placeholder", first_published_year: 1900)
+    Books::BookCountry.create!(book: book, country: books_countries(:french))
+    Books::BookCountry.create!(book: book, country: books_countries(:unknown))
+
+    task.reenable
+    out, = assert_no_difference(-> { Books::BookCountry.count }) { capture_io { task.invoke } }
+    assert_match(/DRY RUN/, out)
+    assert_match(/#{book.id}/, out)
+
+    task.reenable
+    ENV["APPLY"] = "1"
+    capture_io { task.invoke }
+    assert_equal ["French"], book.reload.countries.map(&:name)
+  ensure
+    ENV.delete("APPLY")
+  end
 end

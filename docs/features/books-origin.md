@@ -80,6 +80,8 @@ All run from `web-app/`. Each is a dry run unless `APPLY=1` is set.
   overrides the file. The dry run prints the label changes, `missing_from_file` (countries the file
   does not mention, labels kept), `unknown_in_file` (slugs with no such country), and the lists
   whose western percentage crosses the penalty threshold, with before and after.
+- `bin/rails books:origin:drop_placeholders` removes Unknown and Multiple from books that also have
+  a real origin (dry run; `APPLY=1` writes) and prints the book ids.
 - `bin/rails books:origin:codex_prompt` prints the Codex prompt (`OUT=path` writes it to a file).
   It covers every book with more than one origin row, plus the ids in `EXTRA_IDS=1,2,3` or
   `EXTRA_IDS_FILE=path`. It embeds the full `RULES` text, the home-nation convention, and the live
@@ -109,13 +111,13 @@ Production is the master catalog, and this runs before the books cutover. The we
 `data_migration:sync` keeps running and honours the cleanup map, so it does not re-create merged
 or deleted countries.
 
-Before step 1 and after step 8, record the books ranking and each list's western percentage so the
+Before step 1 and after step 9, record the books ranking and each list's western percentage so the
 effect can be compared. The owner expects the rankings to move. Two exports:
 
 - The "Download CSV" button on the books rankings page (a member gets the full ranked file; see
   `docs/features/csv-exports.md`).
 - `OUT=<path> bin/rails books:countries:western_baseline` prints `list_id,name,percentage_western`
-  for every list the western penalty applies to. Capture it before step 1 and again after step 8
+  for every list the western penalty applies to. Capture it before step 1 and again after step 9
   (the label recalculation). The diff of the two files is the full western shift. The
   `books:countries:labels` dry run's crossings section does not show it: the english to british
   merge alone moves hundreds of books into a western country, and that only appears in the
@@ -131,14 +133,19 @@ effect can be compared. The owner expects the rankings to move. Two exports:
    origin". Sanity check the dry run first: in dev it had 49 actions and 0 skipped. A skipped slug
    in production means slugs drifted from the map; stop and investigate before APPLY (the sync
    remap also matches on slug). Right after the APPLY, purge the Cloudflare cache for the books
-   site (merged-slug 301s and collection pages); step 9 purges again at the end.
-5. `EXTRA_IDS=<those ids> OUT=<path> bin/rails books:origin:codex_prompt`.
-6. Run the Codex batch from that prompt against production through the admin MCP server. Each
+   site (merged-slug 301s and collection pages); step 10 purges again at the end.
+5. `bin/rails books:origin:drop_placeholders` (dry run, read it), then
+   `APPLY=1 bin/rails books:origin:drop_placeholders`. It removes Unknown and Multiple from books
+   that also have a real origin: the real country is the answer, so these need no judging. In dev
+   this was 212 of the 594 multi-origin books left after the cleanup (215 rows). Books whose only origins are
+   placeholders, and books with two real countries, are left alone.
+6. `EXTRA_IDS=<those ids> OUT=<path> bin/rails books:origin:codex_prompt`.
+7. Run the Codex batch from that prompt against production through the admin MCP server. Each
    book gets one `set_book_origin` call.
-7. The owner signs off `config/books/country_labels.yml`, resolving the OWNER REVIEW block at its
+8. The owner signs off `config/books/country_labels.yml`, resolving the OWNER REVIEW block at its
    top. Then `bin/rails books:countries:labels` (dry run; read the crossings), then
    `APPLY=1 bin/rails books:countries:labels`.
-8. Recalculate weights, then rankings, for every books ranking configuration that carries a
+9. Recalculate weights, then rankings, for every books ranking configuration that carries a
    `percentage_western` penalty (on the admin Penalties page, open the penalty and see which
    configurations use it; normally the primary books global configuration). On each
    configuration's admin show page, open Actions and press "Recalculate List Weights"
@@ -146,7 +153,7 @@ effect can be compared. The owner expects the rankings to move. Two exports:
    (`Services::RankingConfigurations::RequestRefresh`). Weights first, because the ranking reads
    them. Do this on purpose; do not wait for a side effect to trigger it. (The index page's
    "Bulk Calculate Weights" button does the same for several selected configurations at once.)
-9. Purge the Cloudflare cache for the books site (admin "Purge Cache" button).
+10. Purge the Cloudflare cache for the books site (admin "Purge Cache" button).
 
 After the next weekly sync:
 
@@ -166,5 +173,6 @@ rankings were not recalculated in dev.
 | Cleanup apply | Same 49 actions in about 17 seconds. A second apply: 0 actions, 49 skipped |
 | Integrity after cleanup | 207 countries; no retired slug left; no saved search with a dangling country id; every `book_count` correct |
 | Codex prompt | 594 multi-origin books plus the 36 cleanup ids = 630 books. 214 of the 594 are a real country plus Unknown or Multiple (84 "American + Unknown"); the largest real pairs are American + British (77) and American + Canadian (30) |
+| Placeholder drop | 215 placeholder rows on 212 books dropped. A second run: 0. Codex prompt after it: 425 books (389 multi-origin + the 36 cleanup ids) |
 | Labels dry run | 73 label changes, 0 missing, 0 unknown, 30 lists crossing the 90% threshold (all upward; some are Eastern European or Nordic lists, e.g. Big Read (Bulgarian), the Nordic Council Literature Prize). A second apply: 0 changes |
 | After | 62 countries tagged western. `/non-western`: 2,281 books. Western baseline over 669 lists: 40 crossed 90% upward and 1 downward; median 94% → 95%; lists at or above 90%: 460 → 499 |

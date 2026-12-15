@@ -23,7 +23,7 @@ namespace :books do
       if d[:book_ids_left_without_origin].any?
         puts "Book ids left without an origin#{" (predicted)" unless apply}: #{d[:book_ids_left_without_origin].sort.join(",")}"
       end
-      puts "Next: run books:origin:codex_prompt EXTRA_IDS=<those ids> (or EXTRA_IDS_FILE=path) to re-judge them and every multi-origin book."
+      puts "Next: run books:origin:drop_placeholders (then APPLY=1), then books:origin:codex_prompt EXTRA_IDS=<those ids> (or EXTRA_IDS_FILE=path) to re-judge them and every multi-origin book."
     end
 
     desc "Set country region tags from config/books/country_labels.yml (dry run; APPLY=1 applies; LABELS=path overrides)"
@@ -65,6 +65,17 @@ namespace :books do
   end
 
   namespace :origin do
+    desc "Drop Unknown/Multiple from books that also have a real origin (dry run; APPLY=1 writes)"
+    task drop_placeholders: :environment do
+      apply = ENV["APPLY"] == "1"
+      result = Services::Books::Origin::DropPlaceholders.call(apply: apply)
+      abort result.errors.join("\n") unless result.success?
+      ids = result.data[:book_ids]
+      puts apply ? "APPLYING placeholder drop" : "DRY RUN (APPLY=1 to write)"
+      puts "#{result.data[:links_removed]} placeholder rows on #{ids.size} books that also have a real origin."
+      puts "Book ids: #{ids.join(",")}" if ids.any?
+    end
+
     desc "Print the Codex prompt for multi-origin books plus EXTRA_IDS=1,2 / EXTRA_IDS_FILE=path (OUT=path writes it to a file)"
     task codex_prompt: :environment do
       text = ENV["EXTRA_IDS"].to_s
