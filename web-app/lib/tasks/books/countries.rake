@@ -18,5 +18,24 @@ namespace :books do
       puts "#{d[:book_ids_left_without_origin].size} books left without an origin."
       puts "Next: run books:origin:codex_prompt to re-judge those books."
     end
+
+    desc "Set country region tags from config/books/country_labels.yml (dry run; APPLY=1 applies; LABELS=path overrides)"
+    task labels: :environment do
+      apply = ENV["APPLY"] == "1"
+      result = if ENV["LABELS"].present?
+        Services::Books::Countries::Labels.call(path: ENV["LABELS"], apply: apply)
+      else
+        Services::Books::Countries::Labels.call(apply: apply)
+      end
+      abort result.errors.join("\n") unless result.success?
+      d = result.data
+      puts(apply ? "APPLYING country labels" : "DRY RUN (APPLY=1 to write)")
+      puts "Label changes (#{d[:changes].size}):"
+      d[:changes].each { |c| puts "  #{c[:slug]}: #{c[:from].inspect} -> #{c[:to].inspect}" }
+      puts "Missing from file, labels kept (#{d[:missing_from_file].size}): #{d[:missing_from_file].join(", ")}"
+      puts "In file but no such country (#{d[:unknown_in_file].size}): #{d[:unknown_in_file].join(", ")}"
+      puts "Lists crossing the western penalty threshold (#{d[:crossings].size}):"
+      d[:crossings].each { |x| puts "  ##{x[:list_id]} #{x[:name]}: #{x[:before]}% -> #{x[:after]}%" }
+    end
   end
 end

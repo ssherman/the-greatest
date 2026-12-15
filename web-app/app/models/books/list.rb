@@ -66,14 +66,16 @@ module Books
     #
     # The listable_type filter is redundant against ListItem's validation but
     # not against rows written by importers and migrations.
-    def percentage_western
+    #
+    # western_country_ids defaults to the countries labelled western today; the
+    # country labels impact report passes the ids a proposed labels file would produce.
+    def percentage_western(western_country_ids: ::Books::Country.with_label("western").select(:id))
       items = list_items.by_listable_type("Books::Book").with_listable
       total = items.count
       return nil if total.zero?
 
       western_book_ids = ::Books::BookCountry
-        .joins(:country)
-        .merge(::Books::Country.with_label("western"))
+        .where(country_id: western_country_ids)
         .select(:book_id)
 
       ((items.where(listable_id: western_book_ids).count.to_f / total) * 100).round(2)

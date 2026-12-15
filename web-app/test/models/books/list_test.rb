@@ -106,6 +106,15 @@ module Books
       assert_in_delta 0.0, @list.percentage_western, 0.001
     end
 
+    test "counts against the given western country ids" do
+      add_book(books_books(:war_and_peace), 1)   # french
+      add_book(books_books(:of_mice_and_men), 2) # japanese
+
+      assert_in_delta 50.0, @list.percentage_western, 0.001
+      assert_in_delta 100.0, @list.percentage_western(western_country_ids: [books_countries(:french).id, books_countries(:japanese).id]), 0.001
+      assert_in_delta 0.0, @list.percentage_western(western_country_ids: []), 0.001
+    end
+
     test "returns nil when the list has no items" do
       assert_nil @list.percentage_western
     end
