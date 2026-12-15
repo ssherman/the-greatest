@@ -1,0 +1,57 @@
+# Country cleanup map. The owner signs this off before production.
+# Read by the cleanup task (books:countries:cleanup), the legacy sync, the public country
+# URLs (retired slugs redirect) and CountryLookup's guard test.
+merge:
+  english: british
+  northern-irish: irish
+  argentine: argentinian
+  new-zealander: new-zealand
+  persian: iranian
+  south-korean: korean
+  philippine: filipino
+  saudi-arabian: saudi
+  vatican-city: vatican
+  hong-kong: hong-konger
+  botswana: botswanan
+  myanmar: burmese
+  tchadian: chadian
+  somalian: somali
+  uzbekistani: uzbek
+  kyrgyzstani: kyrgyz
+  laotian: lao
+  nepali: nepalese
+  kazakh: kazakhstani
+  equatorial-guinean: equatoguinean
+  burkinabe-f490d6f0-40e4-4b18-ae9d-ba4ca37dc323: burkinabe
+  austro-hungarian-75a65147-d33d-4e0d-819b-d6d939e651cd: austro-hungarian
+  genevan: swiss
+  arabic: arab
+  mulitple: multiple
+  mixed: multiple
+delete:
+  # mixed nationalities: authors get both parts
+  british-american: [british, american]
+  iranian-american: [iranian, american]
+  korean-american: [korean, american]
+  korean-american-f7b2d2c8-899b-4532-ac6f-2385213f4b86: [korean, american]
+  mexican-american: [mexican, american]
+  # book titles and words saved as countries by legacy's AI
+  baburnama: []
+  celestine: []
+  gulistan: []
+  hibakusha: []
+  hobomok: []
+  kaddish: []
+  krakatoa: []
+  maurice: []
+  torregreca: []
+  umbertina: []
+  ushant: []
+  zibaldone: []
+  # languages, religions and regions, not nationalities: books are re-judged
+  hebrew: []
+  yiddish: []
+  latin: []
+  jewish: []
+  african: []
+  caribbean: []
