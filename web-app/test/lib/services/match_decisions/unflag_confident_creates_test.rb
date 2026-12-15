@@ -35,6 +35,12 @@ module Services
         end
       end
 
+      test "a decision that is no longer flagged is not counted" do
+        decide(book_submission).update_column(:needs_review, false)
+        data = UnflagConfidentCreates.call.data
+        assert_equal [0, {}], [data[:total], data[:by_subject]]
+      end
+
       test "leaves every other flagged decision alone" do
         submission = book_submission
         others = [
@@ -42,12 +48,14 @@ module Services
           decide(submission, confidence: :medium),
           decide(submission, confidence: :low),
           decide(submission, decided_by: :fallback, confidence: :low),
+          decide(submission, outcome: :matched),
+          decide(submission, decided_by: :rule),
           decide(submission, reviewed_at: 1.day.ago),
           decide(books_authors(:king), finder: "DataImporters::Books::Author::Finder")
         ]
         result = UnflagConfidentCreates.call(apply: true)
         assert_equal 0, result.data[:total]
-        assert_equal [true] * 6, others.map { |d| d.reload.needs_review }
+        assert_equal [true] * 8, others.map { |d| d.reload.needs_review }
       end
     end
   end
