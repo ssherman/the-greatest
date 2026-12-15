@@ -249,8 +249,11 @@ module Services
 
     # Book matches split by outcome: matched to an existing book, or a new book created.
     def book_decision_counts
-      by_outcome = ::MatchDecision.needing_review.where(verify: false, finder: BOOK_FINDER).group(:outcome).count
-      {pending_book_matched: by_outcome["matched"].to_i, pending_book_created: by_outcome["unmatched"].to_i}
+      scope = ::MatchDecision.needing_review.where(verify: false, finder: BOOK_FINDER)
+      # A new-book decision has no record while its Goodreads edition waits for
+      # its page; the agent skips those, so they are not counted.
+      {pending_book_matched: scope.where(outcome: :matched).count,
+       pending_book_created: scope.where(outcome: :unmatched).where.not(record_id: nil).count}
     end
   end
 end
