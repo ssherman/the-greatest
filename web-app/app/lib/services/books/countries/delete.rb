@@ -36,12 +36,13 @@ module Services
               link.destroy!
             end
 
+            searches = SavedSearchIds.rewrite(@country.id)
             ::Books::Country.find(@country.id).destroy!
             book_ids.uniq.each do |id|
               SearchIndexRequest.create!(parent_type: "Books::Book", parent_id: id, action: :index_item)
             end
 
-            {books_unlinked: book_ids.size, authors_relinked: relinked, book_ids: book_ids.uniq}
+            {books_unlinked: book_ids.size, authors_relinked: relinked, book_ids: book_ids.uniq, saved_searches: searches}
           end
           Result.new(success?: true, data: data, errors: [])
         end

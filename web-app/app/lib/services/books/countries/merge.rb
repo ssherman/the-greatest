@@ -45,13 +45,14 @@ module Services
               end
             end
 
+            searches = SavedSearchIds.rewrite(@from.id, @into.id)
             ::Books::Country.reset_counters(@into.id, :book_countries)
             ::Books::Country.find(@from.id).destroy!
             book_ids.uniq.each do |id|
               SearchIndexRequest.create!(parent_type: "Books::Book", parent_id: id, action: :index_item)
             end
 
-            {books_moved: moved, books_deduped: deduped, authors_moved: authors_moved}
+            {books_moved: moved, books_deduped: deduped, authors_moved: authors_moved, saved_searches: searches}
           end
           Result.new(success?: true, data: data, errors: [])
         end

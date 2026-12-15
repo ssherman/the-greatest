@@ -32,17 +32,22 @@ module Services
             country = countries[slug]
             next skipped << slug unless country
             into = countries.fetch(into_slug)
-            actions << {slug: slug, action: :merge, into: into_slug, books: country.book_countries.count, authors: country.author_countries.count}
-            Merge.call(from: country, into: into) if @apply
+            actions << {slug: slug, action: :merge, into: into_slug, books: country.book_countries.count, authors: country.author_countries.count, saved_searches: SavedSearchIds.count(country.id)}
+            if @apply
+              merged = Merge.call(from: country, into: into)
+              return failure(slug, merged) unless merged.success?
+            end
           end
 
           @map.deletions.each do |slug, to_slugs|
             country = countries[slug]
             next skipped << slug unless country
             targets = to_slugs.map { |s| countries.fetch(@map.survivor_slug(s) || s) }
-            actions << {slug: slug, action: :delete, into: targets.map(&:slug), books: country.book_countries.count, authors: country.author_countries.count}
+            actions << {slug: slug, action: :delete, into: targets.map(&:slug), books: country.book_countries.count, authors: country.author_countries.count, saved_searches: SavedSearchIds.count(country.id)}
             if @apply
-              touched.concat(Delete.call(country: country, authors_to: targets).data[:book_ids])
+              deleted = Delete.call(country: country, authors_to: targets)
+              return failure(slug, deleted) unless deleted.success?
+              touched.concat(deleted.data[:book_ids])
             else
               touched.concat(country.book_countries.pluck(:book_id))
             end
@@ -52,6 +57,10 @@ module Services
         end
 
         private
+
+        def failure(slug, result)
+          Result.new(success?: false, data: nil, errors: ["#{slug}: #{result.errors.join(", ")}"])
+        end
 
         def all_slugs
           (@map.merges.keys + @map.merges.values + @map.deletions.keys + @map.deletions.values.flatten +

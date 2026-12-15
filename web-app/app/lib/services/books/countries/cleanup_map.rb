@@ -39,6 +39,11 @@ module Services
           merges.each do |from, into|
             raise ArgumentError, "country cleanup map: #{from} merges into #{into}, which is itself retired" if retired?(into)
           end
+
+          deletions.each do |slug, targets|
+            bad = targets.select { |t| deletions.key?(t) }
+            raise ArgumentError, "country cleanup map: #{slug} re-links authors to #{bad.join(", ")}, which is itself deleted" if bad.any?
+          end
         end
       end
     end

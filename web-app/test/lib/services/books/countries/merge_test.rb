@@ -28,13 +28,28 @@ module Services
           result = Merge.call(from: @english, into: @british)
 
           assert result.success?
-          assert_equal({books_moved: 1, books_deduped: 1, authors_moved: 1}, result.data)
+          assert_equal({books_moved: 1, books_deduped: 1, authors_moved: 1, saved_searches: 0}, result.data)
           assert_equal [@british.id], @both.reload.book_countries.pluck(:country_id)
           assert_equal [@british.id], @only.reload.book_countries.pluck(:country_id)
           assert_equal [@british.id], @author.author_countries.pluck(:country_id)
           assert_equal [@british.id], @both_author.author_countries.pluck(:country_id)
           assert_equal 2, @british.reload.book_count
           assert_not ::Books::Country.exists?(@english.id)
+        end
+
+        test "rewrites saved search ids, keeping their type and deduping" do
+          s1 = ::Books::SavedSearch.new(user: users(:regular_user), name: "s1", criteria: {"included_country_ids" => [@english.id, 99_999_001], "excluded_country_ids" => [@english.id.to_s]})
+          s2 = ::Books::SavedSearch.new(user: users(:regular_user), name: "s2", criteria: {"included_country_ids" => [@english.id, @british.id]})
+          s3 = ::Books::SavedSearch.new(user: users(:regular_user), name: "s3", criteria: {"included_country_ids" => [99_999_001]})
+          [s1, s2, s3].each { it.save!(validate: false) }
+
+          result = Merge.call(from: @english, into: @british)
+
+          assert_equal 2, result.data[:saved_searches]
+          assert_equal [@british.id, 99_999_001], s1.reload.criteria["included_country_ids"]
+          assert_equal [@british.id.to_s], s1.criteria["excluded_country_ids"]
+          assert_equal [@british.id], s2.reload.criteria["included_country_ids"]
+          assert_equal [99_999_001], s3.reload.criteria["included_country_ids"]
         end
 
         test "queues one reindex per touched book" do

@@ -12,11 +12,11 @@ namespace :books do
       puts(apply ? "APPLYING country cleanup" : "DRY RUN (APPLY=1 to write)")
       d[:actions].each do |a|
         target = Array(a[:into]).join(", ")
-        puts "  #{a[:action]} #{a[:slug]} -> #{target}: #{a[:books]} books, #{a[:authors]} authors"
+        puts "  #{a[:action]} #{a[:slug]} -> #{target}: #{a[:books]} books, #{a[:authors]} authors, #{a[:saved_searches]} saved searches"
       end
       puts "#{d[:actions].size} actions, #{d[:skipped].size} skipped (not present)."
       puts "#{d[:book_ids_left_without_origin].size} books left without an origin."
-      puts "Next: run the book origin prompt task to re-judge those books." if d[:book_ids_left_without_origin].any?
+      puts "Next: run books:origin:codex_prompt to re-judge those books."
     end
   end
 end

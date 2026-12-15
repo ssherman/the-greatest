@@ -43,6 +43,11 @@ module Services
           assert_match(/a/, error.message)
         end
 
+        test "raises when authors_to names a deleted slug, including itself" do
+          assert_raises(ArgumentError) { map_from("delete: {a: [b], b: []}\n") }
+          assert_raises(ArgumentError) { map_from("delete: {a: [a]}\n") }
+        end
+
         test "the shipped file loads" do
           assert CleanupMap.load.retired?("english")
         end

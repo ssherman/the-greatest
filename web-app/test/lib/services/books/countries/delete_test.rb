@@ -38,6 +38,19 @@ module Services
           assert_empty @author.author_countries.reload
         end
 
+        test "drops the id from saved searches and leaves others alone" do
+          s1 = ::Books::SavedSearch.new(user: users(:regular_user), name: "s1", criteria: {"included_country_ids" => [@mixed.id, @korean.id.to_s], "excluded_country_ids" => [@mixed.id.to_s]})
+          s2 = ::Books::SavedSearch.new(user: users(:regular_user), name: "s2", criteria: {"included_country_ids" => [@korean.id]})
+          [s1, s2].each { it.save!(validate: false) }
+
+          result = Delete.call(country: @mixed)
+
+          assert_equal 1, result.data[:saved_searches]
+          assert_equal [@korean.id.to_s], s1.reload.criteria["included_country_ids"]
+          assert_equal [], s1.criteria["excluded_country_ids"]
+          assert_equal [@korean.id], s2.reload.criteria["included_country_ids"]
+        end
+
         test "queues a reindex for each unlinked book" do
           assert_difference -> { SearchIndexRequest.where(parent: @book, action: :index_item).count }, 1 do
             Delete.call(country: @mixed)

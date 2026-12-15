@@ -30,14 +30,18 @@ module Services
         end
 
         test "dry run writes nothing and reports counts" do
-          assert_no_difference ["::Books::Country.count", "::Books::BookCountry.count", "SearchIndexRequest.count"] do
+          search = ::Books::SavedSearch.new(user: users(:regular_user), name: "s", criteria: {"included_country_ids" => [@english.id]})
+          search.save!(validate: false)
+          assert_no_difference ["::Books::Country.count", "::Books::BookCountry.count", "::Books::AuthorCountry.count", "SearchIndexRequest.count"] do
             result = Cleanup.call(map: @map)
+            assert_equal [1, 0, 0], result.data[:actions].map { it[:saved_searches] }
+            assert_equal [@english.id], search.reload.criteria["included_country_ids"]
 
             assert result.success?
             assert_equal [
-              {slug: "english", action: :merge, into: "british", books: 1, authors: 0},
-              {slug: "korean-american", action: :delete, into: %w[korean american], books: 0, authors: 1},
-              {slug: "krakatoa", action: :delete, into: [], books: 2, authors: 0}
+              {slug: "english", action: :merge, into: "british", books: 1, authors: 0, saved_searches: 1},
+              {slug: "korean-american", action: :delete, into: %w[korean american], books: 0, authors: 1, saved_searches: 0},
+              {slug: "krakatoa", action: :delete, into: [], books: 2, authors: 0, saved_searches: 0}
             ], result.data[:actions]
             assert_equal %w[absent gone], result.data[:skipped]
             assert_equal [@orphan.id], result.data[:book_ids_left_without_origin]
@@ -64,6 +68,24 @@ module Services
           Cleanup.call(map: map, apply: true)
 
           assert_equal [@british.id], @author.author_countries.pluck(:country_id)
+        end
+
+        test "refuses and writes nothing when a deletion's authors_to country is missing" do
+          @american.destroy!
+          assert_no_difference ["::Books::Country.count", "::Books::BookCountry.count", "::Books::AuthorCountry.count"] do
+            result = Cleanup.call(map: @map, apply: true)
+
+            assert_not result.success?
+            assert_match(/american/, result.errors.first)
+          end
+        end
+
+        test "stops with a failure when a step fails" do
+          Merge.stubs(:call).returns(Merge::Result.new(success?: false, data: nil, errors: ["boom"]))
+          result = Cleanup.call(map: @map, apply: true)
+
+          assert_not result.success?
+          assert_match(/boom/, result.errors.first)
         end
 
         test "refuses and writes nothing when a survivor is missing" do
