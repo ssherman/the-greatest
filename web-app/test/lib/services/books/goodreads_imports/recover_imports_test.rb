@@ -165,19 +165,106 @@ module Services
           assert_empty RecoverImports.call.data[:fetches]
         end
 
-        test "a late request restarts the wait only of editions in the line, never an edition made to wait" do
+        test "a late edition counts as one failed try and is asked for again at once; an edition made to wait is left alone" do
           freeze_time
           import = import_in(:verifying, updated_at: 1.minute.ago)
           late = goodreads_edition(goodreads_book_id: 96_000_020, verification: :pending)
           told_to_wait = goodreads_edition(goodreads_book_id: 96_000_020, title: "Sibling", signature: "sibling|anna brenner", verification: :pending)
-          import.rows.create!(row_number: 1, goodreads_edition: late)
+          late_row = import.rows.create!(row_number: 1, goodreads_edition: late)
           import.rows.create!(row_number: 2, goodreads_edition: told_to_wait)
           late.update_column(:lookup_requested_at, 14.hours.ago)
           told_to_wait.update_columns(lookup_after: 1.day.from_now)
 
           RecoverImports.call
 
-          assert_equal [Time.current, nil], [late.reload.lookup_requested_at, told_to_wait.reload.lookup_requested_at]
+          late.reload
+          assert_equal [1, nil, nil], [late_row.reload.lookup_failures, late.lookup_requested_at, late.lookup_after]
+          assert_equal [nil, 1.day.from_now], [told_to_wait.reload.lookup_requested_at, told_to_wait.lookup_after]
+        end
+
+        test "a late edition is asked for again in the same sweep, so no wait is left for ever" do
+          freeze_time
+          import = import_in(:verifying, updated_at: 1.minute.ago)
+          late = goodreads_edition(goodreads_book_id: 96_000_021, verification: :pending)
+          row = import.rows.create!(row_number: 1, goodreads_edition: late)
+          late.update_column(:lookup_requested_at, 14.hours.ago)
+          ::Books::Goodreads::FetchPageJob.expects(:request).with([96_000_021]).once
+
+          RecoverImports.call
+
+          assert_equal [Time.current, 1], [late.reload.lookup_requested_at, row.reload.lookup_failures]
+        end
+
+        test "an edition whose fetch job is lost every time is set aside after the third sweep that finds it late" do
+          freeze_time
+          import = import_in(:verifying, updated_at: 1.minute.ago)
+          late = goodreads_edition(goodreads_book_id: 96_000_022, verification: :pending)
+          row = import.rows.create!(row_number: 1, goodreads_edition: late)
+          late.update_column(:lookup_requested_at, 14.hours.ago)
+
+          3.times do
+            RecoverImports.call
+            late.update_column(:lookup_requested_at, 14.hours.ago) if late.reload.verification_pending? && late.lookup_requested_at
+          end
+
+          assert_equal ["unchecked", 3], [row.reload.outcome, row.lookup_failures]
+        end
+
+        test "one import's error in a step does not stop the others" do
+          first = import_in(:verifying, updated_at: 1.minute.ago)
+          second = import_in(:verifying, updated_at: 1.minute.ago, user: another_user("second"))
+          asked = []
+          RequestLookups.stubs(:call).with do |import:, **|
+            asked << import.id
+            raise "boom" if import.id == first.id
+
+            true
+          end
+
+          assert RecoverImports.call.success?
+          assert_equal [first.id, second.id].sort, asked.sort
+        end
+
+        test "an error handing back one quiet run does not stop the next" do
+          bad = import_in(:resolving, updated_at: 2.hours.ago)
+          good = import_in(:resolving, updated_at: 2.hours.ago, user: another_user("good"))
+          ::Books::Goodreads::RunImportJob.stubs(:perform_async).with(bad.id).raises(RuntimeError, "redis down")
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(good.id).once
+
+          assert_equal [good.id], RecoverImports.call.data[:requeued]
+        end
+
+        test "a Postgres error in a step still stops the sweep" do
+          import_in(:verifying, updated_at: 1.minute.ago)
+          RequestLookups.stubs(:call).raises(ActiveRecord::StatementInvalid, "connection lost")
+
+          assert_raises(ActiveRecord::StatementInvalid) { RecoverImports.call }
+        end
+
+        test "a verifying import whose match retry is due is queued, every sweep, and no other is" do
+          due = import_in(:verifying, updated_at: 1.minute.ago)
+          not_yet = import_in(:verifying, updated_at: 1.minute.ago, user: another_user("not-yet"))
+          rejected = import_in(:verifying, updated_at: 1.minute.ago, user: another_user("rejected-retry"), review_status: :rejected)
+          [due, not_yet, rejected].zip([1.minute.ago, 1.minute.from_now, 1.minute.ago]).each do |import, retry_at|
+            import.rows.create!(row_number: 1, goodreads_edition: goodreads_edition(title: "Retry #{import.id}"), retry_at: retry_at)
+          end
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(due.id).twice
+
+          2.times { RecoverImports.call }
+        end
+
+        test "a queued import whose own retry is due is queued, every sweep, and no other is" do
+          due = import_in(:queued, updated_at: 1.minute.ago, retry_at: 1.minute.ago)
+          not_yet = import_in(:queued, updated_at: 1.minute.ago, user: another_user("queued-later"), retry_at: 1.minute.from_now)
+          none = import_in(:queued, updated_at: 1.minute.ago, user: another_user("queued-plain"))
+          replay = import_in(:queued, updated_at: 1.minute.ago, user: another_user("queued-replay"), retry_at: 1.minute.ago,
+            source: :legacy_replay, legacy_import_id: 999_050)
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(due.id).twice
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(not_yet.id).never
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(none.id).never
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(replay.id).never
+
+          2.times { RecoverImports.call }
         end
 
         test "an edition only a finished import names gets no request" do

@@ -81,7 +81,11 @@ module Services
         # parked, and an edition the resolver never settled leaves its rows
         # unchecked (nothing confirmed the book), with the resolver's error.
         # An edition still waiting on Goodreads is left alone: the import is
-        # not finished with it.
+        # not finished with it. A row whose matching failed is set aside by
+        # ResolveImport on its last try, so the rows that still reach the last
+        # branch are ones whose book vanished after the resolver settled them;
+        # one that did fail to match (match_failures) still says so, never
+        # that Goodreads could not be reached.
         def settle_unwritable_rows
           @import.rows.pending.where.not(goodreads_edition_id: nil).includes(:goodreads_edition).find_each do |row|
             edition = row.goodreads_edition
@@ -90,7 +94,8 @@ module Services
             if edition.parked?
               row.update!(outcome: :parked, outcome_detail: SettleEdition::PARKED_DETAIL.fetch(edition.verification.to_sym, "not found on Goodreads"))
             else
-              row.update!(outcome: :unchecked, outcome_detail: NoUsableAnswer::DETAIL, error: row.error.presence || UNMATCHED_ERROR)
+              detail = row.match_failures.positive? ? ResolveImport::MATCH_DETAIL : NoUsableAnswer::DETAIL
+              row.update!(outcome: :unchecked, outcome_detail: detail, error: row.error.presence || UNMATCHED_ERROR)
             end
           end
         end

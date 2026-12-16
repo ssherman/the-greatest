@@ -4,7 +4,7 @@ module Services
   module Books
     module GoodreadsImports
       # The recovery sweep for member imports (Books::Goodreads::RecoverImportsJob,
-      # every 10 minutes). Three ways an import gets stuck with no one told:
+      # every 10 minutes). Ways an import gets stuck with no one told:
       #
       # 1. Its run stopped mid-phase (parsing, resolving, writing): a crash, or
       #    a deploy whose pushed-back job was lost. A run touches its import as
@@ -14,13 +14,25 @@ module Services
       #    took: an overlapping sweep, or a run that moved meanwhile, wins.
       # 2. It waits in verifying for a wake-up SettleEditionsJob never sent:
       #    RunImport.resume_waiting.
-      # 3. An edition one of its pending rows waits on lost its fetch job: a
-      #    page is requested again for editions waiting longer than any turn
-      #    in the line takes, once per such window. An import that set the row
-      #    aside, or was rejected or stopped, no longer waits.
+      # 3. An edition one of its pending rows waits on lost its fetch job (a
+      #    crash, a Redis flush), or every try at it raises an error nobody
+      #    counts: once it has waited longer than any turn in the line takes
+      #    it counts as one failed try (NoUsableAnswer, which sets a row aside
+      #    on the third), leaves the line and is asked for again at once, in
+      #    the step below, so it can never wait for ever. An import that set
+      #    the row aside, or was rejected or stopped, no longer waits.
       # 4. Editions wait unasked because the line was closed (blocked, or the
       #    day's cap spent) when they were last tried: RequestLookups asks for
       #    them once it reopens.
+      # 5. A retry was scheduled and its delayed job was lost (Redis lost its
+      #    scheduled jobs): a verifying import with a book whose match retry
+      #    is due, and a queued import whose own retry_at has passed (a failed
+      #    run, or one handed back by a deploy), get a run queued. Every sweep
+      #    queues another until one claims the import (claiming clears
+      #    retry_at, and only one run claims), so a duplicate does no harm.
+      #
+      # One import's error in any step is logged and never stops the others;
+      # Postgres errors re-raise.
       #
       # Member imports only (finishing-legacy imports are member imports):
       # replay imports never run through RunImport's phases. Rejected imports
@@ -29,6 +41,8 @@ module Services
       # does it when an admin asks.
       class RecoverImports
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
+
+        POSTGRES_ERRORS = [ActiveRecord::StatementInvalid, ActiveRecord::ConnectionNotEstablished].freeze
 
         def self.call(now: Time.current)
           new(now: now).call
@@ -41,51 +55,78 @@ module Services
         def call
           requeued = requeue_quiet_runs
           RunImport.resume_waiting
+          retried = queue_due_retries
           fetches = request_lost_pages
           request_lookups
-          Result.new(success?: true, data: {requeued: requeued, fetches: fetches}, errors: [])
+          Result.new(success?: true, data: {requeued: requeued, retried: retried, fetches: fetches}, errors: [])
         end
 
         private
+
+        # Runs the block for one import. An error is logged and returns nil, so
+        # the next import is still looked at.
+        def isolated(import_id)
+          yield
+        rescue *POSTGRES_ERRORS
+          raise
+        rescue => e
+          Rails.logger.error("#{self.class.name}: import #{import_id} failed: #{e.class}: #{e.message}")
+          nil
+        end
 
         def requeue_quiet_runs
           quiet = ::Books::GoodreadsImport.member.where(status: ::Books::Goodreads::RunImportJob::HANDED_BACK)
             .where.not(review_status: :rejected)
             .where(updated_at: ...(@now - Rails.application.config.x.goodreads_imports.recover_after))
           quiet.pluck(:id, :status, :updated_at).filter_map do |id, status, updated_at|
-            handed = ::Books::GoodreadsImport.where(id: id, status: status, updated_at: updated_at)
-              .update_all(status: ::Books::GoodreadsImport.statuses[:queued], updated_at: @now)
-            next unless handed == 1
+            isolated(id) do
+              handed = ::Books::GoodreadsImport.where(id: id, status: status, updated_at: updated_at)
+                .update_all(status: ::Books::GoodreadsImport.statuses[:queued], updated_at: @now)
+              next unless handed == 1
 
-            ::Books::Goodreads::RunImportJob.perform_async(id)
-            id
+              ::Books::Goodreads::RunImportJob.perform_async(id)
+              id
+            end
+          end
+        end
+
+        def queue_due_retries
+          member = ::Books::GoodreadsImport.member.where.not(review_status: :rejected)
+          due_rows = ::Books::GoodreadsImportRow.awaiting_match.where(retry_at: ..@now).select(:import_id)
+          ids = member.verifying.where(id: due_rows).pluck(:id) + member.queued.where(retry_at: ..@now).pluck(:id)
+          ids.filter_map do |id|
+            isolated(id) do
+              ::Books::Goodreads::RunImportJob.perform_async(id)
+              id
+            end
           end
         end
 
         def request_lookups
-          ::Books::GoodreadsImport.member.in_progress.find_each { |import| RequestLookups.call(import: import) }
+          ::Books::GoodreadsImport.member.in_progress.find_each do |import|
+            isolated(import.id) { RequestLookups.call(import: import) }
+          end
         end
 
+        # Each edition of an id a pending row of a running import waits on,
+        # past the longest wait for a page, counts one failed try and leaves
+        # the line with no wait, so request_lookups asks for it again at once.
+        # Editions of the id nobody's pending row names go with it: they share
+        # the lost job. Returns the ids counted.
         def request_lost_pages
           running = ::Books::GoodreadsImport.member.in_progress.where.not(review_status: :rejected).where.not(lookups: :stopped)
-          waited_on = ::Books::GoodreadsImportRow.pending.where(import_id: running.select(:id)).select(:goodreads_edition_id)
-          ids = ::Books::GoodreadsEdition.waiting_too_long.where(id: waited_on)
-            .distinct.order(:goodreads_book_id).pluck(:goodreads_book_id)
-          return ids if ids.empty?
+          counted = []
+          running.find_each do |import|
+            isolated(import.id) do
+              waited_on = ::Books::GoodreadsEdition.where(id: import.rows.pending.select(:goodreads_edition_id))
+              ids = ::Books::GoodreadsEdition.waiting_too_long.where(id: waited_on).distinct.pluck(:goodreads_book_id)
+              next if ids.empty?
 
-          ::Books::Goodreads::FetchPageJob.request(ids)
-          # Restarts the wait of each edition in the line, so it is requested
-          # once per window rather than on every sweep: every request takes a
-          # turn in the fetch line and counts against the day's cap, even one
-          # that finds the page already settled. One made to wait
-          # (lookup_after) is not in the line and stays out. Locked in id
-          # order, like every write to several editions.
-          ::Books::GoodreadsEdition.transaction do
-            locked = ::Books::GoodreadsEdition.verification_pending.where(goodreads_book_id: ids).where.not(lookup_requested_at: nil)
-              .order(:id).lock.pluck(:id)
-            ::Books::GoodreadsEdition.where(id: locked).update_all(lookup_requested_at: @now)
+              late = ::Books::GoodreadsEdition.waiting_too_long.where(goodreads_book_id: ids)
+              counted.concat(NoUsableAnswer.call(editions: late, retry_after: 0.seconds).data[:counted])
+            end
           end
-          ids
+          ::Books::GoodreadsEdition.where(id: counted).distinct.order(:goodreads_book_id).pluck(:goodreads_book_id)
         end
       end
     end

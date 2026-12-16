@@ -43,6 +43,15 @@ module Services
           assert edition.verification_pending?
         end
 
+        test "with no wait the edition leaves the line at once and may be asked for again" do
+          edition, row = waiting(@import)
+
+          NoUsableAnswer.call(editions: editions(edition), retry_after: 0.seconds)
+
+          edition.reload
+          assert_equal [1, nil, nil], [row.reload.lookup_failures, edition.lookup_requested_at, edition.lookup_after]
+        end
+
         test "the third failed day sets the row aside and lets the edition go" do
           edition, row = waiting(@import)
           3.times do

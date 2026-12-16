@@ -18,23 +18,39 @@ module Services
       # finished in between found nothing verifying to resume, so this run
       # carries on itself.
       #
-      # A failure fails the import, if it is still in progress, with the
-      # error; Postgres errors re-raise
-      # after that. A member import emails the admin once it completes or
-      # fails; replay imports send nothing.
+      # A failure of the run is tried again by itself, run_retry_delays after
+      # the failure: the import goes back to queued with its error kept, its
+      # run_failures counted and its retry_at set, and a delayed RunImportJob
+      # is queued (the sweep queues a run for a queued import whose retry_at
+      # has passed, so a lost job costs nothing; claiming clears retry_at, and
+      # only one run claims). The fourth failure, and a file that cannot be
+      # read (Unreadable) at once, fail the import, if it is still in
+      # progress, with the error. Postgres errors re-raise after that. A run
+      # that ends normally, complete or waiting, forgets its failures. A
+      # member import emails the admin once it completes or fails for good;
+      # replay imports send nothing.
+      #
+      # A book whose match failed does not fail the run: ResolveImport leaves
+      # its row waiting, and a run that ends with such rows queues the next
+      # run for the earliest retry_at and waits in verifying. That run goes
+      # ahead even if other rows still wait for Goodreads, and the import goes
+      # back to waiting after it.
       class RunImport
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
         POSTGRES_ERRORS = [ActiveRecord::StatementInvalid, ActiveRecord::ConnectionNotEstablished].freeze
         UNREADABLE = "the uploaded file is not a readable Goodreads export"
         # Another run, or an admin's reject or rerun, holds the import now.
         Superseded = Class.new(StandardError)
+        # A file no run can read: trying again would change nothing.
+        Unreadable = Class.new(ArgumentError)
 
         def self.call(import:, finder: nil, importer: ::DataImporters::Books::Book::Importer)
           new(import: import, finder: finder, importer: importer).call
         end
 
         # Queues a run for every verifying import that no longer waits on any
-        # row: those naming goodreads_book_id, or all of them.
+        # row: those naming goodreads_book_id, or all of them. One import's
+        # error is logged and does not stop the rest; Postgres errors re-raise.
         def self.resume_waiting(goodreads_book_id: nil)
           imports = ::Books::GoodreadsImport.verifying
           if goodreads_book_id
@@ -45,6 +61,10 @@ module Services
             next if import.waiting?
 
             ::Books::Goodreads::RunImportJob.perform_async(import.id)
+          rescue *POSTGRES_ERRORS
+            raise
+          rescue => e
+            Rails.logger.error("#{name}: resuming Goodreads import #{import.id} failed: #{e.class}: #{e.message}")
           end
         end
 
@@ -64,17 +84,20 @@ module Services
             advance!(from: :parsing, to: :resolving)
           end
           ResolveImport.call(import: @import, finder: @finder, importer: @importer)
-          return done(:verifying) if wait_for_goodreads
+          if wait_for_goodreads
+            schedule_match_retry
+            return done(:verifying)
+          end
 
           WriteLibrary.call(import: @import)
           finish
         rescue Superseded
           done(:superseded)
         rescue => e
-          fail!(e)
+          outcome = fail!(e)
           raise if POSTGRES_ERRORS.any? { |klass| e.is_a?(klass) }
 
-          done(:failed)
+          done(outcome)
         end
 
         private
@@ -83,14 +106,14 @@ module Services
           now = Time.current
           ::Books::GoodreadsImport.where(id: @import.id, status: from)
             .update_all([
-              "status = ?, started_at = COALESCE(started_at, ?), updated_at = ?",
+              "status = ?, started_at = COALESCE(started_at, ?), retry_at = NULL, updated_at = ?",
               ::Books::GoodreadsImport.statuses[to], now, now
             ]) == 1
         end
 
         def parse
           parsed = ::Books::Goodreads::ExportFile.parse(@import.file.download)
-          raise ArgumentError, "#{UNREADABLE}: #{parsed.errors.join("; ")}" unless parsed.success?
+          raise Unreadable, "#{UNREADABLE}: #{parsed.errors.join("; ")}" unless parsed.success?
 
           ParseRows.call(import: @import, rows: parsed.data[:rows])
         end
@@ -113,6 +136,7 @@ module Services
           end
 
           advance!(from: :resolving, to: :verifying)
+          forget_failures(:verifying)
           return true if waiting?
 
           # Nothing waits any more, and a settle may have queued a resume:
@@ -121,6 +145,27 @@ module Services
 
           @import.reload
           false
+        end
+
+        # Queues the next run for the earliest row waiting for its match retry.
+        # Redis losing it costs nothing: the sweep queues a run for a verifying
+        # import with a retry that is due.
+        def schedule_match_retry
+          retry_at = @import.rows.awaiting_match.minimum(:retry_at)
+          return if retry_at.nil?
+
+          schedule([(retry_at - Time.current).ceil, 0].max)
+        end
+
+        def schedule(delay)
+          ::Books::Goodreads::RunImportJob.perform_in(delay, @import.id)
+        rescue => e
+          Rails.logger.error("#{self.class.name}: could not queue the next run of Goodreads import #{@import.id}: #{e.class}: #{e.message}")
+        end
+
+        # A run that ends normally has no failures in a row any more.
+        def forget_failures(status)
+          ::Books::GoodreadsImport.where(id: @import.id, status: status).update_all(run_failures: 0)
         end
 
         # Only rows still pending wait: one set aside (SetAside) no longer
@@ -132,7 +177,8 @@ module Services
         def finish
           now = Time.current
           completed = ::Books::GoodreadsImport.where(id: @import.id, status: :writing)
-            .update_all(status: ::Books::GoodreadsImport.statuses[:complete], finished_at: now, error: nil, updated_at: now)
+            .update_all(status: ::Books::GoodreadsImport.statuses[:complete], finished_at: now, error: nil, retry_at: nil,
+              run_failures: 0, updated_at: now)
           raise Superseded unless completed == 1
 
           @import.reload
@@ -153,20 +199,41 @@ module Services
           Rails.logger.error("#{self.class.name}: auto-approval of Goodreads import #{@import.id} failed: #{e.class}: #{e.message}")
         end
 
-        # Only an import still in progress is failed: one an admin already
-        # rejected or reran keeps the state it was given.
+        # Only an import still in progress is touched: one an admin already
+        # rejected or reran keeps the state it was given. Returns the run's
+        # outcome: :retry_queued, or :failed once the import is failed.
         def fail!(error)
           Rails.logger.error("#{self.class.name}: Goodreads import #{@import.id} failed: #{error.class}: #{error.message}")
+          failures = ::Books::GoodreadsImport.where(id: @import.id, status: ::Books::GoodreadsImport::IN_PROGRESS).pick(:run_failures)
+          return :failed if failures.nil?
+
+          delay = Rails.application.config.x.goodreads_imports.run_retry_delays[failures] unless error.is_a?(Unreadable)
+          delay ? queue_retry(error, failures, delay) : give_up(error, failures)
+        rescue *POSTGRES_ERRORS
+          :failed
+        end
+
+        def queue_retry(error, failures, delay)
           now = Time.current
-          failed = ::Books::GoodreadsImport.where(id: @import.id, status: ::Books::GoodreadsImport::IN_PROGRESS)
+          queued = ::Books::GoodreadsImport.where(id: @import.id, status: ::Books::GoodreadsImport::IN_PROGRESS, run_failures: failures)
+            .update_all(status: ::Books::GoodreadsImport.statuses[:queued], run_failures: failures + 1, retry_at: now + delay,
+              error: "#{error.class}: #{error.message}", updated_at: now)
+          return :failed unless queued == 1
+
+          schedule(delay)
+          :retry_queued
+        end
+
+        def give_up(error, failures)
+          now = Time.current
+          failed = ::Books::GoodreadsImport.where(id: @import.id, status: ::Books::GoodreadsImport::IN_PROGRESS, run_failures: failures)
             .update_all(status: ::Books::GoodreadsImport.statuses[:failed], error: "#{error.class}: #{error.message}",
-              finished_at: now, updated_at: now)
-          return unless failed == 1
+              retry_at: nil, finished_at: now, updated_at: now)
+          return :failed unless failed == 1
 
           @import.reload
           notify
-        rescue *POSTGRES_ERRORS
-          nil
+          :failed
         end
 
         def notify

@@ -23,6 +23,18 @@ module Services
           assert_match "row 3: failed: no Goodreads book id", report
         end
 
+        test "a match that fails is reported as failed, and nothing is queued to try it again" do
+          failing = Object.new
+          failing.define_singleton_method(:call) { |**| raise "AI timeout" }
+          ::Books::Goodreads::RunImportJob.expects(:perform_in).never
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).never
+
+          report = DryRun.call(bytes: @bytes, user: users(:regular_user), finder: failing).data[:report]
+
+          assert_match %(row 1: gr 12345678 "War and Peace" by Leo Tolstoy -> failed: resolution failed: RuntimeError: AI timeout), report
+          assert_equal 0, ::Books::GoodreadsImport.where(user: users(:regular_user)).where.not(id: books_goodreads_imports(:regular_user_import)).count
+        end
+
         test "a cached page settles the edition in the report" do
           goodreads_page(goodreads_book_id: 90_000_001)
 

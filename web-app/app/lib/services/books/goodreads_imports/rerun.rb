@@ -11,9 +11,10 @@ module Services
       # continues from where the import stopped.
       #
       # An import whose lookups were stopped (StopLookups), complete or not, is
-      # run again as forced, since a rerun means "look them up anyway": every book is looked up, without the stop rule,
-      # and the import is reviewed afresh, so its confirmed books are approved
-      # at the end as for any import. Whether an import can be rerun is the
+      # run again as forced, since a rerun means "look them up anyway": every
+      # book is looked up, without the stop rule, and the import is reviewed
+      # afresh, so its confirmed books are approved at the end as for any
+      # import. Whether an import can be rerun is the
       # model's (rerunnable?), which the admin page's button uses too.
       class Rerun
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)

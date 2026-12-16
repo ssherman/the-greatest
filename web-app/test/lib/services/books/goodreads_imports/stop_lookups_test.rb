@@ -259,6 +259,39 @@ module Services
 
           assert_not stop.data[:stopped]
         end
+
+        test "an edition only a set-aside row names is not untried, so it does not switch the rule off" do
+          parked(20)
+          verified(4)
+          row = row_on(goodreads_edition(title: "Given Up"))
+          row.update!(outcome: :unchecked)
+          # 26 editions; the rule judges once 26 are tried or none is untried.
+          Rails.application.config.x.goodreads_imports.stubs(:stop_after_tried).returns(26)
+          verified(1)
+
+          assert stop.data[:stopped]
+        end
+
+        test "an edition a pending row still names is untried" do
+          parked(20)
+          verified(4)
+          row_on(goodreads_edition(title: "Not Yet Tried"))
+          Rails.application.config.x.goodreads_imports.stubs(:stop_after_tried).returns(26)
+          verified(1)
+
+          assert_not stop.data[:stopped]
+        end
+
+        test "an import that is queued or parsing is not judged" do
+          parked(20)
+          verified(5)
+
+          %i[queued parsing].each do |status|
+            @import.update_columns(status: ::Books::GoodreadsImport.statuses[status])
+            assert_not stop.data[:stopped], status.to_s
+            assert @import.reload.lookups_open?
+          end
+        end
       end
     end
   end

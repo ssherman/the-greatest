@@ -25,6 +25,16 @@ class Books::Goodreads::RunImportJobTest < ActiveSupport::TestCase
     end
   end
 
+  test "a shutdown hands the import back with a retry time already due, so the sweep finds it if the pushed-back job is lost" do
+    freeze_time
+    import = books_goodreads_imports(:regular_user_import)
+    import.update_columns(status: ::Books::GoodreadsImport.statuses[:resolving], retry_at: nil)
+    ::Services::Books::GoodreadsImports::RunImport.stubs(:call).raises(::Sidekiq::Shutdown)
+
+    assert_raises(::Sidekiq::Shutdown) { Books::Goodreads::RunImportJob.new.perform(import.id) }
+    assert_equal Time.current, import.reload.retry_at
+  end
+
   %w[complete failed verifying].each do |status|
     test "a shutdown leaves a #{status} import as it is" do
       import = books_goodreads_imports(:regular_user_import)

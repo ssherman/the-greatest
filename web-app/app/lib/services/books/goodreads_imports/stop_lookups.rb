@@ -53,7 +53,7 @@ module Services
           # FOR NO KEY UPDATE, as RequestLookups takes it: SetAside handing an
           # edition to another import must not conflict with that one's lock.
           @import.with_lock("FOR NO KEY UPDATE") do
-            next unless @import.in_progress? && !@import.review_rejected?
+            next unless judgeable?
 
             @import.update!(lookups: :stopped) if @import.lookups_open? && enough_misses?
             if @import.lookups_stopped?
@@ -66,6 +66,12 @@ module Services
 
         private
 
+        # A queued or parsing import has not resolved anything yet, so there
+        # is nothing to judge.
+        def judgeable?
+          @import.in_progress? && !@import.review_rejected? && !@import.queued? && !@import.parsing?
+        end
+
         def enough_misses?
           config = Rails.application.config.x.goodreads_imports
           counts = ::Books::GoodreadsEdition.where(id: @import.rows.where.not(goodreads_edition_id: nil).select(:goodreads_edition_id))
@@ -73,12 +79,21 @@ module Services
           misses = counts.sum { |(resolution, _), count| (resolution == "parked") ? count : 0 }
           confirmed = counts.fetch(["created", "verified"], 0)
           matched = counts.sum { |(resolution, _), count| (resolution == "matched") ? count : 0 }
-          untried = counts.sum { |(resolution, verification), count| (resolution.nil? && verification != "pending") ? count : 0 }
-          tried = counts.values.sum - untried
-          return false unless untried.zero? || tried >= config.stop_after_tried
-
           answered = misses + confirmed
-          answered >= config.stop_after_answers && misses >= config.stop_miss_share * answered && misses > matched
+          return false unless answered >= config.stop_after_answers && misses >= config.stop_miss_share * answered && misses > matched
+
+          # The query for untried editions comes last: this runs after every
+          # edition that waits, and most calls fail the cheap test above.
+          untried = untried_count
+          untried.zero? || counts.values.sum - untried >= config.stop_after_tried
+        end
+
+        # Editions a pending row of this import still names that have no
+        # resolution and are not waiting on Goodreads. A row set aside after
+        # failed matches will never be tried again, so its edition is not one.
+        def untried_count
+          ::Books::GoodreadsEdition.where(resolution: nil).where.not(verification: :pending)
+            .where(id: @import.rows.pending.where.not(goodreads_edition_id: nil).select(:goodreads_edition_id)).count
         end
 
         def set_aside_waiting

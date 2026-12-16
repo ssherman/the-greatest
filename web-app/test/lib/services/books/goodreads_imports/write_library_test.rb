@@ -188,6 +188,17 @@ module Services
             [unchecked_row.reload.outcome, unchecked_row.outcome_detail, unchecked_row.error]
         end
 
+        test "a row whose match failed is left unchecked as could not be matched, not as unchecked with Goodreads" do
+          edition = goodreads_edition(title: "Never Matched")
+          failed = @import.rows.create!(row_number: 1, goodreads_edition: edition, exclusive_shelf: "read",
+            error: "resolution failed: Timeout", match_failures: 2)
+
+          WriteLibrary.call(import: @import)
+
+          assert_equal ["unchecked", "could not be matched", "resolution failed: Timeout"],
+            [failed.reload.outcome, failed.outcome_detail, failed.error]
+        end
+
         test "a completion date purges the user's goal pages" do
           ::Services::Books::ReadingGoals::DestructionInvalidator.expects(:for_user).with(user: @user).returns(["https://b/reading_goals/1"])
           ::Books::ReadingGoals::PurgeCachedPagesJob.expects(:perform_async).with("books", ["https://b/reading_goals/1"])

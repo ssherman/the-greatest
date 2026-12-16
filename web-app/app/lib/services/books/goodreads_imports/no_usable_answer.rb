@@ -9,7 +9,10 @@ module Services
       # that reaches lookup_failure_limit is set aside as unchecked (SetAside),
       # for its import only: the edition goes on waiting while another import
       # still has a pending row on it. An edition still waiting leaves the
-      # lookup line and is asked for again after a day.
+      # lookup line and is asked for again after a day (or at once, when the
+      # caller gives a zero wait: the recovery sweep counts an edition whose
+      # fetch job was lost as one failed try, and RequestLookups asks for it
+      # again straight away).
       #
       # Only an edition in the line (lookup_requested_at set) counts, and it
       # leaves the line, so two jobs for one id on one day count once. Only
@@ -26,12 +29,13 @@ module Services
         DETAIL = "could not be checked with Goodreads"
         RETRY_AFTER = 24.hours
 
-        def self.call(editions:)
-          new(editions: editions).call
+        def self.call(editions:, retry_after: RETRY_AFTER)
+          new(editions: editions, retry_after: retry_after).call
         end
 
-        def initialize(editions:)
+        def initialize(editions:, retry_after:)
           @editions = editions
+          @retry_after = retry_after
         end
 
         def call
@@ -46,7 +50,7 @@ module Services
             limit = Rails.application.config.x.goodreads_imports.lookup_failure_limit
             SetAside.call(rows: rows.where("lookup_failures >= ?", limit), detail: DETAIL)
             ::Books::GoodreadsEdition.verification_pending.where(id: ids)
-              .update_all(lookup_requested_at: nil, lookup_after: RETRY_AFTER.from_now, updated_at: Time.current)
+              .update_all(lookup_requested_at: nil, lookup_after: (@retry_after.from_now unless @retry_after.zero?), updated_at: Time.current)
           end
           Result.new(success?: true, data: {counted: counted}, errors: [])
         end
