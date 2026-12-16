@@ -54,18 +54,28 @@ module Services
 
         private
 
+        # From the locked editions, in a few statements whatever their number
+        # (one rejection can give up on ten thousand books in a web request):
+        # the ones to hand over, a batch per import they go to, then all the
+        # ones to release at once.
         def hand_over(editions)
           waiting = importers(editions.map(&:id))
+          handed = Hash.new { |hash, key| hash[key] = [] }
+          released = []
           editions.each do |edition|
             importing = waiting.fetch(edition.id, [])
             next if importing.include?(edition.pending_import_id)
 
             if importing.any?
-              edition.update!(pending_import_id: importing.first)
+              handed[importing.first] << edition.id
             else
-              release(edition)
+              released << edition
             end
           end
+          handed.each do |import_id, ids|
+            ::Books::GoodreadsEdition.where(id: ids).update_all(pending_import_id: import_id, updated_at: Time.current)
+          end
+          release(released)
         end
 
         # The running imports that still have a pending row on each edition,
@@ -80,9 +90,14 @@ module Services
             .each_with_object(Hash.new { |hash, key| hash[key] = [] }) { |(edition_id, import_id), by_edition| by_edition[edition_id] << import_id }
         end
 
-        def release(edition)
-          edition.update!(verification: :not_needed, pending_import: nil, lookup_requested_at: nil, lookup_after: nil)
-          edition.match_decision.update!(needs_review: false) if edition.match_decision&.needs_review?
+        def release(editions)
+          return if editions.empty?
+
+          now = Time.current
+          ::Books::GoodreadsEdition.where(id: editions.map(&:id))
+            .update_all(verification: ::Books::GoodreadsEdition.verifications[:not_needed], pending_import_id: nil,
+              lookup_requested_at: nil, lookup_after: nil, updated_at: now)
+          ::MatchDecision.where(id: editions.filter_map(&:match_decision_id), needs_review: true).update_all(needs_review: false, updated_at: now)
         end
       end
     end

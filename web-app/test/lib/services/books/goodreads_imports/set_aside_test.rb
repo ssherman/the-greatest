@@ -81,11 +81,37 @@ module Services
 
         test "the rows and the editions change together, so a failure leaves nothing half done" do
           edition, row = waiting(@import)
-          ::Books::GoodreadsEdition.any_instance.stubs(:update!).raises(RuntimeError, "boom")
+          # The release writes the edition first and its decision last, so this fails after the edition changed.
+          ::MatchDecision.stubs(:where).raises(RuntimeError, "boom")
 
           assert_raises(RuntimeError) { set_aside(row) }
 
           assert_equal ["pending", true], [row.reload.outcome, edition.reload.verification_pending?]
+        end
+
+        def count_queries
+          count = 0
+          counter = ->(*, payload) { count += 1 unless %w[SCHEMA TRANSACTION].include?(payload[:name]) || payload[:cached] }
+          ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { yield }
+          count
+        end
+
+        # Giving up on a 10,000-book import ran in a web request (a rejection).
+        test "the number of queries does not grow with the number of editions, released or handed over" do
+          small = Array.new(2) { waiting(@import) }
+          large = Array.new(12) { waiting(@import) }
+          small.last(1).each { |edition, _| share(edition, @other) }
+          large.last(6).each { |edition, _| share(edition, @other) }
+          small_rows = small.map(&:last)
+          large_rows = large.map(&:last)
+
+          few = count_queries { set_aside(*small_rows) }
+          many = count_queries { set_aside(*large_rows) }
+
+          assert_equal few, many
+          assert_equal [1, 6], [small.count { |edition, _| edition.reload.pending_import_id == @other.id }, large.count { |edition, _| edition.reload.pending_import_id == @other.id }]
+          assert_equal [1, 6], [small.count { |edition, _| edition.verification_pending? }, large.count { |edition, _| edition.verification_pending? }]
+          assert_equal [1, 6], [small.count { |edition, _| edition.match_decision.reload.needs_review }, large.count { |edition, _| edition.match_decision.reload.needs_review }]
         end
 
         test "an import that is finished, rejected or has no pending row on the edition is not handed it" do
