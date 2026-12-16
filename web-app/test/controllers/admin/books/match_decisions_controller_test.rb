@@ -551,6 +551,132 @@ module Admin
         assert_redirected_to admin_books_match_decision_path(decision)
         assert flash[:alert].present?
       end
+
+      # ---- needs a person ------------------------------------------------------
+
+      def hand_to_a_person(decision, reason: "Two people share this name.")
+        decision.update!(needs_human_at: 2.days.ago, needs_human_reason: reason)
+        decision
+      end
+
+      test "reviewed=needs_human lists only waiting decisions, and the default list leaves them out" do
+        hand_to_a_person(@pending)
+        sign_in_as(@admin, stub_auth: true)
+
+        get admin_books_match_decisions_path(reviewed: "needs_human")
+        assert_equal [@pending.id], row_ids
+
+        get admin_books_match_decisions_path
+        assert_not_includes row_ids, @pending.id
+        assert_includes row_ids, @created.id
+      end
+
+      test "the Review filter offers Needs a person on books" do
+        sign_in_as(@admin, stub_auth: true)
+        get admin_books_match_decisions_path
+
+        assert_select "select[name=reviewed] option[value=needs_human]", count: 1
+      end
+
+      test "return_to_queue puts a waiting decision back" do
+        hand_to_a_person(@pending)
+        sign_in_as(@admin, stub_auth: true)
+
+        post return_to_queue_admin_books_match_decision_path(@pending)
+
+        assert_redirected_to admin_books_match_decision_path(@pending)
+        assert_nil @pending.reload.needs_human_at
+        assert flash[:alert].blank?
+      end
+
+      test "return_to_queue on a decision that is not waiting redirects with an alert and changes nothing" do
+        sign_in_as(@admin, stub_auth: true)
+
+        assert_no_changes -> { @pending.reload.attributes } do
+          post return_to_queue_admin_books_match_decision_path(@pending)
+        end
+
+        assert_redirected_to admin_books_match_decision_path(@pending)
+        assert flash[:alert].present?
+      end
+
+      test "a books viewer cannot return a decision to the queue" do
+        hand_to_a_person(@pending)
+        sign_in_as(@viewer, stub_auth: true)
+
+        post return_to_queue_admin_books_match_decision_path(@pending)
+
+        assert_redirected_to books_root_path
+        assert_not_nil @pending.reload.needs_human_at
+      end
+
+      test "a reason with markup is shown as text" do
+        markup = "<script>alert(1)</script>"
+        hand_to_a_person(@pending, reason: markup)
+        sign_in_as(@admin, stub_auth: true)
+
+        get admin_books_match_decisions_path(reviewed: "needs_human")
+        assert_response :success
+        assert_not_includes response.body, markup
+
+        get admin_books_match_decision_path(@pending)
+        assert_response :success
+        assert_not_includes response.body, markup
+        assert_includes response.body, ERB::Util.html_escape(markup)
+      end
+
+      test "show gives a waiting decision a notice and Return to queue for writers only" do
+        hand_to_a_person(@pending)
+        sign_in_as(@admin, stub_auth: true)
+        get admin_books_match_decision_path(@pending)
+        assert_select "[data-testid=needs-human-badge]", count: 1
+        assert_select "[data-testid=return-to-queue]", count: 1
+
+        sign_in_as(@viewer, stub_auth: true)
+        get admin_books_match_decision_path(@pending)
+        assert_select "[data-testid=needs-human-badge]", count: 1
+        assert_select "[data-testid=return-to-queue]", count: 0
+
+        get admin_books_match_decision_path(@created)
+        assert_select "[data-testid=needs-human-badge]", count: 0
+      end
+
+      test "review, re-check and reject are still offered on a waiting decision" do
+        hand_to_a_person(@pending)
+        sign_in_as(@admin, stub_auth: true)
+
+        get admin_books_match_decision_path(@pending)
+        assert_select "[data-testid=review-form]", count: 1
+        assert_select "[data-testid=recheck-form]", count: 1
+
+        link = hand_to_a_person(link_decision)
+        get admin_books_match_decision_path(link)
+        assert_select "[data-testid=reject-form]", count: 1
+
+        post review_admin_books_match_decision_path(@pending)
+        assert_redirected_to admin_books_match_decision_path(@pending)
+        assert_not_nil @pending.reload.reviewed_at
+
+        get admin_books_match_decisions_path(reviewed: "needs_human")
+        assert_not_includes row_ids, @pending.id
+      end
+
+      test "an open decision an agent holds renders, with and without a claimer" do
+        sign_in_as(@admin, stub_auth: true)
+
+        @pending.update!(lease_expires_at: 30.minutes.from_now, lease_token: "t", claimed_by: @admin)
+        assert @pending.held?
+        get admin_books_match_decision_path(@pending)
+        assert_response :success
+        assert_select "[data-testid=agent-holding]", count: 1
+
+        @pending.update!(claimed_by: nil)
+        get admin_books_match_decision_path(@pending)
+        assert_response :success
+        assert_select "[data-testid=agent-holding]", count: 1
+        get admin_books_match_decisions_path
+        assert_response :success
+      end
     end
   end
 end

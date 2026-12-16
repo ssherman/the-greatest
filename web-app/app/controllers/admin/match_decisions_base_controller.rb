@@ -11,8 +11,8 @@
 class Admin::MatchDecisionsBaseController < Admin::BaseController
   include Admin::DomainScopedAuth
 
-  before_action :set_decision, only: [:show, :review, :recheck, :reject]
-  before_action :require_domain_write!, only: [:review, :recheck]
+  before_action :set_decision, only: [:show, :review, :recheck, :reject, :return_to_queue]
+  before_action :require_domain_write!, only: [:review, :recheck, :return_to_queue]
   # A reject removes what a link wrote, so it takes the merge action's gate.
   before_action :require_domain_delete!, only: [:reject]
 
@@ -26,15 +26,18 @@ class Admin::MatchDecisionsBaseController < Admin::BaseController
   PER_PAGE = 50
 
   helper_method :filter_params, :decisions_index_path, :decision_path, :entries, :entry_for,
-    :review_decision_path, :recheck_decision_path, :reject_decision_path, :ai_chat_path_for
+    :review_decision_path, :recheck_decision_path, :reject_decision_path, :return_to_queue_decision_path,
+    :ai_chat_path_for
 
   def index
     @reviewed = Services::MatchDecisions::Filter.reviewed_value(params)
     @verify = Services::MatchDecisions::Filter.verify_value(params)
     # The via filter narrows reviewed rows only; pending rows have no reviewer.
-    @via = params[:via] if VIAS.include?(params[:via]) && @reviewed != "pending"
+    @via = params[:via] if VIAS.include?(params[:via]) && %w[reviewed all].include?(@reviewed)
     @pagy, @decisions = pagy(filtered_scope.includes(:record, :reviewed_by).newest_first, limit: PER_PAGE)
     @agent_prompt = Services::AgentPrompts.call(domain: domain, queue: :match_decisions)
+    # Only a domain with an agent queue can have decisions waiting for a person.
+    @needing_a_person_count = Services::MatchDecisions::Queue.needing_a_person(domain).count if @agent_prompt
   end
 
   def show
@@ -51,6 +54,16 @@ class Admin::MatchDecisionsBaseController < Admin::BaseController
 
     @decision.review!(by: current_user, note: params[:review_note].presence)
     redirect_to decision_path(@decision), notice: "Marked reviewed."
+  end
+
+  # An admin puts a decision the agents handed to a person back in their
+  # queue. Only the books routes define it.
+  def return_to_queue
+    if Services::MatchDecisions::Queue.return_to_queue(@decision)
+      redirect_to decision_path(@decision), notice: "Decision returned to the queue."
+    else
+      redirect_to decision_path(@decision), alert: "This decision is not waiting for a person."
+    end
   end
 
   # Runs the finder again, synchronously, with verify on: no early exit, every
@@ -187,6 +200,10 @@ class Admin::MatchDecisionsBaseController < Admin::BaseController
     parts << "#{data[:descriptions_deprecated]} AI description(s) deprecated." if data[:descriptions_deprecated].positive?
     parts << "The author's Wikidata step runs again."
     parts.join(" ")
+  end
+
+  def return_to_queue_decision_path(decision)
+    public_send(:"return_to_queue_#{route_prefix}match_decision_path", decision)
   end
 
   def reject_decision_path(decision)

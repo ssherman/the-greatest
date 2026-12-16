@@ -108,8 +108,14 @@ namespace :e2e do
       record: book_a, subject: nil, outcome: :unmatched, confidence: :low, decided_by: :ai, verify: false,
       query: {"title" => book_a.title, "author_names" => book_a.authors.map(&:name), "year" => book_a.first_published_year},
       candidates: [candidate.snapshot], selected_index: nil, sources_failed: [],
-      needs_review: true, reviewed_at: nil, reviewed_by: nil, review_note: nil, created_at: Time.current
+      needs_review: true, reviewed_at: nil, reviewed_by: nil, review_note: nil, created_at: Time.current,
+      lease_expires_at: nil, lease_token: nil, claimed_by: nil, claims: 0,
+      needs_human_at: nil, needs_human_reason: nil
     )
+    # E2E_NEEDS_HUMAN=1 seeds the decision as one the agents handed to a person.
+    if ENV["E2E_NEEDS_HUMAN"] == "1"
+      decision.assign_attributes(needs_human_at: Time.current, needs_human_reason: "E2E: two people share this name")
+    end
     decision.save!
 
     pair.assign_attributes(

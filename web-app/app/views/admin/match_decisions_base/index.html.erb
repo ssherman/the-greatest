@@ -32,13 +32,13 @@
     </div>
     <div>
       <%= form.label :reviewed, "Review", class: "label text-xs" %>
-      <%= form.select :reviewed, options_for_select([["Needs review", "pending"], ["Reviewed", "reviewed"], ["All", "all"]], @reviewed), {}, class: "select select-sm" %>
+      <%= form.select :reviewed, options_for_select([["Needs review", "pending"]] + (@agent_prompt ? [["Needs a person (#{@needing_a_person_count})", "needs_human"]] : []) + [["Reviewed", "reviewed"], ["All", "all"]], @reviewed), {}, class: "select select-sm" %>
     </div>
     <div>
       <%= form.label :verify, "Verify runs", class: "label text-xs" %>
       <%= form.select :verify, options_for_select([["Hide", "hide"], ["Include", "include"]], @verify), {}, class: "select select-sm" %>
     </div>
-    <% if @reviewed != "pending" %>
+    <% if %w[reviewed all].include?(@reviewed) %>
       <div>
         <%= form.label :via, "Reviewed via", class: "label text-xs" %>
         <%= form.select :via, options_for_select([["All", ""], ["Admin page", "admin_ui"], ["API", "api"]], @via), {}, class: "select select-sm" %>
@@ -68,6 +68,9 @@
                 <span class="badge badge-ghost badge-sm mr-1"><%= entry&.label || decision.finder.demodulize %></span>
                 <%= audit_query_line(decision) %>
                 <% if decision.verify? %><span class="badge badge-outline badge-sm ml-1">verify</span><% end %>
+                <% if decision.needs_person? && decision.needs_human_reason.present? %>
+                  <div class="text-xs text-base-content/70 whitespace-normal [overflow-wrap:anywhere]" data-testid="needs-human-reason"><%= decision.needs_human_reason %></div>
+                <% end %>
               </td>
               <td><span class="badge badge-sm <%= decision.matched? ? "badge-info" : "badge-ghost" %>"><%= decision.outcome %></span></td>
               <td class="[overflow-wrap:anywhere]">
@@ -83,6 +86,8 @@
               <td class="whitespace-nowrap">
                 <% if decision.reviewed_at %>
                   reviewed <%= decision.reviewed_at.to_date.iso8601 %><%= decision.reviewed_via_api? ? " via API" : (decision.reviewed_via_admin_ui? ? " via admin page" : "") %>
+                <% elsif decision.needs_person? %>
+                  <span class="badge badge-warning badge-sm">needs a person</span>
                 <% elsif decision.needs_review? %>
                   <span class="badge badge-warning badge-sm">needs review</span>
                 <% else %>

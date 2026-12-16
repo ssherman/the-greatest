@@ -1064,6 +1064,7 @@ Rails.application.routes.draw do
           post :review
           post :recheck
           post :reject
+          post :return_to_queue
         end
       end
       resources :duplicate_candidates, only: [:index] do

@@ -16,6 +16,13 @@ module Admin
         assert_equal [match_decisions(:dark_side_album_match).id], ids
       end
 
+      test "the Review filter does not offer Needs a person where there is no agent queue" do
+        get admin_match_decisions_path
+
+        assert_response :success
+        assert_select "select[name=reviewed] option[value=needs_human]", count: 0
+      end
+
       test "show renders a music decision" do
         get admin_match_decision_path(match_decisions(:dark_side_album_match))
         assert_response :success

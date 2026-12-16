@@ -33,6 +33,23 @@ test.describe("Books admin — import finder audit", () => {
     rails("e2e:import_finder_cleanup");
   });
 
+  test("a decision an agent handed over shows its reason and goes back to the queue", async ({ page }) => {
+    rails("e2e:import_finder_seed E2E_NEEDS_HUMAN=1");
+    const row = page.locator(`[data-testid="decision-row"][data-decision-id="${decisionId}"]`);
+
+    await page.goto("/admin/match_decisions");
+    await expect(row).toHaveCount(0);
+    await page.goto("/admin/match_decisions?reviewed=needs_human");
+    await expect(row).toContainText("E2E: two people share this name");
+
+    await row.getByRole("link").first().click();
+    await page.getByTestId("return-to-queue").click();
+    await expect(page.getByTestId("needs-human-badge")).toHaveCount(0);
+
+    await page.goto("/admin/match_decisions");
+    await expect(row).toBeVisible();
+  });
+
   test("the decisions queue lists the seeded decision, filters it, stops a merge at the confirm gate, and marks it reviewed", async ({ page }) => {
     const row = page.locator(`[data-testid="decision-row"][data-decision-id="${decisionId}"]`);
 
