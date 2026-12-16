@@ -5,14 +5,19 @@ module Services
     module GoodreadsImports
       # Gives up on pending rows without a book: they become unchecked, with
       # the reason as their detail, and the member is told that Goodreads
-      # could not confirm them. Nothing is created for them.
+      # could not confirm them. Nothing is created for them. A row whose
+      # edition has a book or is parked, as found under the lock, is not set
+      # aside: that edition was settled meanwhile, and the row is written or
+      # parked as usual. An edition that is unresolved and not waiting has no
+      # such answer, so its rows are set aside.
       #
       # An edition that was waiting for its page then goes to another import
       # that is still running and still has a pending row on it, which owns
       # what the page's answer creates; with none, nothing waits for it and it
       # is released, as SettleEdition#release does. An edition that is not
-      # waiting (a match, a parked one, a book created unverified earlier) is
-      # left exactly as it is: setting a row aside says nothing about it.
+      # waiting (an unresolved one, a match, a parked one, a book created
+      # unverified earlier) is left exactly as it is: setting a row aside says
+      # nothing about it.
       #
       # The editions are locked in id order before anything is decided, and
       # the decision is made from the locked rows, so two of these (or this
@@ -31,15 +36,19 @@ module Services
         end
 
         def call
-          row_ids = @rows.pending.pluck(:id)
+          set_aside = []
           ActiveRecord::Base.transaction do
-            edition_ids = ::Books::GoodreadsImportRow.where(id: row_ids).where.not(goodreads_edition_id: nil).distinct.pluck(:goodreads_edition_id)
-            editions = ::Books::GoodreadsEdition.verification_pending.where(id: edition_ids).order(:id).lock.to_a
-            ::Books::GoodreadsImportRow.pending.where(id: row_ids)
+            candidates = @rows.pending.pluck(:id, :goodreads_edition_id)
+            # Every edition the rows name, whatever its state, locked before
+            # anything is decided from it.
+            editions = ::Books::GoodreadsEdition.where(id: candidates.filter_map(&:last).uniq).order(:id).lock.to_a
+            settled = editions.select { |edition| edition.book_id.present? || edition.parked? }.to_set(&:id)
+            set_aside = candidates.reject { |_, edition_id| settled.include?(edition_id) }.map(&:first)
+            ::Books::GoodreadsImportRow.pending.where(id: set_aside)
               .update_all(outcome: ::Books::GoodreadsImportRow.outcomes[:unchecked], outcome_detail: @detail, updated_at: Time.current)
-            hand_over(editions)
+            hand_over(editions.select(&:verification_pending?))
           end
-          Result.new(success?: true, data: {rows: row_ids}, errors: [])
+          Result.new(success?: true, data: {rows: set_aside}, errors: [])
         end
 
         private

@@ -131,5 +131,15 @@ module Books
       assert_not_nil other_id.reload.lookup_requested_at
       assert_equal [3.hours.ago, nil], [older.reload.lookup_requested_at, older.lookup_after]
     end
+
+    test "postpone_lookup leaves an edition already out of the line, so a counted day's wait is not shortened" do
+      freeze_time
+      waiting = GoodreadsEdition.create!(goodreads_book_id: 9, signature: "a", title: "A", primary_author: "X",
+        verification: :pending, lookup_after: 24.hours.from_now)
+
+      GoodreadsEdition.postpone_lookup(9, 1.hour.from_now)
+
+      assert_equal 24.hours.from_now, waiting.reload.lookup_after
+    end
   end
 end

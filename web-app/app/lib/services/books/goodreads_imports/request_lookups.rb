@@ -70,7 +70,10 @@ module Services
           return done([]) if gate.reopens_at
 
           ids = []
-          @import.with_lock do
+          # FOR NO KEY UPDATE still serializes calls for this import, but does
+          # not conflict with the foreign-key check of SetAside handing an
+          # edition to it (KEY SHARE), which deadlocked.
+          @import.with_lock("FOR NO KEY UPDATE") do
             # Re-read under the lock: the import may have finished or been
             # rejected since the check above.
             next unless askable?

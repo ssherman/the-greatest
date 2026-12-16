@@ -262,6 +262,20 @@ module Services
           ActiveSupport::Notifications.unsubscribe(subscriber)
         end
 
+        test "the import lock does not block the foreign-key check of a hand-over to it" do
+          waiting_editions(1)
+          statements = []
+          subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+            statements << payload[:sql] if payload[:sql].include?('FROM "books_goodreads_imports"') && payload[:sql].include?("FOR ")
+          end
+
+          RequestLookups.call(import: @import)
+
+          assert_equal ["FOR NO KEY UPDATE"], statements.map { |sql| sql[/FOR [A-Z ]+/] }.uniq
+        ensure
+          ActiveSupport::Notifications.unsubscribe(subscriber)
+        end
+
         test "only editions still waiting are asked for" do
           verified = waiting_editions(1).first
           verified.update!(verification: :verified)

@@ -85,10 +85,12 @@ module Books
     # given time, counting nothing against them: Goodreads cannot be asked
     # (a block, the day's cap, an unreachable fetcher), which is no failure
     # of the book. Older books created unverified are not waiting and are left
-    # alone. Locked in id order, like every write to several editions.
+    # alone, and so is one already out of the line: a second job for the id
+    # must not shorten the wait a counted failure set. Locked in id order,
+    # like every write to several editions.
     def self.postpone_lookup(goodreads_book_id, until_time)
       transaction do
-        ids = verification_pending.where(goodreads_book_id: goodreads_book_id).order(:id).lock.pluck(:id)
+        ids = verification_pending.where(goodreads_book_id: goodreads_book_id).where.not(lookup_requested_at: nil).order(:id).lock.pluck(:id)
         where(id: ids).update_all(lookup_requested_at: nil, lookup_after: until_time, updated_at: Time.current)
       end
     end

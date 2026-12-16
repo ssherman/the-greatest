@@ -91,7 +91,7 @@ module Services
           assert_equal [true, nil], [edition.reload.verification_not_needed?, edition.pending_import_id]
         end
 
-        test "an edition that is not waiting is left exactly as it is" do
+        test "a row whose edition already has a book stays pending, and the edition is left exactly as it is" do
           book = ::Books::Book.create!(title: "The Quiet Year", provisional: true)
           edition = goodreads_edition(book: book, resolution: :created, verification: :unverified, resolved_at: 1.day.ago)
           row = @import.rows.create!(row_number: 1, goodreads_edition: edition)
@@ -99,7 +99,58 @@ module Services
           assert_no_changes -> { edition.reload.attributes } do
             set_aside(row)
           end
-          assert_equal "unchecked", row.reload.outcome
+          assert_equal "pending", row.reload.outcome
+        end
+
+        test "an unresolved edition that is not waiting has its rows set aside" do
+          edition = goodreads_edition(title: "Broken")
+          row = @import.rows.create!(row_number: 1, goodreads_edition: edition)
+
+          assert_no_changes -> { edition.reload.attributes } do
+            set_aside(row)
+          end
+          assert_equal ["unchecked", DETAIL], row.reload.slice(:outcome, :outcome_detail).values
+        end
+
+        # A change committed after the caller chose its rows and before the
+        # editions are locked.
+        def after_rows_read(&change)
+          fired = false
+          subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+            next if fired || !payload[:sql].include?('FROM "books_goodreads_import_rows"')
+
+            fired = true
+            change.call
+          end
+          yield
+          assert fired
+        ensure
+          ActiveSupport::Notifications.unsubscribe(subscriber)
+        end
+
+        test "an edition settled after the rows were read keeps its book, and the reader keeps the row" do
+          edition, row = waiting(@import)
+          book = ::Books::Book.create!(title: "The Quiet Year", provisional: false)
+
+          after_rows_read do
+            ::Books::GoodreadsEdition.where(id: edition.id).update_all(book_id: book.id, resolution: ::Books::GoodreadsEdition.resolutions[:created],
+              verification: ::Books::GoodreadsEdition.verifications[:verified], resolved_at: Time.current, pending_import_id: nil)
+            set_aside(row)
+          end
+
+          assert_equal ["pending", book.id], [row.reload.outcome, edition.reload.book_id]
+        end
+
+        test "an edition parked after the rows were read keeps its rows pending for the parking" do
+          edition, row = waiting(@import)
+
+          after_rows_read do
+            ::Books::GoodreadsEdition.where(id: edition.id).update_all(resolution: ::Books::GoodreadsEdition.resolutions[:parked],
+              verification: ::Books::GoodreadsEdition.verifications[:not_found], resolved_at: Time.current, pending_import_id: nil)
+            set_aside(row)
+          end
+
+          assert_equal ["pending", true], [row.reload.outcome, edition.reload.parked?]
         end
 
         test "rows that were not handed over are not touched" do
