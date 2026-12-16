@@ -20,7 +20,7 @@
     </div>
   <% elsif @decision.held? %>
     <div class="alert alert-info" data-testid="agent-holding">
-      <span>An agent is working on this until <%= @decision.lease_expires_at.strftime("%H:%M") %><%= " (claimed by #{@decision.claimed_by.email})" if @decision.claimed_by %>.</span>
+      <span>An agent is working on this until <%= @decision.lease_expires_at.strftime("%Y-%m-%d %H:%M %Z") %><%= " (claimed by #{@decision.claimed_by.email})" if @decision.claimed_by %>.</span>
     </div>
   <% end %>
 

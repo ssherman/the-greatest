@@ -5,7 +5,7 @@ module Api
     module Admin
       module Books
         # GET /api/v1/admin/match_decisions      -- the review queue; entity, outcome, confidence,
-        #                                           decided_by, reviewed and verify filters
+        #                                           decided_by, reviewed, verify and subject_id filters
         # GET /api/v1/admin/match_decisions/:id  -- one decision with its query snapshot and candidates
         # POST /api/v1/admin/match_decisions/claims          -- {limit, entity}: lease a batch of decisions to settle
         # POST /api/v1/admin/match_decisions/:id/skip        -- {reason, lease_token}: hand it to a person
@@ -35,7 +35,8 @@ module Api
               confidence: enum_param!(:confidence, Filter::CONFIDENCES),
               decided_by: enum_param!(:decided_by, Filter::DECIDED_BY),
               reviewed: enum_param!(:reviewed, Filter::REVIEWED) || "pending",
-              verify: enum_param!(:verify, Filter::VERIFY) || "hide"
+              verify: enum_param!(:verify, Filter::VERIFY) || "hide",
+              subject_id: subject_id_param
             }
             decisions = Filter.call(domain_scope, filters).includes(:record, :subject, :reviewed_by)
               .newest_first.order(id: :desc)
@@ -134,14 +135,26 @@ module Api
               return render_problem(::Api::Problem.new(:unprocessable, detail: "Only a Wikidata or VIAF link decision can be rejected."))
             end
 
-            if decision.verdict_rejected?
-              return render_problem(::Api::Problem.new(:conflict, detail: "Match decision #{decision.id} is already rejected."))
-            end
-            if (failed = ::Services::WorkQueue::Lease.holder_failure(decision, lease_token, "api", held: decision.held?))
-              return render_failure(failed)
-            end
+            # Under the row lock `review` takes, so a review committing meanwhile
+            # cannot be overwritten. The service's dispatch of the enrichment re-run waits for
+            # the outermost commit (Workflows::Dispatcher.after_commit), so nothing starts early.
+            # Rendering happens outside the transaction.
+            failure = nil
+            result = ::ActiveRecord::Base.transaction do
+              decision.lock!
+              if decision.verdict_rejected?
+                failure = ::Services::WorkQueue::Lease.failure(:conflict,
+                  "Match decision #{decision.id} is already rejected, so there is nothing left to undo: move on.")
+                next nil
+              end
+              if (failed = ::Services::WorkQueue::Lease.holder_failure(decision, lease_token, "api", held: decision.held?))
+                failure = failed
+                next nil
+              end
 
-            result = entry.reject_service_class.call(decision: decision, user: user)
+              entry.reject_service_class.call(decision: decision, user: user)
+            end
+            return render_failure(failure) if failure
             unless result.success?
               return render_problem(::Api::Problem.new(:unprocessable, detail: result.errors.to_sentence))
             end
@@ -167,12 +180,19 @@ module Api
           # another agent, :invalid (a 422) for a verdict that review may not give.
           def review_refusal(decision, verdict, lease_token)
             if decision.reviewed_at.present?
-              ::Services::WorkQueue::Lease.failure(:conflict, "Match decision #{decision.id} is already reviewed.")
+              ::Services::WorkQueue::Lease.failure(:conflict, "Match decision #{decision.id} is already reviewed: drop it and move on.")
             elsif (failed = ::Services::WorkQueue::Lease.holder_failure(decision, lease_token, "api", held: decision.held?))
               failed
             elsif verdict == "rejected" && decision.matched? && link_finder?(decision)
               ::Services::WorkQueue::Lease.failure(:invalid, "A matched Wikidata or VIAF link cannot be rejected by review: it leaves the identifier and what it wrote in place. Use reject_match_decision_link, which removes them.")
             end
+          end
+
+          # Absent or blank is no filter; anything but a positive integer is a 400.
+          def subject_id_param
+            return nil if params[:subject_id].blank?
+
+            parse_id(params[:subject_id].to_s) || raise(::Api::Page::InvalidParameter, "subject_id must be a positive integer")
           end
 
           def lease_token_param = text_param!(:lease_token, required: false, max_length: LEASE_TOKEN_LIMIT)

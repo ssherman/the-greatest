@@ -37,6 +37,27 @@ module Services
         assert_equal ids({}), ids({entity: "cheese"})
       end
 
+      test "subject_id narrows to one subject's decisions, combined with entity, and blank changes nothing" do
+        wikidata = "Services::Books::Authors::ResolveWikidata"
+        viaf = "Services::Books::Authors::ResolveViaf"
+        tolstoy = books_authors(:tolstoy)
+        king = books_authors(:king)
+        make = ->(finder, author) {
+          MatchDecision.create!(finder: finder, subject: author, outcome: :matched, confidence: :low, decided_by: :ai, needs_review: true)
+        }
+        mine = make.call(wikidata, tolstoy)
+        mine_viaf = make.call(viaf, tolstoy)
+        other = make.call(wikidata, king)
+
+        found = ids({subject_id: tolstoy.id.to_s, reviewed: "all"})
+        assert_includes found, mine.id
+        assert_includes found, mine_viaf.id
+        assert_not_includes found, other.id
+        assert_equal [mine.id], ids({subject_id: tolstoy.id, entity: "wikidata-link", reviewed: "all"})
+        assert_includes ids({subject_id: ""}), other.id
+        assert_equal ids({}), ids({subject_id: nil})
+      end
+
       test "outcome, confidence and decided_by narrow the scope and unknown values are ignored" do
         assert_equal [match_decisions(:new_book_created).id], ids({outcome: "unmatched", confidence: "low"})
         assert_equal ids({}), ids({outcome: "maybe", confidence: "huge", decided_by: "magic"})

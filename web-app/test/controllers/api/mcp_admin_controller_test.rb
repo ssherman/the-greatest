@@ -62,7 +62,7 @@ module Api
       assert_equal %w[delete_admin_list_item detach_list_penalty remove_book_author remove_series_book untag_author untag_book], destructive_names(tools).sort
     end
 
-    test "a merge token lists all one hundred and eight tools" do
+    test "a merge token lists every tool" do
       tools = listed_tools(ApiTokenSecrets::ADMIN)
 
       assert_equal 111, tools.size

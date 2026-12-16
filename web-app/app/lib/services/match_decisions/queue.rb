@@ -15,7 +15,9 @@ module Services
       # (a link whose AI call failed, a create whose record does not exist yet).
       def self.claimable(domain)
         entries = DataImporters::FinderRegistry.for_domain(domain)
-        # NOT IN (NULL) is null, so a domain without link finders needs a stand-in.
+        # An empty list would make the first where.not clause below
+        # (finder IN (NULL) AND decided_by = fallback) null for a fallback row, and
+        # a null condition drops the row, so a domain without link finders gets a stand-in.
         links = entries.select(&:external_link?).map(&:finder).presence || [""]
 
         ::MatchDecision.needing_review
@@ -47,11 +49,16 @@ module Services
           claimable: -> { claimable(domain) },
           order: [:created_at, :id],
           lease_duration: LEASE,
+          # The token stays: a third holder may still be finishing a long split,
+          # and its matching late token must still be able to record the result.
+          # An earlier reason is kept, with this one on a new line after it.
           give_up: ->(ids) {
             now = Time.current
-            ::MatchDecision.where(id: ids).update_all(
-              {needs_human_at: now, needs_human_reason: ABANDONED, updated_at: now}.merge(WorkQueue::Lease.released)
-            )
+            ::MatchDecision.where(id: ids).update_all([<<~SQL.squish, ABANDONED, ABANDONED, now, now])
+              needs_human_reason = CASE WHEN needs_human_reason IS NULL OR needs_human_reason = '' THEN ?
+                ELSE needs_human_reason || E'\\n' || ? END,
+              needs_human_at = ?, lease_expires_at = NULL, updated_at = ?
+            SQL
           }
         )
       end

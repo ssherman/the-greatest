@@ -97,8 +97,20 @@ module Services
         decision.reload
         assert_not_nil decision.needs_human_at
         assert_equal "abandoned by agents", decision.needs_human_reason
-        assert_nil decision.lease_token
+        assert_equal "old", decision.lease_token
         assert_nil decision.lease_expires_at
+      end
+
+      test "giving up stands alone as the reason when there was none, and is added after an earlier one" do
+        bare = link
+        bare.update_columns(claims: 3, lease_token: "old", lease_expires_at: 1.minute.ago)
+        earlier = link(author: books_authors(:king))
+        earlier.update_columns(claims: 3, lease_token: "old", lease_expires_at: 1.minute.ago, needs_human_reason: "disputed")
+
+        assert_empty claimed_ids
+
+        assert_equal "abandoned by agents", bare.reload.needs_human_reason
+        assert_equal "disputed\nabandoned by agents", earlier.reload.needs_human_reason
       end
 
       test "return_to_queue puts a waiting decision back with its reason" do

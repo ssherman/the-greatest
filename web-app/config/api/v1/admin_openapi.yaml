@@ -675,7 +675,7 @@ paths:
       security: [{bearerAuth: ["books:admin:read"]}]
       summary: List match decisions
       description: |
-        The match-decision review queue for books: the decisions the book, author, Wikidata and VIAF finders recorded, newest first. By default only decisions still needing review (`reviewed=pending`) and with verify runs hidden (`verify=hide`). Filter by `entity`, `outcome`, `confidence`, `decided_by`, `reviewed` and `verify`. Each row names its subject and record and, once reviewed, who reviewed it and how. Requires `books:admin:read`.
+        The match-decision review queue for books: the decisions the book, author, Wikidata and VIAF finders recorded, newest first. By default only decisions still needing review (`reviewed=pending`) and with verify runs hidden (`verify=hide`). Filter by `entity`, `outcome`, `confidence`, `decided_by`, `reviewed`, `verify` and `subject_id`. Each row names its subject and record and, once reviewed, who reviewed it and how. Requires `books:admin:read`.
       x-mcp:
         description: >-
           Lists match decisions from the books review queue, newest first. By default only decisions that still
@@ -683,7 +683,9 @@ paths:
           out; `reviewed` also accepts needs_human (the ones agents handed to a person, each with
           `needs_human_reason`), reviewed or all, and `verify` accepts include. `entity` is one of book, author, wikidata-link or viaf-link. `outcome` is
           matched or unmatched; `confidence` is certain, high, medium or low; `decided_by` is identifier, rule, ai
-          or fallback. Each row has an integer `id`, the finder's outcome, confidence and reason, the `subject`
+          or fallback. To find the link decisions of one author, pass `subject_id` (the author's id) with `entity`
+          wikidata-link or viaf-link and `reviewed=all`: for those two entities the subject is the author. Always
+          pass `entity` with `subject_id`, because ids of different kinds of record overlap. Each row has an integer `id`, the finder's outcome, confidence and reason, the `subject`
           (the record being resolved) and `record` (the record it linked or created) with id, type and label, and
           a `review` block once someone reviewed it. Reviewing shrinks the queue, so after reviewing decisions
           list again from page 1 rather than continuing to a later page. get_match_decision adds the query and
@@ -730,6 +732,13 @@ paths:
             type: string
             enum: [hide, include]
             default: hide
+        - name: subject_id
+          in: query
+          required: false
+          description: "Only decisions whose subject has this id. Pass it with `entity`: ids of different kinds of record overlap."
+          schema:
+            type: integer
+            minimum: 1
         - $ref: "#/components/parameters/page"
         - $ref: "#/components/parameters/per_page"
       responses:
@@ -873,8 +882,8 @@ paths:
         description: >-
           Hands match decision `id` to a person without settling it: `lease_token` from the claim and a
           `reason` saying what you looked for and why you could not settle it. It is not handed out again
-          and shows under list_match_decisions with reviewed needs_human. Use it whenever you are unsure
-          rather than guessing. A 409 means the decision is not yours to settle: another worker holds it, or your `lease_token` does not match, or it was already reviewed or is already waiting for a person; drop it and move on (a decision nobody holds needs no `lease_token`, but one you send must match). A 404 means no such decision. A 422 means the reason was
+          and shows under list_match_decisions with reviewed needs_human. Use it only after you have researched the decision
+          and still cannot settle it, rather than guessing. A 409 means the decision is not yours to settle: another worker holds it, or your `lease_token` does not match, or it was already reviewed or is already waiting for a person; drop it and move on (a decision nobody holds needs no `lease_token`, but one you send must match). A 404 means no such decision. A 422 means the reason was
           refused (the detail says why); fix it and send it again.
       parameters:
         - $ref: "#/components/parameters/id"

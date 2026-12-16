@@ -7,6 +7,8 @@ module Services
     # the request params; a value outside a filter's vocabulary is ignored here
     # (the API rejects bad values with a 400 before calling this). Defaults are
     # the queue's: pending (needing review, not yet reviewed, not waiting for a person), verify runs hidden.
+    # `subject_id` is the id of the decision's subject; ids of different kinds of
+    # record overlap, so callers pass `entity` with it.
     # The `via` filter is not here: it narrows reviewed rows only and each
     # surface applies it itself.
     class Filter
@@ -36,6 +38,7 @@ module Services
         # anywhere ("cheese"), which is ignored rather than filtered.
         entity = DataImporters::FinderRegistry::ENTRIES.find { |entry| entry.label.parameterize == @params[:entity].to_s }
         scope = scope.where(finder: entity.finder) if entity
+        scope = scope.where(subject_id: @params[:subject_id]) if @params[:subject_id].present?
         scope = scope.where(outcome: @params[:outcome]) if OUTCOMES.include?(@params[:outcome])
         scope = scope.where(confidence: @params[:confidence]) if CONFIDENCES.include?(@params[:confidence])
         scope = scope.where(decided_by: @params[:decided_by]) if DECIDED_BY.include?(@params[:decided_by])

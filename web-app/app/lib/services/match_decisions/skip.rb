@@ -15,7 +15,7 @@ module Services
         ::MatchDecision.transaction do
           decision.lock!
           unless decision.awaiting_review? && !decision.needs_person?
-            return Lease.failure(:conflict, "only a decision still waiting for review, and not already waiting for a person, can be skipped")
+            return Lease.failure(:conflict, "only an open decision can be skipped; this one is closed or already waits for a person: drop it and move on")
           end
           if (failed = Lease.holder_failure(decision, lease_token, via, held: decision.held?))
             return failed
