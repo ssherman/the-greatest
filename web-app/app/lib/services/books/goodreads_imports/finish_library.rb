@@ -39,9 +39,12 @@ module Services
       # done, so an import run again records afresh.
       #
       # Runs under the import's lock and then the user's row lock, in the
-      # order WriteLibrary and Revert take them. It never touches the import's
-      # updated_at, and runs every read uncached: a job runs inside the query
-      # cache, which another session's commit does not clear.
+      # order WriteLibrary and Revert take them (WriteLibrary also locks its
+      # books between the two; this locks none, since it writes positions and
+      # the import only, and a merge that lands meanwhile moves items with
+      # their positions). It never touches the import's updated_at, and runs
+      # every read uncached: a job runs inside the query cache, which another
+      # session's commit does not clear.
       class FinishLibrary
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
 
@@ -49,6 +52,8 @@ module Services
         # thousands of rows, with large `raw` and `review_body`.
         ROW_COLUMNS = %w[id row_number exclusive_shelf shelves shelf_positions applied error].freeze
         LAST = [1, 0, 0].freeze
+        LOCK_TRIES = 8
+        LOCK_RETRY_SECONDS = 0.25
         UNMATCHED_ERROR = "could not be matched to a book"
 
         def self.call(import:)
@@ -166,11 +171,8 @@ module Services
           return if items.empty?
 
           # Locked, so a renumbering after a removal cannot land between this
-          # read and the write below. In position and then id order, the order
-          # UserListItem.renumber walks a list in, so the two lock the same
-          # rows in the same order and cannot deadlock.
-          positions = ::UserListItem.where(user_list_id: items.map(&:second).uniq).order(:position, :id).lock.pluck(:user_list_id, :id, :position)
-            .group_by(&:first)
+          # read and the write below (see #lock_positions).
+          positions = lock_positions(items.map(&:second).uniq).group_by(&:first)
           @rows_by_book = rows.select(&:settled_book_id).group_by(&:settled_book_id)
           @asks = {}
           @shelf_lists = @import.shelf_lists || {}
@@ -187,6 +189,34 @@ module Services
           lists = moved.map(&:first).uniq
           ::UserList.where(id: lists).touch_all
           @reordered = lists.size
+        end
+
+        # [list id, item id, position] of every item on the lists, each row
+        # locked, in position and then id order. Never waited for while
+        # holding another row: UserListItem.renumber (what a removal runs
+        # after its commit, with no lock of the member's) updates a list's
+        # rows in the order the table is read, which is not position order
+        # once a list has been moved about, so two that wait on each other's
+        # rows deadlock (seen with a removal and this, rows held in opposite
+        # orders). The locks are asked for NOWAIT inside a savepoint, which
+        # gives up whatever was got, and asked for again a moment later; the
+        # renumbering is one short statement. After LOCK_TRIES the call
+        # raises, a lock timeout like the one a run already retries.
+        def lock_positions(list_ids)
+          LOCK_TRIES.times do |attempt|
+            rows = nil
+            begin
+              ActiveRecord::Base.transaction(requires_new: true) do
+                rows = ::UserListItem.where(user_list_id: list_ids).order(:position, :id).lock("FOR UPDATE NOWAIT")
+                  .pluck(:user_list_id, :id, :position)
+              end
+              return rows
+            rescue ActiveRecord::LockWaitTimeout
+              raise if attempt == LOCK_TRIES - 1
+
+              sleep LOCK_RETRY_SECONDS
+            end
+          end
         end
 
         # Whether the member rearranged the list since this import first wrote
