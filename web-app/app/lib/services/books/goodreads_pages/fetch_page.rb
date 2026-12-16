@@ -20,8 +20,10 @@ module Services
       #   another try, and a count against the book once the tries are spent;
       # - :fetcher_down: the page fetcher cannot fetch at all (its breaker is
       #   open, it is not configured, it refused the request, the connection
-      #   was refused or dropped, or it answered 5xx with no page-failure
-      #   code); nothing stored, and no fault of the book.
+      #   was refused or dropped, it answered 5xx with no page-failure code,
+      #   or it answered something that is no HTTP status of its own, such as
+      #   the redirect to its login when its access token has expired);
+      #   nothing stored, and no fault of the book.
       #
       # refresh: true refetches a found page whose row predates the enrichment
       # columns (a legacy row has no HTML at all) and fills them. Nothing the
@@ -74,6 +76,13 @@ module Services
         rescue ::PageFetcher::Exceptions::ServerError => e
           return log_unavailable(e) if ::PageFetcher::Exceptions::PAGE_FAILURE_CODES.include?(e.error_code)
 
+          Rails.logger.error("#{self.class.name}: Goodreads #{@goodreads_book_id}: #{e.class}: #{e.message}")
+          done(:fetcher_down)
+        rescue ::PageFetcher::Exceptions::UpstreamError => e
+          log_unavailable(e)
+        rescue ::PageFetcher::Exceptions::HttpError => e
+          # An answer that is neither 2xx, 4xx nor 5xx: the front door's 302
+          # to its login when the access token has expired. Not a page.
           Rails.logger.error("#{self.class.name}: Goodreads #{@goodreads_book_id}: #{e.class}: #{e.message}")
           done(:fetcher_down)
         rescue ::PageFetcher::Exceptions::Error => e

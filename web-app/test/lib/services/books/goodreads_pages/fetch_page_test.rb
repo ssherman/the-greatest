@@ -186,6 +186,22 @@ module Services
             end
           end
         end
+
+        # The fetcher's front door answers 302 to its login page when the
+        # access token has expired: the real client raises a plain HttpError.
+        test "the fetcher's front door redirecting to a login is the fetcher being down, not a page failing" do
+          base_url = "http://page-fetcher.test:8081"
+          client = ::PageFetcher::Client.new(
+            config: ::PageFetcher::Configuration.new(base_url: base_url),
+            breaker: ::Books::OpenLibrary::CircuitBreaker.new(key: "test:goodreads:page_fetcher", failure_threshold: 5,
+              cooldown: 60, redis: ::Books::OpenLibrary::FakeRedis.new)
+          )
+          stub_request(:post, "#{base_url}/fetch").to_return(status: 302, headers: {"Location" => "https://login.example.test/"})
+
+          assert_no_difference("::Books::GoodreadsPage.count") do
+            assert_equal :fetcher_down, FetchPage.call(goodreads_book_id: 1, client: client).data[:outcome]
+          end
+        end
       end
     end
   end
