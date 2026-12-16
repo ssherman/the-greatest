@@ -11,7 +11,7 @@ require "test_helper"
 #  error                     :text
 #  finished_at               :datetime
 #  flagged_count             :integer          default(0), not null
-#  lookups                   :integer          default(0), not null
+#  lookups                   :integer          default("open"), not null
 #  matched_count             :integer          default(0), not null
 #  parked_count              :integer          default(0), not null
 #  retry_at                  :datetime
