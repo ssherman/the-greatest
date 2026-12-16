@@ -45,6 +45,40 @@ module Api
             assert_equal [false, data[:content].length], [data[:truncated], data[:length]]
           end
 
+          # Goodreads answers some first requests with a near-empty page that checks
+          # the browser and then loads the real one. Without a selector to wait for,
+          # the agent got the check instead of the page.
+          test "a Goodreads page is waited for until its footer is there" do
+            %w[https://www.goodreads.com/book/show/19089 https://goodreads.com/author/show/173 HTTPS://WWW.GOODREADS.COM/list/show/1].each do |url|
+              PageFetcher::Client.any_instance.expects(:fetch).with(url, timeout_ms: 45_000, wait_for_selector: "footer").returns(page)
+
+              fetch_page({url: url})
+
+              assert_response :success, url
+            end
+          end
+
+          test "a Goodreads search is waited for until its results are there" do
+            %w[https://www.goodreads.com/search?q=middlemarch https://www.goodreads.com/search/?q=x].each do |url|
+              PageFetcher::Client.any_instance.expects(:fetch).with(url, timeout_ms: 45_000,
+                wait_for_selector: Rails.application.config.x.goodreads.search_wait_for_selector).returns(page)
+
+              fetch_page({url: url})
+
+              assert_response :success, url
+            end
+          end
+
+          test "a host that only looks like Goodreads is fetched as any other page" do
+            %w[https://notgoodreads.com/search https://goodreads.com.example.org/search].each do |url|
+              PageFetcher::Client.any_instance.expects(:fetch).with(url, timeout_ms: 45_000).returns(page)
+
+              fetch_page({url: url})
+
+              assert_response :success, url
+            end
+          end
+
           test "the admin endpoint uses an interactive client" do
             client = stub(fetch: page)
             PageFetcher::Client.expects(:new).with(priority: :interactive).returns(client)
