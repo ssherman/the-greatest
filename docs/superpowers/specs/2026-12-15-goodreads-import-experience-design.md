@@ -211,7 +211,8 @@ For member imports, the outcome of a lookup becomes:
 - Once an import has 25 answered lookups, it stops looking books up when at least 80% of them found no matching page
   **and** there are more of those than books matched in our catalogue. The second half protects a real library whose
   only leftovers are a few dead Goodreads pages. It is checked after every answer, so putting some real books first
-  does not get a joke file through. The
+  does not get a joke file through. It is not applied until the import has tried to match 200 of its books, or all of
+  them if it has fewer: dead pages at the front of a real file would otherwise stop it before its matches are counted. The
   books that matched are still saved, and the rest are set aside for this import. It then finishes as usual: the reader
   gets the normal summary and email. The admin email says lookups were stopped. For such an import Rerun is allowed
   after it finished: it puts the rows set aside this way back to waiting, looks them up without this rule, and runs the
