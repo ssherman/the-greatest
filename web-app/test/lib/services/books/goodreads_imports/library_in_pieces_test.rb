@@ -10,6 +10,7 @@ module Services
       # because each takes about a third of a second; LIBRARY_SEEDS=2000 raises it).
       class LibraryInPiecesTest < ActiveSupport::TestCase
         include GoodreadsLibraryHelper
+        include GoodreadsImportHelper
 
         SEED_COUNT = Integer(ENV.fetch("LIBRARY_SEEDS", 100))
         SEED_GROUPS = 6
@@ -171,6 +172,68 @@ module Services
           library_snapshot(user, import)
         end
 
+        # The real jobs, with only the finder's outside services stubbed. Two of
+        # MIXED's books wait for their Goodreads page; the rest are cached.
+        WAITING_TITLES = ["Cannery Row", "A Game of Thrones"].freeze
+
+        def mixed_csv
+          ids = {}
+          rows = MIXED.map do |entry|
+            title = entry.fetch(:book)
+            id = ids[title] ||= 76_000_000 + ids.size
+            cached = !WAITING_TITLES.include?(title)
+            if cached && !::Books::GoodreadsEdition.exists?(goodreads_book_id: id)
+              goodreads_edition(title: title, primary_author: "Judge Author", goodreads_book_id: id,
+                book: library_book(title), resolution: :matched, resolved_at: Time.current)
+            elsif !cached && !::Books::GoodreadsEdition.exists?(goodreads_book_id: id)
+              goodreads_edition(title: title, primary_author: "Judge Author", goodreads_book_id: id)
+            end
+            export_row(entry, id, title)
+          end
+          [goodreads_csv(*rows), ids.slice(*WAITING_TITLES).values]
+        end
+
+        def export_row(entry, id, title)
+          positions = entry.fetch(:shelf_positions, {}).map { |shelf, position| "#{shelf} (##{position})" }.join(", ")
+          {"Book Id" => id.to_s, "Title" => title, "Author" => "Judge Author", "Exclusive Shelf" => entry[:exclusive_shelf],
+           "Bookshelves" => (entry[:shelves] || []).join(", "), "Bookshelves with positions" => positions,
+           "Date Read" => entry[:date_read]&.strftime("%Y/%m/%d"), "Date Added" => entry[:date_added]&.strftime("%Y/%m/%d"),
+           "My Rating" => entry[:rating]&.to_s, "My Review" => entry[:review_body]}
+        end
+
+        def upload_mixed(user, csv)
+          user.goodreads_imports.create!(status: :queued).tap do |import|
+            import.file.attach(io: StringIO.new(csv), filename: "export.csv", content_type: "text/csv", identify: false)
+          end
+        end
+
+        # A page that backs the edition, as the fetch job leaves it, then the
+        # settle job the fetch queues.
+        def goodreads_answers(goodreads_book_id)
+          edition = ::Books::GoodreadsEdition.find_by!(goodreads_book_id: goodreads_book_id)
+          goodreads_page(goodreads_book_id: goodreads_book_id, title: edition.title, authors: [["Judge Author", "Author"]])
+          ::Books::Goodreads::SettleEditionsJob.new.perform(goodreads_book_id)
+        end
+
+        def with_a_slice_of_one_edition
+          settings = Rails.application.config.x.goodreads_imports
+          was = settings.run_slice
+          settings.run_slice = 0
+          yield
+        ensure
+          settings.run_slice = was
+        end
+
+        def whole_import_setup
+          stub_resolution_services
+          ::Books::PurgeShowPagesJob.stubs(:perform_async)
+          travel_to MIXED_CREATED
+          user = new_user("whole")
+          ::Services::UserLists::EnsureDefaults.call(user: user, domain: :books, existing: [])
+          build_existing_library(user, MIXED_BEFORE)
+          user
+        end
+
         test "a mixed library is written as today's single save writes it" do
           user = new_user("golden")
           import = settled_import(user, {rows: MIXED, before: MIXED_BEFORE})
@@ -186,6 +249,43 @@ module Services
           copy = saved_by({rows: MIXED, before: MIXED_BEFORE}) { |import| SinglePassLibrary.call(import: import) }
 
           assert_equal golden, copy
+        end
+
+        test "the mixed file run whole, a slice of one edition at a time with two books waiting for Goodreads, ends as the literal library" do
+          user = whole_import_setup
+          csv, waiting_ids = mixed_csv
+          import = upload_mixed(user, csv)
+
+          with_a_slice_of_one_edition { ::Books::Goodreads::RunImportJob.new.perform(import.id) }
+
+          # The books that were ready are on the lists while two still wait.
+          assert_equal "verifying", import.reload.status
+          read = ::Books::UserList.find_by(user: user, name: "Books I've Read").user_list_items.map { |item| item.listable.title }
+          assert_includes read, "War and Peace"
+          assert_not_includes ::UserListItem.where(user_list: ::Books::UserList.where(user: user)).map { |item| item.listable.title }, "Cannery Row"
+
+          waiting_ids.each { |id| goodreads_answers(id) }
+
+          assert_equal "complete", import.reload.status
+          assert_equal MIXED_EXPECTED, library_snapshot(user, import)
+        end
+
+        test "the same file uploaded again changes nothing and every row is skipped" do
+          user = whole_import_setup
+          csv, waiting_ids = mixed_csv
+          first = upload_mixed(user, csv)
+          with_a_slice_of_one_edition { ::Books::Goodreads::RunImportJob.new.perform(first.id) }
+          waiting_ids.each { |id| goodreads_answers(id) }
+          assert_equal "complete", first.reload.status
+          library = library_snapshot(user, first).slice(:lists, :reviews)
+
+          again = upload_mixed(user, csv)
+          ::Books::Goodreads::RunImportJob.new.perform(again.id)
+
+          again.reload
+          assert_equal "complete", again.status
+          assert_equal ["skipped"], again.rows.map(&:outcome).uniq
+          assert_equal library, library_snapshot(user, again).slice(:lists, :reviews)
         end
 
         test "a second list with the same name changes the snapshot" do
