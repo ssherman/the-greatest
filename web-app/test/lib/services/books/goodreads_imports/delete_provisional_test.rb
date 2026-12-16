@@ -35,6 +35,28 @@ module Services
           assert_nil @edition.reload.book_id
         end
 
+        test "a book saved with dates is deleted: its rows are skipped and hold nothing, dates included" do
+          ::Books::GoodreadsImport.where(id: @import.id).update_all(status: ::Books::GoodreadsImport.statuses.fetch(:writing))
+          other = ::Books::Book.create!(title: "Delete Provisional Dated", provisional: true)
+          @import.records.create!(record: other, action: :created)
+          @row.destroy!
+          @item.destroy!
+          @review.destroy!
+          {@book => nil, other => Date.new(2021, 3, 4)}.each_with_index do |(book, date), index|
+            edition = index.zero? ? @edition : goodreads_edition(title: other.title, book: other, resolution: :created, resolved_at: Time.current)
+            @import.rows.create!(row_number: index + 1, goodreads_edition: edition, exclusive_shelf: "read", date_read: date)
+          end
+
+          SaveSettled.call(import: @import)
+          dated = @import.rows.find_by!(row_number: 2)
+          assert dated.reload.applied["dates"].present?
+
+          assert DeleteProvisional.call(import: @import, record: other).data[:deleted]
+
+          assert_equal ["skipped", "removed by an admin", {}], [dated.reload.outcome, dated.outcome_detail, dated.applied]
+          assert_equal "applied", @import.rows.find_by!(row_number: 1).outcome
+        end
+
         test "a book another import's rows name is kept" do
           other = ::Books::GoodreadsImport.create!(user: users(:regular_user), status: :complete)
           other.rows.create!(row_number: 1, goodreads_edition: @edition)

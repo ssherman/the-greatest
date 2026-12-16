@@ -55,7 +55,6 @@ module Services
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
         DEFAULT_SHELVES = LibraryRules::DEFAULT_SHELVES
         SKIPPED_DETAIL = "already on your lists"
-        REVIEW_BREAK = LibraryRules::REVIEW_BREAK
 
         # One book's rows: those saved before and those still to save.
         BookRows = Struct.new(:id, :saved, :fresh, keyword_init: true) do

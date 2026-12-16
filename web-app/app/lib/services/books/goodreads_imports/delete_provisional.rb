@@ -71,10 +71,14 @@ module Services
             next unless items.intersect?(item_ids) || review_ids.include?(review)
 
             applied = row.applied.merge("list_item_ids" => items - item_ids)
+            applied["dates"] = applied["dates"].reject { |id, _date| item_ids.include?(id.to_i) } if applied["dates"]
             applied.delete("review_id") if review_ids.include?(review)
             applied = applied.reject { |_key, value| value.blank? }
-            row.update!(applied: applied, outcome: applied.empty? ? :skipped : row.outcome,
-              outcome_detail: applied.empty? ? REMOVED_DETAIL : row.outcome_detail)
+            # Nothing is left when no item and no review is: dates alone are not a write (as WriteLibrary#finish).
+            wrote = applied.values_at("list_item_ids", "review_id").any?(&:present?)
+            applied = {} unless wrote
+            row.update!(applied: applied, outcome: wrote ? row.outcome : :skipped,
+              outcome_detail: wrote ? row.outcome_detail : REMOVED_DETAIL)
           end
         end
 

@@ -391,7 +391,7 @@ module Services
           finish
         end
 
-        test "a rejected import, or one no longer writing, changes nothing" do
+        test "a rejected import, or one no longer writing, changes nothing and says it is finished" do
           row(@a, position: 2)
           row(@b, position: 1)
           unresolved = @import.rows.create!(row_number: 3, goodreads_edition: goodreads_edition(title: "Broken"), exclusive_shelf: "read")
@@ -400,9 +400,9 @@ module Services
           assert_equal [@a.id, @b.id], before.map(&:first)
 
           @import.update!(review_status: :rejected)
-          finish
+          assert_equal true, finish.data[:finished]
           @import.update!(review_status: :pending, status: :complete)
-          finish
+          assert_equal true, finish.data[:finished]
 
           assert_equal before, titles
           assert unresolved.reload.pending?
@@ -481,16 +481,6 @@ module Services
 
           assert_equal true, finish.data[:finished]
           assert_equal %w[pending pending], [waiting_row.reload.outcome, parked_row.reload.outcome]
-        end
-
-        test "a rejected import, or one no longer writing, says it is finished" do
-          late = goodreads_edition(title: "Late", book: @a, resolution: :matched, resolved_at: Time.current)
-          @import.rows.create!(row_number: 1, goodreads_edition: late, exclusive_shelf: "read")
-
-          @import.update!(review_status: :rejected)
-          assert_equal true, finish.data[:finished]
-          @import.update!(review_status: :pending, status: :complete)
-          assert_equal true, finish.data[:finished]
         end
 
         test "lists of an import written before shelves recorded their lists are found by name" do
