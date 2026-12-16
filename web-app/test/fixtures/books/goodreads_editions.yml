@@ -7,6 +7,8 @@
 #  book_format               :string
 #  isbn10                    :string
 #  isbn13                    :string
+#  lookup_after              :datetime
+#  lookup_requested_at       :datetime
 #  original_publication_year :integer
 #  pages                     :integer
 #  primary_author            :string           not null
@@ -28,11 +30,12 @@
 #
 # Indexes
 #
-#  idx_on_goodreads_book_id_signature_8e389d2d73        (goodreads_book_id,signature) UNIQUE
-#  index_books_goodreads_editions_on_book_id            (book_id)
-#  index_books_goodreads_editions_on_match_decision_id  (match_decision_id)
-#  index_books_goodreads_editions_on_pending_import_id  (pending_import_id)
-#  index_books_goodreads_editions_on_signature          (signature)
+#  idx_on_goodreads_book_id_signature_8e389d2d73                  (goodreads_book_id,signature) UNIQUE
+#  index_books_goodreads_editions_on_book_id                      (book_id)
+#  index_books_goodreads_editions_on_lookup_requested_at_pending  (lookup_requested_at) WHERE (verification = 1)
+#  index_books_goodreads_editions_on_match_decision_id            (match_decision_id)
+#  index_books_goodreads_editions_on_pending_import_id            (pending_import_id)
+#  index_books_goodreads_editions_on_signature                    (signature)
 #
 # Foreign Keys
 #

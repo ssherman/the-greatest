@@ -34,9 +34,10 @@ module Services
           assert_equal [@war_and_peace, "certain"], [edition.reload.book, edition.match_decision.confidence]
         end
 
-        test "nothing found and no page yet: the edition waits for Goodreads, unflagged, and a fetch is queued" do
-          edition = goodreads_edition
-          ::Books::Goodreads::FetchPageJob.expects(:perform_async).with(edition.goodreads_book_id)
+        test "nothing found and no page yet: the edition waits for Goodreads, unflagged, and asks for nothing yet" do
+          edition = goodreads_edition(lookup_requested_at: 1.day.ago, lookup_after: 1.hour.ago)
+          ::Books::Goodreads::FetchPageJob.expects(:perform_async).never
+          ::Books::Goodreads::FetchPageJob.expects(:request).never
 
           result = ResolveEdition.call(edition: edition, import: @import)
 
@@ -44,6 +45,7 @@ module Services
           assert_equal :pending, result.data[:outcome]
           assert_equal [true, @import, nil], [edition.verification_pending?, edition.pending_import, edition.book]
           assert_equal false, edition.match_decision.needs_review
+          assert_equal [nil, nil], [edition.lookup_requested_at, edition.lookup_after]
         end
 
         test "nothing found with its page cached creates a provisional, verified book at once" do
@@ -110,6 +112,51 @@ module Services
           assert_equal :pending, result.data[:outcome]
           assert_equal [other_decision, other_import], [edition.match_decision, edition.pending_import]
           assert_equal 0, ::MatchDecision.needing_review.where(subject: edition).count
+        end
+
+        # An import's run loads its editions when its slice starts; another
+        # import may send one to wait before the run reaches it.
+        def sent_to_wait_meanwhile(edition, other_import)
+          decision = ::MatchDecision.create!(finder: "DataImporters::Books::Book::Finder", subject: edition,
+            outcome: :unmatched, confidence: :high, decided_by: :rule)
+          ::Books::GoodreadsEdition.where(id: edition.id).update_all(
+            verification: ::Books::GoodreadsEdition.verifications[:pending], match_decision_id: decision.id,
+            pending_import_id: other_import.id, lookup_requested_at: 2.hours.ago, lookup_after: 1.hour.from_now
+          )
+        end
+
+        test "a match for an edition another import sent to wait ends the wait, though this copy never saw it" do
+          edition = goodreads_edition(title: "War and Peace", primary_author: "Leo Tolstoy", original_publication_year: 1869)
+          other_import = ::Books::GoodreadsImport.create!(user: users(:regular_user), status: :verifying)
+          sent_to_wait_meanwhile(edition, other_import)
+
+          result = ResolveEdition.call(edition: edition, import: @import)
+
+          fresh = ::Books::GoodreadsEdition.find(edition.id)
+          assert_equal [:matched, @war_and_peace], [result.data[:outcome], fresh.book]
+          assert_equal [true, nil, nil, nil], [fresh.verification_not_needed?, fresh.pending_import_id, fresh.lookup_requested_at, fresh.lookup_after]
+          assert_equal fresh.match_decision, edition.match_decision
+        end
+
+        test "the import that waited on that edition is woken when the match ends the wait" do
+          edition = goodreads_edition(title: "War and Peace", primary_author: "Leo Tolstoy", original_publication_year: 1869)
+          other_import = ::Books::GoodreadsImport.create!(user: users(:regular_user), status: :verifying)
+          other_import.rows.create!(row_number: 1, goodreads_edition: edition)
+          sent_to_wait_meanwhile(edition, other_import)
+          ::Books::Goodreads::RunImportJob.expects(:push).with(other_import.id, run_number: other_import.run_number)
+
+          ResolveEdition.call(edition: edition, import: @import)
+        end
+
+        test "a match for an edition another import settled meanwhile leaves that import's answer alone" do
+          edition = goodreads_edition(title: "War and Peace", primary_author: "Leo Tolstoy", original_publication_year: 1869)
+          other = ::Books::Book.create!(title: "War and Peace", provisional: true)
+          ::Books::GoodreadsEdition.where(id: edition.id).update_all(book_id: other.id, resolution: 1, resolved_at: Time.current)
+
+          result = ResolveEdition.call(edition: edition, import: @import)
+
+          fresh = ::Books::GoodreadsEdition.find(edition.id)
+          assert_equal [:cached, other, "created"], [result.data[:outcome], fresh.book, fresh.resolution]
         end
 
         test "a confident AI 'none of these' creates a book unflagged; it never takes the top search hit" do

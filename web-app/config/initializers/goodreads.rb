@@ -48,7 +48,8 @@ Rails.application.config.x.goodreads = ActiveSupport::OrderedOptions.new.merge(
   # challenge). An unreadable Goodreads page does not (GateTurn.after_fetch).
   block_cooldown: 6.hours.to_i,
   # Tries for a fetch that got no answer (Goodreads' 503 page, a timeout)
-  # before the edition is created unverified for the sweep.
+  # before it counts as one failed day for the editions waiting on the page
+  # (NoUsableAnswer). Nothing is created without a page.
   fetch_attempts: 3,
   # Matches a book page, the not-found page and Goodreads' error page alike,
   # so no fetch waits out its timeout (the book-title selector cost 43 s on

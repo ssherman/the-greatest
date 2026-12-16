@@ -38,6 +38,42 @@ module Services
           assert_equal 2, ::MatchDecision.where(subject_type: "Books::GoodreadsEdition", subject_id: @import.editions.select(:id)).count
         end
 
+        test "an edition left waiting for Goodreads is asked for through its import's turns" do
+          ::Books::GoodreadsPage.delete_all
+          parse(WAR_AND_PEACE, QUIET_YEAR)
+          ::Books::Goodreads::FetchPageJob.expects(:request).with([90_000_001])
+
+          ResolveImport.call(import: @import)
+
+          assert_not_nil @import.editions.find_by(goodreads_book_id: 90_000_001).lookup_requested_at
+        end
+
+        test "after each edition that waits or is parked, the stop rule runs before the next lookups are asked for" do
+          parse(WAR_AND_PEACE, QUIET_YEAR, {"Book Id" => "90000002", "Title" => "A", "Author" => "B"},
+            {"Book Id" => "90000003", "Title" => "C", "Author" => "D"})
+          outcomes = %i[matched pending parked cached].map { |outcome| ResolveEdition::Result.new(success?: true, data: {outcome: outcome}, errors: []) }
+          ResolveEdition.stubs(:call).returns(*outcomes)
+          order = sequence("turns")
+          StopLookups.expects(:call).with(import: @import).in_sequence(order).returns(StopLookups::Result.new(success?: true, data: {stopped: false}, errors: []))
+          RequestLookups.expects(:call).with(import: @import).in_sequence(order)
+          StopLookups.expects(:call).with(import: @import).in_sequence(order).returns(StopLookups::Result.new(success?: true, data: {stopped: false}, errors: []))
+
+          ResolveImport.call(import: @import)
+        end
+
+        test "once the import has stopped, an edition no pending row waits on is not resolved" do
+          parse(QUIET_YEAR, {"Book Id" => "90000002", "Title" => "A", "Author" => "B"})
+          first, second = @import.rows.order(:row_number).to_a
+          ResolveEdition.expects(:call).once.with do |edition:, **|
+            second.update!(outcome: :unchecked)
+            edition.id == first.goodreads_edition_id
+          end.returns(ResolveEdition::Result.new(success?: true, data: {outcome: :pending}, errors: []))
+          StopLookups.stubs(:call).returns(StopLookups::Result.new(success?: true, data: {stopped: true}, errors: []))
+          RequestLookups.stubs(:call)
+
+          ResolveImport.call(import: @import)
+        end
+
         test "each edition resolved touches the import, the recovery sweep's heartbeat" do
           parse(WAR_AND_PEACE, QUIET_YEAR)
           ::Books::GoodreadsImport.any_instance.expects(:touch).twice
@@ -61,6 +97,19 @@ module Services
           end.returns(ResolveEdition::Result.new(success?: true, data: {outcome: :matched}, errors: []))
 
           ResolveImport.call(import: @import)
+        end
+
+        test "a row set aside is not resolved again, so its edition is not asked for a second time" do
+          ::Books::GoodreadsPage.delete_all
+          parse(QUIET_YEAR)
+          edition = @import.editions.sole
+          edition.update!(verification: :pending, pending_import: @import)
+          SetAside.call(rows: @import.rows, detail: "could not be checked with Goodreads")
+          ::DataImporters::Books::Book::Finder.any_instance.expects(:call).never
+
+          ResolveImport.call(import: @import)
+
+          assert_equal [true, nil], [edition.reload.verification_not_needed?, edition.resolved_at]
         end
 
         test "a flagged decision is counted" do
@@ -89,10 +138,183 @@ module Services
           assert_equal "resolution failed: RuntimeError: AI timeout", quiet.error
           assert_equal [1, 0], counters.first(2)
 
+          # The row waits for its retry time, so the retry comes after it.
+          travel 11.minutes
           ResolveImport.call(import: @import)
 
           assert_nil quiet.reload.error
           assert_equal [1, 1], counters.first(2)
+        end
+
+        # A finder that raises for the named titles, as an AI service that is down.
+        def down_finder(*titles)
+          real = ::DataImporters::Books::Book::Finder.new
+          counter = Hash.new(0)
+          finder = Object.new
+          finder.define_singleton_method(:calls) { counter }
+          finder.define_singleton_method(:call) do |query:, **options|
+            counter[query.title] += 1
+            raise "AI timeout" if titles.include?(query.title)
+
+            real.call(query: query, **options)
+          end
+          finder
+        end
+
+        def quiet_row
+          @import.rows.joins(:goodreads_edition).find_by!(books_goodreads_editions: {title: "The Quiet Year"})
+        end
+
+        test "a failed match counts, keeps the error and sets the retry time from the first delay" do
+          freeze_time
+          parse(QUIET_YEAR)
+
+          ResolveImport.call(import: @import, finder: down_finder("The Quiet Year"))
+
+          row = quiet_row
+          assert_equal [1, 10.minutes.from_now, "resolution failed: RuntimeError: AI timeout", "pending"],
+            [row.match_failures, row.retry_at, row.error, row.outcome]
+        end
+
+        test "each failed match waits longer: 10 minutes, 2 hours, 22 hours" do
+          freeze_time
+          parse(QUIET_YEAR)
+          finder = down_finder("The Quiet Year")
+          waits = []
+
+          3.times do
+            ResolveImport.call(import: @import, finder: finder)
+            waits << (quiet_row.retry_at - Time.current).to_i
+            travel_to quiet_row.retry_at
+          end
+
+          assert_equal [10.minutes, 2.hours, 22.hours].map(&:to_i), waits
+          assert_equal 3, finder.calls["The Quiet Year"]
+        end
+
+        test "the fourth failed match sets the row aside as could not be matched, keeping the error" do
+          freeze_time
+          parse(QUIET_YEAR)
+          finder = down_finder("The Quiet Year")
+
+          3.times do
+            ResolveImport.call(import: @import, finder: finder)
+            travel_to quiet_row.retry_at
+          end
+          assert_equal "pending", quiet_row.outcome
+          ResolveImport.call(import: @import, finder: finder)
+
+          row = quiet_row
+          assert_equal ["unchecked", "could not be matched", "resolution failed: RuntimeError: AI timeout", 4, nil],
+            [row.outcome, row.outcome_detail, row.error, row.match_failures, row.retry_at]
+          assert_equal 4, finder.calls["The Quiet Year"]
+        end
+
+        test "a row waiting for its retry is not tried again before its time, and is once it is due" do
+          freeze_time
+          parse(QUIET_YEAR)
+          finder = down_finder("The Quiet Year")
+          ResolveImport.call(import: @import, finder: finder)
+
+          travel 9.minutes
+          ResolveImport.call(import: @import, finder: finder)
+          assert_equal 1, finder.calls["The Quiet Year"]
+
+          travel 1.minute
+          ResolveImport.call(import: @import, finder: finder)
+          assert_equal 2, finder.calls["The Quiet Year"]
+        end
+
+        test "a match that works clears the error, the retry time and nothing else on the row" do
+          freeze_time
+          parse(QUIET_YEAR)
+          ResolveImport.call(import: @import, finder: down_finder("The Quiet Year"))
+          travel 11.minutes
+
+          ResolveImport.call(import: @import)
+
+          row = quiet_row
+          assert_equal [nil, nil, 1, "pending"], [row.error, row.retry_at, row.match_failures, row.outcome]
+        end
+
+        test "a failed match counts only this import's rows, and only the pending ones" do
+          freeze_time
+          parse(QUIET_YEAR)
+          mine = quiet_row
+          other = ::Books::GoodreadsImport.create!(user: users(:regular_user), status: :verifying)
+          bystander = other.rows.create!(row_number: 1, goodreads_edition: mine.goodreads_edition)
+          aside = @import.rows.create!(row_number: 2, goodreads_edition: mine.goodreads_edition, outcome: :unchecked)
+
+          ResolveImport.call(import: @import, finder: down_finder("The Quiet Year"))
+
+          assert_equal [0, nil, 0], [bystander.reload.match_failures, bystander.retry_at, aside.reload.match_failures]
+          assert_equal 1, mine.reload.match_failures
+        end
+
+        test "a settled edition and one waiting for Goodreads are not resolved again" do
+          parse(WAR_AND_PEACE, QUIET_YEAR)
+          ResolveImport.call(import: @import)
+          waiting = @import.rows.joins(:goodreads_edition).where(books_goodreads_editions: {title: "War and Peace"}).sole.goodreads_edition
+          waiting.update!(resolution: nil, resolved_at: nil, book: nil, verification: :pending)
+          ResolveEdition.expects(:call).never
+
+          ResolveImport.call(import: @import)
+        end
+
+        test "a book that is gone is resolved again whatever its row's retry time" do
+          parse(QUIET_YEAR)
+          ResolveImport.call(import: @import)
+          @import.editions.sole.book.destroy!
+
+          ResolveImport.call(import: @import)
+
+          assert @import.editions.sole.reload.book_id.present?
+        end
+
+        test "an edition no pending row of this import names is skipped, whether or not the import has stopped" do
+          parse(QUIET_YEAR, {"Book Id" => "90000002", "Title" => "A", "Author" => "B"})
+          first, second = @import.rows.order(:row_number).to_a
+          ResolveEdition.expects(:call).once.with do |edition:, **|
+            second.update!(outcome: :unchecked)
+            edition.id == first.goodreads_edition_id
+          end.returns(ResolveEdition::Result.new(success?: true, data: {outcome: :pending}, errors: []))
+          StopLookups.stubs(:call).returns(StopLookups::Result.new(success?: true, data: {stopped: false}, errors: []))
+          RequestLookups.stubs(:call)
+
+          ResolveImport.call(import: @import)
+        end
+
+        test "an error asking Goodreads to stop or to look up neither fails the import nor the edition" do
+          ::Books::GoodreadsPage.delete_all
+          parse(QUIET_YEAR)
+          StopLookups.stubs(:call).raises(RuntimeError, "stop broke")
+          RequestLookups.stubs(:call).raises(RuntimeError, "request broke")
+
+          result = ResolveImport.call(import: @import)
+
+          edition = @import.editions.sole
+          assert result.success?
+          assert_equal [true, nil, 0], [edition.verification_pending?, quiet_row.error, quiet_row.match_failures]
+        end
+
+        test "a Postgres error from asking for lookups still stops the import" do
+          ::Books::GoodreadsPage.delete_all
+          parse(QUIET_YEAR)
+          StopLookups.stubs(:call).raises(ActiveRecord::StatementInvalid, "connection lost")
+
+          assert_raises(ActiveRecord::StatementInvalid) { ResolveImport.call(import: @import) }
+        end
+
+        test "a book that is gone and whose match then fails is tried again, not left for the writer" do
+          freeze_time
+          parse(QUIET_YEAR)
+          ResolveImport.call(import: @import)
+          @import.editions.sole.book.destroy!
+
+          ResolveImport.call(import: @import, finder: down_finder("The Quiet Year"))
+
+          assert_equal [1, 10.minutes.from_now], [quiet_row.match_failures, quiet_row.retry_at]
+          assert_equal [quiet_row], @import.rows.awaiting_match.to_a
         end
 
         test "a created book later merged into another counts as matched, not created" do

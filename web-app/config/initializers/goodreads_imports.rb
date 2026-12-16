@@ -12,15 +12,41 @@ Rails.application.config.x.goodreads_imports = ActiveSupport::OrderedOptions.new
   auto_approve: true,
   # One email per finished or failed member import.
   notify_to: "contact@thegreatestbooks.org",
-  # An import in progress for longer than this is flagged stuck on the admin
-  # page and can be run again.
+  # An import in progress that has made no progress for this long is flagged
+  # stuck on the admin page and can be run again. One waiting for Goodreads or
+  # for a retry it has scheduled is not stuck, however quiet it is.
   stuck_after: 2.hours.to_i,
   # A run in parsing, resolving or writing whose import has not been touched
-  # for this long is handed back and queued again (RecoverImports): a crash
-  # or a lost pushed-back job stopped it. A run touches its import only
-  # between editions, and one edition can wait on a hung AI call for about
-  # 30 minutes (the OpenAI client's 600 s timeout, retried twice), so this
-  # sits well above that and below stuck_after. A slower edition would see
-  # its run taken over; the conditional phase changes then stop all but one.
-  recover_after: 60.minutes.to_i
+  # for this long is taken as a failed run (RecoverImports): a crash or a lost
+  # job stopped it. It counts like any failed run (run_retry_delays below, and
+  # the fourth time in a row fails the import), and taking the import adds one
+  # to its run_number, so the quiet run, if it wakes, cannot move the import on,
+  # queue a run or send the email (it may still finish the edition it was on). A run
+  # touches its import only between editions, and one edition can wait on a
+  # hung AI call for about 30 minutes (the OpenAI client's 600 s timeout,
+  # retried twice), so this sits well above that and below stuck_after. A
+  # slower edition would see its run taken over, and it would then count a
+  # failure it did not have.
+  recover_after: 60.minutes.to_i,
+  # Pages one import may have in the fetch line at once, so a big import does
+  # not crowd out every other member's.
+  lookups_in_line: 50,
+  # Failed lookups of one row before it is given up as unchecked.
+  lookup_failure_limit: 3,
+  # Waits before each retry of a row whose match failed.
+  match_retry_delays: [10.minutes, 2.hours, 22.hours].map(&:to_i),
+  # Waits before each retry of a run that failed.
+  run_retry_delays: [10.minutes, 1.hour, 6.hours].map(&:to_i),
+  # Goodreads answers an import must have before it may decide Goodreads does
+  # not know its file...
+  stop_after_answers: 25,
+  # ...and the share of those answers that were misses at which it stops
+  # asking.
+  stop_miss_share: 0.8,
+  # Books an import must have tried (matched, settled or waiting on Goodreads)
+  # before that rule may stop it, unless every book of the file is tried
+  # already: the matches of a real library may come after its dead pages.
+  stop_after_tried: 200,
+  # How long one run works before handing the import back to the queue.
+  run_slice: 5.minutes.to_i
 )

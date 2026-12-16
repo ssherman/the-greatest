@@ -28,7 +28,7 @@ module Services
                 content_type: "text/csv", identify: false)
             end
           end
-          ::Books::Goodreads::RunImportJob.perform_async(import.id)
+          ::Books::Goodreads::RunImportJob.push(import.id, run_number: import.run_number)
           Result.new(success?: true, data: {import: import}, errors: [])
         rescue ActiveRecord::RecordNotUnique
           Result.new(success?: false, data: {}, errors: [IN_PROGRESS])

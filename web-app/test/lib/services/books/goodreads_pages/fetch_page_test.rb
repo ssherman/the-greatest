@@ -171,13 +171,35 @@ module Services
             ::PageFetcher::Exceptions::ConfigurationError.new("no url") => :fetcher_down,
             ::PageFetcher::Exceptions::ClientError.new("invalid_url", 400) => :fetcher_down,
             ::PageFetcher::Exceptions::TimeoutError.new("slow") => :unavailable,
-            ::PageFetcher::Exceptions::UpstreamError.new("upstream_unreachable", 502) => :unavailable
+            ::PageFetcher::Exceptions::UpstreamError.new("upstream_unreachable", 502) => :unavailable,
+            ::PageFetcher::Exceptions::NetworkError.new("Connection failed: refused") => :fetcher_down,
+            ::PageFetcher::Exceptions::ServerError.new("bad gateway", 502) => :fetcher_down,
+            ::PageFetcher::Exceptions::ServerError.new("down", 503, nil, error_code: "browser_unavailable") => :fetcher_down,
+            ::PageFetcher::Exceptions::ServerError.new("browser died", 500, nil, error_code: "browser_error") => :unavailable,
+            ::PageFetcher::Exceptions::ServerError.new("slow page", 504, nil, error_code: "navigation_timeout") => :unavailable,
+            ::PageFetcher::Exceptions::ParseError.new("bad json") => :unavailable
           }
 
           assert_no_difference("::Books::GoodreadsPage.count") do
             cases.each do |error, outcome|
               assert_equal outcome, FetchPage.call(goodreads_book_id: 1, client: client_raising(error)).data[:outcome], error.class.name
             end
+          end
+        end
+
+        # The fetcher's front door answers 302 to its login page when the
+        # access token has expired: the real client raises a plain HttpError.
+        test "the fetcher's front door redirecting to a login is the fetcher being down, not a page failing" do
+          base_url = "http://page-fetcher.test:8081"
+          client = ::PageFetcher::Client.new(
+            config: ::PageFetcher::Configuration.new(base_url: base_url),
+            breaker: ::Books::OpenLibrary::CircuitBreaker.new(key: "test:goodreads:page_fetcher", failure_threshold: 5,
+              cooldown: 60, redis: ::Books::OpenLibrary::FakeRedis.new)
+          )
+          stub_request(:post, "#{base_url}/fetch").to_return(status: 302, headers: {"Location" => "https://login.example.test/"})
+
+          assert_no_difference("::Books::GoodreadsPage.count") do
+            assert_equal :fetcher_down, FetchPage.call(goodreads_book_id: 1, client: client).data[:outcome]
           end
         end
       end

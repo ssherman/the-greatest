@@ -5,8 +5,9 @@
   <h1 class="text-2xl font-bold">Goodreads Imports</h1>
   <p class="text-sm text-base-content/70">
     Member uploads and the legacy replay. Approving promotes the provisional books an import created and queues
-    their enrichment; rejecting removes what it wrote. Imports running for more than
-    <%= Rails.application.config.x.goodreads_imports.stuck_after / 3600 %> hours are marked stuck.
+    their enrichment; rejecting removes what it wrote. An import that has made no progress for
+    <%= Rails.application.config.x.goodreads_imports.stuck_after / 3600 %> hours is marked stuck. One that waits for Goodreads
+    or for a scheduled retry is not.
   </p>
 
   <%= form_with url: admin_books_goodreads_imports_path, method: :get, class: "flex flex-wrap items-end gap-3", data: {testid: "import-filters"} do |form| %>

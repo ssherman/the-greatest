@@ -9,11 +9,15 @@
 #  error                     :text
 #  finished_at               :datetime
 #  flagged_count             :integer          default(0), not null
+#  lookups                   :integer          default("open"), not null
 #  matched_count             :integer          default(0), not null
 #  parked_count              :integer          default(0), not null
+#  retry_at                  :datetime
 #  review_status             :integer          default("pending"), not null
 #  reviewed_at               :datetime
 #  rows_count                :integer          default(0), not null
+#  run_failures              :integer          default(0), not null
+#  run_number                :integer          default(0), not null
 #  skipped_count             :integer          default(0), not null
 #  source                    :integer          default("member"), not null
 #  started_at                :datetime
@@ -56,6 +60,10 @@ module Books
     enum :source, {member: 0, legacy_replay: 1}
     enum :status, {queued: 0, parsing: 1, resolving: 2, verifying: 3, writing: 4, complete: 5, failed: 6}
     enum :review_status, {pending: 0, approved: 1, rejected: 2}, prefix: :review
+    # Whether the run may still ask Goodreads for pages: stopped when Goodreads
+    # has shown it does not know the file (StopLookups), forced when an admin
+    # reruns a stopped import.
+    enum :lookups, {open: 0, stopped: 1, forced: 2}, prefix: true
 
     # The statuses the one-in-progress-per-user index covers.
     IN_PROGRESS = %w[queued parsing resolving verifying writing].freeze
@@ -74,8 +82,34 @@ module Books
       member? && complete? && review_pending?
     end
 
+    # A row is waiting on a Goodreads page or on a scheduled match retry.
+    def waiting?
+      rows.awaiting_goodreads.exists? || rows.awaiting_match.exists?
+    end
+
+    # No progress for stuck_after, however long ago it started. An import
+    # waiting on Goodreads, or on a retry it has scheduled, is working as
+    # designed, however quiet it is.
     def stuck?(now = Time.current)
-      in_progress? && (started_at || created_at) < now - Rails.application.config.x.goodreads_imports.stuck_after
+      in_progress? &&
+        updated_at < now - Rails.application.config.x.goodreads_imports.stuck_after &&
+        !(verifying? && waiting?) &&
+        !(retry_at && retry_at > now)
+    end
+
+    # What the admin page's Rerun button offers and Rerun accepts, so the two
+    # cannot disagree: a failed or stuck member import, or one that completed
+    # because its lookups were stopped (it is run again as forced). A rejected
+    # import is never rerun.
+    def rerunnable?
+      member? && !review_rejected? && (failed? || stuck? || (complete? && lookups_stopped?))
+    end
+
+    # What the admin page's Reject button offers and Revert accepts, so the
+    # two cannot disagree: any member import not already rejected, whatever it
+    # is doing. A running one is failed as it is rejected (Revert).
+    def rejectable?
+      member? && !review_rejected?
     end
 
     # Ids one key of every row's `applied` names: "list_item_ids" (arrays)

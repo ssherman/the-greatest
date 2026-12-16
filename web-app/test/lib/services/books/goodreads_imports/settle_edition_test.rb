@@ -24,6 +24,10 @@ module Services
           edition
         end
 
+        def page_for(edition)
+          goodreads_page(goodreads_book_id: edition.goodreads_book_id)
+        end
+
         def add_row(import, edition)
           import.rows.create!(row_number: import.rows.count + 1, goodreads_edition: edition)
         end
@@ -69,12 +73,13 @@ module Services
             [edition.reload.verification_mismatch?, edition.import_rows.sole.outcome_detail]
         end
 
-        test "with no page the book is created unverified, for the sweep" do
+        test "with no page nothing is created and the edition keeps waiting" do
           edition = waiting_edition
 
-          assert_equal :created, SettleEdition.call(edition: edition, page: nil).data[:outcome]
-
-          assert_equal [true, true], [edition.reload.created?, edition.verification_unverified?]
+          assert_no_difference(["::Books::Book.count", "::Books::Author.count"]) do
+            assert_equal :waiting, SettleEdition.call(edition: edition, page: nil).data[:outcome]
+          end
+          assert edition.reload.verification_pending?
         end
 
         test "the finder never runs again, and a book it turned down is still not adopted" do
@@ -83,7 +88,7 @@ module Services
           edition = waiting_edition(candidates: [{"record_type" => "Books::Book", "record_id" => turned_down.id}])
           ::DataImporters::Books::Book::Finder.any_instance.expects(:call).never
 
-          assert_equal :created, SettleEdition.call(edition: edition, page: nil).data[:outcome]
+          assert_equal :created, SettleEdition.call(edition: edition, page: page_for(edition)).data[:outcome]
 
           edition.reload
           assert_not_equal turned_down, edition.book
@@ -95,7 +100,7 @@ module Services
           later = ::Books::GoodreadsImport.create!(user: users(:regular_user), status: :resolving)
           add_row(later, edition)
 
-          SettleEdition.call(edition: edition, page: nil)
+          SettleEdition.call(edition: edition, page: page_for(edition))
 
           assert_includes @import.records.map(&:record), edition.reload.book
           assert_empty later.records
@@ -107,9 +112,83 @@ module Services
           add_row(later, edition)
           edition.update!(pending_import: nil)
 
-          SettleEdition.call(edition: edition, page: nil)
+          SettleEdition.call(edition: edition, page: page_for(edition))
 
           assert_includes later.records.map(&:record), edition.reload.book
+        end
+
+        test "the fallback owner has a pending row on the edition: an import that gave up on it owns nothing" do
+          edition = waiting_edition
+          gave_up = ::Books::GoodreadsImport.create!(user: users(:regular_user), status: :complete)
+          add_row(gave_up, edition).update!(outcome: :unchecked)
+          edition.update!(pending_import: nil)
+
+          SettleEdition.call(edition: edition, page: page_for(edition))
+
+          assert_includes @import.records.map(&:record), edition.reload.book
+          assert_empty gave_up.records
+        end
+
+        test "a legacy replay import never owns what a settle creates, whether it waited or has the latest row" do
+          edition = waiting_edition
+          replay = ::Books::GoodreadsImport.create!(user: users(:admin_user), status: :resolving, source: :legacy_replay,
+            legacy_import_id: 999_102)
+          add_row(replay, edition)
+          edition.update!(pending_import: replay)
+
+          SettleEdition.call(edition: edition, page: page_for(edition))
+
+          assert_includes @import.records.map(&:record), edition.reload.book
+          assert_empty replay.records
+        end
+
+        test "with only a legacy replay import's row left, the edition is released" do
+          edition = waiting_edition
+          @import.rows.update_all(outcome: ::Books::GoodreadsImportRow.outcomes[:unchecked])
+          replay = ::Books::GoodreadsImport.create!(user: users(:admin_user), status: :resolving, source: :legacy_replay,
+            legacy_import_id: 999_103)
+          add_row(replay, edition)
+          edition.update!(pending_import: nil)
+
+          assert_no_difference("::Books::Book.count") do
+            assert_equal :released, SettleEdition.call(edition: edition, page: page_for(edition)).data[:outcome]
+          end
+        end
+
+        test "with every import having given up, the edition is released and nothing is created" do
+          edition = waiting_edition
+          @import.rows.update_all(outcome: ::Books::GoodreadsImportRow.outcomes[:unchecked])
+          edition.update!(pending_import: nil)
+
+          assert_no_difference("::Books::Book.count") do
+            assert_equal :released, SettleEdition.call(edition: edition, page: page_for(edition)).data[:outcome]
+          end
+          assert edition.reload.verification_not_needed?
+        end
+
+        test "an edition the import gave up on since it was loaded is not settled for it" do
+          edition = waiting_edition
+          loaded = ::Books::GoodreadsEdition.find(edition.id)
+          SetAside.call(rows: @import.rows, detail: "could not be checked with Goodreads")
+
+          assert_no_difference("::Books::Book.count") do
+            assert_equal :released, SettleEdition.call(edition: loaded, page: page_for(edition)).data[:outcome]
+          end
+          assert_equal ["unchecked", true], [@import.rows.sole.outcome, edition.reload.verification_not_needed?]
+          assert_empty @import.records
+        end
+
+        test "an edition settled since it was loaded is left as it is" do
+          edition = waiting_edition
+          loaded = ::Books::GoodreadsEdition.find(edition.id)
+          page = page_for(edition)
+          SettleEdition.call(edition: edition, page: page)
+          book = edition.reload.book
+
+          assert_no_difference("::Books::Book.count") do
+            assert_equal :cached, SettleEdition.call(edition: loaded, page: page).data[:outcome]
+          end
+          assert_equal book, edition.reload.book
         end
 
         test "a rejected import never owns what a settle creates; with no live import the edition is released" do
@@ -145,9 +224,10 @@ module Services
           created = waiting_edition(goodreads_book_id: 90_000_001)
           parked = waiting_edition(goodreads_book_id: 90_000_002)
           missing = goodreads_page(goodreads_book_id: 90_000_002, outcome: :not_found)
+          page = page_for(created)
 
           assert_difference("::Books::Book.count", 1) do
-            2.times { SettleEdition.call(edition: ::Books::GoodreadsEdition.find(created.id), page: nil) }
+            2.times { SettleEdition.call(edition: ::Books::GoodreadsEdition.find(created.id), page: page) }
           end
           outcomes = 2.times.map { SettleEdition.call(edition: ::Books::GoodreadsEdition.find(parked.id), page: missing).data[:outcome] }
 

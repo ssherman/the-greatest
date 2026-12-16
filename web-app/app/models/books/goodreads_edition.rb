@@ -7,6 +7,8 @@
 #  book_format               :string
 #  isbn10                    :string
 #  isbn13                    :string
+#  lookup_after              :datetime
+#  lookup_requested_at       :datetime
 #  original_publication_year :integer
 #  pages                     :integer
 #  primary_author            :string           not null
@@ -28,11 +30,12 @@
 #
 # Indexes
 #
-#  idx_on_goodreads_book_id_signature_8e389d2d73        (goodreads_book_id,signature) UNIQUE
-#  index_books_goodreads_editions_on_book_id            (book_id)
-#  index_books_goodreads_editions_on_match_decision_id  (match_decision_id)
-#  index_books_goodreads_editions_on_pending_import_id  (pending_import_id)
-#  index_books_goodreads_editions_on_signature          (signature)
+#  idx_on_goodreads_book_id_signature_8e389d2d73                  (goodreads_book_id,signature) UNIQUE
+#  index_books_goodreads_editions_on_book_id                      (book_id)
+#  index_books_goodreads_editions_on_lookup_requested_at_pending  (lookup_requested_at) WHERE (verification = 1)
+#  index_books_goodreads_editions_on_match_decision_id            (match_decision_id)
+#  index_books_goodreads_editions_on_pending_import_id            (pending_import_id)
+#  index_books_goodreads_editions_on_signature                    (signature)
 #
 # Foreign Keys
 #
@@ -64,17 +67,53 @@ module Books
     # resolution, so a deletion sticks.
     scope :awaiting_goodreads, -> { verification_pending.or(created.verification_unverified.where.not(book_id: nil)) }
 
-    # Past the longest legitimate wait for a page: a full day's fetch line
-    # (daily_fetch_cap turns, fetch_interval apart) plus this margin. Sooner,
-    # a second fetch would be queued for editions still waiting their turn.
+    # No book and not parked: the matcher has no answer for it, whatever it
+    # once resolved to (a deleted book keeps resolved_at). The one definition
+    # of "needs matching", shared by ResolveImport and the rows' retry scope.
+    scope :unsettled, -> { where(book_id: nil).where("resolution IS DISTINCT FROM ?", resolutions[:parked]) }
+
+    # Past the longest legitimate wait for a page: the rest of a day (a line
+    # filled at noon runs past midnight, and the turns after it count against
+    # the next day's cap), then a full day's line (daily_fetch_cap turns,
+    # fetch_interval apart: 3,000 x 15 s = 12.5 hours), plus this margin.
+    # Sooner, a second fetch would be queued for editions still waiting their
+    # turn.
     WAIT_MARGIN = 1.hour
 
     # Waiting on a page for longer than any turn in the line takes: its fetch
-    # job was lost (a crash, a Redis flush).
+    # job was lost (a crash, a Redis flush). Counted from when the page was
+    # asked for, or last sent back through the line (restart_wait), not from
+    # the row's last touch: an edition nobody has asked for yet is not late.
     scope :waiting_too_long, -> {
       config = Rails.application.config.x.goodreads
-      verification_pending.where(updated_at: ...((config.daily_fetch_cap * config.fetch_interval).seconds + WAIT_MARGIN).ago)
+      limit = 1.day + (config.daily_fetch_cap * config.fetch_interval).seconds + WAIT_MARGIN
+      verification_pending.where(lookup_requested_at: ...limit.ago)
     }
+
+    # A try that got no answer goes to the back of the line, and its wait
+    # starts again from now: the original request time would count the earlier
+    # turns of the line as time lost. Only editions already in the line; locked
+    # in id order, like every write to several editions.
+    def self.restart_wait(goodreads_book_id)
+      transaction do
+        ids = verification_pending.where(goodreads_book_id: goodreads_book_id).where.not(lookup_requested_at: nil).order(:id).lock.pluck(:id)
+        where(id: ids).update_all(lookup_requested_at: Time.current, updated_at: Time.current)
+      end
+    end
+
+    # Takes the waiting editions of an id out of the lookup line until the
+    # given time, counting nothing against them: Goodreads cannot be asked
+    # (a block, the day's cap, an unreachable fetcher), which is no failure
+    # of the book. Older books created unverified are not waiting and are left
+    # alone, and so is one already out of the line: a second job for the id
+    # must not shorten the wait a counted failure set. Locked in id order,
+    # like every write to several editions.
+    def self.postpone_lookup(goodreads_book_id, until_time)
+      transaction do
+        ids = verification_pending.where(goodreads_book_id: goodreads_book_id).where.not(lookup_requested_at: nil).order(:id).lock.pluck(:id)
+        where(id: ids).update_all(lookup_requested_at: nil, lookup_after: until_time, updated_at: Time.current)
+      end
+    end
 
     validates :goodreads_book_id, :signature, :title, :primary_author, presence: true
     validates :signature, uniqueness: {scope: :goodreads_book_id}

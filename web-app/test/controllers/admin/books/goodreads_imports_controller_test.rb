@@ -59,6 +59,21 @@ module Admin
         assert_not_includes import_ids, @import.id
       end
 
+      test "show reports the unchecked rows and a stop on lookups" do
+        2.times { |n| @import.rows.create!(row_number: 50 + n, outcome: :unchecked, raw: {"Title" => "Unchecked #{n}"}) }
+        @import.update!(lookups: :stopped)
+        sign_in_as(@admin, stub_auth: true)
+
+        get admin_books_goodreads_import_path(@import)
+        assert_response :success
+        assert_select "[data-testid=unchecked-count]", text: "2"
+        assert_select "[data-testid=lookups-stopped]", 1
+
+        @import.update!(lookups: :open)
+        get admin_books_goodreads_import_path(@import)
+        assert_select "[data-testid=lookups-stopped]", 0
+      end
+
       test "show renders every tab" do
         edition = goodreads_edition(title: "Admin Flagged Book", book: @book, resolution: :created, resolved_at: Time.current)
         decision = ::MatchDecision.create!(finder: "DataImporters::Books::Book::Finder", subject: edition, outcome: :unmatched,
@@ -152,14 +167,34 @@ module Admin
         assert_not ::Books::Book.exists?(@book.id)
       end
 
+      test "reject stops an import that is still running" do
+        running = User.create!(email: "admin-import-running@example.com", role: :user, email_verified: false)
+          .goodreads_imports.create!(status: :resolving, started_at: Time.current)
+        sign_in_as(@admin, stub_auth: true)
+
+        post reject_admin_books_goodreads_import_path(running)
+
+        assert_equal ["failed", "rejected"], running.reload.slice(:status, :review_status).values
+      end
+
       test "rerun queues a failed import" do
         @import.update!(status: :failed)
-        ::Books::Goodreads::RunImportJob.expects(:perform_async).with(@import.id)
+        ::Books::Goodreads::RunImportJob.expects(:perform_async).with(@import.id, anything)
         sign_in_as(@admin, stub_auth: true)
 
         post rerun_admin_books_goodreads_import_path(@import)
 
         assert @import.reload.queued?
+      end
+
+      test "rerun queues a completed import whose lookups were stopped, as forced" do
+        @import.update!(status: :complete, lookups: :stopped)
+        ::Books::Goodreads::RunImportJob.expects(:perform_async).with(@import.id, anything)
+        sign_in_as(@admin, stub_auth: true)
+
+        post rerun_admin_books_goodreads_import_path(@import)
+
+        assert_equal ["queued", "forced"], @import.reload.slice(:status, :lookups).values
       end
 
       test "promote_record and delete_record act on one created record" do

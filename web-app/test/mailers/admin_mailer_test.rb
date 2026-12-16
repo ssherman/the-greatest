@@ -276,4 +276,49 @@ class AdminMailerTest < ActionMailer::TestCase
     assert_no_match(/#{Regexp.escape(import.user.email)}/, mail.subject)
     assert_match(%r{/admin/goodreads_imports/#{import.id}}, mail.body.encoded)
   end
+
+  test "goodreads_import_finished says how many rows were not checked and, only for a stopped import, that lookups stopped" do
+    import = books_goodreads_imports(:regular_user_import)
+    2.times { |n| import.rows.create!(row_number: 9_000 + n, outcome: :unchecked, raw: {"Title" => "Unchecked #{n}"}) }
+
+    mail = AdminMailer.goodreads_import_finished(import)
+    [mail.text_part, mail.html_part].each do |part|
+      assert_match(/Unchecked: 2/, part.body.decoded)
+      assert_no_match(/Lookups stopped/, part.body.decoded)
+    end
+
+    import.update!(lookups: :stopped)
+    mail = AdminMailer.goodreads_import_finished(import)
+    [mail.text_part, mail.html_part].each do |part|
+      assert_match(/Lookups stopped: too few of this file's books are on Goodreads/, part.body.decoded.gsub("&#39;", "'"))
+    end
+  end
+
+  test "goodreads_import_finished says how many runs failed when the import failed after its retries" do
+    import = books_goodreads_imports(:regular_user_import)
+    import.update!(status: :failed, run_failures: 3, error: "RuntimeError: boom")
+
+    mail = AdminMailer.goodreads_import_finished(import)
+
+    [mail.text_part, mail.html_part].each do |part|
+      assert_match(/Failed runs: 4/, part.body.decoded)
+    end
+
+    import.update!(status: :complete, run_failures: 0)
+    assert_no_match(/Failed runs/, AdminMailer.goodreads_import_finished(import).text_part.body.decoded)
+  end
+
+  test "goodreads_import_finished shows one failed run for a file that could not be read" do
+    import = books_goodreads_imports(:regular_user_import)
+    import.update!(status: :failed, run_failures: 0, error: "ArgumentError: the uploaded file is not a readable Goodreads export")
+
+    assert_match(/Failed runs: 1/, AdminMailer.goodreads_import_finished(import).text_part.body.decoded)
+  end
+
+  test "goodreads_import_finished shows no failed runs for a rejected import" do
+    import = books_goodreads_imports(:regular_user_import)
+    import.update!(status: :failed, run_failures: 2, review_status: :rejected, error: "rejected while running")
+
+    assert_no_match(/Failed runs/, AdminMailer.goodreads_import_finished(import).text_part.body.decoded)
+  end
 end

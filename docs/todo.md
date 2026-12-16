@@ -51,9 +51,6 @@ increment 6 and 7 PRs (#355, #359), that a member or an admin would hit after la
 
 - **Viewer staff can read the admin import pages.** They follow the other books admin pages, but
   spec §10 says admin-only. They show every member's shelves, dates and reviews.
-- **A failed upload save leaves the member stuck.** If saving the file to R2 fails at commit, the
-  import sits queued with no job. The one-import-at-a-time rule then blocks the member's next upload
-  until an admin acts on it (2 h later, when it shows as stuck).
 - **A shelf named only `-` fails the whole import.**
 - **The admin Created and Flagged tabs aren't paginated.** The two biggest legacy imports that
   `finish_legacy` runs have 10,000 and 11,418 rows.

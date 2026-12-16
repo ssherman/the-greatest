@@ -27,6 +27,20 @@ module GoodreadsImportHelper
     stub_workflow_dispatch
     # Sidekiq runs inline in tests; a test that cares asserts on this.
     ::Books::Goodreads::FetchPageJob.stubs(:perform_async)
+    stub_fetch_gate
+  end
+
+  # CI has no Redis: the Goodreads gate runs on FakeRedis, so nothing in a
+  # test reaches a real one. Returns the gate for a test to block or fill.
+  def stub_fetch_gate(**config)
+    # A second call replaces the first gate; `new` would hand the first back.
+    ::Books::Goodreads::FetchGate.unstub(:new)
+    settings = ActiveSupport::OrderedOptions.new.merge(
+      {fetch_interval: 15, daily_fetch_cap: 1_500, block_cooldown: 6.hours.to_i}.merge(config)
+    )
+    ::Books::Goodreads::FetchGate.new(redis: ::Books::OpenLibrary::FakeRedis.new, config: settings).tap do |gate|
+      ::Books::Goodreads::FetchGate.stubs(:new).returns(gate)
+    end
   end
 
   def open_library_abstain

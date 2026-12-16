@@ -11,18 +11,22 @@ module Services
       # - a page that says the id does not exist, or names another book: the
       #   edition is parked, with its waiting rows, and nothing is created;
       # - no page (the fetcher is down, Goodreads blocked us, the day's cap is
-      #   spent): the book is created unverified, for the sweep to check.
+      #   spent): nothing is created and the edition keeps waiting. A file
+      #   alone is no proof the book exists, and an invented export once
+      #   polluted the catalogue. Asking again, and giving up after a few
+      #   failed days, is NoUsableAnswer's.
       #
-      # An edition already created unverified is checked instead: the page
-      # sets its verification and the book is left alone. A not-found or
+      # An edition created unverified before this (older imports) is checked
+      # instead: the page sets its verification and the book is left alone. A not-found or
       # mismatched provisional book is the admin page's to act on.
       #
       # ResolveEdition calls this at once when the page is cached, with the
       # finder's live match. Books::Goodreads::SettleEditionsJob calls it after
       # a fetch, and the match is rebuilt from the decision the edition kept:
       # the finder never runs twice. The import that waited owns what is
-      # created; if it is gone, the latest import with rows on the edition
-      # does; with none, nothing waits for the edition and it is released.
+      # created; if it is gone, the latest import with a pending row on the
+      # edition does; with none, nothing waits for the edition and it is
+      # released.
       class SettleEdition
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
         PARKED_DETAIL = {not_found: "not found on Goodreads", mismatch: "does not match its Goodreads page"}.freeze
@@ -40,17 +44,31 @@ module Services
         end
 
         def call
+          # A settle job read the edition before it got here, and an import
+          # may have given up on it, or another settle finished it, meanwhile.
+          # With an import named the caller is mid-resolution and holds the
+          # edition it just changed.
+          @edition.reload if @import.nil?
           return recheck if @edition.created? && @edition.verification_unverified? && @edition.book_id.present?
-          return done(:cached) if settled?
+          return settled_already if settled?
+
+          # No longer waiting (every import gave up on it and it was
+          # released): there is nothing for this page to settle, and nobody to
+          # own what it would create.
+          return done(:released) if @import.nil? && !@edition.verification_pending?
 
           import = @import || owning_import
           return release if import.nil?
 
-          verdict = @page && ::Books::Goodreads::Agreement.call(edition: @edition, page: @page)
-          case verdict&.outcome
-          when :verified then create(import, page: @page, author_names: verdict.author_names)
-          when :not_found, :mismatch then park(verdict.outcome)
-          else create(import)
+          # Nothing is created without a page: a file alone is no proof the
+          # book exists. The edition keeps waiting and is asked for again.
+          return done(:waiting) if @page.nil?
+
+          verdict = ::Books::Goodreads::Agreement.call(edition: @edition, page: @page)
+          if verdict.outcome == :verified
+            create(import, page: @page, author_names: verdict.author_names)
+          else
+            park(verdict.outcome)
           end
         end
 
@@ -63,9 +81,37 @@ module Services
           done(:rechecked)
         end
 
-        def create(import, page: nil, author_names: nil)
-          CreateBook.call(edition: @edition, import: import, match: @match || match_from_decision, importer: @importer,
-            page: page, author_names: author_names)
+        # Making a book takes seconds, and every import waiting on the edition
+        # may give up on it meanwhile (SetAside): the book would then belong to
+        # a finished import, hidden for good and on nobody's list. CreateBook
+        # ends by updating the edition, which waits for SetAside's lock on it,
+        # so from there on the rows are as SetAside left them, and a later
+        # SetAside sees the book and keeps its rows. If no row waits any more,
+        # everything made is undone. With an import named, its own run is
+        # making the book, and only a rejection takes its rows away meanwhile:
+        # the recovery sweep deletes what a rejected import made.
+        def create(import, page:, author_names:)
+          result = nil
+          ActiveRecord::Base.transaction(requires_new: true) do
+            result = CreateBook.call(edition: @edition, import: import, match: @match || match_from_decision, importer: @importer,
+              page: page, author_names: author_names)
+            next if @import || awaited?
+
+            result = nil
+            raise ActiveRecord::Rollback
+          end
+          return result if result
+
+          @edition.reload
+          done(:released)
+        end
+
+        def awaited?
+          waiting_imports.exists?
+        end
+
+        def waiting_imports
+          ::Books::GoodreadsImport.member.where(id: @edition.import_rows.pending.select(:import_id)).where.not(review_status: :rejected)
         end
 
         # Under CreateBook's signature lock, so a racing settle or creation of
@@ -105,13 +151,16 @@ module Services
         end
 
         # A rejected import owns nothing new: a book made for it would be
-        # provisional with nobody left to review it.
+        # provisional with nobody left to review it. Nor does one that gave up
+        # on the edition (no pending row on it left): its member would never
+        # be shown the book and nobody would publish it. Nor does a legacy
+        # replay import, which never waits for a page and has no reader to
+        # show a book to.
         def owning_import
           pending = @edition.pending_import
-          return pending if pending && !pending.review_rejected?
+          return pending if pending&.member? && !pending.review_rejected?
 
-          ::Books::GoodreadsImport.where(id: @edition.import_rows.select(:import_id))
-            .where.not(review_status: :rejected).order(:id).last
+          waiting_imports.order(:id).last
         end
 
         # Nothing waits for the edition, so its decision has nothing left to
@@ -120,6 +169,16 @@ module Services
           @edition.update!(verification: :not_needed, pending_import: nil)
           @edition.match_decision.update!(needs_review: false) if @edition.match_decision&.needs_review?
           done(:released)
+        end
+
+        # Another path gave the edition its book (a re-import verdict can) and
+        # left it marked as waiting for a page: no import may wait on that for
+        # ever, and nothing will ask Goodreads for it.
+        def settled_already
+          if @edition.verification_pending?
+            @edition.update!(verification: :not_needed, pending_import: nil, lookup_requested_at: nil, lookup_after: nil)
+          end
+          done(:cached)
         end
 
         def settled?

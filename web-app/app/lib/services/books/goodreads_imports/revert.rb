@@ -12,10 +12,18 @@ module Services
       # - recalculates review summaries and purges goal pages it touched.
       #
       # What it changed rather than inserted stays (R3): a reading item a read
-      # row replaced, a blank date it filled. A stuck import is failed as it is
-      # rejected, which frees the member to upload again.
+      # row replaced, a blank date it filled. It works at any moment, whatever
+      # the import is doing: one still in progress is failed as it is rejected,
+      # which frees the member to upload again, ends its run as superseded
+      # (RunImport) and stops every claim on it (the sweep, a delayed job, a
+      # settle, Rerun). Lookups, rows and counters stay as a record. A lookup
+      # or run that was creating a book at that moment can commit it after the
+      # list below was read, which is why the sweep deletes again for a day
+      # (RecoverImports, DeleteCreated). An approved import is rejected the
+      # same way: its books are no longer provisional, so they stay.
       class Revert
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
+        SET_ASIDE_DETAIL = "import rejected"
 
         def self.call(import:, reviewer:)
           new(import: import, reviewer: reviewer).call
@@ -33,8 +41,13 @@ module Services
           book_ids = []
           ActiveRecord::Base.transaction do
             # Checked under the lock, on the reloaded row, so two admins'
-            # clicks never both act.
-            @import.lock!
+            # clicks never both act. FOR NO KEY UPDATE, as RequestLookups takes
+            # it: SetAside can hold an edition of this import and be handing
+            # another to it, and that foreign-key check (KEY SHARE) must not
+            # wait for this. It still excludes every other writer of the row:
+            # a second rejection, an approval, a run's claim, a Rerun, a
+            # lookup request.
+            @import.lock!("FOR NO KEY UPDATE")
             refusal = refusal_reason
             next if refusal
 
@@ -43,6 +56,14 @@ module Services
             # ids are read below; one that starts after sees the rejection
             # and writes nothing.
             ::User.lock.find(@import.user_id)
+            # Before anything is deleted: its pending rows are set aside, and
+            # editions waiting on their page go to another reader's running
+            # import that waits on them, or are released (SetAside, which
+            # locks editions in id order, before any book is locked below).
+            SetAside.call(rows: @import.rows, detail: SET_ASIDE_DETAIL)
+            # An edition that still names this import but has no pending row
+            # of it left (SetAside only looks at pending rows) loses the name.
+            @import.pending_editions.update_all(pending_import_id: nil, updated_at: Time.current)
             purge_urls = ::Services::Books::ReadingGoals::DestructionInvalidator.for_user(user: @import.user)
             item_ids = @import.applied_ids("list_item_ids")
             review_ids = @import.applied_ids("review_id")
@@ -53,15 +74,11 @@ module Services
             list_ids.each { |list_id| ::UserListItem.renumber(list_id) }
             ::UserList.where(id: list_ids).touch_all if list_ids.any?
             @import.rows.where("applied != '{}'::jsonb").update_all(applied: {}, updated_at: Time.current)
-            deleted_books = delete_books
-            deleted_authors = delete_authors
+            deleted = DeleteCreated.call(import: @import).data
             ::Identifier.where(id: @import.records.stamped.where(record_type: "Identifier").select(:record_id)).destroy_all
-            # Editions still waiting on their page settle for another import,
-            # or are released, never created for this one.
-            @import.pending_editions.update_all(pending_import_id: nil, updated_at: Time.current)
             close!
-            data = {deleted_items: deleted_items, deleted_reviews: deleted_reviews, deleted_book_ids: deleted_books,
-                    deleted_author_ids: deleted_authors}
+            data = {deleted_items: deleted_items, deleted_reviews: deleted_reviews, deleted_book_ids: deleted[:book_ids],
+                    deleted_author_ids: deleted[:author_ids]}
           end
           return Result.new(success?: false, data: {}, errors: [refusal]) if refusal
 
@@ -75,34 +92,14 @@ module Services
         private
 
         def refusal_reason
-          return "Only member imports are rejected here." unless @import.member?
-          return "This import is already rejected." if @import.review_rejected?
-          "This import is still running. Wait for it to finish, or for it to be flagged stuck." if @import.in_progress? && !@import.stuck?
-        end
+          return if @import.rejectable?
 
-        def delete_books
-          ids = @import.records.created.where(record_type: "Books::Book").select(:record_id)
-          ::Books::Book.where(id: ids, provisional: true).to_a.filter_map do |book|
-            next if ProvisionalReferences.book_used_elsewhere?(book, import: @import)
-
-            book.destroy!
-            book.id
-          end
-        end
-
-        def delete_authors
-          ids = @import.records.created.where(record_type: "Books::Author").select(:record_id)
-          ::Books::Author.where(id: ids, provisional: true).to_a.filter_map do |author|
-            next if ProvisionalReferences.author_used?(author)
-
-            author.destroy!
-            author.id
-          end
+          @import.member? ? "This import is already rejected." : "Only member imports are rejected here."
         end
 
         def close!
           attributes = {review_status: :rejected, reviewed_by: @reviewer, reviewed_at: Time.current}
-          attributes.merge!(status: :failed, error: "rejected while stuck", finished_at: Time.current) if @import.in_progress?
+          attributes.merge!(status: :failed, error: "rejected while running", retry_at: nil, finished_at: Time.current) if @import.in_progress?
           @import.update!(attributes)
         end
       end

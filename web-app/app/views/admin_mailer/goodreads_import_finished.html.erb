@@ -9,7 +9,14 @@
   <li>Flagged: <%= @import.flagged_count %></li>
   <li>Parked: <%= @import.parked_count %></li>
   <li>Skipped: <%= @import.skipped_count %></li>
+  <li>Unchecked: <%= @unchecked %></li>
   <li>AI calls: <%= @import.ai_calls_count %></li>
+  <% if @import.lookups_stopped? %>
+    <li>Lookups stopped: too few of this file's books are on Goodreads</li>
+  <% end %>
+  <% if @failed_runs %>
+    <li>Failed runs: <%= @failed_runs %></li>
+  <% end %>
 </ul>
 
 <% if @import.error.present? %>

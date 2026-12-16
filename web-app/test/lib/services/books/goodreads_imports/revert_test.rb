@@ -94,17 +94,88 @@ module Services
           Revert.call(import: @import, reviewer: @reviewer)
         end
 
-        test "a stuck import is failed as it is rejected, freeing the member to upload again" do
-          @import.update!(status: :writing, started_at: 3.hours.ago)
+        test "an import can be rejected while it runs and while it waits, and the member can upload again" do
+          %i[queued parsing resolving verifying writing].each_with_index do |status, index|
+            import = ::Books::GoodreadsImport.create!(user: users(:regular_user), status: status, started_at: Time.current,
+              retry_at: (1.hour.from_now if status == :queued))
+            import.update_column(:updated_at, Time.current)
+            ::Books::Goodreads::RunImportJob.expects(:perform_async).never
 
-          assert Revert.call(import: @import, reviewer: @reviewer).success?
-          assert @import.reload.failed?
+            result = Revert.call(import: import, reviewer: @reviewer)
+
+            assert result.success?, status.to_s
+            import.reload
+            assert_equal ["failed", "rejected", "rejected while running", nil, @reviewer.id],
+              [import.status, import.review_status, import.error, import.retry_at, import.reviewed_by_id], status.to_s
+            assert users(:regular_user).goodreads_imports.create!(status: :queued), "upload after #{status} (#{index})"
+            users(:regular_user).goodreads_imports.in_progress.destroy_all
+          end
         end
 
-        test "an import still running, a replay import, or one already rejected is refused" do
-          @import.update!(status: :resolving, started_at: Time.current)
-          assert_not Revert.call(import: @import, reviewer: @reviewer).success?
+        test "a rejected import's run, sweep and rerun can never take it again" do
+          @import.update!(status: :verifying, started_at: Time.current, retry_at: 1.minute.ago)
+          @import.rows.create!(row_number: 3, outcome: :pending, retry_at: 1.minute.ago, match_failures: 1)
+          Revert.call(import: @import, reviewer: @reviewer)
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).never
+          ::Books::Goodreads::RunImportJob.expects(:perform_in).never
+          ::Books::Goodreads::FetchPageJob.stubs(:request)
+          stub_fetch_gate
 
+          RecoverImports.call(now: 2.hours.from_now)
+          assert_equal :not_claimed, RunImport.call(import: @import.reload).data[:outcome]
+          assert_not Rerun.call(import: @import).success?
+          assert_equal ["failed", "rejected"], @import.reload.slice(:status, :review_status).values
+        end
+
+        test "rejecting takes the import's lock without blocking foreign-key checks on it" do
+          statements = []
+          subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") { |*, payload| statements << payload[:sql] }
+
+          Revert.call(import: @import, reviewer: @reviewer)
+
+          assert statements.any? { |sql| sql.include?("books_goodreads_imports") && sql.include?("FOR NO KEY UPDATE") }
+          assert statements.none? { |sql| sql.include?("books_goodreads_imports") && sql.match?(/FOR UPDATE/) }
+        ensure
+          ActiveSupport::Notifications.unsubscribe(subscriber)
+        end
+
+        test "rejecting sets the import's waiting rows aside, and hands its editions on, before it deletes anything" do
+          order = sequence("reject")
+          SetAside.expects(:call).with { |rows:, detail:| rows.where_values_hash["import_id"] == @import.id && detail == "import rejected" }
+            .in_sequence(order).returns(SetAside::Result.new(success?: true, data: {rows: []}, errors: []))
+          DeleteCreated.expects(:call).with(import: @import).in_sequence(order)
+            .returns(DeleteCreated::Result.new(success?: true, data: {book_ids: [], author_ids: []}, errors: []))
+
+          assert Revert.call(import: @import, reviewer: @reviewer).success?
+        end
+
+        test "an edition shared with another reader's running import goes to that import, and the rejected import's row is set aside" do
+          @import.update!(status: :verifying, started_at: Time.current)
+          reader = ::Books::GoodreadsImport.create!(user: users(:regular_user), status: :verifying, started_at: Time.current)
+          shared = goodreads_edition(title: "Revert Shared Book", verification: :pending, pending_import: @import)
+          row = @import.rows.create!(row_number: 3, goodreads_edition: shared)
+          reader.rows.create!(row_number: 1, goodreads_edition: shared)
+
+          Revert.call(import: @import, reviewer: @reviewer)
+
+          assert_equal [reader.id, "pending"], [shared.reload.pending_import_id, shared.verification]
+          assert_equal ["unchecked", "import rejected"], row.reload.slice(:outcome, :outcome_detail).values
+        end
+
+        test "an approved import is rejected too: its published books stay, what it wrote for the member goes" do
+          @import.update!(review_status: :approved)
+          @created.update!(provisional: false)
+          @author.update!(provisional: false)
+
+          assert Revert.call(import: @import, reviewer: @reviewer).success?
+
+          assert ::Books::Book.exists?(@created.id)
+          assert ::Books::Author.exists?(@author.id)
+          assert_not ::UserListItem.exists?(@items.last.id)
+          assert_equal "rejected", @import.reload.review_status
+        end
+
+        test "a replay import, or one already rejected, is refused" do
           @import.update!(status: :complete, review_status: :rejected)
           assert_not Revert.call(import: @import, reviewer: @reviewer).success?
 

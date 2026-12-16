@@ -22,8 +22,8 @@
         Goodreads can take a while, so you can leave and come back.
       </span>
     </div>
-  <% elsif @import.failed? %>
-    <div role="alert" class="alert alert-error">
+  <% elsif @import.failed? && !@import.review_rejected? %>
+    <div role="alert" class="alert alert-error" data-testid="import-failed-notice">
       <span>This import stopped before it finished. We've been told and will look into it.</span>
     </div>
   <% end %>
