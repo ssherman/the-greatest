@@ -210,7 +210,7 @@ module Services
           assert_equal ["failed", "rejected"], [import.status, import.review_status]
           assert_equal 1, rejecting.asked.size
           assert_equal 0, ::UserListItem.where(user_list_id: ::Books::UserList.where(user: @user).select(:id)).count
-          assert_equal ["pending"], import.rows.where(row_number: 2).pluck(:outcome)
+          assert_equal ["unchecked"], import.rows.where(row_number: 2).pluck(:outcome)
         end
 
         test "a replay import sends no email" do

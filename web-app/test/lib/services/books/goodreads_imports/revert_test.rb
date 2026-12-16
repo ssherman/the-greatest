@@ -139,28 +139,27 @@ module Services
           ActiveSupport::Notifications.unsubscribe(subscriber)
         end
 
-        test "an edition shared with another reader's running import is handed to that import, not dropped" do
+        test "rejecting sets the import's waiting rows aside, and hands its editions on, before it deletes anything" do
+          order = sequence("reject")
+          SetAside.expects(:call).with { |rows:, detail:| rows.where_values_hash["import_id"] == @import.id && detail == "import rejected" }
+            .in_sequence(order).returns(SetAside::Result.new(success?: true, data: {rows: []}, errors: []))
+          DeleteCreated.expects(:call).with(import: @import).in_sequence(order)
+            .returns(DeleteCreated::Result.new(success?: true, data: {book_ids: [], author_ids: []}, errors: []))
+
+          assert Revert.call(import: @import, reviewer: @reviewer).success?
+        end
+
+        test "an edition shared with another reader's running import goes to that import, and the rejected import's row is set aside" do
           @import.update!(status: :verifying, started_at: Time.current)
           reader = ::Books::GoodreadsImport.create!(user: users(:regular_user), status: :verifying, started_at: Time.current)
           shared = goodreads_edition(title: "Revert Shared Book", verification: :pending, pending_import: @import)
-          @import.rows.create!(row_number: 3, goodreads_edition: shared)
+          row = @import.rows.create!(row_number: 3, goodreads_edition: shared)
           reader.rows.create!(row_number: 1, goodreads_edition: shared)
 
           Revert.call(import: @import, reviewer: @reviewer)
 
-          assert_equal reader.id, shared.reload.pending_import_id
-          assert shared.verification_pending?
-        end
-
-        test "an edition nobody else waits on is left with no owner for the settle to release" do
-          @import.update!(status: :verifying, started_at: Time.current)
-          other = ::Books::GoodreadsImport.create!(user: users(:regular_user), status: :complete)
-          edition = goodreads_edition(title: "Revert Alone Book", verification: :pending, pending_import: @import)
-          other.rows.create!(row_number: 1, goodreads_edition: edition)
-
-          Revert.call(import: @import, reviewer: @reviewer)
-
-          assert_nil edition.reload.pending_import_id
+          assert_equal [reader.id, "pending"], [shared.reload.pending_import_id, shared.verification]
+          assert_equal ["unchecked", "import rejected"], row.reload.slice(:outcome, :outcome_detail).values
         end
 
         test "an approved import is rejected too: its published books stay, what it wrote for the member goes" do

@@ -12,8 +12,7 @@ module Services
       # commit it after Revert has looked: its records name the import, so
       # the next call finds and removes it.
       #
-      # Not a transaction of its own: Revert's is the one it runs in, and the
-      # sweep deletes one record at a time, which is safe to repeat.
+      # Safe to repeat: the sweep calls it again for a day after a rejection.
       class DeleteCreated
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
 
@@ -31,24 +30,39 @@ module Services
 
         private
 
+        # Each record is read again under its own row lock, still provisional,
+        # and only then checked and destroyed: what was read a moment ago may
+        # since have been published (PromoteRecords, a book submission), been
+        # matched by another reader's edition, or been credited on another
+        # book, and the lock holds those changes off (their foreign-key checks
+        # wait) until the record is gone or kept. Ids in order, one short
+        # savepoint each; inside Revert the locks last until it commits.
         def delete_books
-          ids = @import.records.created.where(record_type: "Books::Book").select(:record_id)
-          ::Books::Book.where(id: ids, provisional: true).to_a.filter_map do |book|
-            next if ProvisionalReferences.book_used_elsewhere?(book, import: @import)
+          created_ids("Books::Book", ::Books::Book).filter_map do |id|
+            ActiveRecord::Base.transaction(requires_new: true) do
+              book = ::Books::Book.where(provisional: true).lock.find_by(id: id)
+              next if book.nil? || ProvisionalReferences.book_used_elsewhere?(book, import: @import)
 
-            book.destroy!
-            book.id
+              book.destroy!
+              id
+            end
           end
         end
 
         def delete_authors
-          ids = @import.records.created.where(record_type: "Books::Author").select(:record_id)
-          ::Books::Author.where(id: ids, provisional: true).to_a.filter_map do |author|
-            next if ProvisionalReferences.author_used?(author)
+          created_ids("Books::Author", ::Books::Author).filter_map do |id|
+            ActiveRecord::Base.transaction(requires_new: true) do
+              author = ::Books::Author.where(provisional: true).lock.find_by(id: id)
+              next if author.nil? || ProvisionalReferences.author_used?(author)
 
-            author.destroy!
-            author.id
+              author.destroy!
+              id
+            end
           end
+        end
+
+        def created_ids(record_type, model)
+          model.where(id: @import.records.created.where(record_type: record_type).select(:record_id), provisional: true).order(:id).pluck(:id)
         end
       end
     end

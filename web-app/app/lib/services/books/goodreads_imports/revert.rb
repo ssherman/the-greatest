@@ -23,6 +23,7 @@ module Services
       # same way: its books are no longer provisional, so they stay.
       class Revert
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
+        SET_ASIDE_DETAIL = "import rejected"
 
         def self.call(import:, reviewer:)
           new(import: import, reviewer: reviewer).call
@@ -55,6 +56,14 @@ module Services
             # ids are read below; one that starts after sees the rejection
             # and writes nothing.
             ::User.lock.find(@import.user_id)
+            # Before anything is deleted: its pending rows are set aside, and
+            # editions waiting on their page go to another reader's running
+            # import that waits on them, or are released (SetAside, which
+            # locks editions in id order, before any book is locked below).
+            SetAside.call(rows: @import.rows, detail: SET_ASIDE_DETAIL)
+            # An edition that still names this import but has no pending row
+            # of it left (SetAside only looks at pending rows) loses the name.
+            @import.pending_editions.update_all(pending_import_id: nil, updated_at: Time.current)
             purge_urls = ::Services::Books::ReadingGoals::DestructionInvalidator.for_user(user: @import.user)
             item_ids = @import.applied_ids("list_item_ids")
             review_ids = @import.applied_ids("review_id")
@@ -67,7 +76,6 @@ module Services
             @import.rows.where("applied != '{}'::jsonb").update_all(applied: {}, updated_at: Time.current)
             deleted = DeleteCreated.call(import: @import).data
             ::Identifier.where(id: @import.records.stamped.where(record_type: "Identifier").select(:record_id)).destroy_all
-            hand_over_pending_editions
             close!
             data = {deleted_items: deleted_items, deleted_reviews: deleted_reviews, deleted_book_ids: deleted[:book_ids],
                     deleted_author_ids: deleted[:author_ids]}
@@ -84,26 +92,9 @@ module Services
         private
 
         def refusal_reason
-          return "Only member imports are rejected here." unless @import.member?
-          "This import is already rejected." if @import.review_rejected?
-        end
+          return if @import.rejectable?
 
-        # Editions still waiting on their page go to another reader's running
-        # import that waits on them, so that reader keeps the book the page
-        # brings; with none they are left with no owner and settle for
-        # whoever waits then, or are released, never created for this import
-        # (SettleEdition). Locked in id order, as SetAside does.
-        def hand_over_pending_editions
-          editions = @import.pending_editions.order(:id).lock.to_a
-          return if editions.empty?
-
-          running = ::Books::GoodreadsImport.in_progress.where.not(review_status: :rejected).where.not(lookups: :stopped)
-            .where.not(id: @import.id).select(:id)
-          owners = ::Books::GoodreadsImportRow.pending.where(goodreads_edition_id: editions.map(&:id), import_id: running)
-            .distinct.order(:import_id).pluck(:goodreads_edition_id, :import_id).reverse.to_h
-          editions.group_by { |edition| owners[edition.id] }.each do |owner_id, handed|
-            ::Books::GoodreadsEdition.where(id: handed.map(&:id)).update_all(pending_import_id: owner_id, updated_at: Time.current)
-          end
+          @import.member? ? "This import is already rejected." : "Only member imports are rejected here."
         end
 
         def close!
