@@ -113,6 +113,10 @@ class AdminMailer < ApplicationMailer
   def goodreads_import_finished(import)
     @import = import
     @site_name = MailBranding.for(:books).site_name
+    @unchecked = import.rows.unchecked.count
+    # The failure that ended it is not in run_failures, which counts the ones
+    # retried before it (RunFailure).
+    @failed_runs = import.run_failures + 1 if import.failed? && !import.review_rejected?
 
     branded_mail(
       domain: :books,

@@ -16,6 +16,7 @@ catalog's bad data; this one is built so that it cannot. Spec:
 | 5 | Legacy replay | shipped |
 | 6 | Member upload, library write, approval (automatic) | shipped |
 | 7 | Finishing failed legacy imports | this doc |
+| 8 | Imports wait for Goodreads instead of creating unconfirmed books; turns in the line, the stop rule, retries, five-minute runs | shipped |
 
 Members import at `/my/goodreads-import` ("Member import" below). The dry-run rake and the legacy replay's rakes are
 the other entry points.
@@ -132,14 +133,20 @@ re-raise.
 An edition the finder cannot match is checked against its Goodreads page before a book is made
 for it. Matched editions never touch Goodreads.
 
+**A member import never creates a book Goodreads has not confirmed.** A file alone is no proof
+that a book exists: an invented export once polluted the catalogue. With no page, the edition
+waits and nothing is created. The books of an older import that were created unverified are
+the one exception ("Books created unverified", below).
+
 - **Cache.** `books_goodreads_pages` holds one row per Goodreads id. A `found` or `not_found` page
   is the answer for good. A `blocked` or `unparseable` page keeps its HTML for a later look and is
   fetched again. HTML is gzipped on the private `private_imports` storage service
   (`PRIVATE_IMPORTS_STORAGE_*`, `deployment/ENV.md`) and never served; nothing generates a URL
   for it.
-- **Waiting.** With the page cached, `SettleEdition` decides at once. Otherwise the edition waits
-  (`verification: pending`, with the waiting import in `pending_import_id`), and
-  `Books::Goodreads::FetchPageJob` is queued once that commits.
+- **Waiting.** With a conclusive page cached, `SettleEdition` decides at once. Otherwise the edition waits
+  (`verification: pending`, with the waiting import in `pending_import_id`) and the import's rows
+  that name it wait with it. The edition asks Goodreads for nothing itself: the import takes turns in
+  the line (below), and `Books::Goodreads::FetchPageJob` is queued for each turn it takes.
 - **Fetching.** `FetchPageJob` runs on the `goodreads_fetch` capsule, one at a time, through
   `PageFetcher::Client` with `wait_for_selector: "h1"`. `Books::Goodreads::FetchGate` (Redis)
   hands out start times at least `fetch_interval` apart (15 s) and caps a UTC day at
@@ -148,10 +155,9 @@ for it. Matched editions never touch Goodreads.
   due late (after a deploy or a slow fetch) still waits out `fetch_interval` since the last fetch
   actually began. A page with no title or no contributors is unparseable, never found. A 401/403/429, any
   other status it cannot read, or a page whose `<title>` is not Goodreads' (a challenge) blocks all
-  fetching for `block_cooldown` (6 h). A Goodreads page it cannot read does not; its editions settle
-  as if no page came back. Goodreads' own 503 page
-  and timeouts are retried through the line up to `fetch_attempts` (3). Settings:
-  `config/initializers/goodreads.rb`.
+  fetching for `block_cooldown` (6 h). A Goodreads page it cannot read does not block; it counts as
+  no answer. Goodreads' own 503 page and timeouts are retried through the line up to
+  `fetch_attempts` (3) and then count as no answer too. Settings: `config/initializers/goodreads.rb`.
 - **The priority lane (user-added books).** Ordinary turns use `daily_fetch_cap - priority_reserved`
   (2,900 of 3,000 by default). A reader adding a book has its own slice, `priority_reserved`
   (`GOODREADS_PRIORITY_RESERVED`, default 100) a day, and falls back to the ordinary line when the slice is
@@ -173,20 +179,71 @@ for it. Matched editions never touch Goodreads.
     - the page's primary contributor;
     - an Author or Writer;
     - a contributor with no role.
-- **Outcome** (`SettleEdition`):
-  - **Agrees:** a provisional book with the page's title and its Author and Writer contributors
-    (never translators, illustrators or editors), verified. Series are not linked, because
-    `Books::Series` has no provisional flag. The page row keeps every series it names, with
-    Goodreads' series id, for a later series backfill.
-  - **Not found or mismatch:** the edition is parked, its waiting rows read "not found on
-    Goodreads" or "does not match its Goodreads page", and nothing is created.
-  - **No page** (fetcher down, blocked, cap spent): the book is created unverified.
-- **Sweep.** `bin/rails "books:goodreads:verify_unverified[limit]"` queues a check for every
-  provisional book created unverified, and for editions stuck waiting longer than a full day's
-  fetch line (cap × interval, about 12.5 h) plus an hour. An edition whose created book was since
-  deleted is left alone: the next resolution sends it back to the finder. A later
-  `not_found` or `mismatch` is recorded on the edition and shown on the import's admin page
-  (Created tab, verification column). The book is not touched.
+- **Outcomes.** What `SettleEdition`, `NoUsableAnswer` and `FetchPageJob` do with each answer:
+
+  | Goodreads gave | What happens |
+  |---|---|
+  | A page that agrees | A provisional book with the page's title and its Author and Writer contributors (never translators, illustrators or editors), verified. Series are not linked, because `Books::Series` has no provisional flag. The page row keeps every series it names, with Goodreads' series id, for a later series backfill. |
+  | A page that says the id does not exist, or names another book | The edition is parked, with its waiting rows, which read "not found on Goodreads" or "does not match its Goodreads page". Nothing is created. The edition is shared, so Goodreads' no is the answer for every import that names it, now and later. |
+  | No usable answer: Goodreads' 503 page or a timeout on every try, a page that cannot be read, or settling that raised | One failed day for each pending row waiting on the edition. A row on its third (`lookup_failure_limit`) is set aside as `unchecked` ("could not be checked with Goodreads"), for that import only: the edition keeps waiting while another import still has a pending row on it. The edition leaves the line and is asked for again after 24 hours. |
+  | No answer possible: a block, a challenge page, the day's cap spent, or an unreachable fetcher | Nothing is counted, however long it lasts. The editions leave the line until the gate reopens (10 minutes when it does not say, an hour for the fetcher), and the sweep asks again. |
+  | A fetch job that was lost (a crash, a Redis flush) | An edition waiting longer than a full day's fetch line (`daily_fetch_cap` × `fetch_interval`, 12.5 h) plus an hour counts one failed try, leaves the line and is asked for again at once. |
+  | Lookups stopped for the import (the stop rule, below) | Its rows still waiting are set aside as `unchecked` ("lookups stopped: too few of this file's books are on Goodreads"). |
+
+  Only `unchecked` rows are given up on, and only for the import that gave up: `unchecked` is
+  not a verdict on the book, and an edition is parked only by Goodreads' own answer. A rerun puts
+  `unchecked` rows back to pending.
+- **Turns in the line** (`RequestLookups`). One big upload must not fill the line ahead of every other
+  member's, so an import has at most `lookups_in_line` (50) Goodreads ids in the line at once.
+  - The unit is the Goodreads id. Editions of one id are one lookup, and an id any import already
+    asked for counts toward this import's share without being asked for twice: the import's own
+    editions of it are given the same request time, so the sweep's lost-page recovery reaches
+    them whichever import asked first.
+  - An id is skipped while any edition of it has a `lookup_after` in the future (a wait Goodreads
+    set: a failed day, a block, the cap), so a new sibling neither jumps the wait nor clears it.
+  - It asks after each edition of the import that starts waiting, after each page that settles or
+    gives up (which frees a place, for every running import with a row on that id) and in the
+    recovery sweep, so calling it again is harmless. It runs the stop rule first.
+  - It asks for nothing while the import is finished, rejected or stopped, or while the gate is
+    blocked or the day's cap is spent. The editions stay unasked and are picked up once the gate
+    reopens.
+- **The stop rule** (`StopLookups`). An invented export costs a lookup for every book, and every one
+  ends the same way, so the import stops asking once it is clear Goodreads does not know its file.
+  Over the import's distinct editions, an answer is a page that settled an edition: a miss (parked) or a
+  book Goodreads confirmed. Matched editions are books we already hold; they say nothing about
+  Goodreads but count against a stop, since a real library with some dead pages has more matches than
+  misses. The import stops when:
+  - it has at least `stop_after_answers` (25) answers, and
+  - at least `stop_miss_share` (0.8) of them are misses, and it has more misses than matches, and
+  - it has tried at least `stop_after_tried` (200) of its books (matched, settled or waiting on
+    Goodreads), or has none left untried. The 200 is there because matches are only counted as the run
+    resolves the file: dead pages early in a real library stopped it before its matches were counted.
+
+  Stopping sets `lookups: stopped` and sets aside every row still waiting on Goodreads, so the
+  import has nothing left to wait for and completes with what it has. It runs after every edition that
+  starts waiting and every settled page, under the import's lock, from a fresh read. Only an import
+  in progress and not rejected is judged. A **Rerun** of a stopped import (complete or not) sets
+  `lookups: forced`, which is never stopped again: every book is looked up.
+- **Retries.** A failure never fails an import at the first try.
+  - A book whose match failed (an AI outage, an error in the finder) keeps its row pending, with the
+    error, and is tried again after 10 minutes, 2 hours and 22 hours (`match_retry_delays`). A fourth
+    failure sets the row aside as `unchecked` ("could not be matched"). The run that follows is queued
+    for the earliest retry, and the import waits in `verifying`.
+  - A run that failed is tried again after 10 minutes, 1 hour and 6 hours (`run_retry_delays`). The
+    fourth failure in a row fails the import and emails the admin, with the number of runs that
+    failed. An unreadable file fails at once. A run that ends normally forgets its failures.
+  - A run that went quiet counts as a failed run (the recovery sweep, below), and a lost page counts as
+    a failed try (the Outcomes table).
+- **Books created unverified.** Before this, an edition with no page was settled by creating its book
+  unverified (`verification: unverified`) for a later check. No member import does this any more.
+  What exists is older. `bin/rails "books:goodreads:verify_unverified[limit]"`
+  (`VerifyUnverifiedJob`) queues a check for every provisional book created unverified, and for
+  editions waiting longer than the day's fetch line plus an hour; an id whose page is cached is settled
+  without a fetch. `SettleEdition` then only sets the edition's verification from the page and leaves
+  the book alone: a later `not_found` or `mismatch` is recorded on the edition and shown on the import's
+  admin page (Created tab, verification column). An edition whose created book was since deleted is
+  left alone: the next resolution sends it back to the finder. The recovery sweep does not re-check
+  these books, because that spends fetches. Auto-approval does not publish them (below).
 
 An import waiting on pages sits in `verifying` until they settle ("Member import" below).
 
@@ -207,26 +264,53 @@ queues `Books::Goodreads::RunImportJob`.
 **The run** (`Services::Books::GoodreadsImports::RunImport`) goes parse → resolve → verify → write → complete.
 - Every phase can run again. The run claims the import with a conditional `UPDATE` from `queued` or `verifying`, so
   however many triggers ask for a run, only one does it.
-- An import with editions waiting on Goodreads stops in `verifying`. `SettleEditionsJob` resumes it once nothing it
-  names is pending.
-- **A deploy mid-run.** Sidekiq pushes a running job back onto the queue when it stops, but the pushed-back run only
-  claims an import from `queued` or `verifying`. So `RunImportJob` rescues `Sidekiq::Shutdown`, sets an import still in
-  `parsing`, `resolving` or `writing` back to `queued`, and re-raises; the pushed-back job then runs it again.
-- **The recovery sweep** (`Books::Goodreads::RecoverImportsJob`, every 10 minutes, `RecoverImports`). A run touches its
-  import after each edition it resolves and every 250 rows it parses. The sweep, for member imports only:
-  - hands back and re-queues a run in `parsing`, `resolving` or `writing` untouched for `recover_after` (60 minutes: one edition
-    can wait about 30 on a hung AI call), the trace of a crash or a lost pushed-back job; rejected imports are left alone;
-  - resumes `verifying` imports that wait on nothing (`RunImport.resume_waiting`), for a wake-up that was lost;
-  - requests the page again (`FetchPageJob.request`) for editions an in-progress import waits on longer than a full
-    day's fetch line plus an hour (`GoodreadsEdition.waiting_too_long`), for a fetch job that was lost, and restarts
-    that wait, so each is requested once per window: every request spends a turn in the fetch line.
+- **Five-minute runs.** A run works for `run_slice` (5 minutes), checked after each edition, so every run resolves at
+  least one. If editions are left it hands the import back: `resolving` becomes `queued` with a `retry_at` of now, and
+  the next run is queued. The queue's order lets other members' imports go first, so a 10,000-book export does not
+  hold a worker for days. If the push is lost, the sweep finds the import by its `retry_at`. A hand-back is not a
+  failure and clears the failure count.
+- **`run_number`.** Each import holds a number. A job carries the number the import had when it was pushed
+  (`RunImportJob.push`), and a claim needs the import still to have it and adds one; every later change a run makes is
+  conditional on the new number and the phase. So of several jobs for one import (the sweep queues another while the
+  first waits in a busy queue, a deploy pushes an old job back) one claims. Taking an import from a run (Rerun, or
+  the sweep recovering a quiet run) adds one more, so that run, if it wakes, changes nothing, queues nothing and
+  sends no email. This is why an import has one live run, and why a stale job cannot write over a rerun, a
+  reject or the retry that replaced it. A spare job also claims nothing from a queued import before its `retry_at`,
+  so it cannot use up the retries early.
+- An import with books waiting on Goodreads, or on a scheduled match retry, stops in `verifying`. `SettleEditionsJob`
+  resumes it once nothing it names is pending, and a match retry queues a run for its time.
+- **A deploy mid-run.** Sidekiq pushes a running job back onto the queue when it stops, but the pushed-back job
+  carries the old number and cannot claim. So `RunImportJob` rescues `Sidekiq::Shutdown`, hands the import
+  back as `queued` with a due `retry_at` (only if this run still holds it), pushes a job with the number the run
+  held and re-raises. A job pushed during the deploy overlap can be dropped by an old worker; the sweep queues it again.
+- **What "stuck" means.** An import in progress that has made no progress for `stuck_after` (2 hours): `updated_at` is
+  that old. One in `verifying` with a row waiting on Goodreads or on a match retry, or whose `retry_at` is in the
+  future, is waiting as designed, however quiet, and is not stuck. The admin page offers Rerun for a stuck import.
+- **The recovery sweep** (`Books::Goodreads::RecoverImportsJob`, every 10 minutes, `RecoverImports`), for member
+  imports only, in this order. A run touches its import after each edition it resolves, and every 250 rows it parses.
+  1. A run in `parsing`, `resolving` or `writing` untouched for `recover_after` (60 minutes: one edition can wait about
+     30 on a hung AI call) is a failed run: it goes through `RunFailure` like any other, takes the import from
+     that run (`run_number` + 1) and queues the next after the usual delay. Rejected imports are left alone.
+  2. Editions a running import's pending row waits on, past the longest wait for a page, count one failed try and
+     leave the line (a lost fetch job). An import that was rejected or stopped no longer waits.
+  3. A run is queued for a `verifying` import with a match retry that is due, and for a `queued` import whose
+     `retry_at` has passed or, with none, that nothing has touched for 10 minutes: a scheduled run whose job was
+     lost. Every sweep queues another until one claims.
+  4. The stop rule runs for each running import, then its next lookups are asked for (`RequestLookups`): editions
+     left unasked because the gate was closed or a shutdown came between resolving an edition and judging the file.
+     A stopped import has its waiting rows set aside here.
+  5. `verifying` imports that wait on nothing are resumed (`RunImport.resume_waiting`), for a wake-up that was lost.
+     This comes after step 4, so an import whose last waiting row was just set aside resumes in the same sweep.
+  6. For 24 hours after a rejection, what the import created that is still provisional and unused is deleted
+     again (`DeleteCreated`), as `Revert` does.
 
-  It does not re-check provisional books created unverified: `books:goodreads:verify_unverified` still does that, on
-  request, because it spends Goodreads fetches.
-- A failure fails the import with its error. The admin page's Rerun puts the unwritten failed rows back to pending
-  and runs it again.
-- Each member import, complete or failed, sends `AdminMailer#goodreads_import_finished` to `notify_to`
-  (contact@thegreatestbooks.org).
+  One import's error is logged and does not stop the others. It does not re-check provisional books created
+  unverified: `books:goodreads:verify_unverified` still does that, on request, because it spends Goodreads fetches.
+- A failure with no retry left (or an unreadable file) fails the import with its error. The admin page's Rerun puts the unwritten
+  failed rows and the `unchecked` rows back to pending and runs it again.
+- Each member import, complete or failed for good, sends `AdminMailer#goodreads_import_finished` to `notify_to`
+  (contact@thegreatestbooks.org), with the counts, how many rows are `unchecked`, whether lookups were stopped
+  and, for a failed import, how many runs failed.
 
 **WriteLibrary** writes in bulk under the user's row lock, the lock the list-item controller takes.
 - Shelves:
@@ -243,9 +327,10 @@ queues `Books::Goodreads::RunImportJob`.
 - Each row's `applied` holds the list item ids and the review id it wrote.
 
 **Admin: Books → Goodreads Imports.**
-- The index filters by source (member by default), status and review status. It marks imports in progress past
-  2 hours as stuck, and has Approve selected.
-- The show page has four tabs:
+- The index filters by source (member by default), status and review status. It marks as stuck an import in progress
+  that has made no progress for 2 hours (not one waiting for Goodreads or a scheduled retry), and has Approve selected.
+- The show page lists the counts, the number of `unchecked` rows and, for a stopped import, that its lookups were
+  stopped, then has four tabs:
   - Created: books and authors, with each edition's verification and its match decision;
   - Flagged decisions;
   - Parked rows;
@@ -254,9 +339,10 @@ queues `Books::Goodreads::RunImportJob`.
   unticks records need delete access.
 - **Automatic approval, confirmed books only.** When a member import finishes, `RunImport#finish` runs `Approve` with no
   reviewer and `confirmed_only: true`. It promotes the books whose Goodreads page was read and agreed (an edition with
-  `verification: verified`), with their authors. An export is a text file that can name anything, so a book made while
-  Goodreads could not be asked (blocked, the day's cap spent, an unreadable page) stays provisional, and the import
-  stays pending here until an admin approves or rejects it. `config.x.goodreads_imports.auto_approve` (`config/initializers/goodreads_imports.rb`,
+  `verification: verified`), with their authors. An export is a text file that can name anything, so a book Goodreads
+  has not confirmed is never created, and every book a member import now creates is confirmed. One created unverified
+  by an older import stays provisional, and that import stays pending here until an admin approves or rejects it.
+  `config.x.goodreads_imports.auto_approve` (`config/initializers/goodreads_imports.rb`,
   default true) switches it off. A failed approval is logged and leaves the import pending here, to approve by hand.
   The admin email still goes out. Replay imports are never auto-approved.
 - **Approve** (`Approve`, `PromoteRecords`):
@@ -273,7 +359,14 @@ queues `Books::Goodreads::RunImportJob`.
     that no other import, list, review or curated list uses.
   - It removes stamped identifiers, recalculates summaries and purges goal pages.
   - It does not restore a reading item a read row replaced, or clear a date it filled.
-  - A stuck import is failed as it is rejected, freeing the member to upload again.
+  - It works at any moment, whatever the import is doing. One still running is failed as it is rejected (error
+    "rejected while running"), which frees the member to upload again, ends its run as superseded and stops every claim on
+    it (the sweep, a delayed job, a settle, Rerun). Its rows still waiting on Goodreads are set aside, and an edition
+    that waited for its page goes to another member's running import that still waits on it, or is released.
+  - It deletes only what is still provisional and nothing uses (`DeleteCreated`; `SKIP LOCKED`, so it never waits for
+    a record in use). A lookup or a run that was creating a book at that moment can commit it after `Revert` looked,
+    so the recovery sweep deletes again for 24 hours. Lookups, rows and counters stay as a record.
+  - An approved import is rejected the same way, but its books are no longer provisional, so they stay.
 - Per record: promote, or delete while provisional (`DeleteProvisional`). It acts only on records the import created.
 - Replay imports are listed but never approved, rejected or rerun here. A legacy import that failed or never
   finished is finished as a member import (below, "Finishing legacy imports"), and that one is approved here like an

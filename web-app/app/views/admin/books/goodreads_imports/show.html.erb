@@ -34,6 +34,16 @@
             skipped <%= @import.skipped_count %> · AI calls <%= @import.ai_calls_count %>
           </td>
         </tr>
+        <tr>
+          <th>Unchecked</th>
+          <td data-testid="unchecked-count"><%= @import.rows.unchecked.count %></td>
+        </tr>
+        <% if @import.lookups_stopped? %>
+          <tr>
+            <th>Lookups</th>
+            <td data-testid="lookups-stopped">Stopped: too few of this file's books are on Goodreads</td>
+          </tr>
+        <% end %>
       </tbody>
     </table>
   </div>

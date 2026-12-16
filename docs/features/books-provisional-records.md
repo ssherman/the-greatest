@@ -1,7 +1,7 @@
 # Books: provisional records
 
 A provisional book or author is a real row that an import or a reader's book submission created
-and that nobody has approved yet. When a member import finishes (`RunImport#finish`), the books Goodreads confirmed are promoted automatically; a book it could not confirm stays provisional until an admin approves the import. `books_books.provisional` and `books_authors.provisional` (boolean, default false) carry the
+and that nobody has approved yet. When a member import finishes (`RunImport#finish`), the books Goodreads confirmed are promoted automatically. A member import creates only books Goodreads confirmed; one created unverified by an older import stays provisional until an admin approves the import. `books_books.provisional` and `books_authors.provisional` (boolean, default false) carry the
 flag. The design is §9 of `docs/superpowers/specs/2026-10-03-goodreads-import-design.md`.
 
 Three things set the flag: the Goodreads resolver and member import, the legacy replay's apply step

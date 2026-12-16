@@ -320,8 +320,10 @@ docs:
     title: Goodreads import
     summary: >-
       Members importing their Goodreads library export: parsing, data model, edition resolution,
-      Goodreads verification, member import, legacy seed, the legacy replay (paused; replaced by
-      goodreads-rebuild) and truncation repair, and dry run.
+      Goodreads verification (no book without a confirmed page, lookup outcomes, turns in the fetch
+      line, the stop rule, retries), member import (five-minute runs, run_number, stuck, the recovery
+      sweep, reject), legacy seed, the legacy replay (paused; replaced by goodreads-rebuild) and
+      truncation repair, and dry run.
     domains: [books]
     kind: feature
   - path: docs/features/goodreads-rebuild.md

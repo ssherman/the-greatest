@@ -90,4 +90,16 @@ class Books::My::GoodreadsImportsControllerTest < ActionDispatch::IntegrationTes
     get books_my_goodreads_import_path(@import)
     assert_equal "10", response.headers["Refresh"]
   end
+
+  test "show says a failed import was reported, but not one an admin rejected" do
+    sign_in_as(@user, stub_auth: true)
+    @import.update!(status: :failed, error: "boom")
+    get books_my_goodreads_import_path(@import)
+    assert_select "[data-testid=import-failed-notice]", 1
+
+    @import.update!(review_status: :rejected, reviewed_at: Time.current)
+    get books_my_goodreads_import_path(@import)
+    assert_response :success
+    assert_select "[data-testid=import-failed-notice]", 0
+  end
 end

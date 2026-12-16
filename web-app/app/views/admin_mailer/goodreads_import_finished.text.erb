@@ -8,7 +8,14 @@ Created:  <%= @import.created_count %>
 Flagged:  <%= @import.flagged_count %>
 Parked:   <%= @import.parked_count %>
 Skipped:  <%= @import.skipped_count %>
+Unchecked: <%= @unchecked %>
 AI calls: <%= @import.ai_calls_count %>
+<% if @import.lookups_stopped? -%>
+Lookups stopped: too few of this file's books are on Goodreads
+<% end -%>
+<% if @failed_runs -%>
+Failed runs: <%= @failed_runs %>
+<% end -%>
 <% if @import.error.present? -%>
 
 Error: <%= @import.error %>

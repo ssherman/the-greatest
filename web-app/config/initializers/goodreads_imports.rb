@@ -12,8 +12,9 @@ Rails.application.config.x.goodreads_imports = ActiveSupport::OrderedOptions.new
   auto_approve: true,
   # One email per finished or failed member import.
   notify_to: "contact@thegreatestbooks.org",
-  # An import in progress for longer than this is flagged stuck on the admin
-  # page and can be run again.
+  # An import in progress that has made no progress for this long is flagged
+  # stuck on the admin page and can be run again. One waiting for Goodreads or
+  # for a retry it has scheduled is not stuck, however quiet it is.
   stuck_after: 2.hours.to_i,
   # A run in parsing, resolving or writing whose import has not been touched
   # for this long is taken as a failed run (RecoverImports): a crash or a lost

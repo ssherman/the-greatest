@@ -59,6 +59,21 @@ module Admin
         assert_not_includes import_ids, @import.id
       end
 
+      test "show reports the unchecked rows and a stop on lookups" do
+        2.times { |n| @import.rows.create!(row_number: 50 + n, outcome: :unchecked, raw: {"Title" => "Unchecked #{n}"}) }
+        @import.update!(lookups: :stopped)
+        sign_in_as(@admin, stub_auth: true)
+
+        get admin_books_goodreads_import_path(@import)
+        assert_response :success
+        assert_select "[data-testid=unchecked-count]", text: "2"
+        assert_select "[data-testid=lookups-stopped]", 1
+
+        @import.update!(lookups: :open)
+        get admin_books_goodreads_import_path(@import)
+        assert_select "[data-testid=lookups-stopped]", 0
+      end
+
       test "show renders every tab" do
         edition = goodreads_edition(title: "Admin Flagged Book", book: @book, resolution: :created, resolved_at: Time.current)
         decision = ::MatchDecision.create!(finder: "DataImporters::Books::Book::Finder", subject: edition, outcome: :unmatched,
