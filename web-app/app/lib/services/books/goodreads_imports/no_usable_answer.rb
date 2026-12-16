@@ -5,7 +5,8 @@ module Services
     module GoodreadsImports
       # A day on which Goodreads gave an edition no usable answer (the fetcher
       # kept failing, or the page could not be read, or settling it raised).
-      # Each pending row waiting on the edition counts one failed day. A row
+      # Each pending row of a member import waiting on the edition counts one
+      # failed day (a legacy replay import never waits for a page). A row
       # that reaches lookup_failure_limit is set aside as unchecked (SetAside),
       # for its import only: the edition goes on waiting while another import
       # still has a pending row on it. An edition still waiting leaves the
@@ -45,7 +46,7 @@ module Services
             next if ids.empty?
 
             counted = ids
-            rows = ::Books::GoodreadsImportRow.pending.where(goodreads_edition_id: ids)
+            rows = ::Books::GoodreadsImportRow.pending.where(goodreads_edition_id: ids, import_id: ::Books::GoodreadsImport.member.select(:id))
             rows.update_all(["lookup_failures = lookup_failures + 1, updated_at = ?", Time.current])
             limit = Rails.application.config.x.goodreads_imports.lookup_failure_limit
             SetAside.call(rows: rows.where("lookup_failures >= ?", limit), detail: DETAIL)

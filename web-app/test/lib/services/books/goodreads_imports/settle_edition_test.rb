@@ -129,6 +129,32 @@ module Services
           assert_empty gave_up.records
         end
 
+        test "a legacy replay import never owns what a settle creates, whether it waited or has the latest row" do
+          edition = waiting_edition
+          replay = ::Books::GoodreadsImport.create!(user: users(:admin_user), status: :resolving, source: :legacy_replay,
+            legacy_import_id: 999_102)
+          add_row(replay, edition)
+          edition.update!(pending_import: replay)
+
+          SettleEdition.call(edition: edition, page: page_for(edition))
+
+          assert_includes @import.records.map(&:record), edition.reload.book
+          assert_empty replay.records
+        end
+
+        test "with only a legacy replay import's row left, the edition is released" do
+          edition = waiting_edition
+          @import.rows.update_all(outcome: ::Books::GoodreadsImportRow.outcomes[:unchecked])
+          replay = ::Books::GoodreadsImport.create!(user: users(:admin_user), status: :resolving, source: :legacy_replay,
+            legacy_import_id: 999_103)
+          add_row(replay, edition)
+          edition.update!(pending_import: nil)
+
+          assert_no_difference("::Books::Book.count") do
+            assert_equal :released, SettleEdition.call(edition: edition, page: page_for(edition)).data[:outcome]
+          end
+        end
+
         test "with every import having given up, the edition is released and nothing is created" do
           edition = waiting_edition
           @import.rows.update_all(outcome: ::Books::GoodreadsImportRow.outcomes[:unchecked])

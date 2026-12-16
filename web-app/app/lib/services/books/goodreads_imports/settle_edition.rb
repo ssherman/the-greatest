@@ -125,12 +125,14 @@ module Services
         # A rejected import owns nothing new: a book made for it would be
         # provisional with nobody left to review it. Nor does one that gave up
         # on the edition (no pending row on it left): its member would never
-        # be shown the book and nobody would publish it.
+        # be shown the book and nobody would publish it. Nor does a legacy
+        # replay import, which never waits for a page and has no reader to
+        # show a book to.
         def owning_import
           pending = @edition.pending_import
-          return pending if pending && !pending.review_rejected?
+          return pending if pending&.member? && !pending.review_rejected?
 
-          ::Books::GoodreadsImport.where(id: @edition.import_rows.pending.select(:import_id))
+          ::Books::GoodreadsImport.member.where(id: @edition.import_rows.pending.select(:import_id))
             .where.not(review_status: :rejected).order(:id).last
         end
 

@@ -68,6 +68,17 @@ module Services
           assert_equal "pending", row.reload.outcome
         end
 
+        test "a legacy replay import is never handed the edition, and the edition is released" do
+          edition, row = waiting(@import)
+          replay = ::Books::GoodreadsImport.create!(user: users(:admin_user), status: :resolving, source: :legacy_replay,
+            legacy_import_id: 999_104)
+          share(edition, replay)
+
+          set_aside(row)
+
+          assert_equal [true, nil], [edition.reload.verification_not_needed?, edition.pending_import_id]
+        end
+
         test "the rows and the editions change together, so a failure leaves nothing half done" do
           edition, row = waiting(@import)
           ::Books::GoodreadsEdition.any_instance.stubs(:update!).raises(RuntimeError, "boom")

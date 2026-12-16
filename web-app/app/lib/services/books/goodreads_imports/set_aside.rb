@@ -69,11 +69,12 @@ module Services
         end
 
         # The running imports that still have a pending row on each edition,
-        # oldest first. A rejected import is not one: it would own a book
+        # oldest first. A legacy replay import is not one: it never waits for a
+        # page. A rejected import is not one: it would own a book
         # nobody is left to review. Nor is a stopped one (StopLookups): it
         # asks for nothing more and would wait on the edition for ever.
         def importers(edition_ids)
-          running = ::Books::GoodreadsImport.in_progress.where.not(review_status: :rejected).where.not(lookups: :stopped).select(:id)
+          running = ::Books::GoodreadsImport.member.in_progress.where.not(review_status: :rejected).where.not(lookups: :stopped).select(:id)
           ::Books::GoodreadsImportRow.pending.where(goodreads_edition_id: edition_ids, import_id: running)
             .distinct.order(:import_id).pluck(:goodreads_edition_id, :import_id)
             .each_with_object(Hash.new { |hash, key| hash[key] = [] }) { |(edition_id, import_id), by_edition| by_edition[edition_id] << import_id }

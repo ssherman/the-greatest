@@ -110,6 +110,17 @@ module Services
           assert_equal [1, 0], [row.reload.lookup_failures, done.reload.lookup_failures]
         end
 
+        test "a legacy replay import's row on the edition is neither counted nor given up on" do
+          edition, row = waiting(@import)
+          replay = ::Books::GoodreadsImport.create!(user: users(:admin_user), status: :resolving, source: :legacy_replay,
+            legacy_import_id: 999_101)
+          replay_row = replay.rows.create!(row_number: 1, goodreads_edition: edition, lookup_failures: 2)
+
+          NoUsableAnswer.call(editions: editions(edition))
+
+          assert_equal [1, 2, "pending"], [row.reload.lookup_failures, replay_row.reload.lookup_failures, replay_row.outcome]
+        end
+
         test "a book created unverified earlier is left exactly as it is" do
           book = ::Books::Book.create!(title: "The Quiet Year", provisional: true)
           edition = goodreads_edition(book: book, resolution: :created, verification: :unverified, resolved_at: 1.day.ago,
