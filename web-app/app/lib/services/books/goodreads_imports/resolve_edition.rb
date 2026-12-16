@@ -14,9 +14,9 @@ module Services
       # 3. Outcome: a match links (the finder flags medium, low and fallback
       #    decisions). No match goes to Goodreads verification (spec §6): with
       #    the edition's page already cached, SettleEdition creates or parks
-      #    at once; otherwise the edition waits (verification: pending) and a
-      #    fetch is queued once that commits, so a rolled-back dry run queues
-      #    nothing. An AI "none of these" goes the same way and is
+      #    at once; otherwise the edition waits (verification: pending). It asks
+      #    Goodreads for nothing itself: RequestLookups gives each import its
+      #    turns in the shared line. An AI "none of these" goes the same way and is
       #    flagged only when the finder flagged it (medium or low
       #    confidence); nothing ever falls back to the top search hit. A failed AI call
       #    (the finder's fallback decision) is not an answer: it raises, and
@@ -90,9 +90,9 @@ module Services
             next :pending if @edition.verification_pending?
             next :cached if settled?
 
-            @edition.update!(verification: :pending, match_decision: match.decision, pending_import: @import)
-            goodreads_book_id = @edition.goodreads_book_id
-            ActiveRecord.after_all_transactions_commit { ::Books::Goodreads::FetchPageJob.perform_async(goodreads_book_id) }
+            # Not in the line yet, whatever an earlier wait left behind.
+            @edition.update!(verification: :pending, match_decision: match.decision, pending_import: @import,
+              lookup_requested_at: nil, lookup_after: nil)
             :pending
           end
         end

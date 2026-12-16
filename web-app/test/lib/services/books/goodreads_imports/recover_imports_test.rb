@@ -13,6 +13,7 @@ module Services
           ::Books::Goodreads::RunImportJob.stubs(:perform_async)
           ::Books::Goodreads::FetchPageJob.stubs(:request)
           RunImport.stubs(:resume_waiting)
+          stub_fetch_gate
         end
 
         def import_in(status, updated_at:, user: users(:editor_user), **attributes)
@@ -32,6 +33,19 @@ module Services
           RecoverImports.call
 
           assert_equal "queued", import.reload.status
+        end
+
+        test "asks for lookups for every running member import" do
+          running = import_in(:verifying, updated_at: 1.minute.ago)
+          other = import_in(:verifying, updated_at: 1.minute.ago, user: another_user("other"))
+          finished = import_in(:complete, updated_at: 1.minute.ago, user: another_user("done"))
+          asked = []
+          RequestLookups.stubs(:call).with { |import:, **| asked << import.id }
+
+          RecoverImports.call
+
+          assert_equal [running.id, other.id].sort, asked.sort
+          assert_not_includes asked, finished.id
         end
 
         test "reports the imports it queued" do

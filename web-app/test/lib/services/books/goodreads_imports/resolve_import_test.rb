@@ -38,6 +38,16 @@ module Services
           assert_equal 2, ::MatchDecision.where(subject_type: "Books::GoodreadsEdition", subject_id: @import.editions.select(:id)).count
         end
 
+        test "an edition left waiting for Goodreads is asked for through its import's turns" do
+          ::Books::GoodreadsPage.delete_all
+          parse(WAR_AND_PEACE, QUIET_YEAR)
+          ::Books::Goodreads::FetchPageJob.expects(:request).with([90_000_001])
+
+          ResolveImport.call(import: @import)
+
+          assert_not_nil @import.editions.find_by(goodreads_book_id: 90_000_001).lookup_requested_at
+        end
+
         test "each edition resolved touches the import, the recovery sweep's heartbeat" do
           parse(WAR_AND_PEACE, QUIET_YEAR)
           ::Books::GoodreadsImport.any_instance.expects(:touch).twice

@@ -34,9 +34,10 @@ module Services
           assert_equal [@war_and_peace, "certain"], [edition.reload.book, edition.match_decision.confidence]
         end
 
-        test "nothing found and no page yet: the edition waits for Goodreads, unflagged, and a fetch is queued" do
-          edition = goodreads_edition
-          ::Books::Goodreads::FetchPageJob.expects(:perform_async).with(edition.goodreads_book_id)
+        test "nothing found and no page yet: the edition waits for Goodreads, unflagged, and asks for nothing yet" do
+          edition = goodreads_edition(lookup_requested_at: 1.day.ago, lookup_after: 1.hour.ago)
+          ::Books::Goodreads::FetchPageJob.expects(:perform_async).never
+          ::Books::Goodreads::FetchPageJob.expects(:request).never
 
           result = ResolveEdition.call(edition: edition, import: @import)
 
@@ -44,6 +45,7 @@ module Services
           assert_equal :pending, result.data[:outcome]
           assert_equal [true, @import, nil], [edition.verification_pending?, edition.pending_import, edition.book]
           assert_equal false, edition.match_decision.needs_review
+          assert_equal [nil, nil], [edition.lookup_requested_at, edition.lookup_after]
         end
 
         test "nothing found with its page cached creates a provisional, verified book at once" do

@@ -45,6 +45,7 @@ module Services
             "::Books::GoodreadsEdition.count", "::Books::GoodreadsImportRow.count", "::MatchDecision.count", "::Identifier.count",
             "::Books::GoodreadsPage.count"]
           ::Books::Goodreads::FetchPageJob.expects(:perform_async).never
+          ::Books::Goodreads::FetchPageJob.expects(:request).never
 
           assert_no_difference(counted) { DryRun.call(bytes: @bytes, user: users(:regular_user)) }
         end

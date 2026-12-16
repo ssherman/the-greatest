@@ -1,0 +1,146 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+module Services
+  module Books
+    module GoodreadsImports
+      class RequestLookupsTest < ActiveSupport::TestCase
+        include GoodreadsImportHelper
+
+        # Sidekiq runs inline in tests: the request itself is stubbed, and the
+        # gate runs on FakeRedis.
+        setup do
+          freeze_time
+          @gate = stub_fetch_gate
+          ::Books::Goodreads::FetchPageJob.stubs(:request)
+          @import = ::Books::GoodreadsImport.create!(user: users(:editor_user), status: :verifying)
+        end
+
+        def waiting_editions(count, import: @import, **attributes)
+          Array.new(count) do |index|
+            edition = goodreads_edition(title: "Waiting #{import.rows.count}.#{index}", **attributes)
+            edition.update!(verification: :pending, pending_import: import)
+            import.rows.create!(row_number: import.rows.count + 1, goodreads_edition: edition)
+            edition
+          end
+        end
+
+        test "asks for 50 at most, and for more as those are answered" do
+          editions = waiting_editions(60)
+          ::Books::Goodreads::FetchPageJob.expects(:request).with(editions.first(50).map(&:goodreads_book_id))
+
+          assert_equal 50, RequestLookups.call(import: @import).data[:requested].size
+          assert_empty RequestLookups.call(import: @import).data[:requested]
+
+          editions.first(10).each { |edition| edition.update!(verification: :verified) }
+          ::Books::Goodreads::FetchPageJob.expects(:request).with(editions.last(10).map(&:goodreads_book_id))
+
+          assert_equal editions.last(10).map(&:goodreads_book_id), RequestLookups.call(import: @import).data[:requested]
+        end
+
+        test "marks the editions it asked for and leaves the rest unasked" do
+          editions = waiting_editions(52)
+
+          RequestLookups.call(import: @import)
+
+          assert_equal [50, 2], [editions.count { |e| e.reload.lookup_requested_at == Time.current },
+            editions.count { |e| e.lookup_requested_at.nil? }]
+        end
+
+        test "two editions of one Goodreads id are one lookup" do
+          first = goodreads_edition
+          second = goodreads_edition(goodreads_book_id: first.goodreads_book_id, title: "Another", signature: "another|anna brenner")
+          [first, second].each do |edition|
+            edition.update!(verification: :pending, pending_import: @import)
+            @import.rows.create!(row_number: @import.rows.count + 1, goodreads_edition: edition)
+          end
+          ::Books::Goodreads::FetchPageJob.expects(:request).with([first.goodreads_book_id])
+
+          assert_equal [first.goodreads_book_id], RequestLookups.call(import: @import).data[:requested]
+          assert_equal [Time.current, Time.current], [first.reload.lookup_requested_at, second.reload.lookup_requested_at]
+        end
+
+        test "an id another import already asked for is counted, not asked for again" do
+          other = ::Books::GoodreadsImport.create!(user: users(:regular_user), status: :verifying)
+          shared = waiting_editions(1).first
+          other.rows.create!(row_number: 1, goodreads_edition: shared)
+          RequestLookups.call(import: other)
+          own = waiting_editions(50)
+          ::Books::Goodreads::FetchPageJob.expects(:request).with(own.first(49).map(&:goodreads_book_id))
+
+          requested = RequestLookups.call(import: @import).data[:requested]
+
+          assert_equal own.first(49).map(&:goodreads_book_id), requested
+          assert_not_includes requested, shared.goodreads_book_id
+        end
+
+        test "asks for nothing while Goodreads blocks us or the day is spent" do
+          editions = waiting_editions(2)
+          ::Books::Goodreads::FetchPageJob.expects(:request).never
+
+          @gate.block!
+          assert_empty RequestLookups.call(import: @import).data[:requested]
+
+          spent = stub_fetch_gate(daily_fetch_cap: 1)
+          spent.reserve
+          assert_empty RequestLookups.call(import: @import).data[:requested]
+          assert_equal [nil, nil], editions.map { |edition| edition.reload.lookup_requested_at }
+        end
+
+        test "an edition told to wait is asked for only once its time has come" do
+          edition = waiting_editions(1).first
+          edition.update!(lookup_after: 1.hour.from_now)
+
+          assert_empty RequestLookups.call(import: @import).data[:requested]
+          assert_nil edition.reload.lookup_requested_at
+
+          travel 61.minutes
+
+          assert_equal [edition.goodreads_book_id], RequestLookups.call(import: @import).data[:requested]
+          assert_nil edition.reload.lookup_after
+        end
+
+        test "a finished, rejected or stopped import asks for nothing" do
+          editions = waiting_editions(1)
+          ::Books::Goodreads::FetchPageJob.expects(:request).never
+
+          [{status: :complete}, {status: :verifying, review_status: :rejected}, {status: :verifying, lookups: :stopped}].each do |state|
+            @import.update!(state)
+            assert_empty RequestLookups.call(import: @import).data[:requested], state.inspect
+            @import.update!(status: :verifying, review_status: :pending, lookups: :open)
+          end
+          assert_nil editions.first.reload.lookup_requested_at
+        end
+
+        test "a call that does nothing never builds a gate" do
+          waiting_editions(1)
+          @import.update!(status: :complete)
+          ::Books::Goodreads::FetchGate.unstub(:new)
+          ::Books::Goodreads::FetchGate.expects(:new).never
+
+          RequestLookups.call(import: @import)
+        end
+
+        test "nothing is queued when the surrounding transaction rolls back" do
+          edition = waiting_editions(1).first
+          ::Books::Goodreads::FetchPageJob.expects(:request).never
+
+          ActiveRecord::Base.transaction(requires_new: true) do
+            RequestLookups.call(import: @import)
+            raise ActiveRecord::Rollback
+          end
+
+          assert_nil edition.reload.lookup_requested_at
+        end
+
+        test "only editions still waiting are asked for" do
+          verified = waiting_editions(1).first
+          verified.update!(verification: :verified)
+
+          assert_empty RequestLookups.call(import: @import).data[:requested]
+        end
+      end
+    end
+  end
+end

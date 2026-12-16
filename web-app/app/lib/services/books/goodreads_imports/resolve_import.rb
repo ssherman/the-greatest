@@ -34,7 +34,11 @@ module Services
             # created on its behalf.
             break if rejected?
 
-            outcomes[resolve(edition)] += 1
+            outcome = resolve(edition)
+            outcomes[outcome] += 1
+            # Each edition that starts waiting may be the one that fills a
+            # free place in the import's share of the line.
+            RequestLookups.call(import: @import) if outcome == :pending
             # The recovery sweep reads updated_at as this run's heartbeat
             # (RecoverImports): a failed edition is progress too.
             @import.touch

@@ -17,6 +17,9 @@ module Services
       # 3. An edition it waits on lost its fetch job: a page is requested again
       #    for editions waiting longer than any turn in the line takes, once
       #    per such window.
+      # 4. Editions wait unasked because the line was closed (blocked, or the
+      #    day's cap spent) when they were last tried: RequestLookups asks for
+      #    them once it reopens.
       #
       # Member imports only (finishing-legacy imports are member imports):
       # replay imports never run through RunImport's phases. Rejected imports
@@ -38,6 +41,7 @@ module Services
           requeued = requeue_quiet_runs
           RunImport.resume_waiting
           fetches = request_lost_pages
+          request_lookups
           Result.new(success?: true, data: {requeued: requeued, fetches: fetches}, errors: [])
         end
 
@@ -55,6 +59,10 @@ module Services
             ::Books::Goodreads::RunImportJob.perform_async(id)
             id
           end
+        end
+
+        def request_lookups
+          ::Books::GoodreadsImport.member.in_progress.find_each { |import| RequestLookups.call(import: import) }
         end
 
         def request_lost_pages

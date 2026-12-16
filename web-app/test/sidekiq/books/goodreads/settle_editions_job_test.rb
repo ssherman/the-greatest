@@ -28,6 +28,22 @@ class Books::Goodreads::SettleEditionsJobTest < ActiveSupport::TestCase
     assert_equal "default", Books::Goodreads::SettleEditionsJob.get_sidekiq_options["queue"].to_s
   end
 
+  test "a settled edition makes room for the import's next lookup" do
+    settled = waiting_edition
+    next_edition = goodreads_edition(goodreads_book_id: 90_000_002, title: "Next", signature: "next|anna brenner")
+    next_edition.update!(verification: :pending, pending_import: @import)
+    @import.rows.create!(row_number: 2, goodreads_edition: next_edition)
+    stub_fetch_gate
+    goodreads_page(goodreads_book_id: settled.goodreads_book_id)
+    Rails.application.config.x.goodreads_imports.stubs(:lookups_in_line).returns(1)
+    settled.update!(lookup_requested_at: Time.current)
+    Books::Goodreads::FetchPageJob.expects(:request).with([90_000_002])
+
+    Books::Goodreads::SettleEditionsJob.new.perform(settled.goodreads_book_id)
+
+    assert_not_nil next_edition.reload.lookup_requested_at
+  end
+
   test "settles every waiting edition of the id against its page" do
     honest = waiting_edition
     hostile = waiting_edition(title: "A Book Nobody Wrote", signature: Books::Goodreads::ExportRow.signature("A Book Nobody Wrote", "Anna Brenner"))
