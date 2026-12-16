@@ -182,6 +182,19 @@ module Services
       assert_includes named, "dismiss_duplicate_candidate"
     end
 
+    test "match decisions says when not to start a split and what to do after a 409 on moved books" do
+      prompt = AgentPrompts.call(domain: :books, queue: :match_decisions)
+
+      assert_includes prompt, "If less than 20 minutes are left before meta.lease_expires_at, do not start a split"
+      assert_includes prompt, "If review_match_decision answers 409 after you have moved books, do not move them back"
+    end
+
+    test "match decisions asks for every split's moves in the final report" do
+      prompt = AgentPrompts.call(domain: :books, queue: :match_decisions)
+
+      assert_includes prompt, "For every split, list the moves as in step 7, whether or not the note was accepted."
+    end
+
     test "each prompt says what to do with a book it cannot place" do
       decisions = AgentPrompts.call(domain: :books, queue: :match_decisions)
       duplicates = AgentPrompts.call(domain: :books, queue: :duplicates)
