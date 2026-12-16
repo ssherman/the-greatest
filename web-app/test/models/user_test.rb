@@ -306,6 +306,16 @@ class UserTest < ActiveSupport::TestCase
     assert_predicate list, :persisted?
   end
 
+  test "destroying a user keeps the match decisions they claimed" do
+    user = users(:admin_user)
+    decision = MatchDecision.create!(finder: "X", outcome: :matched, confidence: :high, decided_by: :ai, claimed_by: user)
+
+    user.destroy!
+
+    assert_nil decision.reload.claimed_by_id
+    assert_predicate decision, :persisted?
+  end
+
   test "destroying a user keeps the corrections they claimed" do
     user = users(:admin_user)
     correction = corrections(:war_and_peace_pending)

@@ -11,5 +11,7 @@ test.describe("Books admin — match decisions Copy prompt", () => {
     const text = await page.evaluate(() => navigator.clipboard.readText());
     expect(text).toContain("/api/mcp/admin");
     expect(text).toContain("review_match_decision");
+    expect(text).toContain("claim_match_decisions");
+    expect(text).toContain("skip_match_decision");
   });
 });

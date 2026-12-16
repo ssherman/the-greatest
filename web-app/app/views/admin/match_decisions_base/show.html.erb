@@ -6,6 +6,24 @@
     <%= link_to "← Match Decisions", decisions_index_path, class: "btn btn-ghost btn-sm" %>
   </div>
 
+  <% if @decision.needs_person? %>
+    <div class="alert alert-warning items-start" data-testid="needs-human-badge">
+      <span class="badge badge-warning">Needs a person</span>
+      <div class="[overflow-wrap:anywhere]">
+        <p>Agents handed this decision to a person on <%= l(@decision.needs_human_at, format: :long) %>.</p>
+        <% if @decision.needs_human_reason.present? %><p data-testid="needs-human-reason"><%= @decision.needs_human_reason %></p><% end %>
+      </div>
+      <% if current_user_can_write? %>
+        <%= button_to "Return to queue", return_to_queue_decision_path(@decision), method: :post,
+              class: "btn btn-sm", data: {testid: "return-to-queue"} %>
+      <% end %>
+    </div>
+  <% elsif @decision.held? %>
+    <div class="alert alert-info" data-testid="agent-holding">
+      <span>An agent is working on this until <%= @decision.lease_expires_at.strftime("%Y-%m-%d %H:%M %Z") %><%= " (claimed by #{@decision.claimed_by.email})" if @decision.claimed_by %>.</span>
+    </div>
+  <% end %>
+
   <% if @compare %>
     <div class="card bg-base-100 shadow" data-testid="recheck-comparison">
       <div class="card-body">

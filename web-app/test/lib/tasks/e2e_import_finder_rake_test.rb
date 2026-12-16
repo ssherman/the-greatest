@@ -15,7 +15,8 @@ class E2eImportFinderRakeTest < ActiveSupport::TestCase
     @cleanup = Rake::Task["e2e:import_finder_cleanup"]
     @seed.reenable
     @cleanup.reenable
-    @previous = ENV.slice("E2E_BOOK_A", "E2E_BOOK_B")
+    @previous = ENV.slice("E2E_BOOK_A", "E2E_BOOK_B", "E2E_NEEDS_HUMAN")
+    ENV.delete("E2E_NEEDS_HUMAN")
     ENV["E2E_BOOK_A"] = "crime-and-punishment"
     ENV["E2E_BOOK_B"] = "war-and-peace"
     @a = books_books(:crime_and_punishment)
@@ -25,6 +26,7 @@ class E2eImportFinderRakeTest < ActiveSupport::TestCase
   teardown do
     ENV.delete("E2E_BOOK_A")
     ENV.delete("E2E_BOOK_B")
+    ENV.delete("E2E_NEEDS_HUMAN")
     ENV.update(@previous)
   end
 
@@ -75,6 +77,31 @@ class E2eImportFinderRakeTest < ActiveSupport::TestCase
     assert seeded_pair.pending?
     assert_nil seeded_pair.resolution_note
     assert_operator decision.reload.created_at, :>, 1.minute.ago
+  end
+
+  test "seed leaves the decision in the agent queue unless E2E_NEEDS_HUMAN is set" do
+    capture_io { @seed.invoke }
+    decision = MatchDecision.find_by!(reason: MARKER)
+
+    assert_nil decision.needs_human_at
+    assert_nil decision.needs_human_reason
+  end
+
+  test "E2E_NEEDS_HUMAN hands the decision to a person, and the next plain run takes it back and clears every agent column" do
+    ENV["E2E_NEEDS_HUMAN"] = "1"
+    capture_io { @seed.invoke }
+    decision = MatchDecision.find_by!(reason: MARKER)
+    assert_not_nil decision.needs_human_at
+    assert_equal "E2E: two people share this name", decision.needs_human_reason
+
+    decision.update!(lease_expires_at: 1.hour.from_now, lease_token: "t", claimed_by: users(:admin_user), claims: 3)
+    ENV.delete("E2E_NEEDS_HUMAN")
+    @seed.reenable
+    capture_io { @seed.invoke }
+
+    decision.reload
+    assert_equal [nil, nil, nil, nil, nil, 0],
+      [decision.needs_human_at, decision.needs_human_reason, decision.lease_expires_at, decision.lease_token, decision.claimed_by_id, decision.claims]
   end
 
   test "seed refuses to clobber a real pair between the two books" do

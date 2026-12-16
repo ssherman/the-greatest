@@ -177,7 +177,8 @@ module Services
       return unless file.exist?
 
       ERB.new(file.read).result_with_hash(
-        {mcp_url: self.class.mcp_url, page_rule: self.class.page_rule}.merge(counts)
+        {mcp_url: self.class.mcp_url, page_rule: self.class.page_rule,
+         split_rule: self.class.render_partial("split_author_rule").strip}.merge(counts)
       )
     end
 
@@ -240,20 +241,20 @@ module Services
       DUPLICATE_TYPES.transform_values { |type| pending[type].to_i }
     end
 
-    # Matches the page's default view: needing review, not reviewed, verify runs hidden.
+    # What a claim would hand out now, grouped by finder and outcome in one query, so
+    # the prompt counts the same decisions the agent is given. A decision an agent
+    # holds, one waiting for a person, a failed AI lookup, and a new-record decision
+    # whose record does not exist yet are not in it.
     def decision_counts
-      finders = ::DataImporters::FinderRegistry.for_domain(@domain).map(&:finder)
-      pending = ::MatchDecision.needing_review.where(verify: false, finder: finders).group(:finder).count
-      DECISION_FINDERS.transform_values { |finder| pending[finder].to_i }.merge(book_decision_counts)
-    end
+      waiting = ::Services::MatchDecisions::Queue.waiting(@domain).group(:finder, :outcome).count
+      per_finder = ->(finder) { waiting.sum { |(f, _), count| (f == finder) ? count : 0 } }
+      book_created = waiting[[BOOK_FINDER, "unmatched"]].to_i
 
-    # Book matches split by outcome: matched to an existing book, or a new book created.
-    def book_decision_counts
-      scope = ::MatchDecision.needing_review.where(verify: false, finder: BOOK_FINDER)
-      # A new-book decision has no record while its Goodreads edition waits for
-      # its page; the agent skips those, so they are not counted.
-      {pending_book_matched: scope.where(outcome: :matched).count,
-       pending_book_created: scope.where(outcome: :unmatched).where.not(record_id: nil).count}
+      DECISION_FINDERS.transform_values { |finder| per_finder.call(finder) }.merge(
+        pending_book_matched: waiting[[BOOK_FINDER, "matched"]].to_i,
+        pending_book_created: book_created,
+        needs_human: ::Services::MatchDecisions::Queue.needing_a_person(@domain).count
+      )
     end
   end
 end

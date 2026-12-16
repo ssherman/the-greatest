@@ -39,6 +39,25 @@ module Services
         nil
       end
 
+      # The rule for queues whose rows are also written outside a run (match
+      # decisions, duplicate pairs). `held` is whether an agent holds the row now
+      # (open and under a live lease). A held row needs its own token; a row that
+      # is not held needs none, so a late answer still counts, but a token that is
+      # sent must match, so a row someone else has since claimed is a conflict.
+      # nil when the caller may write; otherwise a :conflict result.
+      def holder_failure(row, token, via, held:)
+        return nil if via!(via) == "admin_ui"
+        return nil if token.nil? && !held
+        return nil if token_matches?(row, token)
+
+        if token.nil?
+          failure(:conflict, "another worker holds this item until #{row.lease_expires_at.iso8601}: drop it and move on")
+        else
+          failure(:conflict, "the lease token does not match this item, so it is no longer yours: drop it and move on " \
+            "(if you never claimed it, send no lease_token)")
+        end
+      end
+
       def token_matches?(row, token)
         token.is_a?(String) && row.lease_token.present? && ActiveSupport::SecurityUtils.secure_compare(row.lease_token, token)
       end
@@ -48,6 +67,12 @@ module Services
         return relation if via!(via) == "admin_ui"
 
         relation.where(lease_token: token.to_s).where("lease_expires_at > ?", Time.current)
+      end
+
+      # Rows with no lease, or one that has run out.
+      def unleased(relation)
+        table = relation.klass.quoted_table_name
+        relation.where("#{table}.lease_expires_at IS NULL OR #{table}.lease_expires_at <= ?", Time.current)
       end
 
       # The columns that clear a lease when a row is closed.

@@ -43,7 +43,9 @@ module Api
               created_at: @decision.created_at,
               subject: reference(@decision.subject),
               record: reference(@decision.record),
-              review: review
+              review: review,
+              needs_human_at: @decision.needs_human_at,
+              needs_human_reason: @decision.needs_human_reason
             }.tap do |hash|
               next unless @detail
 

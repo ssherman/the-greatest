@@ -124,6 +124,17 @@ class Admin::UsersControllerTest < ActionDispatch::IntegrationTest
     assert_equal [nil, nil, nil], [submission.user_id, submission.reviewed_by_id, submission.claimed_by_id]
   end
 
+  test "should destroy a user who claimed a match decision" do
+    user = User.create!(email: "decision-claimer@example.com", role: :user, email_verified: false)
+    decision = MatchDecision.create!(finder: "X", outcome: :matched, confidence: :high, decided_by: :ai, claimed_by: user)
+
+    assert_difference("User.count", -1) do
+      delete admin_user_url(user)
+    end
+    assert_redirected_to admin_users_url
+    assert_nil decision.reload.claimed_by_id
+  end
+
   test "destroy purges cached public reading goals belonging to the user" do
     user_to_delete = User.create!(
       email: "reading-goal-owner-to-delete@example.com",

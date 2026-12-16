@@ -503,6 +503,15 @@ In order. Each step says whether it is safe now or what it waits for.
     `Books::Goodreads::RunImportJob.perform_async(id)` once, from a console. Rows left `unchecked` read as "Already on your
     lists" in the previous release.
 
+39. **Match decisions: re-run the failed VIAF lookups, then work the agent queue. Shane runs with `!`.** Waits for
+    the match decisions queue change to deploy (its migrations add columns and an index and run with the deploy). First
+    `bin/rails books:authors:clear_decision_queue` (a dry run), then the same with `APPLY=1`, which re-runs the 16
+    failed VIAF lookups (the dry run also prints the Wikidata re-runs and the no-match rows it would unflag, not only those 16); the agent queue leaves those decisions out until that has run. Then click **Copy prompt**
+    on `/admin/match_decisions` and paste it into an agent. About 25 of the decisions left from 2026-12-15 should end
+    in an author split and about eight in "Needs a person". Read the notes on the first few splits before letting a
+    long run go: there is no undo, and each note lists the books moved and the author ids they moved between.
+    Details: `docs/features/work-queue.md`, "Match decisions: the third queue".
+
 ## 5. Cutover, hostname switch, after launch
 
 ### 5.1 Cutover day

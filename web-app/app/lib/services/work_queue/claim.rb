@@ -62,7 +62,7 @@ module Services
       end
 
       def unleased(relation)
-        relation.where("#{table}.lease_expires_at IS NULL OR #{table}.lease_expires_at <= ?", Time.current)
+        Lease.unleased(relation)
       end
 
       def table = @queue.model.quoted_table_name
@@ -79,7 +79,8 @@ module Services
           @queue.give_up.call(given_up.map(&:id)) if given_up.any?
           mark_claimed(claimable)
 
-          handed_out = claimable.map(&:reload)
+          # One read for all of them, in claim order, now that they are marked.
+          handed_out = @queue.model.where(id: claimable.map(&:id)).index_by(&:id).values_at(*claimable.map(&:id))
           kept = @queue.keep ? handed_out.select { |row| @queue.keep.call(row) } : handed_out
           [kept, given_up.size + (handed_out.size - kept.size)]
         end

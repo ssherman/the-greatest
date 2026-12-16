@@ -788,7 +788,9 @@ Rails.application.routes.draw do
             post "duplicate_candidates/:id/merge", to: "duplicate_candidates#merge", constraints: {id: /\d+/}
             post "duplicate_candidates/:id/dismiss", to: "duplicate_candidates#dismiss", constraints: {id: /\d+/}
             get "match_decisions", to: "match_decisions#index"
+            post "match_decisions/claims", to: "match_decisions#claim"
             get "match_decisions/:id", to: "match_decisions#show", constraints: {id: /\d+/}
+            post "match_decisions/:id/skip", to: "match_decisions#skip", constraints: {id: /\d+/}
             post "match_decisions/:id/review", to: "match_decisions#review", constraints: {id: /\d+/}
             post "match_decisions/:id/reject_link", to: "match_decisions#reject_link", constraints: {id: /\d+/}
             get "repair_verdicts", to: "repair_verdicts#index"
@@ -1062,6 +1064,7 @@ Rails.application.routes.draw do
           post :review
           post :recheck
           post :reject
+          post :return_to_queue
         end
       end
       resources :duplicate_candidates, only: [:index] do

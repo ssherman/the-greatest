@@ -84,6 +84,40 @@ module Api
             assert_empty ids
           end
 
+          test "subject_id finds one author's link decisions, also once reviewed" do
+            tolstoy = books_authors(:tolstoy)
+            make = ->(author) {
+              MatchDecision.create!(finder: "Services::Books::Authors::ResolveWikidata", subject: author, outcome: :matched,
+                confidence: :low, decided_by: :ai, needs_review: true)
+            }
+            mine = make.call(tolstoy)
+            other = make.call(books_authors(:king))
+            mine.review!(by: users(:admin_user))
+
+            list({subject_id: tolstoy.id, entity: "wikidata-link", reviewed: "all"})
+            assert_api_response_conform(status: 200, api: :admin)
+            assert_equal [mine.id], ids
+            assert_not_includes ids, other.id
+          end
+
+          test "subject_id that is not a positive integer is a 400" do
+            ["x", "0", "-3", "1.5"].each do |value|
+              list({subject_id: value})
+              assert_api_response_conform(status: 400, api: :admin)
+            end
+          end
+
+          test "the next page link keeps subject_id" do
+            tolstoy = books_authors(:tolstoy)
+            2.times do
+              MatchDecision.create!(finder: "Services::Books::Authors::ResolveWikidata", subject: tolstoy, outcome: :matched,
+                confidence: :low, decided_by: :ai, needs_review: true)
+            end
+
+            list({subject_id: tolstoy.id, entity: "wikidata-link", per_page: 1})
+            assert_includes json[:links][:next], "subject_id=#{tolstoy.id}"
+          end
+
           test "a bad filter value is a 400" do
             {entity: "album", outcome: "maybe", confidence: "huge", decided_by: "magic", reviewed: "some", verify: "yes"}.each do |key, value|
               list({key => value})
@@ -211,12 +245,13 @@ module Api
             assert_nil @low.verdict
           end
 
-          test "reviewing an already reviewed decision is a 422 and changes nothing" do
+          test "reviewing an already reviewed decision is a 409 and changes nothing" do
             before = @reviewed.reload.attributes
             review(@reviewed.id, {note: "again"})
-            assert_api_response_conform(status: 422, api: :admin)
+            assert_api_response_conform(status: 409, api: :admin)
 
             assert_equal before, @reviewed.reload.attributes
+            assert_equal "Match decision #{@reviewed.id} is already reviewed: drop it and move on.", json[:detail]
           end
 
           test "a bad verdict or an overlong note is a 400" do
@@ -324,8 +359,8 @@ module Api
             done = link_decision
             done.update!(verdict: :rejected)
             reject_link(done.id)
-            assert_api_response_conform(status: 422, api: :admin)
-            assert_includes json[:detail], "already rejected"
+            assert_api_response_conform(status: 409, api: :admin)
+            assert_equal "Match decision #{done.id} is already rejected, so there is nothing left to undo: move on.", json[:detail]
           end
 
           test "reject_link needs the merge scope and a books delete role, and a bad note is a 400" do
@@ -368,6 +403,268 @@ module Api
           test "reject_link of an unknown id is 404" do
             reject_link(999_999_999)
             assert_api_response_conform(status: 404, api: :admin)
+          end
+
+          # ---- claim, skip and the lease on writes ------------------------------
+
+          def claim(body = {}, token: ApiTokenSecrets::ADMIN)
+            post "/api/v1/admin/match_decisions/claims", params: body, as: :json, headers: bearer(token)
+          end
+
+          def skip(id, body = {}, token: ApiTokenSecrets::ADMIN)
+            post "/api/v1/admin/match_decisions/#{id}/skip", params: body, as: :json, headers: bearer(token)
+          end
+
+          # Leaves only what a test creates in the queue.
+          def clear_queue
+            MatchDecision.update_all(needs_review: false)
+            [@low, @created].each(&:reload)
+          end
+
+          def hold(decision, token: "tok", until_time: 10.minutes.from_now)
+            decision.update!(lease_token: token, lease_expires_at: until_time)
+            decision
+          end
+
+          def count_queries
+            count = 0
+            counter = ->(*, payload) { count += 1 unless %w[SCHEMA TRANSACTION].include?(payload[:name]) || payload[:cached] }
+            ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { yield }
+            count
+          end
+
+          test "claim leases decisions and conforms" do
+            clear_queue
+            @low.update!(needs_review: true)
+
+            claim
+            assert_api_response_conform(status: 200, api: :admin)
+
+            assert_equal [@low.id], ids
+            assert_equal [:lease_expires_at, :lease_token, :remaining], json[:meta].keys.sort
+            assert json[:meta][:lease_token].present?
+            assert_equal json[:meta][:lease_token], @low.reload.lease_token
+            assert_equal [nil, nil], json[:data].first.values_at(:needs_human_at, :needs_human_reason)
+
+            claim
+            assert_api_response_conform(status: 200, api: :admin)
+            assert_empty json[:data]
+            assert_nil json[:meta][:lease_token]
+            assert_equal 0, json[:meta][:remaining]
+          end
+
+          test "claim takes an entity" do
+            clear_queue
+            @low.update!(needs_review: true)
+            author_decision = link_decision.tap { |decision| decision.update!(needs_review: true) }
+
+            claim({entity: "wikidata-link"})
+            assert_api_response_conform(status: 200, api: :admin)
+
+            assert_equal [author_decision.id], ids
+            assert_nil @low.reload.lease_token
+          end
+
+          test "claim refuses a bad limit and an unknown entity with a 400" do
+            [{limit: 0}, {limit: 26}, {limit: "5"}, {entity: "album"}].each do |body|
+              claim(body)
+              assert_api_response_conform(status: 400, api: :admin)
+            end
+            assert_nil @low.reload.lease_token
+          end
+
+          test "claim needs the write scope and a books write role" do
+            claim({}, token: ApiTokenSecrets::ADMIN_READ)
+            assert_api_response_conform(status: 403, api: :admin)
+
+            ::Books::BookPolicy.any_instance.stubs(:update?).returns(false)
+            claim
+            assert_api_response_conform(status: 403, api: :admin)
+            assert_nil @low.reload.lease_token
+          end
+
+          test "claim costs the same queries for 2 decisions as for 8" do
+            clear_queue
+            books = ::Books::Book.order(:id).to_a
+            authors = ::Books::Author.order(:id).to_a
+            # Distinct records, so a missing preload shows as extra queries rather than cache hits.
+            8.times do |index|
+              MatchDecision.create!(finder: "DataImporters::Books::Book::Finder", outcome: :matched, confidence: :low,
+                decided_by: :ai, needs_review: true, record: books[index % books.size],
+                subject: authors[index % authors.size], created_at: (10 - index).minutes.ago)
+            end
+
+            claim({limit: 1}) # the first claim loads what later ones reuse
+            MatchDecision.update_all(lease_token: nil, lease_expires_at: nil)
+            few = count_queries { claim({limit: 2}) }
+            assert_equal 2, ids.size
+            MatchDecision.update_all(lease_token: nil, lease_expires_at: nil)
+            many = count_queries { claim({limit: 8}) }
+            assert_equal 8, ids.size
+
+            assert_equal few, many
+          end
+
+          test "skip hands the decision over" do
+            hold(@low)
+            skip(@low.id, {reason: "Two Tolstoys, no way to tell.", lease_token: "tok"})
+            assert_api_response_conform(status: 200, api: :admin)
+
+            assert_equal "Two Tolstoys, no way to tell.", json[:data][:needs_human_reason]
+            assert_nil @low.reload.lease_token
+            assert_nil @low.reviewed_at
+
+            list({reviewed: "needs_human"})
+            assert_equal [@low.id], ids
+            assert_equal "Two Tolstoys, no way to tell.", json[:data].first[:needs_human_reason]
+            list
+            assert_not_includes ids, @low.id
+          end
+
+          test "skip refuses what the service refuses" do
+            skip(@low.id, {reason: " "})
+            assert_api_response_conform(status: 422, api: :admin)
+
+            skip(@low.id, {reason: 5})
+            assert_api_response_conform(status: 400, api: :admin)
+
+            skip(@low.id, {})
+            assert_api_response_conform(status: 400, api: :admin)
+
+            skip(@low.id, {reason: "x", lease_token: 5})
+            assert_api_response_conform(status: 400, api: :admin)
+
+            skip(@reviewed.id, {reason: "x"})
+            assert_api_response_conform(status: 409, api: :admin)
+            assert_equal "only an open decision can be skipped; this one is closed or already waits for a person: drop it and move on", json[:detail]
+
+            hold(@low)
+            skip(@low.id, {reason: "x", lease_token: "other"})
+            assert_api_response_conform(status: 409, api: :admin)
+            assert_nil @low.reload.needs_human_at
+          end
+
+          test "skip of an unknown id or another domain's decision is 404, and needs the write scope and a books write role" do
+            skip(999_999_999, {reason: "x"})
+            assert_api_response_conform(status: 404, api: :admin)
+
+            skip(@music.id, {reason: "x"})
+            assert_api_response_conform(status: 404, api: :admin)
+
+            skip(@low.id, {reason: "x"}, token: ApiTokenSecrets::ADMIN_READ)
+            assert_api_response_conform(status: 403, api: :admin)
+
+            ::Books::BookPolicy.any_instance.stubs(:update?).returns(false)
+            skip(@low.id, {reason: "x"})
+            assert_api_response_conform(status: 403, api: :admin)
+            assert_nil @low.reload.needs_human_at
+          end
+
+          test "review needs the token of a decision someone holds" do
+            hold(@low)
+
+            review(@low.id)
+            assert_api_response_conform(status: 409, api: :admin)
+            assert_includes json[:detail], "holds this item until"
+
+            review(@low.id, {lease_token: "wrong"})
+            assert_api_response_conform(status: 409, api: :admin)
+            assert_includes json[:detail], "no longer yours"
+            assert_nil @low.reload.reviewed_at
+
+            review(@low.id, {lease_token: "tok"})
+            assert_api_response_conform(status: 200, api: :admin)
+            assert @low.reload.reviewed_at.present?
+          end
+
+          test "review without a token works on a decision nobody holds, and on one whose lease has lapsed" do
+            review(@low.id)
+            assert_api_response_conform(status: 200, api: :admin)
+
+            hold(@created, until_time: 1.minute.ago)
+            review(@created.id)
+            assert_api_response_conform(status: 200, api: :admin)
+          end
+
+          test "review with a lapsed token works until another claim replaced it" do
+            hold(@low, until_time: 1.minute.ago)
+            review(@low.id, {lease_token: "tok"})
+            assert_api_response_conform(status: 200, api: :admin)
+
+            hold(@created, until_time: 1.minute.ago)
+            @created.update!(lease_token: "newer", lease_expires_at: 10.minutes.from_now)
+            review(@created.id, {lease_token: "tok"})
+            assert_api_response_conform(status: 409, api: :admin)
+            assert_nil @created.reload.reviewed_at
+          end
+
+          test "reject_link on a decision another agent holds removes nothing" do
+            stub_workflow_dispatch
+            author = books_authors(:tolstoy)
+            author.identifiers.create!(identifier_type: "books_author_wikidata_qid", value: "Q7243")
+            decision = hold(link_decision)
+
+            [{lease_token: "stale"}, {}].each do |body|
+              reject_link(decision.id, body)
+              assert_api_response_conform(status: 409, api: :admin)
+            end
+
+            assert author.identifiers.exists?(identifier_type: "books_author_wikidata_qid", value: "Q7243")
+            assert_nil decision.reload.verdict
+          end
+
+          test "reject_link still works on a confirmed link and on one never flagged" do
+            stub_workflow_dispatch
+            confirmed = link_decision
+            confirmed.update!(reviewed_at: Time.current, reviewed_by: users(:admin_user), verdict: :confirmed)
+            reject_link(confirmed.id)
+            assert_api_response_conform(status: 200, api: :admin)
+
+            never_flagged = link_decision
+            never_flagged.update!(needs_review: false)
+            reject_link(never_flagged.id)
+            assert_api_response_conform(status: 200, api: :admin)
+          end
+
+          test "a decision a third agent gave up on can still be reviewed by its late holder, and by no one else" do
+            clear_queue
+            hold(@low, token: "old", until_time: 1.minute.ago)
+            @low.update_columns(claims: 3, needs_review: true)
+
+            claim
+            assert_api_response_conform(status: 200, api: :admin)
+            assert_empty json[:data]
+            assert_predicate @low.reload, :needs_person?
+            assert_equal "old", @low.lease_token
+
+            review(@low.id, {lease_token: "wrong"})
+            assert_api_response_conform(status: 409, api: :admin)
+            assert_nil @low.reload.reviewed_at
+
+            review(@low.id, {lease_token: "old"})
+            assert_api_response_conform(status: 200, api: :admin)
+            assert @low.reload.reviewed_at.present?
+          end
+
+          test "reject_link is serialised with a review: a decision found rejected once locked is a 409" do
+            stub_workflow_dispatch
+            decision = link_decision
+            # Another request rejects the row after this one read it and before it locks it.
+            ::Books::AuthorPolicy.any_instance.stubs(:destroy?).with do
+              MatchDecision.where(id: decision.id).update_all(verdict: MatchDecision.verdicts[:rejected])
+              true
+            end.returns(true)
+            reject_link(decision.id)
+            assert_api_response_conform(status: 409, api: :admin)
+          end
+
+          test "reject_link with the holder's token works" do
+            stub_workflow_dispatch
+            decision = hold(link_decision)
+
+            reject_link(decision.id, {lease_token: "tok"})
+            assert_api_response_conform(status: 200, api: :admin)
+            assert decision.reload.verdict_rejected?
           end
 
           test "a read token works and a non-admin token is 403" do
