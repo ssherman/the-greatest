@@ -25,6 +25,10 @@ module Services
       #   the redirect to its login when its access token has expired);
       #   nothing stored, and no fault of the book.
       #
+      # A legacy row is not an answer, so a plain fetch replaces it, title,
+      # authors and all, with what Goodreads says. A blocked or unparseable
+      # fetch leaves it as it was and is reported, so the caller can act on it.
+      #
       # refresh: true refetches a found page whose row predates the enrichment
       # columns (a legacy row has no HTML at all) and fills them. Nothing the
       # import verified changes: a refetch that does not parse as found leaves
@@ -62,8 +66,9 @@ module Services
           return done(:unavailable) if parsed.outcome == :unavailable
 
           page = store(parsed, fetched)
-          outcome = (@refresh && %i[blocked unparseable].include?(parsed.outcome)) ? parsed.outcome : page.outcome.to_sym
-          done(outcome, page)
+          # The row is no answer to this fetch when it kept an older one.
+          unanswered = %i[blocked unparseable].include?(parsed.outcome) && (@refresh || page.legacy?)
+          done(unanswered ? parsed.outcome : page.outcome.to_sym, page)
         rescue *FETCHER_DOWN => e
           Rails.logger.error("#{self.class.name}: Goodreads #{@goodreads_book_id}: #{e.class}: #{e.message}")
           done(:fetcher_down)
@@ -101,11 +106,13 @@ module Services
         def config = Rails.application.config.x.goodreads
 
         # A page another job answered first stands; a blocked or unparseable
-        # one is replaced, HTML included.
+        # one is replaced, HTML included, and so is a legacy row once Goodreads
+        # has answered.
         def store(parsed, fetched)
           page = ::Books::GoodreadsPage.find_or_initialize_by(goodreads_book_id: @goodreads_book_id)
           return refresh(page, parsed, fetched) if @refresh && page.persisted? && page.outcome_found?
-          return page if page.persisted? && page.conclusive?
+          return page if page.persisted? && page.authoritative?
+          return page if page.persisted? && page.legacy? && %i[blocked unparseable].include?(parsed.outcome)
 
           facts = parsed.facts
           page.assign_attributes(

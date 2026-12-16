@@ -175,6 +175,12 @@ module Services
           assert_equal :needs_goodreads_page, resolve(submission(:goodreads, goodreads_book_id: 4004)).data[:outcome]
         end
 
+        test "goodreads with only a page copied from the old site asks Goodreads for its own" do
+          goodreads_page(goodreads_book_id: 4006, source: :legacy, authors: [["Anna Brenner", nil], ["Invented Author", nil]])
+
+          assert_equal :needs_goodreads_page, resolve(submission(:goodreads, goodreads_book_id: 4006)).data[:outcome]
+        end
+
         test "goodreads not_found is no_record, not a request for another page" do
           goodreads_page(goodreads_book_id: 4005, outcome: :not_found)
 

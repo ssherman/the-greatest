@@ -77,6 +77,8 @@ module Services
 
         def record_fetch(goodreads_book_id, outcome, confirmed)
           @fetched << goodreads_book_id
+          # FetchPage replaces a page copied from the old site with Goodreads' answer.
+          ::Books::GoodreadsPage.legacy.where(goodreads_book_id: goodreads_book_id).delete_all
           return true if ::Books::GoodreadsPage.exists?(goodreads_book_id: goodreads_book_id)
 
           index = goodreads_book_id - FIRST_ID
@@ -123,6 +125,23 @@ module Services
         end
 
         test "when every page is not found, the import stops before every book is looked up and creates nothing" do
+          goodreads_says(:not_found)
+          import = upload
+          @before = catalogue
+
+          run_import(import)
+
+          assert_finished_without_looking_up_everything(import)
+          assert_nothing_created(import)
+        end
+
+        # The old site's scraper added an export row's own author to the names it
+        # kept, so a page copied from it can repeat an invented one.
+        test "when pages copied from the old site name the same invented books, Goodreads is still asked and nothing is created" do
+          ROWS.times do |index|
+            row = joke_row(index)
+            goodreads_page(goodreads_book_id: FIRST_ID + index, source: :legacy, title: row["Title"], authors: [[row["Author"], nil]])
+          end
           goodreads_says(:not_found)
           import = upload
           @before = catalogue

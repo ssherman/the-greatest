@@ -175,7 +175,8 @@ the one exception ("Books created unverified", below).
   when a page has none (1 page in 20, measured). It reads title, series, contributors with roles,
   original year, ISBNs and ASIN, and never descriptions. An unknown id is a 200 titled "Page not
   found".
-- **Agreement** (`Books::Goodreads::Agreement`):
+- **Agreement** (`Books::Goodreads::Agreement`), always against a page we fetched, never a legacy one
+  ("Legacy seed"):
   - Main titles must match. A main title is normalized, with no series suffix, no subtitle and no
     punctuation.
   - The edition's primary author must be one of these, as a fuller or shorter form of the same
@@ -398,9 +399,15 @@ E2E: `e2e/tests/books/account/goodreads-import.spec.ts` and `e2e/tests/books/adm
 Loads the legacy app's scraped `goodreads_books` rows into the cache as found pages with
 `source: legacy` and no HTML. There are about 12k page lookups and 27k search results; the
 export-derived rows are skipped. The legacy writers merged translators, illustrators and an export
-row's own author into one `authors` array, so every legacy name has no role: any of them backs an
-edition, and only the one that agreed becomes an author. A cached id is never overwritten, so the
-task can run again after each migration pass.
+row's own author into one `authors` array, so every legacy name has no role. A cached id is never
+overwritten, so the task can run again after each migration pass.
+
+A legacy page is evidence, not an answer. Only a page we fetched from Goodreads
+(`GoodreadsPage.authoritative`: `source: fetched`, found or not found) settles an edition or gives a
+new book its title and authors, in an import and in a book added by its Goodreads link. With only a
+legacy page the id goes through the fetch line like any other, and Goodreads' answer replaces the legacy
+row, "not found" included. A fetch that is blocked or cannot be read leaves the row as it was. The
+enrichment's `refresh: true` still fills a legacy row in place and keeps its title, authors and source.
 
 ## Legacy replay
 

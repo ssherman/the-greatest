@@ -45,6 +45,22 @@ class Books::Goodreads::FetchPageJobTest < ActiveSupport::TestCase
     Books::Goodreads::FetchPageJob.request([97_000_001, 97_000_002])
   end
 
+  test "request fetches an id whose only page was copied from the old site" do
+    goodreads_page(goodreads_book_id: 97_000_001, source: :legacy)
+    Books::Goodreads::SettleEditionsJob.expects(:perform_async).never
+    Books::Goodreads::FetchPageJob.expects(:perform_async).with(97_000_001)
+
+    Books::Goodreads::FetchPageJob.request([97_000_001])
+  end
+
+  test "an id whose only page was copied from the old site is fetched, then settled" do
+    goodreads_page(goodreads_book_id: @id, source: :legacy)
+    FETCH.expects(:call).with(goodreads_book_id: @id).returns(fetched(:found))
+    Books::Goodreads::SettleEditionsJob.expects(:perform_async).once.with(@id)
+
+    Books::Goodreads::FetchPageJob.new.perform(@id)
+  end
+
   test "runs on the goodreads_fetch queue with three retries" do
     options = Books::Goodreads::FetchPageJob.get_sidekiq_options
 
