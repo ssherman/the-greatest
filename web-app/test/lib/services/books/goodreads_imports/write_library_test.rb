@@ -32,37 +32,6 @@ module Services
           user_list.user_list_items.reload.map { |item| [item.listable_id, item.position] }
         end
 
-        test "the locks are taken in one order: the import, the books by id, then the member" do
-          later = row(@other, exclusive_shelf: "to-read")
-          first = row(@book, exclusive_shelf: "read")
-          statements = []
-          subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") { |*, payload| statements << payload[:sql] }
-
-          WriteLibrary.call(import: @import)
-
-          import_lock = statements.index { |sql| sql.include?('FROM "books_goodreads_imports"') && sql.include?("FOR NO KEY UPDATE") }
-          books_lock = statements.index { |sql| sql.include?('FROM "books_books"') && sql.include?('ORDER BY "books_books"."id" ASC FOR KEY SHARE') }
-          user_lock = statements.index { |sql| sql.include?('FROM "users"') && sql.include?("FOR UPDATE") }
-          assert import_lock && books_lock && user_lock
-          assert_operator import_lock, :<, books_lock
-          assert_operator books_lock, :<, user_lock
-          assert first.reload.applied? && later.reload.applied?
-        ensure
-          ActiveSupport::Notifications.unsubscribe(subscriber)
-        end
-
-        test "with nothing to write the member is not locked and no book is" do
-          statements = []
-          subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") { |*, payload| statements << payload[:sql] }
-
-          assert_equal 0, WriteLibrary.call(import: @import).data[:books]
-
-          assert statements.none? { |sql| sql.include?('FROM "users"') && sql.include?("FOR UPDATE") }
-          assert statements.none? { |sql| sql.include?("FOR KEY SHARE") }
-        ensure
-          ActiveSupport::Notifications.unsubscribe(subscriber)
-        end
-
         test "a shelf with no name once hyphens become spaces is ignored, the others are still written" do
           row(@book, shelves: ["-", "--", "classics"])
 

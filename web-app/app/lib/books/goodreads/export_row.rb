@@ -13,8 +13,10 @@ module Books
       # series. It is evidence, so it is kept, but it is not the title.
       SERIES_SUFFIX = /\A(?<title>.+?)\s*\((?<series>[^()#]+?),?\s*#(?<number>[^()]+)\)\s*\z/
       # At most nine digits: a position is a place on a shelf, and a longer
-      # run of digits (one file had about 140,000) is no position and would
-      # fail the whole import when it is stored in an integer column.
+      # run of digits (one file had about 140,000) is no position. The
+      # positions are kept in a jsonb column, and a number of that length
+      # overflows the numeric Postgres stores it as, which fails the whole
+      # import.
       SHELF_POSITION = /\A(?<shelf>.+?)\s*\(#(?<position>\d{1,9})\)\z/
       YEAR = /\A-?\d{1,4}\z/
       DATE_FORMAT = "%Y/%m/%d"

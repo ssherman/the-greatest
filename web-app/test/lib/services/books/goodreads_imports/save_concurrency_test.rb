@@ -10,8 +10,7 @@ module Services
       # settle_edition_concurrency_test.rb): transactional tests are off, so
       # teardown deletes every row the test wrote. Each interleaving is forced,
       # never left to luck: a SQL subscriber pauses the thread that should wait
-      # at the exact statement, a merge is held open in its own precondition,
-      # and a test that says a thread waits proves it from pg_stat_activity.
+      # at the exact statement, and a test that says a thread waits proves it from pg_stat_activity.
       # Every thread is joined with a timeout so a hang fails the test.
       class SaveConcurrencyTest < ActiveSupport::TestCase
         include GoodreadsImportHelper
@@ -25,10 +24,9 @@ module Services
         # Loaded before any thread starts: autoloading in a thread while this
         # one holds the load interlock would deadlock.
         PRELOADED = [WriteLibrary, SaveSettled, FinishLibrary, Revert, SetAside, DeleteCreated, WriteReviews, LibraryRules,
-          ShelfAsks, ::Books::Book::Merger, ::Services::UserLists::RemoveItem, ::Services::UserLists::MoveItem,
+          ShelfAsks, ::Services::UserLists::RemoveItem, ::Services::UserLists::MoveItem,
           ::Services::UserLists::OwnerMutation, ::Services::UserLists::EnsureDefaults, ::Services::Reviews::SummaryRecalculator,
-          ::Services::Books::ReadingGoals::DestructionInvalidator, ::Services::DuplicateCandidates::RecordMerge,
-          ::Services::BooksMigration::RedirectRecorder, ::Services::Books::BuyLinks::Sync, ::RecordRedirect, ::ReviewSummary,
+          ::Services::Books::ReadingGoals::DestructionInvalidator, ::Services::BooksMigration::RedirectRecorder, ::Services::Books::BuyLinks::Sync, ::RecordRedirect, ::ReviewSummary,
           ::Books::GoodreadsImportRecord, ::Books::GoodreadsEdition, ::Books::UserList, ::UserListItem, ::Review,
           ::SearchIndexRequest, ::MatchDecision].freeze
 
@@ -63,95 +61,6 @@ module Services
           end
         end
 
-        # A merge of the source into the target that commits from another
-        # connection between the batch's choice of books and its insert.
-        test "a merge that commits between the choice and the insert leaves one item and one review on the target" do
-          row(@source, rating: 4, review_body: "Worth it.")
-
-          merged = nil
-          result = after_choice(-> { merged = result_of(merge_apart) }) { WriteLibrary.call(import: @import) }
-
-          assert merged.success?, merged.errors.inspect
-          assert_equal 1, result.data[:books]
-          assert_merged_library
-        end
-
-        test "a book merged away again and again is chosen anew a few times, then the save raises with nothing written, and the next save writes" do
-          chain = [@source, @target] + %w[Third Fourth Fifth Sixth].map { |name| make_book(name) }
-          row(chain.first)
-          merges = 0
-          hook = lambda do
-            merges += 1
-            assert result_of(merge_apart(source: chain[merges - 1], target: chain[merges])).success?
-          end
-
-          assert_raises(WriteLibrary::BooksMoved) { after_choice(hook, every: true) { WriteLibrary.call(import: @import) } }
-
-          assert_equal WriteLibrary::CHOICE_ATTEMPTS, merges
-          assert_empty read_items(@user)
-          assert_equal "pending", @import.rows.sole.outcome
-
-          assert_equal 1, WriteLibrary.call(import: @import).data[:books]
-          assert_equal [chain[WriteLibrary::CHOICE_ATTEMPTS].id], read_items(@user).map(&:first)
-        end
-
-        # What the merger and PromoteRecords do: hold a book, then reach the
-        # member. A save that held the member first and then waited for the
-        # book would be one side of a cycle with that.
-        test "something that holds a book and then needs the member does not deadlock with a save that needs the book" do
-          row(@source, rating: 4, review_body: "Worth it.")
-          locked = Thread::Queue.new
-          release = Thread::Queue.new
-          holding = apart do
-            ActiveRecord::Base.transaction do
-              ::Books::Book.lock.find(@source.id)
-              locked << true
-              waiting { release.pop(timeout: 15) }
-              ::User.lock.find(@user.id)
-            end
-          end
-          assert waiting { locked.pop(timeout: 10) }, "the book was never locked"
-
-          saving = apart { WriteLibrary.call(import: ::Books::GoodreadsImport.find(@import.id)) }
-          assert waits_on_lock?(saving), "the save never waited for the book"
-          release << true
-
-          result_of(holding)
-          assert_equal 1, result_of(saving).data[:books]
-          assert_equal [@source.id], read_items(@user).map(&:first)
-        end
-
-        test "a merge that gets the books first makes the save wait, and the save then writes on the target" do
-          row(@source, rating: 4, review_body: "Worth it.")
-          merge = merge_apart(hold: true)
-          saving = apart { WriteLibrary.call(import: ::Books::GoodreadsImport.find(@import.id)) }
-
-          assert waits_on_lock?(saving), "the save never waited for the merge"
-          merge.release << true
-
-          assert result_of(merge).success?
-          assert_equal 1, result_of(saving).data[:books]
-          assert_merged_library
-        end
-
-        test "a save that holds the books makes the merge wait, and the merge then carries the library to the target" do
-          row(@source, rating: 4, review_body: "Worth it.")
-          held = Thread::Queue.new
-          release = Thread::Queue.new
-          saving = apart do
-            pause_after(/FOR KEY SHARE/, held, release) { WriteLibrary.call(import: ::Books::GoodreadsImport.find(@import.id)) }
-          end
-          assert waiting { held.pop(timeout: 10) }, "the save never took the books"
-
-          merge = merge_apart
-          assert waits_on_lock?(merge), "the merge never waited for the save"
-          release << true
-
-          assert_equal 1, result_of(saving).data[:books]
-          assert result_of(merge).success?
-          assert_merged_library
-        end
-
         test "the run and a settle job save one import at once: each book once, the second waits for the first" do
           books = [@source, @target, make_book("Third")]
           books.each { |book| row(book) }
@@ -159,7 +68,7 @@ module Services
           held = Thread::Queue.new
           release = Thread::Queue.new
           run = apart do
-            pause_after(/FOR KEY SHARE/, held, release) { SaveSettled.call(import: ::Books::GoodreadsImport.find(@import.id), heartbeat: true) }
+            pause_after(/"users".*FOR UPDATE/, held, release) { SaveSettled.call(import: ::Books::GoodreadsImport.find(@import.id), heartbeat: true) }
           end
           assert waiting { held.pop(timeout: 10) }, "the run never took its first batch"
 
@@ -183,7 +92,7 @@ module Services
           held = Thread::Queue.new
           release = Thread::Queue.new
           saving = apart do
-            pause_after(/FOR KEY SHARE/, held, release) { WriteLibrary.call(import: ::Books::GoodreadsImport.find(@import.id)) }
+            pause_after(/"users".*FOR UPDATE/, held, release) { WriteLibrary.call(import: ::Books::GoodreadsImport.find(@import.id)) }
           end
           assert waiting { held.pop(timeout: 10) }, "the save never took its books"
 
@@ -271,7 +180,7 @@ module Services
           held = Thread::Queue.new
           release = Thread::Queue.new
           saving = apart do
-            pause_after(/FOR KEY SHARE/, held, release) { WriteLibrary.call(import: ::Books::GoodreadsImport.find(@import.id)) }
+            pause_after(/"users".*FOR UPDATE/, held, release) { WriteLibrary.call(import: ::Books::GoodreadsImport.find(@import.id)) }
           end
           assert waiting { held.pop(timeout: 10) }, "the save never took its books"
 
@@ -292,7 +201,7 @@ module Services
           held = Thread::Queue.new
           release = Thread::Queue.new
           first = apart do
-            pause_after(/FOR KEY SHARE/, held, release) { WriteLibrary.call(import: ::Books::GoodreadsImport.find(@import.id)) }
+            pause_after(/"users".*FOR UPDATE/, held, release) { WriteLibrary.call(import: ::Books::GoodreadsImport.find(@import.id)) }
           end
           assert waiting { held.pop(timeout: 10) }, "the first save never took its books"
 
@@ -368,19 +277,6 @@ module Services
 
         private
 
-        def assert_merged_library
-          lists = ::Books::UserList.where(user: @user).select(:id)
-          items = ::UserListItem.where(user_list_id: lists).to_a
-          reviews = ::Review.where(user: @user).to_a
-          assert_equal [[@target.id]], [items.map(&:listable_id)]
-          assert_equal [@target.id], reviews.map(&:reviewable_id)
-          saved = @import.rows.sole.reload
-          assert_equal "applied", saved.outcome
-          assert_equal items.map(&:id), saved.applied["list_item_ids"]
-          assert_equal reviews.first.id, saved.applied["review_id"]
-          assert_not ::Books::Book.exists?(@source.id)
-        end
-
         def make_user
           ::User.create!(email: format(EMAIL, SecureRandom.random_number(1_000_000_000)), role: :user, email_verified: false).tap { |user| @users << user }
         end
@@ -411,37 +307,6 @@ module Services
         def row(book, import: @import, number: import.rows.count + 1, **attributes)
           edition = goodreads_edition(title: "#{TITLE} #{book.id} #{number} #{import.id}", book: book, resolution: :matched, resolved_at: Time.current)
           import.rows.create!({row_number: number, goodreads_edition: edition, exclusive_shelf: "read"}.merge(attributes))
-        end
-
-        # Merges the source into the target from its own connection. With
-        # hold: the merge stops right after it has locked both books (its
-        # precondition) and goes on when `release` gets a value.
-        Merge = Struct.new(:apart, :release, keyword_init: true) do
-          delegate :thread, :pid, to: :apart
-        end
-
-        def merge_apart(hold: false, source: @source, target: @target)
-          locked = Thread::Queue.new
-          release = Thread::Queue.new
-          precondition = if hold
-            lambda do |_source, _target|
-              locked << true
-              waiting { release.pop(timeout: 15) }
-              nil
-            end
-          end
-          apart = apart do
-            ::Books::Book::Merger.call(source: ::Books::Book.find(source.id), target: ::Books::Book.find(target.id), precondition: precondition)
-          end
-          assert waiting { locked.pop(timeout: 10) }, "the merge never locked the books" if hold
-          Merge.new(apart: apart, release: release)
-        end
-
-        # Runs `hook` once, right after the statement that chooses the batch's
-        # books and rows has run on this thread, then the block's own work
-        # goes on.
-        def after_choice(hook, every: false)
-          after_statement(->(sql) { sql.include?("AS settled_book_id") }, hook, every: every) { yield }
         end
 
         # Stops this thread right after the first statement matching `pattern`

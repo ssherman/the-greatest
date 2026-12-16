@@ -39,12 +39,9 @@ module Services
       # done, so an import run again records afresh.
       #
       # Runs under the import's lock and then the user's row lock, in the
-      # order WriteLibrary and Revert take them (WriteLibrary also locks its
-      # books between the two; this locks none, since it writes positions and
-      # the import only, and a merge that lands meanwhile moves items with
-      # their positions). It never touches the import's updated_at, and runs
-      # every read uncached: a job runs inside the query cache, which another
-      # session's commit does not clear.
+      # order WriteLibrary and Revert take them. It never touches the import's
+      # updated_at, and runs every read uncached: a job runs inside the query
+      # cache, which another session's commit does not clear.
       class FinishLibrary
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
 

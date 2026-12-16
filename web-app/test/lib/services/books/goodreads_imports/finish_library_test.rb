@@ -586,7 +586,7 @@ module Services
           assert_equal "applied", late_row.reload.outcome
         end
 
-        test "the positions are read in the order a renumbering walks the list, position and then id" do
+        test "the positions are read by position and then id" do
           row(@a, position: 2)
           row(@b, position: 1)
           2.times { write(limit: 1) }
