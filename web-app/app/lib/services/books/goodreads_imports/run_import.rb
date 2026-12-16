@@ -118,6 +118,7 @@ module Services
           end
 
           WriteLibrary.call(import: @import)
+          FinishLibrary.call(import: @import)
           finish
         rescue Superseded
           done(:superseded)

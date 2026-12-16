@@ -88,12 +88,6 @@ module Services
           ]
         }.freeze
 
-        # The same without positions, items sorted by title: what a save in
-        # pieces must match until the lists are put in shelf order.
-        MIXED_EXPECTED_UNORDERED = MIXED_EXPECTED.merge(
-          lists: MIXED_EXPECTED[:lists].map { |name, items| [name, items.map { |item| item.reject.with_index { |_, index| index == 1 } }.sort_by(&:first)] }
-        ).freeze
-
         setup do
           ::Books::ReadingGoals::PurgeCachedPagesJob.stubs(:perform_async)
         end
@@ -113,22 +107,22 @@ module Services
           import
         end
 
-        def saved_by(library, order: true)
+        def saved_by(library)
           user = new_user("judge")
           import = settled_import(user, library)
           yield import
-          library_snapshot(user, import, order: order)
+          library_snapshot(user, import)
         end
 
         # What one save leaves, by the frozen copy of today's class.
-        def saved_once(library, order: true)
-          saved_by(library, order: order) { |import| SinglePassLibrary.call(import: import) }
+        def saved_once(library)
+          saved_by(library) { |import| SinglePassLibrary.call(import: import) }
         end
 
         # The rows settle a few at a time, in the order given, and the library
         # is saved after each piece: by limit (1, 2 or all ready books, again
         # until nothing is taken) and now and then once more with nothing new.
-        def saved_in_pieces(library, random:, order: true)
+        def saved_in_pieces(library, random:)
           user = new_user("pieces")
           import = build_library(user: user, spec: library[:rows], before: library[:before])
           numbers = (1..library[:rows].size).to_a.shuffle(random: random)
@@ -142,7 +136,8 @@ module Services
           end
           import.update_columns(status: ::Books::GoodreadsImport.statuses.fetch(:writing))
           assert_equal 0, WriteLibrary.call(import: import).data[:books], "the final save in writing found books still to save"
-          library_snapshot(user, import, order: order)
+          assert FinishLibrary.call(import: import).success?
+          library_snapshot(user, import)
         end
 
         # A piece saved while resolving must leave nothing settled unsaved, or
@@ -161,7 +156,7 @@ module Services
           WriteLibrary.call(import: import) if random.rand < 0.3
         end
 
-        def snapshot_after_pieces(rows, size:, order: true)
+        def snapshot_after_pieces(rows, size:)
           user = new_user("sized")
           import = build_library(user: user, spec: rows, before: MIXED_BEFORE)
           import.update_columns(status: ::Books::GoodreadsImport.statuses.fetch(:resolving))
@@ -172,7 +167,8 @@ module Services
           end
           import.update_columns(status: ::Books::GoodreadsImport.statuses.fetch(:writing))
           assert_equal 0, WriteLibrary.call(import: import).data[:books], "the final save in writing found books still to save"
-          library_snapshot(user, import, order: order)
+          assert FinishLibrary.call(import: import).success?
+          library_snapshot(user, import)
         end
 
         test "a mixed library is written as today's single save writes it" do
@@ -180,12 +176,13 @@ module Services
           import = settled_import(user, {rows: MIXED, before: MIXED_BEFORE})
 
           WriteLibrary.call(import: import)
+          FinishLibrary.call(import: import)
 
           assert_equal MIXED_EXPECTED, library_snapshot(user, import)
         end
 
         test "the single-pass copy writes the same mixed library" do
-          golden = saved_by({rows: MIXED, before: MIXED_BEFORE}) { |import| WriteLibrary.call(import: import) }
+          golden = saved_by({rows: MIXED, before: MIXED_BEFORE}) { |import| WriteLibrary.call(import: import) && FinishLibrary.call(import: import) }
           copy = saved_by({rows: MIXED, before: MIXED_BEFORE}) { |import| SinglePassLibrary.call(import: import) }
 
           assert_equal golden, copy
@@ -219,7 +216,7 @@ module Services
             seeds(group).each do |seed|
               library = random_library(random: Random.new(seed))
               expected = saved_by(library) { |import| SinglePassLibrary.call(import: import) }
-              actual = saved_by(library) { |import| WriteLibrary.call(import: import) }
+              actual = saved_by(library) { |import| WriteLibrary.call(import: import) && FinishLibrary.call(import: import) }
               assert_equal expected, actual, "seed #{seed}"
             end
           end
@@ -227,7 +224,7 @@ module Services
 
         [1, 3].each do |size|
           test "the mixed file saved #{size} rows at a time ends as one save" do
-            assert_equal MIXED_EXPECTED_UNORDERED, snapshot_after_pieces(MIXED, size: size, order: false)
+            assert_equal MIXED_EXPECTED, snapshot_after_pieces(MIXED, size: size)
           end
         end
 
@@ -236,7 +233,7 @@ module Services
             seeds(group).each do |seed|
               random = Random.new(seed)
               library = random_library(random: random)
-              assert_equal saved_once(library, order: false), saved_in_pieces(library, random: random, order: false), "seed #{seed}"
+              assert_equal saved_once(library), saved_in_pieces(library, random: random), "seed #{seed}"
             end
           end
         end

@@ -70,16 +70,14 @@ module GoodreadsLibraryHelper
   end
 
   # What the member's library holds after an import, with no ids and no
-  # updated_at, so two libraries built separately compare equal. order: false
-  # leaves positions out and sorts items by title, to compare membership only.
-  def library_snapshot(user, import, order: true)
+  # updated_at, so two libraries built separately compare equal.
+  def library_snapshot(user, import)
     # Pairs, not a hash by name: two lists may share a name and both count.
     lists = ::Books::UserList.where(user: user).includes(user_list_items: :listable).map do |list|
       items = list.user_list_items.sort_by(&:position).map do |item|
-        row = [item.listable.title, item.completed_on, item.created_at]
-        order ? row.insert(1, item.position) : row
+        [item.listable.title, item.position, item.completed_on, item.created_at]
       end
-      [list.name, order ? items : items.sort_by(&:first)]
+      [list.name, items]
     end.sort_by { |name, items| [name, items.inspect] }
     reviews = ::Review.where(user: user).includes(:reviewable).map do |review|
       [review.reviewable.title, review.rating, review.body, review.created_at]

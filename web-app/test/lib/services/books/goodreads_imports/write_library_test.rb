@@ -174,29 +174,13 @@ module Services
           assert_equal 1, again.reload.skipped_count
         end
 
-        test "a parked edition's rows are parked; an unresolved one's are left unchecked, keeping its error" do
+        test "a parked edition's rows are parked" do
           parked = goodreads_edition(title: "Invented", resolution: :parked, verification: :not_found, resolved_at: Time.current)
-          unresolved = goodreads_edition(title: "Broken")
           parked_row = @import.rows.create!(row_number: 1, goodreads_edition: parked, exclusive_shelf: "read")
-          unchecked_row = @import.rows.create!(row_number: 2, goodreads_edition: unresolved, exclusive_shelf: "read",
-            error: "resolution failed: Timeout")
 
           WriteLibrary.call(import: @import)
 
           assert_equal ["parked", "not found on Goodreads"], [parked_row.reload.outcome, parked_row.outcome_detail]
-          assert_equal ["unchecked", "could not be checked with Goodreads", "resolution failed: Timeout"],
-            [unchecked_row.reload.outcome, unchecked_row.outcome_detail, unchecked_row.error]
-        end
-
-        test "a row whose match failed is left unchecked as could not be matched, not as unchecked with Goodreads" do
-          edition = goodreads_edition(title: "Never Matched")
-          failed = @import.rows.create!(row_number: 1, goodreads_edition: edition, exclusive_shelf: "read",
-            error: "resolution failed: Timeout", match_failures: 2)
-
-          WriteLibrary.call(import: @import)
-
-          assert_equal ["unchecked", "could not be matched", "resolution failed: Timeout"],
-            [failed.reload.outcome, failed.outcome_detail, failed.error]
         end
 
         test "a completion date purges the user's goal pages" do
@@ -672,23 +656,30 @@ module Services
           assert_equal [@book.id], list(:want_to_read).user_list_items.reload.map(&:listable_id)
         end
 
-        test "a repeated call sees an edition moved to another book meanwhile, with the query cache on" do
-          edition = goodreads_edition(title: "Moves", book: @book, resolution: :matched, resolved_at: Time.current)
-          @import.rows.create!(row_number: 1, goodreads_edition: edition, exclusive_shelf: "to-read")
-          @import.update!(status: :resolving)
+        # The only ready book is moved to another book by a session of its own
+        # right after the statement that chose the books: the query cache is on
+        # and does not hear of that commit. The call takes the book it chose,
+        # whose rows were read in the same statement, and leaves nothing pending.
+        test "an edition moved to another book right after the books were chosen is still saved, with the query cache on" do
+          moved_row = row(@other, exclusive_shelf: "to-read")
+          moved = false
+          subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+            next if moved || payload[:cached] || !payload[:sql].include?("MIN(")
 
-          ActiveRecord::Base.cache do
-            assert_equal 1, save.data[:books]
-            ActiveRecord::Base.lease_connection.raw_connection.exec("UPDATE books_goodreads_editions SET book_id = #{@other.id} WHERE id = #{edition.id}")
-            @import.rows.create!(row_number: 2, goodreads_edition: edition, exclusive_shelf: "to-read")
-            ActiveRecord::Base.lease_connection.raw_connection.exec("UPDATE books_goodreads_editions SET book_id = #{@book.id} WHERE id = #{edition.id}")
-            assert_equal 1, save.data[:books]
+            moved = true
+            ActiveRecord::Base.lease_connection.raw_connection.exec("UPDATE books_goodreads_editions SET book_id = #{@book.id} WHERE book_id = #{@other.id}")
           end
 
+          result = ActiveRecord::Base.cache { save }
+
+          assert_equal 1, result.data[:books]
+          assert moved_row.reload.applied?
           assert_empty @import.rows.pending
+        ensure
+          ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
         end
 
-        test "a merge committing right after the save chose its books does not leave a row pending" do
+        test "an edition moving to another book right after the save chose its books does not leave a row pending" do
           first = row(@book, exclusive_shelf: "to-read")
           second = row(@other, exclusive_shelf: "to-read")
           moved = false

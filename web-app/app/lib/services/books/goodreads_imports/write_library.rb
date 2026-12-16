@@ -54,7 +54,6 @@ module Services
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
         DEFAULT_SHELVES = LibraryRules::DEFAULT_SHELVES
         SKIPPED_DETAIL = "already on your lists"
-        UNMATCHED_ERROR = "could not be matched to a book"
         REVIEW_BREAK = LibraryRules::REVIEW_BREAK
 
         # One book's rows: those saved before and those still to save.
@@ -64,9 +63,7 @@ module Services
           end
         end
 
-        # What some rows ask of one list: its shelf key, the shelf names the
-        # rows spell it with (Bookshelves keys positions by those), the rows.
-        Ask = Struct.new(:key, :names, :rows, keyword_init: true)
+        Ask = ShelfAsks::Ask
 
         # One list item to insert: the list, the book, the ask behind it.
         Want = Struct.new(:list, :book_id, :ask, keyword_init: true)
@@ -124,33 +121,22 @@ module Services
         private
 
         # Pending rows that cannot be written: a parked edition's rows are
-        # parked, whenever this runs. An edition the resolver never settled
-        # leaves its rows unchecked (nothing confirmed the book), with the
-        # resolver's error, but only once the import is writing: until then it
-        # may still be settled. An edition still waiting on Goodreads is left
-        # alone: the import is not finished with it. A row whose matching
-        # failed is set aside by ResolveImport on its last try, so the rows
-        # that still reach the last branch are ones whose book vanished after
-        # the resolver settled them; one that did fail to match
-        # (match_failures) still says so, never that Goodreads could not be
-        # reached.
+        # parked, whenever this runs. An edition still waiting on Goodreads is
+        # left alone: the import is not finished with it. Rows on an edition
+        # the resolver never settled are FinishLibrary's, once the import is
+        # writing; until then the edition may still be settled. The database
+        # picks the parked ones, because a big import has thousands of rows on
+        # editions still resolving and loading them each call is what this
+        # avoids.
         def settle_unwritable_rows
-          unsettled = @import.rows.pending.joins(:goodreads_edition).where(books_goodreads_editions: {book_id: nil})
-          # Until the import is writing only a parked edition's rows are touched,
-          # and the database picks them: a big import has thousands of rows on
-          # editions still resolving, and loading them each call is what this
-          # avoids.
-          unsettled = unsettled.where(books_goodreads_editions: {resolution: ::Books::GoodreadsEdition.resolutions.fetch(:parked)}) unless @import.writing?
-          unsettled.includes(:goodreads_edition).find_each do |row|
+          parked = ::Books::GoodreadsEdition.resolutions.fetch(:parked)
+          @import.rows.pending.joins(:goodreads_edition)
+            .where(books_goodreads_editions: {book_id: nil, resolution: parked})
+            .includes(:goodreads_edition).find_each do |row|
             edition = row.goodreads_edition
             next if edition.verification_pending?
 
-            if edition.parked?
-              row.update!(outcome: :parked, outcome_detail: SettleEdition::PARKED_DETAIL.fetch(edition.verification.to_sym, "not found on Goodreads"))
-            elsif @import.writing?
-              detail = row.match_failures.positive? ? ResolveImport::MATCH_DETAIL : NoUsableAnswer::DETAIL
-              row.update!(outcome: :unchecked, outcome_detail: detail, error: row.error.presence || UNMATCHED_ERROR)
-            end
+            row.update!(outcome: :parked, outcome_detail: SettleEdition::PARKED_DETAIL.fetch(edition.verification.to_sym, "not found on Goodreads"))
           end
         end
 
@@ -162,19 +148,17 @@ module Services
           # snapshot: a merge that commits meanwhile moves editions either
           # before it or after it, never between a choice and a read. The
           # book of each row is the one this statement saw on its edition
-          # (settled_book_id), never read again. Uncached, so a call repeated
-          # inside one job (Sidekiq runs inside the query cache, which another
-          # session's commit does not clear) never reads an old answer.
+          # (settled_book_id), never read again. The whole call runs uncached
+          # (see #call), so a call repeated inside one job never reads an old
+          # answer.
           ready = @import.rows.pending.joins(:goodreads_edition).where.not(books_goodreads_editions: {book_id: nil})
             .group("books_goodreads_editions.book_id").order(Arel.sql("MIN(books_goodreads_import_rows.row_number)"))
             .select("books_goodreads_editions.book_id")
           ready = ready.limit(@limit) if @limit
-          rows = ::Books::GoodreadsImportRow.uncached do
-            @import.rows.where(outcome: [:pending, :applied, :skipped]).joins(:goodreads_edition)
-              .where("books_goodreads_editions.book_id IN (#{ready.to_sql})")
-              .select("books_goodreads_import_rows.*, books_goodreads_editions.book_id AS settled_book_id")
-              .order(:row_number).to_a
-          end
+          rows = @import.rows.where(outcome: [:pending, :applied, :skipped]).joins(:goodreads_edition)
+            .where("books_goodreads_editions.book_id IN (#{ready.to_sql})")
+            .select("books_goodreads_import_rows.*, books_goodreads_editions.book_id AS settled_book_id")
+            .order(:row_number).to_a
           rows.group_by(&:settled_book_id).map do |book_id, book_rows|
             saved, pending = book_rows.partition { |row| row.applied? || row.skipped? }
             BookRows.new(id: book_id, saved: saved, fresh: pending)
@@ -208,9 +192,9 @@ module Services
           inserts = Hash.new { |hash, list| hash[list] = {} }
 
           books.each do |book|
-            saved_asks = asks(book.saved)
+            saved_asks = ShelfAsks.asks(book.saved)
             ours = held_ids(book, "list_item_ids")
-            asks(book.rows).each do |key, ask|
+            ShelfAsks.asks(book.rows).each do |key, ask|
               if saved_asks.key?(key)
                 update_saved(book, ask, saved_asks[key], items, ours)
               else
@@ -219,31 +203,6 @@ module Services
             end
           end
           inserts.each { |user_list, wants| insert(user_list, wants.values) }
-        end
-
-        # What the rows ask of each list, by shelf key: the three default
-        # shelves as they are, any other shelf by name with hyphens as spaces.
-        def asks(rows)
-          asks = {}
-          rows.each do |row|
-            names = []
-            names << row.exclusive_shelf if row.exclusive_shelf.present?
-            row.shelves.each { |shelf| names << shelf unless DEFAULT_SHELVES.key?(shelf) }
-            names.uniq.each do |name|
-              ask = (asks[shelf_key(name)] ||= Ask.new(key: shelf_key(name), names: [], rows: []))
-              ask.names << name unless ask.names.include?(name)
-              ask.rows << row unless ask.rows.include?(row)
-            end
-          end
-          asks.delete(:"currently-reading") if asks.key?(:read)
-          asks.each_value { |ask| ask.rows.sort_by!(&:row_number) }
-        end
-
-        # A default shelf's key is a symbol of its raw name; any other shelf's
-        # is a string, so a custom shelf that normalises to "read" (`read-`)
-        # stays a custom list.
-        def shelf_key(name)
-          DEFAULT_SHELVES.key?(name) ? name.to_sym : name.tr("-", " ").squish.downcase
         end
 
         # The first read row for a book takes it off the reading list; a saved
@@ -339,8 +298,7 @@ module Services
             queued = inserts[list][book.id]
             if queued
               # Two shelves that lead to one list: one item, from both asks.
-              queued.ask = Ask.new(key: queued.ask.key, names: (queued.ask.names + ask.names).uniq,
-                rows: (queued.ask.rows + ask.rows).uniq.sort_by(&:row_number))
+              queued.ask = ShelfAsks.combine(queued.ask, ask)
             else
               inserts[list][book.id] = Want.new(list: list, book_id: book.id, ask: ask)
             end
@@ -397,10 +355,7 @@ module Services
 
         def insert(user_list, wants)
           start = ::UserListItem.where(user_list_id: user_list.id).maximum(:position).to_i
-          ordered = wants.sort_by do |want|
-            positions = want.ask.rows.flat_map { |row| want.ask.names.filter_map { |name| row.shelf_positions[name] } }
-            [positions.min || Float::INFINITY, want.ask.rows.first.row_number]
-          end
+          ordered = wants.sort_by { |want| ShelfAsks.insert_key(want.ask) }
           now = Time.current
           records = ordered.each_with_index.map do |want, index|
             {user_list_id: user_list.id, listable_type: "Books::Book", listable_id: want.book_id,
