@@ -81,9 +81,37 @@ module Services
           done(:rechecked)
         end
 
+        # Making a book takes seconds, and every import waiting on the edition
+        # may give up on it meanwhile (SetAside): the book would then belong to
+        # a finished import, hidden for good and on nobody's list. CreateBook
+        # ends by updating the edition, which waits for SetAside's lock on it,
+        # so from there on the rows are as SetAside left them, and a later
+        # SetAside sees the book and keeps its rows. If no row waits any more,
+        # everything made is undone. With an import named, its own run is
+        # making the book, and only a rejection takes its rows away meanwhile:
+        # the recovery sweep deletes what a rejected import made.
         def create(import, page:, author_names:)
-          CreateBook.call(edition: @edition, import: import, match: @match || match_from_decision, importer: @importer,
-            page: page, author_names: author_names)
+          result = nil
+          ActiveRecord::Base.transaction(requires_new: true) do
+            result = CreateBook.call(edition: @edition, import: import, match: @match || match_from_decision, importer: @importer,
+              page: page, author_names: author_names)
+            next if @import || awaited?
+
+            result = nil
+            raise ActiveRecord::Rollback
+          end
+          return result if result
+
+          @edition.reload
+          done(:released)
+        end
+
+        def awaited?
+          waiting_imports.exists?
+        end
+
+        def waiting_imports
+          ::Books::GoodreadsImport.member.where(id: @edition.import_rows.pending.select(:import_id)).where.not(review_status: :rejected)
         end
 
         # Under CreateBook's signature lock, so a racing settle or creation of
@@ -132,8 +160,7 @@ module Services
           pending = @edition.pending_import
           return pending if pending&.member? && !pending.review_rejected?
 
-          ::Books::GoodreadsImport.member.where(id: @edition.import_rows.pending.select(:import_id))
-            .where.not(review_status: :rejected).order(:id).last
+          waiting_imports.order(:id).last
         end
 
         # Nothing waits for the edition, so its decision has nothing left to
