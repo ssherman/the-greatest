@@ -32,18 +32,21 @@ and had the tools to fix it, but the prompt does not say they may.
 ## Non-goals
 
 - **List audits.** They have their own claiming, built on the audit history, already safe for parallel
-  agents. Nothing is waiting in that queue.
-- **Goodreads repair verdicts** (match, author and row-move reviews). Nothing is waiting, and only the
-  old-site Goodreads repair adds rows.
+  agents. Nothing was waiting in the dev copy of 2026-12-15.
+- **Goodreads repair verdicts** (match, author and row-move reviews). Nothing was waiting in that copy
+  either, and only the old-site Goodreads repair adds rows.
 - **Series cleanup.** It is a prompt to browse series, with no per-row queue to claim from.
 - Finding mixed author records that no decision has surfaced.
 - An undo for author splits.
+- A lock on an author across queues. A duplicates agent and a match decisions agent could in principle
+  split the same author at once. Both queues rarely hold the same author, so the split rule starts by
+  reading the author afresh instead.
 - Music, games and movies agent tools. The admin MCP server is books only.
 
 ## Anti-goals
 
 - An agent being handed a row that a previous agent already gave up on.
-- Two agents splitting the same author at once.
+- Two match decisions agents splitting the same author at once.
 - A pile of "Needs a person" rows that an agent could have settled.
 - Any change to what an enrichment or book submission agent sees.
 
@@ -84,25 +87,39 @@ single rows. So the rule differs slightly from corrections:
 
 | The row, when an API write arrives | Token needed |
 |---|---|
-| Held under a live lease | Yes, the matching one; otherwise 409 |
-| Not held (never claimed, or the lease has run out) | No. But a token that is sent must match, so a row someone else has since claimed is a 409 |
+| Held: still open, and under a live lease | Yes, the matching one; otherwise 409 |
+| Not held: never claimed, the lease has run out, or the row is closed | No. But a token that is sent must match, so a row someone else has since claimed is a 409 |
 
 A late answer therefore still counts when nobody else has taken the row. The admin page never needs a
 token. This rule is added to the shared `Lease` module beside the strict one; corrections, lists and
 submissions keep the strict one. `lease_token` is an optional field on the existing write tools.
 
-**Status codes.** A row that is already closed, or held by someone else, is a 409 ("drop it and move
-on"). Today "already reviewed" and "already merged" are 422s; they change so that every queue answers
-the same way. A 422 stays "refused for the reason given", including "this pair changed, get it again".
+**Status codes.** A row held by someone else, or already closed for the action asked, is a 409 ("drop it
+and move on"). The second kind is a 422 today and changes, so that every queue answers the same way.
+"Closed for the action" means exactly what it means now, action by action:
+
+- `review_match_decision`: already reviewed.
+- `reject_match_decision_link`: already rejected. It keeps working on a link that was confirmed, or
+  never flagged at all, because that is how an agent undoes a wrong link it meets elsewhere.
+- merging or dismissing a pair: the pair is no longer pending.
+
+A 422 stays "refused for the reason given", including "this pair changed, get it again". Prompts already
+pasted into a running agent do not mention the 409, so its text says what happened and to move on.
 
 **Skip** needs a reason of 1 to 1,000 characters, clears the lease and sets the two needs-a-person
 columns. It follows the same token rule. A row already waiting for a person, or closed, is a 409.
 
-**Closing a row** clears its lease. `needs_human_at` and the reason stay on a closed row as a record of
-what agents could not settle; "waiting for a person" always means still open and `needs_human_at` set.
+**Closing a row** does not have to touch its lease. Rows are closed by about a dozen bulk updates across
+the importers, and none of them changes: "held" and "waiting for a person" both require the row to be
+open, so a lease or a `needs_human_at` left on a closed row means nothing to the queue. Both stay as a
+record of what agents could not settle.
 
 **Return to queue** (an admin page button) clears `needs_human_at` and the claim count and keeps the
 reason.
+
+**When a waiting row changes.** A merge elsewhere can point a waiting pair at a different record. That is
+a new question, so the pair goes back to the queue with the reason and the claim count cleared. Anything
+else (the same pair raised again with more evidence, a decision flagged again) leaves it with the person.
 
 **Existing list tools** (`list_match_decisions`, `list_duplicate_candidates`) stay for browsing. Their
 default "pending" view leaves out rows that need a person, so an old pasted prompt that lists instead of
@@ -129,8 +146,11 @@ is correct: the other agent's next call answers 409 and it moves on.
 
 Two decisions for one author can be pending at once (its Wikidata link and its VIAF link), and two
 agents splitting one author must not happen. A claim therefore leaves out a decision whose subject has
-another decision under a live lease. A batch may hold both, since that is one agent. No author had two
-pending decisions on 2026-12-16, so the brief overlap of two claims in the same instant is accepted.
+any other decision with an unexpired lease, open or closed. Counting closed ones matters: rejecting a
+link closes that decision and re-runs the author's link step seconds later, which can flag a new decision
+while the first agent is still moving books. A batch may hold both, since that is one agent. No author
+had two pending decisions in the dev copy of 2026-12-15, so the brief overlap of two claims in the same
+instant is accepted.
 
 **The admin page.** The Review filter gets "Needs a person" with its count, beside "Needs review". In
 that view each row shows the agent's reason. A decision's own page shows a "Needs a person" notice with
@@ -154,19 +174,26 @@ other queues use: claim, get, research, act or skip, claim again until a claim r
 bullets about leaving failed lookups and null records alone go, because those rows no longer arrive.
 
 It gains the split rule, moved out of `duplicates.md.erb` into a partial both prompts share, so the two
-cannot drift. For a link decision on a mixed record:
+cannot drift. The partial keeps everything the duplicates version says today, including what to do when
+`create_admin_author` answers 409 and how to check a new author created without a Wikidata id. Its steps:
 
-1. Work out from each book who wrote it. If some books cannot be placed, skip the decision and say which.
+1. Read the author and its books afresh, and work out from each book who wrote it.
 2. The existing record stays with the person who has most of its books. On a tie it stays with the
    person the link is right for.
-3. For each other person, find their own record with `search_admin_authors`, or create one with
+3. If the record's link belongs to someone else, reject it first with `reject_match_decision_link`. The
+   order matters: `create_admin_author` refuses a Wikidata id that another author still holds.
+4. For each other person, find their own record with `search_admin_authors`, or create one with
    `create_admin_author`, passing their Wikidata id when it can be found. Add them to each of their
    books, then remove the old credit. Remove alternate names and legacy identifiers that belong to them
    from the old record.
-4. Then settle the decision: confirm the link if it is the remaining person's; otherwise reject it with
-   `reject_match_decision_link` and add the right identifier if one is known.
-5. The review note names every book moved, with the author ids it moved from and to. There is no undo
-   button, so the note is the trail for putting one back.
+5. Name every book moved in the decision's note, with the author ids it moved from and to. There is no
+   undo button, so the note is the trail for putting one back. When the link is rejected first (step 3),
+   the moves planned in step 1 go in that call's note, because a closed decision takes no second note.
+
+What differs stays in each prompt. In match decisions, a link that is right for the remaining person is
+confirmed at the end, a rejected one gets the right identifier if it is known, and if some books cannot
+be placed the agent changes nothing and skips, naming them. In duplicates, the pair is dismissed as
+different people, as today.
 
 Skip is for what is left: a person whose identity is disputed, a book that cannot be placed, a fix no
 tool can make.
@@ -178,7 +205,7 @@ re-import is emptying stay hidden), oldest first, except those that need a perso
 
 **Tools.** `claim_duplicate_candidates` (`limit`, optional `item_type`) and `skip_duplicate_candidate`
 (`reason`). `merge_duplicate_candidate` (dry runs too) and `dismiss_duplicate_candidate` take the
-optional `lease_token`. A claim lasts 30 minutes.
+optional `lease_token`. A claim lasts one hour here too, because author pairs can also end in a split.
 
 **Merges elsewhere.** Merging one record already re-points other pending pairs at the survivor, or drops
 them. A held pair keeps its lease when that happens, and the existing check that the ids are still the
