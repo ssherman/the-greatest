@@ -136,9 +136,9 @@ module Services
         # Saves what ResolveImport has not saved yet, then finishes the
         # library. A row can settle between the last save and the finish:
         # FinishLibrary then changes nothing and says so, and the save is run
-        # again. A run
-        # that lost the import stops; one whose rows keep settling that long
-        # has something wrong, and fails (and is retried) rather than spinning.
+        # again. A run that lost the import stops; one whose rows keep settling
+        # that long has something wrong, and fails (and is retried) rather
+        # than spinning.
         def save_library
           SAVE_ROUNDS.times do
             SaveSettled.call(import: @import, heartbeat: true)

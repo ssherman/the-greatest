@@ -16,11 +16,11 @@ module Services
       # at work. A settle job calls this too and must not pass it, or it would
       # make a dead run look alive.
       #
-      # Every call takes at least one book's pending rows (they are saved or
-      # skipped, never left pending), so the loop cannot need more calls than
-      # the import has rows. One that does has something wrong with it (a
-      # save that reports books but writes none) and is raised, rather than
-      # left to spin.
+      # A call that takes books turns their pending rows into saved or skipped
+      # ones, so the import's pending rows (which only a save of this import
+      # lowers) must have fallen after it. One that reports books and leaves
+      # them as they were has something wrong with it, and is raised at its
+      # first repeat rather than left to spin.
       class SaveSettled
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
 
@@ -35,16 +35,16 @@ module Services
 
         def call
           limit = Rails.application.config.x.goodreads_imports.save_books
-          most_calls = @import.rows.count + 1
           total = 0
-          calls = 0
+          pending = @import.rows.pending.count
           loop do
-            calls += 1
-            raise "the library save did not run out of books after #{most_calls} calls" if calls > most_calls
-
             taken = WriteLibrary.call(import: @import, limit: limit).data[:books].to_i
             break if taken.zero?
 
+            now = @import.rows.pending.count
+            raise "the library save took #{taken} books and left #{now} rows pending, as many as before" if now >= pending
+
+            pending = now
             total += taken
             @import.touch if @heartbeat
           end

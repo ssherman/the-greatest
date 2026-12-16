@@ -41,7 +41,10 @@ module Services
         test "asks for the configured number of books at a time, until a call takes none" do
           settle_rows(@import, [1, 2, 3])
           sizes = []
-          WriteLibrary.stubs(:call).with { |import:, limit:| sizes << limit }.returns(
+          # Each fake call settles as many pending rows as it reports.
+          settle = ->(count) { @import.rows.pending.limit(count).update_all(outcome: ::Books::GoodreadsImportRow.outcomes.fetch(:applied)) }
+          reports = [2, 1, 0]
+          WriteLibrary.stubs(:call).with { |import:, limit:| sizes << limit && settle.call(reports[sizes.size - 1]) }.returns(
             WriteLibrary::Result.new(success?: true, data: {books: 2}, errors: []),
             WriteLibrary::Result.new(success?: true, data: {books: 1}, errors: []),
             WriteLibrary::Result.new(success?: true, data: {books: 0}, errors: [])
@@ -92,11 +95,21 @@ module Services
           assert_equal [0, 0], [SaveSettled.call(import: @import).data[:books], read_items]
         end
 
+        test "a save that reports books but writes none is raised at once, before the import is touched" do
+          freeze_time
+          @import.update_columns(updated_at: 1.hour.ago)
+          WriteLibrary.stubs(:call).returns(WriteLibrary::Result.new(success?: true, data: {books: 1}, errors: []))
+          WriteLibrary.expects(:call).once.returns(WriteLibrary::Result.new(success?: true, data: {books: 1}, errors: []))
+
+          assert_raises(RuntimeError) { SaveSettled.call(import: @import, heartbeat: true) }
+          assert_equal 1.hour.ago, @import.reload.updated_at
+        end
+
         test "a save that never runs out of books is a fault, not an endless loop" do
           WriteLibrary.stubs(:call).returns(WriteLibrary::Result.new(success?: true, data: {books: 1}, errors: []))
 
           error = assert_raises(RuntimeError) { SaveSettled.call(import: @import) }
-          assert_match(/did not run out of books/, error.message)
+          assert_match(/left \d+ rows pending, as many as before/, error.message)
         end
 
         test "an error while saving is raised, and what an earlier batch saved stays saved" do

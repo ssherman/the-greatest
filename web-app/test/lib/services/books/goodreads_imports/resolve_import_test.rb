@@ -517,14 +517,54 @@ module Services
           assert_equal [0, 0], [@import.rows.where.not(error: nil).count, @import.rows.sum(:match_failures)]
         end
 
-        test "a dry run saves nothing: its import is complete, which saving refuses" do
+        test "a dry run saves nothing: no list, item or review is written, though its book matches" do
           saving
-          goodreads_page(goodreads_book_id: 12_345_678, title: "War and Peace", authors: [["Leo Tolstoy", "Author"]])
-          bytes = goodreads_csv(WAR_AND_PEACE.merge("Exclusive Shelf" => "read"))
-
-          assert_no_difference(["::UserListItem.count", "::UserList.count"]) do
-            DryRun.call(bytes: bytes, user: users(:regular_user))
+          bytes = goodreads_csv(WAR_AND_PEACE.merge("Exclusive Shelf" => "read", "My Rating" => "4", "My Review" => "Fine"))
+          writes = []
+          subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+            writes << payload[:sql] if payload[:sql].match?(/\AINSERT INTO "(user_list_items|user_lists|reviews)"/)
           end
+
+          report = DryRun.call(bytes: bytes, user: users(:regular_user)).data[:report]
+
+          assert_match "matched", report
+          assert_empty writes
+        ensure
+          ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+        end
+
+        test "the run's saves pass heartbeat, so a long save is a run at work" do
+          saving
+          parse_slow_books(1)
+          SaveSettled.expects(:call).with(import: @import, heartbeat: true).at_least_once
+            .returns(SaveSettled::Result.new(success?: true, data: {books: 0}, errors: []))
+
+          ResolveImport.call(import: @import)
+        end
+
+        test "a save that fails after editions were created leaves the counters right, and the save's own error" do
+          saving
+          parse_slow_books(3)
+          WriteLibrary.stubs(:call).returns(WriteLibrary::Result.new(success?: true, data: {books: 0}, errors: []))
+            .then.raises(RuntimeError, "save broke")
+
+          error = with_goodreads_config(save_after_editions: 2) do
+            assert_raises(RuntimeError) { ResolveImport.call(import: @import) }
+          end
+
+          assert_equal "save broke", error.message
+          assert_equal 2, @import.reload.created_count
+        end
+
+        test "an error in the count after a failed save does not replace the save's" do
+          saving
+          parse_slow_books(1)
+          WriteLibrary.stubs(:call).raises(RuntimeError, "save broke")
+          ::Books::GoodreadsImport.any_instance.stubs(:update!).raises(ActiveRecord::StatementInvalid, "count broke")
+
+          error = assert_raises(StandardError) { ResolveImport.call(import: @import) }
+
+          assert_equal "save broke", error.message
         end
       end
     end

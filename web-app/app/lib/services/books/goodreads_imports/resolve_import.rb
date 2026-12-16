@@ -78,6 +78,7 @@ module Services
             # The recovery sweep reads updated_at as this run's heartbeat
             # (RecoverImports): a failed edition is progress too.
             @import.touch
+            @resolved_since_save += 1
             save_settled if save_due?
             if @deadline && Time.current >= @deadline && index < editions.size - 1
               finished = false
@@ -92,16 +93,25 @@ module Services
         private
 
         # Outside the per-edition rescue in #resolve on purpose: a failed save
-        # is not a failed match.
+        # is not a failed match. The counters are set before the error leaves
+        # (the books this run created are real, and the admin's email and
+        # pages show the counts), and an error in that does not replace the
+        # save's own.
         def save_settled
           SaveSettled.call(import: @import, heartbeat: true)
           @saved_at = Time.current
           @resolved_since_save = 0
+        rescue => e
+          begin
+            recount
+          rescue => recount_error
+            Rails.logger.error("#{self.class.name}: counting after a failed save of import #{@import.id} failed: #{recount_error.class}: #{recount_error.message}")
+          end
+          raise e
         end
 
         def save_due?
           settings = Rails.application.config.x.goodreads_imports
-          @resolved_since_save += 1
           @resolved_since_save >= settings.save_after_editions || Time.current - @saved_at >= settings.save_after
         end
 
