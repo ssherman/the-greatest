@@ -315,6 +315,268 @@ module Services
 
           assert_equal [BigDecimal("0.5"), "Half a star."], ::Review.find_by!(user: @user, reviewable: @book).then { |r| [r.rating, r.body] }
         end
+
+        # A member who is there while the import saves a book more than once:
+        # what the import wrote and the member then changed stays as it is.
+        def save
+          WriteLibrary.call(import: @import)
+        end
+
+        def only_item(user_list, book)
+          user_list.user_list_items.reload.find_by(listable: book)
+        end
+
+        test "an item the member removed is not added back" do
+          row(@book, exclusive_shelf: "to-read", shelves: %w[classics])
+          save
+          list(:want_to_read).user_list_items.sole.destroy!
+          custom("classics").user_list_items.sole.destroy!
+          row(@book, exclusive_shelf: "to-read", shelves: %w[classics])
+          save
+
+          assert_empty list(:want_to_read).user_list_items.reload
+          assert_empty custom("classics").user_list_items.reload
+        end
+
+        test "a date the member changed is kept; one the import gave is moved to the later read date" do
+          row(@book, exclusive_shelf: "read", date_read: Date.new(2024, 1, 1))
+          row(@other, exclusive_shelf: "read", date_read: Date.new(2024, 1, 1))
+          save
+          only_item(list(:read), @book).update!(completed_on: Date.new(2023, 3, 3))
+          row(@book, exclusive_shelf: "read", date_read: Date.new(2025, 2, 2))
+          row(@other, exclusive_shelf: "read", date_read: Date.new(2025, 2, 2))
+          save
+
+          assert_equal Date.new(2023, 3, 3), only_item(list(:read), @book).completed_on
+          assert_equal Date.new(2025, 2, 2), only_item(list(:read), @other).completed_on
+        end
+
+        test "a date the member already had is not ours to move" do
+          ::Services::UserLists::EnsureDefaults.call(user: @user, domain: :books, existing: [])
+          item = list(:read).user_list_items.create!(listable: @book, completed_on: Date.new(2024, 1, 1))
+          row(@book, exclusive_shelf: "read", date_read: Date.new(2024, 1, 1))
+          save
+          row(@book, exclusive_shelf: "read", date_read: Date.new(2025, 1, 1))
+          save
+
+          assert_equal Date.new(2024, 1, 1), item.reload.completed_on
+        end
+
+        test "a blank date the import filled follows later rows; one the member changed does not" do
+          ::Services::UserLists::EnsureDefaults.call(user: @user, domain: :books, existing: [])
+          filled = list(:read).user_list_items.create!(listable: @book)
+          changed = list(:read).user_list_items.create!(listable: @other)
+          row(@book, exclusive_shelf: "read", date_read: Date.new(2024, 1, 1))
+          row(@other, exclusive_shelf: "read", date_read: Date.new(2024, 1, 1))
+          save
+          changed.update!(completed_on: Date.new(2020, 5, 5))
+          row(@book, exclusive_shelf: "read", date_read: Date.new(2025, 1, 1))
+          row(@other, exclusive_shelf: "read", date_read: Date.new(2025, 1, 1))
+          save
+
+          assert_equal Date.new(2025, 1, 1), filled.reload.completed_on
+          assert_equal Date.new(2020, 5, 5), changed.reload.completed_on
+        end
+
+        test "an earlier date added moves the created_at of the item the import wrote" do
+          row(@book, exclusive_shelf: "to-read", date_added: Date.new(2022, 1, 1))
+          save
+          row(@book, exclusive_shelf: "to-read", date_added: Date.new(2020, 1, 1))
+          save
+
+          assert_equal Date.new(2020, 1, 1), only_item(list(:want_to_read), @book).created_at.to_date
+        end
+
+        test "a review the import wrote and the member left is replaced in place; an edited one is kept" do
+          row(@book, rating: 3, review_body: "First.", date_read: Date.new(2020, 1, 1))
+          row(@other, rating: 3, review_body: "First.", date_read: Date.new(2020, 1, 1))
+          save
+          untouched = ::Review.find_by!(user: @user, reviewable: @book)
+          edited = ::Review.find_by!(user: @user, reviewable: @other)
+          edited.update!(body: "My own words.")
+          second = row(@book, rating: 5, review_body: "Second.", date_read: Date.new(2022, 1, 1))
+          row(@other, rating: 5, review_body: "Second.", date_read: Date.new(2022, 1, 1))
+          save
+
+          replaced = ::Review.find_by!(user: @user, reviewable: @book)
+          assert_equal [untouched.id, 5, "Second.", untouched.id], [replaced.id, replaced.rating.to_i, replaced.body, second.reload.applied["review_id"]]
+          assert_equal [edited.id, "My own words."], [::Review.find_by!(user: @user, reviewable: @other).id, edited.reload.body]
+        end
+
+        test "a review the member deleted is not written again" do
+          row(@book, rating: 3, review_body: "First.", date_read: Date.new(2020, 1, 1))
+          save
+          ::Review.find_by!(user: @user, reviewable: @book).destroy!
+          row(@book, rating: 5, review_body: "Second.", date_read: Date.new(2022, 1, 1))
+          save
+
+          assert_not ::Review.exists?(user: @user, reviewable: @book)
+        end
+
+        test "a replaced review that the new winner cannot make is deleted, and the winner says why" do
+          first = row(@book, rating: 3, review_body: "First.", date_read: Date.new(2020, 1, 1))
+          save
+          long = row(@book, rating: 5, review_body: "x" * (::Review::MAX_BODY_LENGTH + 1), date_read: Date.new(2022, 1, 1))
+          save
+
+          assert_not ::Review.exists?(user: @user, reviewable: @book)
+          assert_match(/review not imported/, long.reload.error)
+          assert_nil first.reload.applied["review_id"]
+        end
+
+        test "a book put back on reading after a saved read row stays there" do
+          row(@book, exclusive_shelf: "read")
+          save
+          list(:reading).user_list_items.create!(listable: @book)
+          row(@book, exclusive_shelf: "read")
+          save
+
+          assert_equal [@book.id], list(:reading).user_list_items.reload.map(&:listable_id)
+        end
+
+        test "the first read row takes the book off the reading item the import wrote" do
+          reading = row(@book, exclusive_shelf: "currently-reading")
+          save
+          row(@book, exclusive_shelf: "read")
+          save
+
+          assert_empty list(:reading).user_list_items.reload
+          assert_nil reading.reload.applied["list_item_ids"]
+          assert_equal "applied", reading.outcome
+        end
+
+        test "a list the member renamed receives the next book on its shelf, and no second list appears" do
+          row(@book, exclusive_shelf: "read", shelves: %w[classics])
+          save
+          custom("classics").update!(name: "The Canon")
+          row(@other, exclusive_shelf: "read", shelves: %w[classics])
+          save
+
+          assert_equal [@book.id, @other.id].sort, custom("The Canon").user_list_items.map(&:listable_id).sort
+          assert_equal 1, ::Books::UserList.custom.where(user: @user).count
+        end
+
+        test "a list the member deleted is not made again, and the next book still lands on its other lists" do
+          row(@book, exclusive_shelf: "read", shelves: %w[classics])
+          save
+          custom("classics").destroy!
+          second = row(@other, exclusive_shelf: "to-read", shelves: %w[classics])
+          save
+
+          assert_equal 0, ::Books::UserList.custom.where(user: @user).count
+          assert_equal "applied", second.reload.outcome
+          assert_equal [@other.id], list(:want_to_read).user_list_items.map(&:listable_id)
+        end
+
+        test "a list the member deleted leaves a book with nothing else to write skipped" do
+          row(@book, exclusive_shelf: "abandoned")
+          save
+          custom("abandoned").destroy!
+          second = row(@other, exclusive_shelf: "abandoned")
+          save
+
+          assert_equal 0, ::Books::UserList.custom.where(user: @user).count
+          assert_equal ["skipped", WriteLibrary::SKIPPED_DETAIL], [second.reload.outcome, second.outcome_detail]
+        end
+
+        test "two books merged between saves leave one item and one review" do
+          other = @other
+          row(@book, exclusive_shelf: "read", rating: 4, review_body: "One.")
+          row(other, exclusive_shelf: "read", rating: 5, review_body: "Two.")
+          save
+          ::Books::Book::Merger.call(source: other, target: @book)
+          row(@book, exclusive_shelf: "read", rating: 5, review_body: "Three.", date_read: Date.new(2024, 1, 1))
+          save
+
+          assert_equal [@book.id], list(:read).user_list_items.reload.map(&:listable_id)
+          assert_equal 1, ::Review.where(user: @user).count
+        end
+
+        test "rows saved before shelf lists were recorded make no list or item twice" do
+          row(@book, exclusive_shelf: "read", shelves: %w[classics])
+          save
+          @import.update_columns(shelf_lists: {})
+          row(@book, exclusive_shelf: "read", shelves: %w[classics])
+          save
+
+          assert_equal 1, ::Books::UserList.custom.where(user: @user).count
+          assert_equal 1, custom("classics").user_list_items.count
+        end
+
+        test "an old import whose shelf list the member deleted does not bring it back for the same book" do
+          row(@book, exclusive_shelf: "read", shelves: %w[classics])
+          save
+          @import.update_columns(shelf_lists: {})
+          custom("classics").destroy!
+          row(@book, exclusive_shelf: "read", shelves: %w[classics])
+          save
+
+          assert_equal 0, ::Books::UserList.custom.where(user: @user).count
+        end
+
+        test "one book on sci-fi and sci fi has one item and leaves no gap" do
+          row(@book, exclusive_shelf: "read", shelves: ["sci-fi", "sci fi"], shelf_positions: {"sci-fi" => 5, "sci fi" => 1})
+          row(@other, exclusive_shelf: "read", shelves: ["sci-fi"], shelf_positions: {"sci-fi" => 2})
+          save
+
+          assert_equal [[@book.id, 1], [@other.id, 2]], items(custom("sci fi")).sort_by(&:last)
+        end
+
+        test "a save with a limit takes the books with the lowest row numbers and says how many it took" do
+          row(@book, exclusive_shelf: "to-read")
+          row(@other, exclusive_shelf: "to-read")
+
+          first = WriteLibrary.call(import: @import, limit: 1)
+          assert_equal [1, [@book.id]], [first.data[:books], list(:want_to_read).user_list_items.reload.map(&:listable_id)]
+          second = WriteLibrary.call(import: @import, limit: 1)
+          assert_equal 1, second.data[:books]
+          assert_equal 0, WriteLibrary.call(import: @import, limit: 1).data[:books]
+        end
+
+        test "an import that is resolving, verifying or queued is written; one that is done is not" do
+          {resolving: 1, verifying: 1, queued: 1, complete: 0, failed: 0}.each do |status, expected|
+            user = User.create!(email: "#{status}@example.com", role: :user, email_verified: false)
+            import = ::Books::GoodreadsImport.create!(user: user, status: status)
+            edition = goodreads_edition(title: "#{status} book", book: @book, resolution: :matched, resolved_at: Time.current)
+            import.rows.create!(row_number: 1, goodreads_edition: edition, exclusive_shelf: "to-read")
+
+            result = WriteLibrary.call(import: import)
+
+            assert_equal expected, result.data[:books], status.to_s
+            assert_equal expected, ::UserListItem.where(user_list: ::Books::UserList.where(user: user), listable: @book).count, status.to_s
+          end
+        end
+
+        test "saving never changes the import's updated_at" do
+          row(@book, exclusive_shelf: "to-read", shelves: %w[classics])
+          @import.update_columns(updated_at: 1.day.ago)
+          stamp = @import.reload.updated_at
+
+          save
+
+          assert_equal stamp, @import.reload.updated_at
+          assert_equal "classics", @import.shelf_lists.keys.sole
+          assert_equal true, @import.shelf_lists["classics"]["created"]
+        end
+
+        test "a parked edition's rows are parked on every call, even when no book is ready" do
+          parked = goodreads_edition(title: "Invented", resolution: :parked, verification: :not_found, resolved_at: Time.current)
+          parked_row = @import.rows.create!(row_number: 1, goodreads_edition: parked, exclusive_shelf: "read")
+          @import.update!(status: :resolving)
+
+          assert_equal 0, save.data[:books]
+          assert_equal "parked", parked_row.reload.outcome
+        end
+
+        test "a row whose edition has no answer is left alone unless the import is writing" do
+          unresolved = goodreads_edition(title: "Broken")
+          waiting = @import.rows.create!(row_number: 1, goodreads_edition: unresolved, exclusive_shelf: "read")
+          @import.update!(status: :resolving)
+
+          save
+
+          assert waiting.reload.pending?
+        end
       end
     end
   end

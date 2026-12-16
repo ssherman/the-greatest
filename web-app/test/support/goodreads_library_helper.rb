@@ -27,8 +27,8 @@ module GoodreadsLibraryHelper
   # every site through a callback; build_library makes the books ones itself,
   # and a library is judged on those alone.
   def library_user(label)
-    id = ::User.insert_all([{email: "#{label}-#{SecureRandom.hex(4)}@example.com", role: ::User.roles.fetch(:user),
-                             email_verified: false}], returning: %w[id]).rows.first.first
+    id = ::User.insert_all!([{email: "#{label}-#{SecureRandom.hex(4)}@example.com", role: ::User.roles.fetch(:user),
+                              email_verified: false}], returning: %w[id]).rows.first.first
     ::User.find(id)
   end
 
@@ -43,12 +43,12 @@ module GoodreadsLibraryHelper
     # Unique across the libraries of one test: an edition is one Goodreads id
     # under one signature.
     @library_edition_serial ||= 80_000_000
-    editions = ::Books::GoodreadsEdition.insert_all(spec.each_index.map do |index|
+    editions = ::Books::GoodreadsEdition.insert_all!(spec.each_index.map do |index|
       title = "#{books[index].title} #{index + 1}"
       {goodreads_book_id: @library_edition_serial += 1,
        signature: ::Books::Goodreads::ExportRow.signature(title, "Judge Author"), title: title, primary_author: "Judge Author"}
     end, returning: %w[id]).rows.flatten
-    ::Books::GoodreadsImportRow.insert_all(spec.each_with_index.map do |entry, index|
+    ::Books::GoodreadsImportRow.insert_all!(spec.each_with_index.map do |entry, index|
       {import_id: import.id, row_number: index + 1, goodreads_edition_id: editions[index],
        exclusive_shelf: entry[:exclusive_shelf], shelves: entry[:shelves] || [],
        shelf_positions: entry[:shelf_positions] || {}, date_read: entry[:date_read],
@@ -86,19 +86,26 @@ module GoodreadsLibraryHelper
     rows = import.rows.reload.order(:row_number).includes(goodreads_edition: :book).to_a
     {lists: lists, reviews: reviews.sort_by(&:first),
      rows: rows.map { |row| [row.row_number, row.outcome, row.outcome_detail, row.error] },
-     recorded: recorded_by_book(rows)}
+     recorded: recorded_by_book(user, rows)}
   end
 
   # What the import recorded for Revert, per book and not per row: whether a
-  # review was recorded, and the names of the lists the recorded item ids are
-  # on (ids that no longer exist are ignored). Which row holds an id is the
-  # one thing a save in pieces may legitimately change.
-  def recorded_by_book(rows)
+  # review was recorded (true when the recorded id is the member's current
+  # review of the book, "gone" when it names one that no longer is) and the
+  # names of the lists the recorded item ids are on ("gone" for an id whose
+  # item no longer exists). Which row holds an id is the one thing a save in
+  # pieces may legitimately change.
+  def recorded_by_book(user, rows)
     ids = rows.flat_map { |row| row.applied["list_item_ids"] || [] }
     names = ::UserListItem.where(id: ids).includes(:user_list).to_h { |item| [item.id, item.user_list.name] }
+    current = ::Review.where(user: user, reviewable_type: "Books::Book").pluck(:reviewable_id, :id).to_h
     rows.select { |row| row.goodreads_edition.book }.group_by { |row| row.goodreads_edition.book.title }.sort.map do |title, book_rows|
-      [title, book_rows.any? { |row| row.applied["review_id"].present? },
-        book_rows.flat_map { |row| (row.applied["list_item_ids"] || []).filter_map { |id| names[id] } }.sort]
+      review_ids = book_rows.filter_map { |row| row.applied["review_id"].presence }
+      review = if review_ids.empty? then false
+      else
+        review_ids.include?(current[book_rows.first.goodreads_edition.book_id]) || "gone"
+      end
+      [title, review, book_rows.flat_map { |row| row.applied["list_item_ids"] || [] }.map { |id| names.fetch(id, "gone") }.sort]
     end
   end
 
@@ -129,7 +136,7 @@ module GoodreadsLibraryHelper
       book_already_reviewed: had_reviews.any? { |title, _rating, _body| by_book[title]&.any?(&reviewable) },
       over_long_review: rows.any?(&long),
       over_long_review_wins_over_valid: groups.any? { |group| (winner = library_winner(group)) && long.call(winner) && group.any? { |row| reviewable.call(row) && !long.call(row) } },
-      body_blank_after_sanitising: rows.any? { |row| row[:review_body] == "<br/>" && !row[:rating]&.positive? },
+      body_blank_after_sanitising: groups.any? { |group| blank_winner?(group, had_reviews) },
       rated_after_text_only: groups.any? { |group| group.each_cons(2).any? { |a, b| a[:rating].nil? && a[:review_body] && b[:rating]&.positive? } },
       later_date_read_in_later_row: groups.any? { |group| group.each_cons(2).any? { |a, b| a[:date_read] && b[:date_read] && b[:date_read] > a[:date_read] } },
       earlier_date_added_in_later_row: groups.any? { |group| group.each_cons(2).any? { |a, b| a[:date_added] && b[:date_added] && b[:date_added] < a[:date_added] } },
@@ -147,6 +154,15 @@ module GoodreadsLibraryHelper
   end
 
   private
+
+  # A group whose winner has a body that is blank once sanitised and no
+  # rating, on a book the member did not review: the one case that leaves the
+  # row's error and writes no review.
+  def blank_winner?(group, had_reviews)
+    winner = library_winner(group)
+    winner && winner[:review_body] == "<br/>" && !winner[:rating]&.positive? &&
+      had_reviews.none? { |title, _rating, _body| title == winner[:book] }
+  end
 
   def build_existing_library(user, before)
     lists = ::Books::UserList.where(user: user).to_a
@@ -173,14 +189,22 @@ module GoodreadsLibraryHelper
     rated_long = body && body.length > ::Review::MAX_BODY_LENGTH && random.rand < 0.7
     {book: title, exclusive_shelf: exclusive, shelves: shelves, shelf_positions: positions,
      date_read: (random_date(random) if random.rand < 0.6), date_added: (random_date(random) if random.rand < 0.5),
-     rating: rated_long ? [4, 5].sample(random: random) : [nil, nil, 0, 1, 2, 3, 3.5, 4, 4.25, 5].sample(random: random), review_body: body}
+     rating: random_rating(random, body, rated_long), review_body: body}
+  end
+
+  # A blank-once-sanitised body is mostly unrated, so it can win its book.
+  def random_rating(random, body, rated_long)
+    return [4, 5].sample(random: random) if rated_long
+    return nil if body == "<br/>" && random.rand < 0.85
+
+    [nil, nil, 0, 1, 2, 3, 3.5, 4, 4.25, 5].sample(random: random)
   end
 
   def random_review(random)
     roll = random.rand
     if roll < 0.5 then nil
-    elsif roll < 0.54 then "<br/>"
-    elsif roll < 0.64 then "x" * (::Review::MAX_BODY_LENGTH + 1 + random.rand(0..50))
+    elsif roll < 0.6 then "<br/>"
+    elsif roll < 0.7 then "x" * (::Review::MAX_BODY_LENGTH + 1 + random.rand(0..50))
     elsif roll < 0.8 then "First line.<br/>Second line #{random.rand(100)}."
     else "A review, number #{random.rand(100)}."
     end

@@ -48,5 +48,14 @@ Rails.application.config.x.goodreads_imports = ActiveSupport::OrderedOptions.new
   # already: the matches of a real library may come after its dead pages.
   stop_after_tried: 200,
   # How long one run works before handing the import back to the queue.
-  run_slice: 5.minutes.to_i
+  run_slice: 5.minutes.to_i,
+  # A resolving import saves the books it has settled into the member's
+  # library once this many editions have been settled since the last save...
+  save_after_editions: 25,
+  # ...or once this long has passed since the last save, whichever comes
+  # first, so a slow import still shows its library filling in.
+  save_after: 10.seconds.to_i,
+  # The most books one save writes, so no save holds the member's lock for
+  # long and a restart loses little.
+  save_books: 100
 )

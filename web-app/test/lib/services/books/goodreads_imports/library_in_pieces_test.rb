@@ -30,13 +30,69 @@ module Services
           {book: "Cannery Row", exclusive_shelf: "to-read", shelves: ["sci-fi"], shelf_positions: {"sci-fi" => 2},
            review_body: "Brief.<br/>Two lines."},
           {book: "A Game of Thrones", exclusive_shelf: "to-read", shelves: ["sci-fi"], shelf_positions: {"sci-fi" => 1}},
-          {book: "Crime and Punishment", exclusive_shelf: "read", review_body: "x" * (::Review::MAX_BODY_LENGTH + 1)}
+          {book: "Crime and Punishment", exclusive_shelf: "read", review_body: "x" * (::Review::MAX_BODY_LENGTH + 1)},
+          # Nobody reviewed this book, and the text is blank once sanitised: it wins and leaves its error.
+          {book: "Of Mice and Men", exclusive_shelf: "read", review_body: "<br/>"}
         ].freeze
 
         MIXED_BEFORE = {
           items: [[:read, "Of Mice and Men", nil]],
           reviews: [["A Clash of Kings", 2, "My own words."]]
         }.freeze
+
+        MIXED_CREATED = Time.utc(2026, 9, 1, 12)
+        MIXED_EARLIER = Time.utc(2026, 8, 2, 12)
+
+        # What one save writes for MIXED over MIXED_BEFORE, in literal values.
+        MIXED_EXPECTED = {
+          lists: [
+            ["Books I Want to Read", [["A Game of Thrones", 1, nil, MIXED_CREATED], ["Cannery Row", 2, nil, MIXED_CREATED]]],
+            ["Books I'm Reading", []],
+            ["Books I've Read", [
+              ["Of Mice and Men", 1, Date.new(2022, 3, 4), MIXED_EARLIER],
+              ["War and Peace", 2, Date.new(2021, 6, 2), Time.utc(2021, 1, 1)],
+              ["Crime and Punishment", 3, Date.new(2022, 2, 2), MIXED_CREATED],
+              ["A Clash of Kings", 4, Date.new(2020, 7, 7), Time.utc(2020, 6, 6)]
+            ]],
+            ["My Favorite Books", []],
+            ["classics", [
+              ["Crime and Punishment", 1, nil, MIXED_CREATED],
+              ["A Clash of Kings", 2, nil, Time.utc(2020, 6, 6)],
+              ["War and Peace", 3, nil, Time.utc(2021, 1, 1)]
+            ]],
+            ["favorites", [["A Game of Thrones", 1, nil, MIXED_CREATED]]],
+            # A game of thrones was listed second in the file and ranked first.
+            ["sci fi", [["A Game of Thrones", 1, nil, MIXED_CREATED], ["Cannery Row", 2, nil, MIXED_CREATED]]]
+          ],
+          # No review for Crime and Punishment (its winning row was over-long) nor for Of Mice and Men (blank once sanitised).
+          reviews: [
+            ["A Clash of Kings", BigDecimal(2), "My own words.", MIXED_EARLIER],
+            ["A Game of Thrones", BigDecimal("3.5"), nil, MIXED_CREATED],
+            ["Cannery Row", nil, "Brief.\nTwo lines.", MIXED_CREATED],
+            ["War and Peace", BigDecimal(4), nil, Time.utc(2021, 6, 2)]
+          ],
+          rows: [
+            [1, "applied", nil, nil], [2, "applied", nil, nil], [3, "applied", nil, nil], [4, "applied", nil, nil],
+            [5, "applied", nil, nil], [6, "applied", nil, nil], [7, "skipped", "already on your lists", nil],
+            [8, "applied", nil, nil], [9, "applied", nil, nil],
+            [10, "applied", nil, "review not imported: Body is too long (maximum is 25000 characters)"],
+            [11, "skipped", "already on your lists", "review not imported: A review needs a rating or some text"]
+          ],
+          recorded: [
+            ["A Clash of Kings", false, ["Books I've Read", "classics"]],
+            ["A Game of Thrones", true, ["Books I Want to Read", "favorites", "sci fi"]],
+            ["Cannery Row", true, ["Books I Want to Read", "sci fi"]],
+            ["Crime and Punishment", false, ["Books I've Read", "classics"]],
+            ["Of Mice and Men", false, []],
+            ["War and Peace", true, ["Books I've Read", "classics"]]
+          ]
+        }.freeze
+
+        # The same without positions, items sorted by title: what a save in
+        # pieces must match until the lists are put in shelf order.
+        MIXED_EXPECTED_UNORDERED = MIXED_EXPECTED.merge(
+          lists: MIXED_EXPECTED[:lists].map { |name, items| [name, items.map { |item| item.reject.with_index { |_, index| index == 1 } }.sort_by(&:first)] }
+        ).freeze
 
         setup do
           ::Books::ReadingGoals::PurgeCachedPagesJob.stubs(:perform_async)
@@ -57,11 +113,57 @@ module Services
           import
         end
 
-        def saved_by(library)
+        def saved_by(library, order: true)
           user = new_user("judge")
           import = settled_import(user, library)
           yield import
-          library_snapshot(user, import)
+          library_snapshot(user, import, order: order)
+        end
+
+        # What one save leaves, by the frozen copy of today's class.
+        def saved_once(library, order: true)
+          saved_by(library, order: order) { |import| SinglePassLibrary.call(import: import) }
+        end
+
+        # The rows settle a few at a time, in the order given, and the library
+        # is saved after each piece: by limit (1, 2 or all ready books, again
+        # until nothing is taken) and now and then once more with nothing new.
+        def saved_in_pieces(library, random:, order: true)
+          user = new_user("pieces")
+          import = build_library(user: user, spec: library[:rows], before: library[:before])
+          numbers = (1..library[:rows].size).to_a.shuffle(random: random)
+          # Resolving, as the import is while its books settle: a row whose
+          # edition has no book yet is not given up on until it is writing.
+          import.update_columns(status: ::Books::GoodreadsImport.statuses.fetch(:resolving))
+          until numbers.empty?
+            settle_rows(import, numbers.shift(random.rand(1..5)))
+            save_ready(import, random)
+          end
+          import.update_columns(status: ::Books::GoodreadsImport.statuses.fetch(:writing))
+          save_ready(import, random)
+          library_snapshot(user, import, order: order)
+        end
+
+        def save_ready(import, random)
+          limit = [nil, nil, 1, 2].sample(random: random)
+          loop do
+            took = WriteLibrary.call(import: import, limit: limit).data[:books]
+            break if took.zero? || limit.nil?
+          end
+          WriteLibrary.call(import: import) if random.rand < 0.3
+        end
+
+        def snapshot_after_pieces(rows, size:, order: true)
+          user = new_user("sized")
+          import = build_library(user: user, spec: rows, before: MIXED_BEFORE)
+          import.update_columns(status: ::Books::GoodreadsImport.statuses.fetch(:resolving))
+          (1..rows.size).each_slice(size) do |numbers|
+            settle_rows(import, numbers)
+            WriteLibrary.call(import: import)
+          end
+          import.update_columns(status: ::Books::GoodreadsImport.statuses.fetch(:writing))
+          WriteLibrary.call(import: import)
+          library_snapshot(user, import, order: order)
         end
 
         test "a mixed library is written as today's single save writes it" do
@@ -70,51 +172,7 @@ module Services
 
           WriteLibrary.call(import: import)
 
-          created = Time.utc(2026, 9, 1, 12)
-          earlier = Time.utc(2026, 8, 2, 12)
-          expected = {
-            lists: [
-              ["Books I Want to Read", [["A Game of Thrones", 1, nil, created], ["Cannery Row", 2, nil, created]]],
-              ["Books I'm Reading", []],
-              ["Books I've Read", [
-                ["Of Mice and Men", 1, Date.new(2022, 3, 4), earlier],
-                ["War and Peace", 2, Date.new(2021, 6, 2), Time.utc(2021, 1, 1)],
-                ["Crime and Punishment", 3, Date.new(2022, 2, 2), created],
-                ["A Clash of Kings", 4, Date.new(2020, 7, 7), Time.utc(2020, 6, 6)]
-              ]],
-              ["My Favorite Books", []],
-              ["classics", [
-                ["Crime and Punishment", 1, nil, created],
-                ["A Clash of Kings", 2, nil, Time.utc(2020, 6, 6)],
-                ["War and Peace", 3, nil, Time.utc(2021, 1, 1)]
-              ]],
-              ["favorites", [["A Game of Thrones", 1, nil, created]]],
-              # A game of thrones was listed second in the file and ranked first.
-              ["sci fi", [["A Game of Thrones", 1, nil, created], ["Cannery Row", 2, nil, created]]]
-            ],
-            # No review for Crime and Punishment: its winning row was over-long.
-            reviews: [
-              ["A Clash of Kings", BigDecimal(2), "My own words.", earlier],
-              ["A Game of Thrones", BigDecimal("3.5"), nil, created],
-              ["Cannery Row", nil, "Brief.\nTwo lines.", created],
-              ["War and Peace", BigDecimal(4), nil, Time.utc(2021, 6, 2)]
-            ],
-            rows: [
-              [1, "applied", nil, nil], [2, "applied", nil, nil], [3, "applied", nil, nil], [4, "applied", nil, nil],
-              [5, "applied", nil, nil], [6, "applied", nil, nil], [7, "skipped", "already on your lists", nil],
-              [8, "applied", nil, nil], [9, "applied", nil, nil],
-              [10, "applied", nil, "review not imported: Body is too long (maximum is 25000 characters)"]
-            ],
-            recorded: [
-              ["A Clash of Kings", false, ["Books I've Read", "classics"]],
-              ["A Game of Thrones", true, ["Books I Want to Read", "favorites", "sci fi"]],
-              ["Cannery Row", true, ["Books I Want to Read", "sci fi"]],
-              ["Crime and Punishment", false, ["Books I've Read", "classics"]],
-              ["Of Mice and Men", false, []],
-              ["War and Peace", true, ["Books I've Read", "classics"]]
-            ]
-          }
-          assert_equal expected, library_snapshot(user, import)
+          assert_equal MIXED_EXPECTED, library_snapshot(user, import)
         end
 
         test "the single-pass copy writes the same mixed library" do
@@ -154,6 +212,22 @@ module Services
               expected = saved_by(library) { |import| SinglePassLibrary.call(import: import) }
               actual = saved_by(library) { |import| WriteLibrary.call(import: import) }
               assert_equal expected, actual, "seed #{seed}"
+            end
+          end
+        end
+
+        [1, 3].each do |size|
+          test "the mixed file saved #{size} rows at a time ends as one save" do
+            assert_equal MIXED_EXPECTED_UNORDERED, snapshot_after_pieces(MIXED, size: size, order: false)
+          end
+        end
+
+        SEED_GROUPS.times do |group|
+          test "any library saved in any pieces, in any order, ends as one save (seeds group #{group})" do
+            seeds(group).each do |seed|
+              random = Random.new(seed)
+              library = random_library(random: random)
+              assert_equal saved_once(library, order: false), saved_in_pieces(library, random: random, order: false), "seed #{seed}"
             end
           end
         end
