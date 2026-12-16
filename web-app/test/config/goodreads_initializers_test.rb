@@ -23,13 +23,13 @@ class GoodreadsInitializersTest < ActiveSupport::TestCase
     config.goodreads_rebuild = saved_rebuild
   end
 
-  test "the fetch cap and interval read ENV, falling back to 1,500 and 15" do
+  test "the fetch cap and interval read ENV, falling back to 3,000 and 15" do
     reload_with({}) do |config|
-      assert_equal [1_500, 15, 300], [config.goodreads.daily_fetch_cap, config.goodreads.fetch_interval, config.goodreads_rebuild.in_flight]
+      assert_equal [3_000, 15, 300], [config.goodreads.daily_fetch_cap, config.goodreads.fetch_interval, config.goodreads_rebuild.in_flight]
     end
 
-    reload_with("GOODREADS_DAILY_FETCH_CAP" => "3000", "GOODREADS_FETCH_INTERVAL" => "10", "GOODREADS_REBUILD_IN_FLIGHT" => "50") do |config|
-      assert_equal [3_000, 10, 50], [config.goodreads.daily_fetch_cap, config.goodreads.fetch_interval, config.goodreads_rebuild.in_flight]
+    reload_with("GOODREADS_DAILY_FETCH_CAP" => "4000", "GOODREADS_FETCH_INTERVAL" => "10", "GOODREADS_REBUILD_IN_FLIGHT" => "50") do |config|
+      assert_equal [4_000, 10, 50], [config.goodreads.daily_fetch_cap, config.goodreads.fetch_interval, config.goodreads_rebuild.in_flight]
     end
   end
 
@@ -44,7 +44,7 @@ class GoodreadsInitializersTest < ActiveSupport::TestCase
     Rails.logger.stubs(:warn).with { |message| warnings << message.to_s }
 
     reload_with("GOODREADS_DAILY_FETCH_CAP" => "1,500", "GOODREADS_FETCH_INTERVAL" => "", "GOODREADS_REBUILD_IN_FLIGHT" => "08x") do |config|
-      assert_equal [1_500, 15, 300], [config.goodreads.daily_fetch_cap, config.goodreads.fetch_interval, config.goodreads_rebuild.in_flight]
+      assert_equal [3_000, 15, 300], [config.goodreads.daily_fetch_cap, config.goodreads.fetch_interval, config.goodreads_rebuild.in_flight]
     end
     %w[GOODREADS_DAILY_FETCH_CAP GOODREADS_REBUILD_IN_FLIGHT].each do |name|
       assert warnings.any? { |w| w.include?(name) }, "expected a warning naming #{name}"

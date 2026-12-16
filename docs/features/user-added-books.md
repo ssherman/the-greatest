@@ -57,7 +57,7 @@ When the process job creates a provisional book it plans a limited enrichment ru
 
 A reader waiting for one book must not sit behind a backlog that was handed out hours ahead. `Books::FetchGate` keeps the one Redis line for every Goodreads fetch, and splits the daily cap:
 
-- Ordinary turns (the import, enrichment, reruns) get `daily_fetch_cap - priority_reserved`: 1,400 of 1,500 by default.
+- Ordinary turns (the import, enrichment, reruns) get `daily_fetch_cap - priority_reserved`: 2,900 of 3,000 by default.
 - User adds have their own `priority_reserved` (`GOODREADS_PRIORITY_RESERVED`, default 100) a day, and fall back to the ordinary line when it is spent.
 - Reservations alone would not hold the cap, because a priority turn pushes the ordinary line back past midnight. The hard limits are on actual starts, per UTC day: no more than `daily_fetch_cap` starts, and ordinary turns are held back by the part of the slice priority has not used yet.
 - A priority turn is protected for 90 seconds: ordinary turns step aside while it is due and has not started. A priority turn sent back by spacing re-arms its protection. A job that dies stops holding anyone after 90 seconds.

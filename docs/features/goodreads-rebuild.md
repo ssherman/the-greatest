@@ -268,7 +268,7 @@ once, so other books keep their share of fetches. While Goodreads has blocked us
 book with any enrichment run since its fix was applied is done.
 
 The speed is set by the Goodreads fetch cap, not by this job: `GOODREADS_DAILY_FETCH_CAP` (default
-1,500 a day) and `GOODREADS_FETCH_INTERVAL` (default 15 seconds). To go faster, raise the cap in the
+3,000 a day) and `GOODREADS_FETCH_INTERVAL` (default 15 seconds). To go faster, raise the cap in the
 production env (SOPS) and restart the worker, after a day or two with no failures and no blocks (read
 `fixes_report`'s enrichment section). Above 5,760 a day, 15 seconds apart cannot fit the cap, so lower
 `GOODREADS_FETCH_INTERVAL` too.

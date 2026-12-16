@@ -91,10 +91,10 @@ module Books
       late = GoodreadsEdition.create!(goodreads_book_id: 1, signature: "a", title: "A", primary_author: "X", verification: :pending)
       recent = GoodreadsEdition.create!(goodreads_book_id: 2, signature: "b", title: "B", primary_author: "X", verification: :pending)
       settled = GoodreadsEdition.create!(goodreads_book_id: 3, signature: "c", title: "C", primary_author: "X")
-      late.update_column(:updated_at, 8.hours.ago)
-      # A full day's line is 1,500 turns 15 s apart (6.25 h): two hours is a turn not yet come.
-      recent.update_column(:updated_at, 2.hours.ago)
-      settled.update_column(:updated_at, 8.hours.ago)
+      late.update_column(:updated_at, 14.hours.ago)
+      # A full day's line is 3,000 turns 15 s apart (12.5 h): eight hours is a turn not yet come.
+      recent.update_column(:updated_at, 8.hours.ago)
+      settled.update_column(:updated_at, 14.hours.ago)
 
       assert_equal [late], GoodreadsEdition.waiting_too_long.to_a
     end
