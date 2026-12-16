@@ -46,10 +46,15 @@ module Services
       # dated: never "wrote something", and Revert ignores it). A book this import
       # wrote nothing for is skipped, on every row of it.
       #
-      # Runs under the import's lock and then the user's row lock, in the
-      # order Revert takes them and for its reasons (see #call). It never
-      # touches the import's updated_at: the recovery sweep reads that as the
-      # run's sign of life, and a save is not one.
+      # Takes its locks in one order: the import (FOR NO KEY UPDATE, as Revert
+      # does), then the books it is about to write on (FOR KEY SHARE, in id
+      # order), then the user, then everything else (see #call for why). The
+      # books come before the user because the book merger locks its two books
+      # first and reaches users, items and reviews only after, and so does
+      # PromoteRecords; a save that took the user first and a book later could
+      # wait on a merge that waits on it. It never touches the import's
+      # updated_at: the recovery sweep reads that as the run's sign of life,
+      # and a save is not one.
       class WriteLibrary
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
         DEFAULT_SHELVES = LibraryRules::DEFAULT_SHELVES
@@ -67,6 +72,16 @@ module Services
 
         # One list item to insert: the list, the book, the ask behind it.
         Want = Struct.new(:list, :book_id, :ask, keyword_init: true)
+
+        # The books chosen kept being merged away or deleted while their locks
+        # were taken, attempt after attempt. Nothing is written; the caller's
+        # next try chooses again.
+        class BooksMoved < StandardError; end
+
+        # How many times the books are chosen again when one of them is gone
+        # once the locks are held. A merge takes a moment; five in a row
+        # means something else is wrong, and the run or the sweep tries again.
+        CHOICE_ATTEMPTS = 5
 
         def self.call(import:, limit: nil)
           new(import: import, limit: limit).call
@@ -99,15 +114,22 @@ module Services
               @import.lock!("FOR NO KEY UPDATE")
               next unless @import.in_progress? && !@import.review_rejected?
 
-              # The member's row lock, the one the list-item controller takes, so
-              # a member editing lists meanwhile waits rather than interleaves,
-              # and Revert's reading of `applied` is of a finished save. After the
-              # import, before anything else: the order Revert takes them in.
-              @user.lock!
               settle_unwritable_rows
-              books = ready_books
+              books = choose_and_lock_books
               taken = books.size
-              save(books) if books.any?
+              if books.any?
+                # The member's row lock, the one the list-item controller
+                # takes, so a member editing lists meanwhile waits rather than
+                # interleaves, and Revert's reading of `applied` is of a
+                # finished save. After the import and the books, never before
+                # a book (see the class comment). Everything about the member
+                # (lists, items, reviews) is read after it; the books and
+                # their rows were chosen before it, which is safe because only
+                # a save under the import's lock changes a row's outcome or
+                # `applied`. Not taken when there is nothing to write.
+                @user.lock!
+                save(books)
+              end
               record_state
             end
           }
@@ -119,6 +141,35 @@ module Services
         end
 
         private
+
+        # The books to write and their rows, with each book locked FOR KEY
+        # SHARE in id order: the merger's FOR UPDATE then waits for this save
+        # and a save waits for a merge that has begun, so a book is never
+        # deleted between this choice and the insert that names it. KEY SHARE,
+        # the weakest lock that still makes a delete wait, so PromoteRecords
+        # and the editors, which only update a book, go on. A chosen book that is gone once the
+        # locks are held was merged away or deleted meanwhile: its editions
+        # now name another book, so the choice is made again from the start.
+        # The locks of a failed attempt are given up first (a savepoint), or
+        # the next attempt would take lower ids after higher ones, the order
+        # the merger deadlocks on. After CHOICE_ATTEMPTS the call raises,
+        # never reporting no books while a settled row is still pending.
+        def choose_and_lock_books
+          CHOICE_ATTEMPTS.times do
+            books = nil
+            ActiveRecord::Base.transaction(requires_new: true) do
+              books = ready_books
+              ids = books.map(&:id).sort
+              kept = ids.empty? ? [] : ::Books::Book.where(id: ids).order(:id).lock("FOR KEY SHARE").pluck(:id)
+              if kept.size != ids.size
+                books = nil
+                raise ActiveRecord::Rollback
+              end
+            end
+            return books if books
+          end
+          raise BooksMoved, "the books of import #{@import.id} were merged or deleted while their locks were taken, #{CHOICE_ATTEMPTS} times"
+        end
 
         # Pending rows that cannot be written: a parked edition's rows are
         # parked, whenever this runs. An edition still waiting on Goodreads is

@@ -54,7 +54,10 @@ module Services
             # The member's row lock, which WriteLibrary holds for its whole
             # write: a worker still writing commits first, so its `applied`
             # ids are read below; one that starts after sees the rejection
-            # and writes nothing.
+            # and writes nothing. WriteLibrary locks its books between the
+            # import and the user; this never waits for a book while holding
+            # the user (DeleteCreated skips a book that is locked), and the
+            # import lock above keeps the two from ever overlapping.
             ::User.lock.find(@import.user_id)
             # Before anything is deleted: its pending rows are set aside, and
             # editions waiting on their page go to another reader's running
