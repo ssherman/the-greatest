@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_13_163759) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_16_055318) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -373,8 +373,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_163759) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.bigint "pending_import_id"
+    t.datetime "lookup_requested_at"
+    t.datetime "lookup_after"
     t.index ["book_id"], name: "index_books_goodreads_editions_on_book_id"
     t.index ["goodreads_book_id", "signature"], name: "idx_on_goodreads_book_id_signature_8e389d2d73", unique: true
+    t.index ["lookup_requested_at"], name: "index_books_goodreads_editions_on_lookup_requested_at_pending", where: "(verification = 1)"
     t.index ["match_decision_id"], name: "index_books_goodreads_editions_on_match_decision_id"
     t.index ["pending_import_id"], name: "index_books_goodreads_editions_on_pending_import_id"
     t.index ["signature"], name: "index_books_goodreads_editions_on_signature"
@@ -413,6 +416,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_163759) do
     t.datetime "updated_at", null: false
     t.integer "replay_finding"
     t.bigint "legacy_book_id"
+    t.integer "lookup_failures", default: 0, null: false
+    t.integer "match_failures", default: 0, null: false
+    t.datetime "retry_at"
     t.index ["goodreads_edition_id"], name: "index_books_goodreads_import_rows_on_goodreads_edition_id"
     t.index ["import_id", "row_number"], name: "index_books_goodreads_import_rows_on_import_id_and_row_number", unique: true
     t.index ["legacy_book_id"], name: "index_books_goodreads_import_rows_on_legacy_book_id"
@@ -441,6 +447,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_13_163759) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.integer "finishes_legacy_import_id"
+    t.integer "run_failures", default: 0, null: false
+    t.datetime "retry_at"
+    t.integer "lookups", default: 0, null: false
     t.index ["finishes_legacy_import_id"], name: "index_books_goodreads_imports_on_finishes_legacy_import_id", unique: true, where: "(finishes_legacy_import_id IS NOT NULL)"
     t.index ["legacy_import_id"], name: "index_books_goodreads_imports_on_legacy_import_id", unique: true, where: "(legacy_import_id IS NOT NULL)"
     t.index ["reviewed_by_id"], name: "index_books_goodreads_imports_on_reviewed_by_id"

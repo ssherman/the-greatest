@@ -70,7 +70,7 @@ module Services
           # rather than on every sweep: every request takes a turn in the fetch
           # line and counts against the day's cap, even one that finds the page
           # already settled.
-          ::Books::GoodreadsEdition.verification_pending.where(goodreads_book_id: ids).update_all(updated_at: @now)
+          ::Books::GoodreadsEdition.verification_pending.where(goodreads_book_id: ids).update_all(lookup_requested_at: @now)
           ids
         end
       end

@@ -9,11 +9,14 @@
 #  error                     :text
 #  finished_at               :datetime
 #  flagged_count             :integer          default(0), not null
+#  lookups                   :integer          default(0), not null
 #  matched_count             :integer          default(0), not null
 #  parked_count              :integer          default(0), not null
+#  retry_at                  :datetime
 #  review_status             :integer          default("pending"), not null
 #  reviewed_at               :datetime
 #  rows_count                :integer          default(0), not null
+#  run_failures              :integer          default(0), not null
 #  skipped_count             :integer          default(0), not null
 #  source                    :integer          default("member"), not null
 #  started_at                :datetime
@@ -56,6 +59,9 @@ module Books
     enum :source, {member: 0, legacy_replay: 1}
     enum :status, {queued: 0, parsing: 1, resolving: 2, verifying: 3, writing: 4, complete: 5, failed: 6}
     enum :review_status, {pending: 0, approved: 1, rejected: 2}, prefix: :review
+    # Whether the run may still ask Goodreads for pages: stopped when
+    # Goodreads keeps not answering, forced when an admin overrides that.
+    enum :lookups, {open: 0, stopped: 1, forced: 2}, prefix: true
 
     # The statuses the one-in-progress-per-user index covers.
     IN_PROGRESS = %w[queued parsing resolving verifying writing].freeze
@@ -74,8 +80,19 @@ module Books
       member? && complete? && review_pending?
     end
 
+    # A row is waiting on a Goodreads page or on a scheduled match retry.
+    def waiting?
+      rows.awaiting_goodreads.exists? || rows.awaiting_match.exists?
+    end
+
+    # No progress for stuck_after, however long ago it started. An import
+    # waiting on Goodreads, or on a retry it has scheduled, is working as
+    # designed, however quiet it is.
     def stuck?(now = Time.current)
-      in_progress? && (started_at || created_at) < now - Rails.application.config.x.goodreads_imports.stuck_after
+      in_progress? &&
+        updated_at < now - Rails.application.config.x.goodreads_imports.stuck_after &&
+        !(verifying? && waiting?) &&
+        !(retry_at && retry_at > now)
     end
 
     # Ids one key of every row's `applied` names: "list_item_ids" (arrays)

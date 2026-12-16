@@ -25,11 +25,11 @@ class Books::Goodreads::VerifyUnverifiedJobTest < ActiveSupport::TestCase
   test "queues a fetch for each provisional book created unverified, and for editions stuck waiting" do
     created_unverified(91_000_001)
     created_unverified(91_000_002, provisional: false)
-    goodreads_edition(goodreads_book_id: 91_000_003, verification: :pending).update_column(:updated_at, 14.hours.ago)
+    goodreads_edition(goodreads_book_id: 91_000_003, verification: :pending).update_column(:lookup_requested_at, 14.hours.ago)
     goodreads_edition(goodreads_book_id: 91_000_004, verification: :pending)
     # A full day's line is 3,000 turns 15 s apart (12.5 h): eight hours of
     # waiting is a turn not yet come, not a lost job.
-    goodreads_edition(goodreads_book_id: 91_000_005, verification: :pending).update_column(:updated_at, 8.hours.ago)
+    goodreads_edition(goodreads_book_id: 91_000_005, verification: :pending).update_column(:lookup_requested_at, 8.hours.ago)
     Books::Goodreads::FetchPageJob.expects(:perform_async).with(91_000_001)
     Books::Goodreads::FetchPageJob.expects(:perform_async).with(91_000_003)
 

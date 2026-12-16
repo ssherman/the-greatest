@@ -22,5 +22,22 @@ Rails.application.config.x.goodreads_imports = ActiveSupport::OrderedOptions.new
   # 30 minutes (the OpenAI client's 600 s timeout, retried twice), so this
   # sits well above that and below stuck_after. A slower edition would see
   # its run taken over; the conditional phase changes then stop all but one.
-  recover_after: 60.minutes.to_i
+  recover_after: 60.minutes.to_i,
+  # Pages one import may have in the fetch line at once, so a big import does
+  # not crowd out every other member's.
+  lookups_in_line: 50,
+  # Failed lookups of one row before it is given up as unchecked.
+  lookup_failure_limit: 3,
+  # Waits before each retry of a row whose match failed.
+  match_retry_delays: [10.minutes, 2.hours, 22.hours].map(&:to_i),
+  # Waits before each retry of a run that failed.
+  run_retry_delays: [10.minutes, 1.hour, 6.hours].map(&:to_i),
+  # Goodreads answers an import must have before it may decide Goodreads is
+  # refusing us...
+  stop_after_answers: 25,
+  # ...and the share of those answers that were misses at which it stops
+  # asking.
+  stop_miss_share: 0.8,
+  # How long one run works before handing the import back to the queue.
+  run_slice: 5.minutes.to_i
 )

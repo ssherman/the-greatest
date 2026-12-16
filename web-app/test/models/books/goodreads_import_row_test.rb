@@ -10,6 +10,8 @@ require "test_helper"
 #  date_read            :date
 #  error                :text
 #  exclusive_shelf      :string
+#  lookup_failures      :integer          default(0), not null
+#  match_failures       :integer          default(0), not null
 #  notes                :string           default([]), not null, is an Array
 #  outcome              :integer          default("pending"), not null
 #  outcome_detail       :string
@@ -17,6 +19,7 @@ require "test_helper"
 #  raw                  :jsonb            not null
 #  read_count           :integer
 #  replay_finding       :integer
+#  retry_at             :datetime
 #  review_body          :text
 #  row_number           :integer          not null
 #  shelf_positions      :jsonb            not null
@@ -89,6 +92,37 @@ module Books
       assert import.rows.new(row_number: 2, rating: 0).valid?
       assert_not import.rows.new(row_number: 3, rating: "5.5").valid?
       assert_not import.rows.new(row_number: 4, rating: "-1").valid?
+    end
+
+    test "awaiting_goodreads: a pending row whose edition waits for its page" do
+      import = GoodreadsImport.create!(user: users(:editor_user), status: :verifying)
+      edition = ->(id, **attrs) { GoodreadsEdition.create!(goodreads_book_id: id, signature: "s#{id}", title: "T", primary_author: "X", **attrs) }
+      row = import.rows.create!(row_number: 1, goodreads_edition: edition.call(1, verification: :pending))
+      import.rows.create!(row_number: 2, goodreads_edition: edition.call(2, verification: :verified))
+      import.rows.create!(row_number: 3, goodreads_edition: edition.call(3, verification: :pending), outcome: :applied)
+      import.rows.create!(row_number: 4)
+
+      assert_equal [row], GoodreadsImportRow.awaiting_goodreads.to_a
+    end
+
+    test "awaiting_match: a pending row with a retry set, whose edition is neither resolved nor waiting for its page" do
+      import = GoodreadsImport.create!(user: users(:editor_user), status: :verifying)
+      edition = ->(id, **attrs) { GoodreadsEdition.create!(goodreads_book_id: id, signature: "s#{id}", title: "T", primary_author: "X", **attrs) }
+      later = 1.hour.from_now
+      row = import.rows.create!(row_number: 1, goodreads_edition: edition.call(1), retry_at: later)
+      import.rows.create!(row_number: 2, goodreads_edition: edition.call(2))
+      import.rows.create!(row_number: 3, goodreads_edition: edition.call(3), retry_at: later, outcome: :applied)
+      import.rows.create!(row_number: 4, goodreads_edition: edition.call(4, resolved_at: Time.current), retry_at: later)
+      import.rows.create!(row_number: 5, goodreads_edition: edition.call(5, verification: :pending), retry_at: later)
+
+      assert_equal [row], GoodreadsImportRow.awaiting_match.to_a
+    end
+
+    test "an unchecked row tells the member Goodreads could not be reached" do
+      row = GoodreadsImportRow.new(outcome: :unchecked)
+
+      assert_equal :unchecked, row.member_status
+      assert_equal "Couldn't check with Goodreads", GoodreadsImportRow::MEMBER_STATUS_LABELS.fetch(:unchecked)
     end
   end
 end

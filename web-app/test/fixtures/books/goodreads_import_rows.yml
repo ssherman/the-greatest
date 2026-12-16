@@ -8,6 +8,8 @@
 #  date_read            :date
 #  error                :text
 #  exclusive_shelf      :string
+#  lookup_failures      :integer          default(0), not null
+#  match_failures       :integer          default(0), not null
 #  notes                :string           default([]), not null, is an Array
 #  outcome              :integer          default("pending"), not null
 #  outcome_detail       :string
@@ -15,6 +17,7 @@
 #  raw                  :jsonb            not null
 #  read_count           :integer
 #  replay_finding       :integer
+#  retry_at             :datetime
 #  review_body          :text
 #  row_number           :integer          not null
 #  shelf_positions      :jsonb            not null

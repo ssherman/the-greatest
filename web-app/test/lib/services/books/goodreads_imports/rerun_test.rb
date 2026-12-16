@@ -27,6 +27,7 @@ module Services
         test "a stuck import can be rerun; a running or complete one cannot" do
           ::Books::Goodreads::RunImportJob.stubs(:perform_async)
           @import.update!(status: :resolving, started_at: 3.hours.ago)
+          @import.update_column(:updated_at, 3.hours.ago)
           assert Rerun.call(import: @import).success?
 
           @import.update!(status: :resolving, started_at: Time.current)
@@ -39,6 +40,7 @@ module Services
         test "a rerun import starts its clock again, so it is not stuck the moment it is queued" do
           ::Books::Goodreads::RunImportJob.stubs(:perform_async)
           @import.update!(started_at: 3.hours.ago)
+          @import.update_column(:updated_at, 3.hours.ago)
 
           Rerun.call(import: @import)
 

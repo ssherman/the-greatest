@@ -7,6 +7,8 @@
 #  book_format               :string
 #  isbn10                    :string
 #  isbn13                    :string
+#  lookup_after              :datetime
+#  lookup_requested_at       :datetime
 #  original_publication_year :integer
 #  pages                     :integer
 #  primary_author            :string           not null
@@ -28,11 +30,12 @@
 #
 # Indexes
 #
-#  idx_on_goodreads_book_id_signature_8e389d2d73        (goodreads_book_id,signature) UNIQUE
-#  index_books_goodreads_editions_on_book_id            (book_id)
-#  index_books_goodreads_editions_on_match_decision_id  (match_decision_id)
-#  index_books_goodreads_editions_on_pending_import_id  (pending_import_id)
-#  index_books_goodreads_editions_on_signature          (signature)
+#  idx_on_goodreads_book_id_signature_8e389d2d73                  (goodreads_book_id,signature) UNIQUE
+#  index_books_goodreads_editions_on_book_id                      (book_id)
+#  index_books_goodreads_editions_on_lookup_requested_at_pending  (lookup_requested_at) WHERE (verification = 1)
+#  index_books_goodreads_editions_on_match_decision_id            (match_decision_id)
+#  index_books_goodreads_editions_on_pending_import_id            (pending_import_id)
+#  index_books_goodreads_editions_on_signature                    (signature)
 #
 # Foreign Keys
 #
@@ -70,10 +73,12 @@ module Books
     WAIT_MARGIN = 1.hour
 
     # Waiting on a page for longer than any turn in the line takes: its fetch
-    # job was lost (a crash, a Redis flush).
+    # job was lost (a crash, a Redis flush). Counted from when the page was
+    # asked for, not from the row's last touch: an edition nobody has asked
+    # for yet is not late.
     scope :waiting_too_long, -> {
       config = Rails.application.config.x.goodreads
-      verification_pending.where(updated_at: ...((config.daily_fetch_cap * config.fetch_interval).seconds + WAIT_MARGIN).ago)
+      verification_pending.where(lookup_requested_at: ...((config.daily_fetch_cap * config.fetch_interval).seconds + WAIT_MARGIN).ago)
     }
 
     validates :goodreads_book_id, :signature, :title, :primary_author, presence: true

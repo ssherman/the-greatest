@@ -11,11 +11,14 @@ require "test_helper"
 #  error                     :text
 #  finished_at               :datetime
 #  flagged_count             :integer          default(0), not null
+#  lookups                   :integer          default(0), not null
 #  matched_count             :integer          default(0), not null
 #  parked_count              :integer          default(0), not null
+#  retry_at                  :datetime
 #  review_status             :integer          default("pending"), not null
 #  reviewed_at               :datetime
 #  rows_count                :integer          default(0), not null
+#  run_failures              :integer          default(0), not null
 #  skipped_count             :integer          default(0), not null
 #  source                    :integer          default("member"), not null
 #  started_at                :datetime
@@ -97,13 +100,42 @@ module Books
       assert edition.verification_pending?
     end
 
-    test "stuck means in progress for longer than stuck_after" do
-      import = GoodreadsImport.create!(user: users(:editor_user), status: :resolving, started_at: 3.hours.ago)
+    test "stuck means no progress for stuck_after, whenever it started" do
+      import = GoodreadsImport.create!(user: users(:editor_user), status: :resolving, started_at: 3.days.ago)
 
+      assert_not import.stuck?
+      import.update_column(:updated_at, 3.hours.ago)
       assert import.stuck?
-      assert_not import.stuck?(import.started_at + 1.hour)
+      assert_not import.stuck?(import.updated_at + 1.hour)
       import.update!(status: :complete)
       assert_not import.stuck?
+    end
+
+    test "an import waiting for Goodreads or for a retry is never stuck" do
+      waiting = GoodreadsImport.create!(user: users(:editor_user), status: :verifying)
+      waiting.rows.create!(row_number: 1, goodreads_edition: GoodreadsEdition.create!(goodreads_book_id: 1, signature: "a",
+        title: "A", primary_author: "X", verification: :pending))
+      waiting.update_column(:updated_at, 3.days.ago)
+      assert_not waiting.stuck?
+      waiting.rows.sole.update!(outcome: :unchecked)
+      assert waiting.reload.stuck?
+      waiting.update_columns(status: 0, retry_at: 1.hour.from_now)
+      assert_not waiting.reload.stuck?
+    end
+
+    test "waiting? is true while a row awaits Goodreads or a match retry" do
+      import = GoodreadsImport.create!(user: users(:editor_user), status: :verifying)
+      assert_not import.waiting?
+      row = import.rows.create!(row_number: 1, goodreads_edition: GoodreadsEdition.create!(goodreads_book_id: 1, signature: "a",
+        title: "A", primary_author: "X", verification: :verified))
+      assert_not import.waiting?
+      row.update!(retry_at: 1.hour.from_now)
+      assert import.waiting?
+    end
+
+    test "lookups say whether the import may still ask Goodreads" do
+      assert_equal %w[open stopped forced], GoodreadsImport.lookups.keys
+      assert GoodreadsImport.new.lookups_open?
     end
 
     test "applied_ids gathers one key across every row" do

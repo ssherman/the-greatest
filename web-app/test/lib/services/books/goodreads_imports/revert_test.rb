@@ -96,6 +96,7 @@ module Services
 
         test "a stuck import is failed as it is rejected, freeing the member to upload again" do
           @import.update!(status: :writing, started_at: 3.hours.ago)
+          @import.update_column(:updated_at, 3.hours.ago)
 
           assert Revert.call(import: @import, reviewer: @reviewer).success?
           assert @import.reload.failed?

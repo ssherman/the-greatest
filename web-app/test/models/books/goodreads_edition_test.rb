@@ -9,6 +9,8 @@ require "test_helper"
 #  book_format               :string
 #  isbn10                    :string
 #  isbn13                    :string
+#  lookup_after              :datetime
+#  lookup_requested_at       :datetime
 #  original_publication_year :integer
 #  pages                     :integer
 #  primary_author            :string           not null
@@ -30,11 +32,12 @@ require "test_helper"
 #
 # Indexes
 #
-#  idx_on_goodreads_book_id_signature_8e389d2d73        (goodreads_book_id,signature) UNIQUE
-#  index_books_goodreads_editions_on_book_id            (book_id)
-#  index_books_goodreads_editions_on_match_decision_id  (match_decision_id)
-#  index_books_goodreads_editions_on_pending_import_id  (pending_import_id)
-#  index_books_goodreads_editions_on_signature          (signature)
+#  idx_on_goodreads_book_id_signature_8e389d2d73                  (goodreads_book_id,signature) UNIQUE
+#  index_books_goodreads_editions_on_book_id                      (book_id)
+#  index_books_goodreads_editions_on_lookup_requested_at_pending  (lookup_requested_at) WHERE (verification = 1)
+#  index_books_goodreads_editions_on_match_decision_id            (match_decision_id)
+#  index_books_goodreads_editions_on_pending_import_id            (pending_import_id)
+#  index_books_goodreads_editions_on_signature                    (signature)
 #
 # Foreign Keys
 #
@@ -91,10 +94,21 @@ module Books
       late = GoodreadsEdition.create!(goodreads_book_id: 1, signature: "a", title: "A", primary_author: "X", verification: :pending)
       recent = GoodreadsEdition.create!(goodreads_book_id: 2, signature: "b", title: "B", primary_author: "X", verification: :pending)
       settled = GoodreadsEdition.create!(goodreads_book_id: 3, signature: "c", title: "C", primary_author: "X")
-      late.update_column(:updated_at, 14.hours.ago)
+      late.update_column(:lookup_requested_at, 14.hours.ago)
       # A full day's line is 3,000 turns 15 s apart (12.5 h): eight hours is a turn not yet come.
-      recent.update_column(:updated_at, 8.hours.ago)
-      settled.update_column(:updated_at, 14.hours.ago)
+      recent.update_column(:lookup_requested_at, 8.hours.ago)
+      settled.update_column(:lookup_requested_at, 14.hours.ago)
+
+      assert_equal [late], GoodreadsEdition.waiting_too_long.to_a
+    end
+
+    test "waiting_too_long counts from when the page was asked for, and ignores editions not asked for" do
+      late = GoodreadsEdition.create!(goodreads_book_id: 1, signature: "a", title: "A", primary_author: "X",
+        verification: :pending, lookup_requested_at: 14.hours.ago)
+      GoodreadsEdition.create!(goodreads_book_id: 2, signature: "b", title: "B", primary_author: "X",
+        verification: :pending, lookup_requested_at: 8.hours.ago)
+      GoodreadsEdition.create!(goodreads_book_id: 3, signature: "c", title: "C", primary_author: "X",
+        verification: :pending).update_column(:updated_at, 3.days.ago)
 
       assert_equal [late], GoodreadsEdition.waiting_too_long.to_a
     end
