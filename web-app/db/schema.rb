@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_16_194646) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_16_204656) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -453,6 +453,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_16_194646) do
     t.integer "run_number", default: 0, null: false
     t.jsonb "shelf_lists", default: {}, null: false
     t.bigint "ordered_item_id"
+    t.jsonb "list_orders", default: {}, null: false
     t.index ["finishes_legacy_import_id"], name: "index_books_goodreads_imports_on_finishes_legacy_import_id", unique: true, where: "(finishes_legacy_import_id IS NOT NULL)"
     t.index ["legacy_import_id"], name: "index_books_goodreads_imports_on_legacy_import_id", unique: true, where: "(legacy_import_id IS NOT NULL)"
     t.index ["reviewed_by_id"], name: "index_books_goodreads_imports_on_reviewed_by_id"

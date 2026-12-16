@@ -167,6 +167,7 @@ module Services
 
         def save(books)
           @shelf_lists = @import.shelf_lists.deep_dup
+          @list_orders = @import.list_orders.deep_dup
           books.each { |book| book.rows.each { |row| @applied[row.id] = (row.applied || {}).deep_dup } }
           write_items(books)
           @touched_book_ids.merge(WriteReviews.call(user: @user, import: @import, books: books, applied: @applied))
@@ -179,6 +180,7 @@ module Services
         def record_state
           attributes = {skipped_count: @import.rows.skipped.count}
           attributes[:shelf_lists] = @shelf_lists if @shelf_lists
+          attributes[:list_orders] = @list_orders if @list_orders
           @import.update_columns(attributes)
         end
 
@@ -354,6 +356,11 @@ module Services
         end
 
         def insert(user_list, wants)
+          # Whether the member had put this list in their own order before this
+          # import first wrote to it: what FinishLibrary reads to tell a member
+          # rearranging the list from the import's own work. Read here, under
+          # the user's lock, from the list loaded under it.
+          @list_orders[user_list.id.to_s] = user_list.manually_ordered unless @list_orders.key?(user_list.id.to_s)
           start = ::UserListItem.where(user_list_id: user_list.id).maximum(:position).to_i
           ordered = wants.sort_by { |want| ShelfAsks.insert_key(want.ask) }
           now = Time.current

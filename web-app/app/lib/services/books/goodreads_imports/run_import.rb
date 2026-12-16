@@ -60,6 +60,7 @@ module Services
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
         POSTGRES_ERRORS = [ActiveRecord::StatementInvalid, ActiveRecord::ConnectionNotEstablished].freeze
         UNREADABLE = "the uploaded file is not a readable Goodreads export"
+        SAVE_ROUNDS = 5
         # Another run, or an admin's reject or rerun, holds the import now.
         Superseded = Class.new(StandardError)
         # A file no run can read: trying again would change nothing.
@@ -117,8 +118,7 @@ module Services
             return done(:verifying)
           end
 
-          WriteLibrary.call(import: @import)
-          FinishLibrary.call(import: @import)
+          save_library
           finish
         rescue Superseded
           done(:superseded)
@@ -130,6 +130,20 @@ module Services
         end
 
         private
+
+        # A row can settle between the last save and the finish: FinishLibrary
+        # then changes nothing and says so, and the save is run again. A run
+        # that lost the import stops; one whose rows keep settling that long
+        # has something wrong, and fails (and is retried) rather than spinning.
+        def save_library
+          SAVE_ROUNDS.times do
+            WriteLibrary.call(import: @import)
+            return if FinishLibrary.call(import: @import).data[:finished]
+
+            raise Superseded unless ::Books::GoodreadsImport.where(id: @import.id, run_number: @held_number).exists?
+          end
+          raise "the library was not finished after #{SAVE_ROUNDS} saves: rows kept settling"
+        end
 
         # Takes the import from the queue or from waiting: only with the number
         # the job carries (the import's own now, for a job with none), and the

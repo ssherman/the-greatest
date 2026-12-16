@@ -531,6 +531,22 @@ module Services
           end
         end
 
+        test "the first write to a list records whether the member had ordered it by hand, and later writes keep it" do
+          ::Services::UserLists::EnsureDefaults.call(user: @user, domain: :books, existing: [])
+          list(:want_to_read).update_columns(manually_ordered: true)
+          row(@book, exclusive_shelf: "to-read")
+          row(@other, exclusive_shelf: "read")
+          WriteLibrary.call(import: @import, limit: 1)
+          recorded = {list(:want_to_read).id.to_s => true}
+          assert_equal recorded, @import.reload.list_orders
+
+          list(:want_to_read).update_columns(manually_ordered: false)
+          row(books_books(:crime_and_punishment), exclusive_shelf: "to-read")
+          WriteLibrary.call(import: @import)
+
+          assert_equal recorded.merge(list(:read).id.to_s => false), @import.reload.list_orders
+        end
+
         test "saving never changes the import's updated_at" do
           row(@book, exclusive_shelf: "to-read", shelves: %w[classics])
           @import.update_columns(updated_at: 1.day.ago)

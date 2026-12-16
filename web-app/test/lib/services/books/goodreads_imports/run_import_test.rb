@@ -217,6 +217,16 @@ module Services
           assert_equal :complete, RunImport.call(import: import).data[:outcome]
         end
 
+        test "a row settled before the library was finished is written by another save before the import completes" do
+          import = start(goodreads_csv(cached_row(@book)))
+          unfinished = FinishLibrary::Result.new(success?: true, data: {finished: false}, errors: [])
+          finished = FinishLibrary::Result.new(success?: true, data: {finished: true}, errors: [])
+          FinishLibrary.stubs(:call).returns(unfinished).then.returns(finished)
+          WriteLibrary.expects(:call).twice
+
+          assert_equal :complete, RunImport.call(import: import).data[:outcome]
+        end
+
         test "a run whose import was taken from it (rejected or rerun) stops without writing or overwriting" do
           import = start(goodreads_csv(cached_row(@book)))
           # An admin rejects the stuck import while this run is resolving.

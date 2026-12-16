@@ -20,12 +20,19 @@ module Services
       #   import recorded. WriteLibrary does it per call; this repairs a call
       #   that was cut off before it got there.
       #
-      # A list the member rearranged since is left alone. Items are inserted
-      # in order, so while nobody touched the list, positions follow ids: every
-      # older item comes before ours, and ours come in id order, whoever else
-      # added items between. Anything else (one of ours moved up, an older
-      # item moved below ours, an item removed and put back, which gets a new
-      # id) means the member has been at it, and what the member did wins.
+      # A list the member rearranged since is left alone. MoveItem is the only
+      # thing that rearranges a list, and it sets the list's manually_ordered.
+      # WriteLibrary records that flag the first time the import writes to a
+      # list (`list_orders`): where it was false then, the list was rearranged
+      # only if it is true now. Where it was true already, or nothing was
+      # recorded (an import that began before the record), the flag cannot say,
+      # and the ids do: items are inserted in order, so while nobody touched
+      # the list every item with a lower id than ours comes before all the
+      # others, and the others are in id order, whoever added items between.
+      # An item removed and put back with RestoreItem is no reorder (it keeps
+      # its place and resets the flag itself), and is not one of ours any more.
+      # What the member did wins. The record is cleared when the import is
+      # done, so an import run again records afresh.
       #
       # Runs under the import's lock and then the user's row lock, in the
       # order WriteLibrary and Revert take them. It never touches the import's
@@ -36,7 +43,7 @@ module Services
 
         # The columns the order needs of a row. An import can hold tens of
         # thousands of rows, with large `raw` and `review_body`.
-        ROW_COLUMNS = %w[id row_number exclusive_shelf shelves shelf_positions applied].freeze
+        ROW_COLUMNS = %w[id row_number exclusive_shelf shelves shelf_positions applied error].freeze
         LAST = [1, 0, 0].freeze
         UNMATCHED_ERROR = "could not be matched to a book"
 
@@ -51,7 +58,12 @@ module Services
           @review_book_ids = []
         end
 
+        # `finished` is false when a row settled since the last WriteLibrary
+        # (an edition got its book, or was parked): nothing is changed then,
+        # and the caller writes again and comes back. An import that is not
+        # writing, or is rejected, has nothing for this to do: finished.
         def call
+          finished = true
           ActiveRecord::Base.uncached {
             ActiveRecord::Base.transaction do
               # Checked under the lock, on the reloaded row, as WriteLibrary
@@ -60,28 +72,41 @@ module Services
               next unless @import.writing? && !@import.review_rejected?
 
               @user.lock!
+              if unsaved_rows?
+                finished = false
+                next
+              end
+
               settle_unchecked_rows
               put_in_shelf_order
+              @import.update_columns(list_orders: {}) if @import.list_orders.present?
             end
           }
           @review_book_ids.each { |book_id| ::Services::Reviews::SummaryRecalculator.recalculate("Books::Book", book_id) }
-          Result.new(success?: true, data: {lists: @reordered, books: @review_book_ids.size}, errors: [])
+          Result.new(success?: true, data: {finished: finished, lists: @reordered, books: @review_book_ids.size}, errors: [])
         end
 
         private
+
+        # A pending row WriteLibrary would still write: its edition has a book
+        # now, or is parked and no longer waiting on Goodreads.
+        def unsaved_rows?
+          @import.rows.pending.joins(:goodreads_edition).where(
+            "books_goodreads_editions.book_id IS NOT NULL OR (books_goodreads_editions.resolution = ? AND books_goodreads_editions.verification <> ?)",
+            ::Books::GoodreadsEdition.resolutions.fetch(:parked), ::Books::GoodreadsEdition.verifications.fetch(:pending)
+          ).exists?
+        end
 
         # An edition the resolver never settled leaves its rows unchecked
         # (nothing confirmed the book), with the resolver's error. A row whose
         # matching failed is set aside by ResolveImport on its last try, so the
         # rows that still get here are ones whose book vanished after the
         # resolver settled them; one that did fail to match (match_failures)
-        # still says so, never that Goodreads could not be reached. A parked
-        # edition's rows are WriteLibrary's, and one still waiting on Goodreads
-        # is left alone.
+        # still says so, never that Goodreads could not be reached. An edition
+        # still waiting on Goodreads is left alone. (Parked ones are not here:
+        # their rows stop the call before this, see #unsaved_rows?.)
         def settle_unchecked_rows
           unsettled = @import.rows.pending.joins(:goodreads_edition).where(books_goodreads_editions: {book_id: nil})
-            .where("books_goodreads_editions.resolution IS NULL OR books_goodreads_editions.resolution <> ?",
-              ::Books::GoodreadsEdition.resolutions.fetch(:parked))
           unsettled.includes(:goodreads_edition).find_each do |row|
             next if row.goodreads_edition.verification_pending?
 
@@ -92,7 +117,7 @@ module Services
 
         def put_in_shelf_order
           rows = saved_rows
-          @review_book_ids = ::Books::Book.where(id: rows.select { |row| (row.applied || {})["review_id"].present? }.filter_map(&:settled_book_id).uniq)
+          @review_book_ids = ::Books::Book.where(id: rows.select { |row| review_touched?(row) }.filter_map(&:settled_book_id).uniq)
             .order(:id).pluck(:id)
 
           written = rows.flat_map { |row| (row.applied || {})["list_item_ids"] || [] }
@@ -104,6 +129,13 @@ module Services
           # Also when a list was left alone: the next call has no better claim
           # on those items than this one had.
           @import.update_columns(ordered_item_id: [boundary, written.max].max)
+        end
+
+        # A row that recorded a review, or says one was not imported: a review
+        # the import wrote, or replaced and then had to delete, moved the
+        # book's averages either way.
+        def review_touched?(row)
+          (row.applied || {})["review_id"].present? || row.error.to_s.start_with?(WriteReviews::ERROR_PREFIX)
         end
 
         # The rows that were saved (applied, or skipped when they wrote
@@ -120,7 +152,9 @@ module Services
           items = ::UserListItem.where(id: new_ids, user_list_id: @lists.map(&:id)).pluck(:id, :user_list_id, :listable_id)
           return if items.empty?
 
-          positions = ::UserListItem.where(user_list_id: items.map(&:second).uniq).pluck(:user_list_id, :id, :position)
+          # Locked, so a renumbering after a removal cannot land between this
+          # read and the write below (in id order, whatever else locks them).
+          positions = ::UserListItem.where(user_list_id: items.map(&:second).uniq).order(:id).lock.pluck(:user_list_id, :id, :position)
             .group_by(&:first)
           @rows_by_book = rows.select(&:settled_book_id).group_by(&:settled_book_id)
           @asks = {}
@@ -128,7 +162,7 @@ module Services
           moved = []
           items.group_by(&:second).each do |list_id, list_items|
             all = positions.fetch(list_id).map { |_list, id, position| [id, position] }
-            next unless untouched?(all, list_items.map(&:first).min)
+            next if rearranged?(list_id, all, list_items.map(&:first).min)
 
             moved.concat(order_list(list_id, list_items, all))
           end
@@ -138,6 +172,15 @@ module Services
           lists = moved.map(&:first).uniq
           ::UserList.where(id: lists).touch_all
           @reordered = lists.size
+        end
+
+        # Whether the member rearranged the list since this import first wrote
+        # to it: by the flag when it was false then, else by the ids.
+        def rearranged?(list_id, items, first)
+          recorded = @import.list_orders[list_id.to_s]
+          return @lists.find { |list| list.id == list_id }.manually_ordered if recorded == false
+
+          !untouched?(items, first)
         end
 
         # With `first` the lowest of our new ids on the list: every item with a
