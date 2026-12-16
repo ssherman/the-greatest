@@ -88,27 +88,32 @@ module Services
 
         def call
           taken = 0
-          ActiveRecord::Base.transaction do
-            # Checked under the lock, on the reloaded row. FOR NO KEY UPDATE, as
-            # Revert takes it: SetAside can hold an edition of this import and be
-            # handing another to it, and that foreign-key check (KEY SHARE) must
-            # not wait for this. It still excludes a rejection, an approval, a
-            # run's claim and a Rerun. An import rejected (or rerun by an admin)
-            # while this waited is not this save's to write.
-            @import.lock!("FOR NO KEY UPDATE")
-            next unless @import.in_progress? && !@import.review_rejected?
+          # Uncached: a job runs inside the query cache, which another session's
+          # commit does not clear, and every read here (parked rows, items,
+          # reviews, lists) must see what the member and the resolver have done.
+          ActiveRecord::Base.uncached {
+            ActiveRecord::Base.transaction do
+              # Checked under the lock, on the reloaded row. FOR NO KEY UPDATE, as
+              # Revert takes it: SetAside can hold an edition of this import and be
+              # handing another to it, and that foreign-key check (KEY SHARE) must
+              # not wait for this. It still excludes a rejection, an approval, a
+              # run's claim and a Rerun. An import rejected (or rerun by an admin)
+              # while this waited is not this save's to write.
+              @import.lock!("FOR NO KEY UPDATE")
+              next unless @import.in_progress? && !@import.review_rejected?
 
-            # The member's row lock, the one the list-item controller takes, so
-            # a member editing lists meanwhile waits rather than interleaves,
-            # and Revert's reading of `applied` is of a finished save. After the
-            # import, before anything else: the order Revert takes them in.
-            @user.lock!
-            settle_unwritable_rows
-            books = ready_books
-            taken = books.size
-            save(books) if books.any?
-            record_state
-          end
+              # The member's row lock, the one the list-item controller takes, so
+              # a member editing lists meanwhile waits rather than interleaves,
+              # and Revert's reading of `applied` is of a finished save. After the
+              # import, before anything else: the order Revert takes them in.
+              @user.lock!
+              settle_unwritable_rows
+              books = ready_books
+              taken = books.size
+              save(books) if books.any?
+              record_state
+            end
+          }
           if @purge_urls.any?
             ActiveRecord.after_all_transactions_commit { ::Books::ReadingGoals::PurgeCachedPagesJob.perform_async("books", @purge_urls) }
           end
@@ -153,28 +158,27 @@ module Services
         # first, with every row of the import still in play on each (rows given
         # up on, parked or failed take no part).
         def ready_books
-          attempts = 3
-          attempts.times do
-            fresh = @import.rows.pending.joins(:goodreads_edition).where.not(books_goodreads_editions: {book_id: nil})
-              .group("books_goodreads_editions.book_id").order(Arel.sql("MIN(books_goodreads_import_rows.row_number)"))
-            fresh = fresh.limit(@limit) if @limit
-            book_ids = fresh.pluck("books_goodreads_editions.book_id")
-            return [] if book_ids.empty?
-
-            rows = @import.rows.where(outcome: [:pending, :applied, :skipped]).joins(:goodreads_edition)
-              .where(books_goodreads_editions: {book_id: book_ids}).includes(:goodreads_edition).order(:row_number).to_a
-              .group_by { |row| row.goodreads_edition.book_id }
-            books = book_ids.filter_map do |book_id|
-              # A merge that committed between the two queries moved this
-              # book's editions: the next look finds them under the new book.
-              next unless rows.key?(book_id)
-
-              saved, pending = rows.fetch(book_id).partition { |row| row.applied? || row.skipped? }
-              BookRows.new(id: book_id, saved: saved, fresh: pending)
-            end
-            return books if books.any? || books.size == book_ids.size
+          # One statement, so the books chosen and their rows come from one
+          # snapshot: a merge that commits meanwhile moves editions either
+          # before it or after it, never between a choice and a read. The
+          # book of each row is the one this statement saw on its edition
+          # (settled_book_id), never read again. Uncached, so a call repeated
+          # inside one job (Sidekiq runs inside the query cache, which another
+          # session's commit does not clear) never reads an old answer.
+          ready = @import.rows.pending.joins(:goodreads_edition).where.not(books_goodreads_editions: {book_id: nil})
+            .group("books_goodreads_editions.book_id").order(Arel.sql("MIN(books_goodreads_import_rows.row_number)"))
+            .select("books_goodreads_editions.book_id")
+          ready = ready.limit(@limit) if @limit
+          rows = ::Books::GoodreadsImportRow.uncached do
+            @import.rows.where(outcome: [:pending, :applied, :skipped]).joins(:goodreads_edition)
+              .where("books_goodreads_editions.book_id IN (#{ready.to_sql})")
+              .select("books_goodreads_import_rows.*, books_goodreads_editions.book_id AS settled_book_id")
+              .order(:row_number).to_a
           end
-          []
+          rows.group_by(&:settled_book_id).map do |book_id, book_rows|
+            saved, pending = book_rows.partition { |row| row.applied? || row.skipped? }
+            BookRows.new(id: book_id, saved: saved, fresh: pending)
+          end.sort_by { |book| book.fresh.first.row_number }
         end
 
         def save(books)
@@ -201,7 +205,7 @@ module Services
           @custom_by_name = user_lists.select(&:custom?).index_by { |list| list.name.downcase.squish }
           remove_from_reading(books)
           items = existing_items(books)
-          inserts = Hash.new { |hash, list| hash[list] = [] }
+          inserts = Hash.new { |hash, list| hash[list] = {} }
 
           books.each do |book|
             saved_asks = asks(book.saved)
@@ -214,7 +218,7 @@ module Services
               end
             end
           end
-          inserts.each { |user_list, wants| insert(user_list, wants) }
+          inserts.each { |user_list, wants| insert(user_list, wants.values) }
         end
 
         # What the rows ask of each list, by shelf key: the three default
@@ -332,13 +336,13 @@ module Services
 
           item = items[[list.id, book.id]]
           unless item
-            queued = inserts[list].find { |want| want.book_id == book.id }
+            queued = inserts[list][book.id]
             if queued
               # Two shelves that lead to one list: one item, from both asks.
               queued.ask = Ask.new(key: queued.ask.key, names: (queued.ask.names + ask.names).uniq,
                 rows: (queued.ask.rows + ask.rows).uniq.sort_by(&:row_number))
             else
-              inserts[list] << Want.new(list: list, book_id: book.id, ask: ask)
+              inserts[list][book.id] = Want.new(list: list, book_id: book.id, ask: ask)
             end
             return
           end

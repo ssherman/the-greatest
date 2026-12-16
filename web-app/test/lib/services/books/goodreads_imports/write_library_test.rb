@@ -653,22 +653,78 @@ module Services
           assert_equal Date.new(2024, 1, 1), list(:read).user_list_items.reload.sole.completed_on
         end
 
-        test "a merge between the two queries of a save does not stop it" do
-          row(@book, exclusive_shelf: "to-read")
+        # Sidekiq runs a job inside the query cache, and another session's
+        # commit does not clear it: a repeated call must read afresh.
+        test "a repeated call sees an edition settled meanwhile, with the query cache on" do
+          edition = goodreads_edition(title: "Not yet")
+          waiting = @import.rows.create!(row_number: 1, goodreads_edition: edition, exclusive_shelf: "to-read")
+          @import.update!(status: :resolving)
+
+          ActiveRecord::Base.cache do
+            assert_equal 0, save.data[:books]
+            ActiveRecord::Base.lease_connection.raw_connection.exec(
+              "UPDATE books_goodreads_editions SET book_id = #{@book.id}, resolution = #{::Books::GoodreadsEdition.resolutions.fetch(:matched)} WHERE id = #{edition.id}"
+            )
+            assert_equal 1, save.data[:books]
+          end
+
+          assert waiting.reload.applied?
+          assert_equal [@book.id], list(:want_to_read).user_list_items.reload.map(&:listable_id)
+        end
+
+        test "a repeated call sees an edition moved to another book meanwhile, with the query cache on" do
+          edition = goodreads_edition(title: "Moves", book: @book, resolution: :matched, resolved_at: Time.current)
+          @import.rows.create!(row_number: 1, goodreads_edition: edition, exclusive_shelf: "to-read")
+          @import.update!(status: :resolving)
+
+          ActiveRecord::Base.cache do
+            assert_equal 1, save.data[:books]
+            ActiveRecord::Base.lease_connection.raw_connection.exec("UPDATE books_goodreads_editions SET book_id = #{@other.id} WHERE id = #{edition.id}")
+            @import.rows.create!(row_number: 2, goodreads_edition: edition, exclusive_shelf: "to-read")
+            ActiveRecord::Base.lease_connection.raw_connection.exec("UPDATE books_goodreads_editions SET book_id = #{@book.id} WHERE id = #{edition.id}")
+            assert_equal 1, save.data[:books]
+          end
+
+          assert_empty @import.rows.pending
+        end
+
+        test "a merge committing right after the save chose its books does not leave a row pending" do
+          first = row(@book, exclusive_shelf: "to-read")
+          second = row(@other, exclusive_shelf: "to-read")
           moved = false
           subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
-            next if moved || !payload[:sql].include?("GROUP BY") || !payload[:sql].include?("books_goodreads_editions")
+            next if moved || !payload[:sql].include?("settled_book_id")
 
             moved = true
-            ::Books::GoodreadsEdition.where(book_id: @book.id).update_all(book_id: @other.id)
+            ::Books::GoodreadsEdition.where(book_id: @other.id).update_all(book_id: @book.id)
           end
 
           result = save
 
-          assert_equal 1, result.data[:books]
-          assert_equal [@other.id], list(:want_to_read).user_list_items.reload.map(&:listable_id)
+          assert_equal 2, result.data[:books]
+          assert_equal %w[applied applied], [first.reload.outcome, second.reload.outcome]
         ensure
           ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+        end
+
+        [nil, 1, 2].each do |limit|
+          test "a loop of saves with limit #{limit.inspect} takes every ready book once and leaves no settled row pending, with the query cache on" do
+            crime = books_books(:crime_and_punishment)
+            [@book, @other, crime].each { |book| row(book, exclusive_shelf: "to-read") }
+            taken = 0
+
+            ActiveRecord::Base.cache do
+              loop do
+                count = WriteLibrary.call(import: @import, limit: limit).data[:books]
+                break if count.zero?
+
+                taken += count
+              end
+            end
+
+            assert_equal 3, taken
+            assert_empty @import.rows.pending
+          end
         end
 
         test "a reading item the import wrote goes when a merge brings a read row to its book" do
