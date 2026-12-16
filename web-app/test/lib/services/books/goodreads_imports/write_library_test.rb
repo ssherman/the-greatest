@@ -577,6 +577,153 @@ module Services
 
           assert waiting.reload.pending?
         end
+
+        # Review round: the cases a throwaway test found.
+        test "a custom shelf that spells a default one with stray hyphens is a custom list, not the default" do
+          first = row(@book, exclusive_shelf: "to-read", shelves: %w[read-], date_read: Date.new(2020, 1, 1))
+          second = row(@other, exclusive_shelf: "currently-reading", shelves: %w[-read])
+          save
+
+          assert_equal [@book.id, @other.id].sort, custom("read").user_list_items.map(&:listable_id).sort
+          assert_empty list(:read).user_list_items.reload
+          assert_equal [@book.id], list(:want_to_read).user_list_items.map(&:listable_id)
+          assert_equal [@other.id], list(:reading).user_list_items.map(&:listable_id)
+          assert_equal %w[applied applied], [first.reload.outcome, second.reload.outcome]
+        end
+
+        test "a call while the import is resolving does not load the rows of unresolved editions" do
+          unresolved = goodreads_edition(title: "Broken")
+          3.times { |n| @import.rows.create!(row_number: n + 1, goodreads_edition: unresolved, exclusive_shelf: "read") }
+          @import.update!(status: :resolving)
+          loaded = 0
+          subscriber = ActiveSupport::Notifications.subscribe("instantiation.active_record") do |*, payload|
+            loaded += payload[:record_count] if payload[:class_name] == "Books::GoodreadsImportRow"
+          end
+
+          save
+
+          assert_equal 0, loaded
+        ensure
+          ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+        end
+
+        test "a date the member cleared on their own item is not filled again" do
+          ::Services::UserLists::EnsureDefaults.call(user: @user, domain: :books, existing: [])
+          item = list(:read).user_list_items.create!(listable: @book, completed_on: Date.new(2019, 1, 1))
+          row(@book, exclusive_shelf: "read", date_read: Date.new(2024, 1, 1))
+          save
+          item.update!(completed_on: nil)
+          row(@book, exclusive_shelf: "read", date_read: Date.new(2025, 1, 1))
+          save
+
+          assert_nil item.reload.completed_on
+        end
+
+        test "an item the member removed and added back undated is not dated by a later row" do
+          row(@book, exclusive_shelf: "read", date_read: Date.new(2024, 1, 1))
+          save
+          only_item(list(:read), @book).destroy!
+          list(:read).user_list_items.create!(listable: @book)
+          row(@book, exclusive_shelf: "read", date_read: Date.new(2025, 1, 1))
+          save
+
+          assert_nil only_item(list(:read), @book).completed_on
+        end
+
+        test "a date the member set to what a later row also says is still the member's" do
+          row(@book, exclusive_shelf: "read", date_read: Date.new(2021, 1, 1))
+          save
+          only_item(list(:read), @book).update!(completed_on: Date.new(2023, 1, 1))
+          row(@book, exclusive_shelf: "read", date_read: Date.new(2023, 1, 1))
+          save
+          row(@book, exclusive_shelf: "read", date_read: Date.new(2024, 1, 1))
+          save
+
+          assert_equal Date.new(2023, 1, 1), only_item(list(:read), @book).completed_on
+        end
+
+        test "two books saved with different dates and then merged take the latest date of the rows" do
+          row(@book, exclusive_shelf: "read", date_read: Date.new(2021, 1, 1))
+          row(@other, exclusive_shelf: "read", date_read: Date.new(2023, 1, 1))
+          save
+          ::Books::Book::Merger.call(source: @other, target: @book)
+          row(@book, exclusive_shelf: "read", date_read: Date.new(2024, 1, 1))
+          save
+
+          assert_equal Date.new(2024, 1, 1), list(:read).user_list_items.reload.sole.completed_on
+        end
+
+        test "a merge between the two queries of a save does not stop it" do
+          row(@book, exclusive_shelf: "to-read")
+          moved = false
+          subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+            next if moved || !payload[:sql].include?("GROUP BY") || !payload[:sql].include?("books_goodreads_editions")
+
+            moved = true
+            ::Books::GoodreadsEdition.where(book_id: @book.id).update_all(book_id: @other.id)
+          end
+
+          result = save
+
+          assert_equal 1, result.data[:books]
+          assert_equal [@other.id], list(:want_to_read).user_list_items.reload.map(&:listable_id)
+        ensure
+          ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+        end
+
+        test "a reading item the import wrote goes when a merge brings a read row to its book" do
+          row(@book, exclusive_shelf: "currently-reading")
+          row(@other, exclusive_shelf: "read")
+          save
+          ::Books::Book::Merger.call(source: @other, target: @book)
+          row(@book, exclusive_shelf: "to-read")
+          save
+
+          assert_empty list(:reading).user_list_items.reload
+        end
+
+        test "a replaced review leaves no dead review id on the other saved rows of the book" do
+          row(@book, number: 1, rating: 3, review_body: "A.", date_read: Date.new(2020, 1, 1))
+          other_row = row(@other, number: 2, rating: 3, review_body: "B.", date_read: Date.new(2020, 1, 1))
+          save
+          ::Books::Book::Merger.call(source: @other, target: @book)
+          row(@book, number: 3, rating: 5, review_body: "C.", date_read: Date.new(2022, 1, 1))
+          save
+
+          assert_equal "C.", ::Review.find_by!(user: @user, reviewable: @book).body
+          assert_nil other_row.reload.applied["review_id"]
+        end
+
+        test "two shelf keys that lead to one list put the book on it once and leave no gap" do
+          crime = books_books(:crime_and_punishment)
+          row(@book, exclusive_shelf: "read", shelves: %w[classics])
+          save
+          custom("classics").update!(name: "Favorites")
+          row(@other, exclusive_shelf: "read", shelves: %w[classics favorites])
+          row(crime, exclusive_shelf: "read", shelves: %w[classics])
+          save
+
+          assert_equal [[@book.id, 1], [@other.id, 2], [crime.id, 3]], items(custom("Favorites")).sort_by(&:last)
+        end
+
+        test "a review replaced with HTML, a break and a quarter star is what one save writes" do
+          body = "Second <b>bold</b><br/>line <i>two</i>"
+          row(@book, rating: 3, review_body: "First.", date_read: Date.new(2020, 1, 1))
+          save
+          row(@book, rating: BigDecimal("3.75"), review_body: body, date_read: Date.new(2022, 1, 1))
+          save
+
+          alone = User.create!(email: "alone@example.com", role: :user, email_verified: false)
+          once = ::Books::GoodreadsImport.create!(user: alone, status: :writing)
+          once.rows.create!(row_number: 1, goodreads_edition: goodreads_edition(title: "Alone", book: @book, resolution: :matched, resolved_at: Time.current),
+            exclusive_shelf: "read", rating: BigDecimal("3.75"), review_body: body, date_read: Date.new(2022, 1, 1))
+          WriteLibrary.call(import: once)
+
+          expected = ::Review.find_by!(user: alone, reviewable: @book)
+          actual = ::Review.find_by!(user: @user, reviewable: @book)
+          assert_equal [expected.rating, expected.body, expected.created_at], [actual.rating, actual.body, actual.created_at]
+          assert_equal BigDecimal("3.75"), actual.rating
+        end
       end
     end
   end

@@ -13,7 +13,8 @@ module GoodreadsLibraryHelper
   FIXTURE_TITLES = ["War and Peace", "Crime and Punishment", "A Game of Thrones", "A Clash of Kings",
     "Of Mice and Men", "Cannery Row"].freeze
   EXTRA_TITLES = ["Judge Extra One", "Judge Extra Two", "Judge Extra Three", "Judge Extra Four"].freeze
-  CUSTOM_SHELVES = %w[classics favorites abandoned sci-fi].freeze
+  # read- is a custom shelf that spells the default Read after normalising.
+  CUSTOM_SHELVES = %w[classics favorites abandoned sci-fi read-].freeze
   EXCLUSIVE_SHELVES = %w[read to-read currently-reading abandoned].freeze
   DEFAULT_LIST_TYPES = %i[read want_to_read reading].freeze
 

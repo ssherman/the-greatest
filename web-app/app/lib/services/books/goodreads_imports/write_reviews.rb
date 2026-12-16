@@ -40,6 +40,7 @@ module Services
         end
 
         def call
+          @reviews = ::Review.where(user: @user, reviewable_type: "Books::Book", reviewable_id: @books.map(&:id)).index_by(&:reviewable_id)
           @books.each { |book| write(book) }
           @touched_book_ids
         end
@@ -52,7 +53,7 @@ module Services
           book.rows.each { |row| row.error = nil if !row.equal?(winner) && row.error&.start_with?(ERROR_PREFIX) }
           return unless winner&.pending?
 
-          existing = ::Review.find_by(user: @user, reviewable_type: "Books::Book", reviewable_id: book.id)
+          existing = @reviews[book.id]
           if existing.nil?
             write_new(book, winner) if book.saved.none? { |row| review_id(row).present? }
           elsif (holder = book.saved.find { |row| review_id(row) == existing.id }) && untouched?(existing, book, holder)
@@ -90,7 +91,9 @@ module Services
         def replace(book, review, holder, winner)
           given = LibraryRules.build_review(@user, book.id, winner)
           review.assign_attributes(rating: given.rating, body: given.body)
-          @applied[holder.id].delete("review_id")
+          # No saved row keeps an id for the review that is going: a dead id
+          # would read as a review the member deleted.
+          book.saved.each { |row| @applied[row.id].delete("review_id") }
           @touched_book_ids << book.id
           if review.valid?
             attributes = LibraryRules.review_attributes(review, winner, @import.created_at)

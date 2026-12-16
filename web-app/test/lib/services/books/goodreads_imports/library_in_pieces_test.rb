@@ -138,10 +138,18 @@ module Services
           until numbers.empty?
             settle_rows(import, numbers.shift(random.rand(1..5)))
             save_ready(import, random)
+            assert_nothing_pending(import)
           end
           import.update_columns(status: ::Books::GoodreadsImport.statuses.fetch(:writing))
-          save_ready(import, random)
+          assert_equal 0, WriteLibrary.call(import: import).data[:books], "the final save in writing found books still to save"
           library_snapshot(user, import, order: order)
+        end
+
+        # A piece saved while resolving must leave nothing settled unsaved, or
+        # the comparison would pass on the last call alone.
+        def assert_nothing_pending(import)
+          pending = import.rows.pending.joins(:goodreads_edition).where.not(books_goodreads_editions: {book_id: nil}).count
+          assert_equal 0, pending, "rows on settled editions are still pending after a save"
         end
 
         def save_ready(import, random)
@@ -160,9 +168,10 @@ module Services
           (1..rows.size).each_slice(size) do |numbers|
             settle_rows(import, numbers)
             WriteLibrary.call(import: import)
+            assert_nothing_pending(import)
           end
           import.update_columns(status: ::Books::GoodreadsImport.statuses.fetch(:writing))
-          WriteLibrary.call(import: import)
+          assert_equal 0, WriteLibrary.call(import: import).data[:books], "the final save in writing found books still to save"
           library_snapshot(user, import, order: order)
         end
 

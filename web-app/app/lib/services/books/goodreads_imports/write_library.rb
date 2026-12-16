@@ -33,14 +33,17 @@ module Services
       # - What the import wrote and the member then changed is theirs: an item
       #   they removed is not put back, a date they changed is not moved (a
       #   blank date the import filled, or an item it wrote, follows later
-      #   rows), a review they edited or deleted is left. Nothing is deleted
+      #   rows; the date the import wrote is recorded per item in `dates`, and
+      #   the item is the import's to date only while it still holds that
+      #   date), a review they edited or deleted is left. Nothing is deleted
       #   except the reading item a read book replaces. The same file twice
       #   changes nothing.
       # - The review is WriteReviews.
       #
       # Each row's `applied` records the ids it wrote, for Revert (and
-      # `dated_item_ids`, the member's own items whose blank date it filled:
-      # never "wrote something", and Revert ignores it). A book this import
+      # `dates`, item id => the date the import wrote on it, for items it
+      # inserted on a list with completion dates and the member's own items it
+      # dated: never "wrote something", and Revert ignores it). A book this import
       # wrote nothing for is skipped, on every row of it.
       #
       # Runs under the import's lock and then the user's row lock, in the
@@ -127,8 +130,13 @@ module Services
         # (match_failures) still says so, never that Goodreads could not be
         # reached.
         def settle_unwritable_rows
-          @import.rows.pending.joins(:goodreads_edition).where(books_goodreads_editions: {book_id: nil})
-            .includes(:goodreads_edition).find_each do |row|
+          unsettled = @import.rows.pending.joins(:goodreads_edition).where(books_goodreads_editions: {book_id: nil})
+          # Until the import is writing only a parked edition's rows are touched,
+          # and the database picks them: a big import has thousands of rows on
+          # editions still resolving, and loading them each call is what this
+          # avoids.
+          unsettled = unsettled.where(books_goodreads_editions: {resolution: ::Books::GoodreadsEdition.resolutions.fetch(:parked)}) unless @import.writing?
+          unsettled.includes(:goodreads_edition).find_each do |row|
             edition = row.goodreads_edition
             next if edition.verification_pending?
 
@@ -145,19 +153,28 @@ module Services
         # first, with every row of the import still in play on each (rows given
         # up on, parked or failed take no part).
         def ready_books
-          fresh = @import.rows.pending.joins(:goodreads_edition).where.not(books_goodreads_editions: {book_id: nil})
-            .group("books_goodreads_editions.book_id").order(Arel.sql("MIN(books_goodreads_import_rows.row_number)"))
-          fresh = fresh.limit(@limit) if @limit
-          book_ids = fresh.pluck("books_goodreads_editions.book_id")
-          return [] if book_ids.empty?
+          attempts = 3
+          attempts.times do
+            fresh = @import.rows.pending.joins(:goodreads_edition).where.not(books_goodreads_editions: {book_id: nil})
+              .group("books_goodreads_editions.book_id").order(Arel.sql("MIN(books_goodreads_import_rows.row_number)"))
+            fresh = fresh.limit(@limit) if @limit
+            book_ids = fresh.pluck("books_goodreads_editions.book_id")
+            return [] if book_ids.empty?
 
-          rows = @import.rows.where(outcome: [:pending, :applied, :skipped]).joins(:goodreads_edition)
-            .where(books_goodreads_editions: {book_id: book_ids}).includes(:goodreads_edition).order(:row_number).to_a
-            .group_by { |row| row.goodreads_edition.book_id }
-          book_ids.map do |book_id|
-            saved, pending = rows.fetch(book_id).partition { |row| row.applied? || row.skipped? }
-            BookRows.new(id: book_id, saved: saved, fresh: pending)
+            rows = @import.rows.where(outcome: [:pending, :applied, :skipped]).joins(:goodreads_edition)
+              .where(books_goodreads_editions: {book_id: book_ids}).includes(:goodreads_edition).order(:row_number).to_a
+              .group_by { |row| row.goodreads_edition.book_id }
+            books = book_ids.filter_map do |book_id|
+              # A merge that committed between the two queries moved this
+              # book's editions: the next look finds them under the new book.
+              next unless rows.key?(book_id)
+
+              saved, pending = rows.fetch(book_id).partition { |row| row.applied? || row.skipped? }
+              BookRows.new(id: book_id, saved: saved, fresh: pending)
+            end
+            return books if books.any? || books.size == book_ids.size
           end
+          []
         end
 
         def save(books)
@@ -182,17 +199,16 @@ module Services
           user_lists = ::Books::UserList.where(user: @user).to_a
           @lists_by_id = user_lists.index_by(&:id)
           @custom_by_name = user_lists.select(&:custom?).index_by { |list| list.name.downcase.squish }
-          remove_from_reading(books.select { |book| reading_replaced?(book) })
+          remove_from_reading(books)
           items = existing_items(books)
           inserts = Hash.new { |hash, list| hash[list] = [] }
 
           books.each do |book|
             saved_asks = asks(book.saved)
             ours = held_ids(book, "list_item_ids")
-            dated = held_ids(book, "dated_item_ids")
             asks(book.rows).each do |key, ask|
               if saved_asks.key?(key)
-                update_saved(book, ask, saved_asks[key], items, ours, dated)
+                update_saved(book, ask, saved_asks[key], items, ours)
               else
                 add(book, ask, items, inserts)
               end
@@ -215,12 +231,15 @@ module Services
               ask.rows << row unless ask.rows.include?(row)
             end
           end
-          asks.delete("currently-reading") if asks.key?("read")
+          asks.delete(:"currently-reading") if asks.key?(:read)
           asks.each_value { |ask| ask.rows.sort_by!(&:row_number) }
         end
 
+        # A default shelf's key is a symbol of its raw name; any other shelf's
+        # is a string, so a custom shelf that normalises to "read" (`read-`)
+        # stays a custom list.
         def shelf_key(name)
-          DEFAULT_SHELVES.key?(name) ? name : name.tr("-", " ").squish.downcase
+          DEFAULT_SHELVES.key?(name) ? name.to_sym : name.tr("-", " ").squish.downcase
         end
 
         # The first read row for a book takes it off the reading list; a saved
@@ -230,18 +249,28 @@ module Services
           book.fresh.any?(&read) && book.saved.none?(&read)
         end
 
-        # Items of the book on the reading list go, and so do their ids from
-        # the rows that wrote them, so Revert is not sent after what is gone.
+        # An import that has put a book on reading and on read (two books
+        # merged, say) takes the reading item it wrote off, whenever the read
+        # row came. The member's own reading item goes only with the first read
+        # row. Ids leave the rows that wrote them, so Revert is not sent after
+        # what is gone.
         def remove_from_reading(books)
           reading = @defaults[:reading]
-          return if reading.nil? || books.empty?
+          return if reading.nil?
 
-          removed = reading.user_list_items.where(listable_type: "Books::Book", listable_id: books.map(&:id)).to_a
+          readers = books.select { |book| book.rows.any? { |row| row.exclusive_shelf == "read" } }
+          return if readers.empty?
+
+          first = readers.select { |book| reading_replaced?(book) }.map(&:id).to_set
+          removed = reading.user_list_items.where(listable_type: "Books::Book", listable_id: readers.map(&:id)).select do |item|
+            first.include?(item.listable_id) || held_ids(readers.find { |book| book.id == item.listable_id }, "list_item_ids").include?(item.id)
+          end
           removed.each(&:destroy!)
-          gone = removed.map(&:id).to_set
-          books.each do |book|
+          gone = removed.map(&:id)
+          readers.each do |book|
             book.rows.each do |row|
-              %w[list_item_ids dated_item_ids].each { |key| @applied[row.id][key]&.reject! { |id| gone.include?(id) } }
+              @applied[row.id]["list_item_ids"]&.reject! { |id| gone.include?(id) }
+              @applied[row.id]["dates"]&.reject! { |id, _date| gone.include?(id.to_i) }
             end
           end
         end
@@ -257,24 +286,33 @@ module Services
 
         # A shelf a saved row already asked for: its list was dealt with then.
         # The list is looked up, never made. An item the member removed stays
-        # removed. An item the import wrote, or whose blank date it filled, is
-        # still the import's while its date is the one the saved rows gave:
-        # then it takes the date all the rows give. Any other item is the
-        # member's, and only a blank date is filled, as one save does. An item
-        # the import wrote also takes an earlier Date Added.
-        def update_saved(book, ask, saved_ask, items, ours, dated)
+        # removed. An item whose date the import wrote (`dates`) is still the
+        # import's to date while it holds that date; any other date is the
+        # member's, for good. Rows saved before `dates` existed fall back to
+        # asking whether the item is one the import inserted and still holds
+        # the date the saved rows give. An item that is the member's own and
+        # blank is dated only if the saved rows gave no date (a member who
+        # cleared a date, or put the book back undated, is not filled again).
+        # An item the import inserted also takes an earlier Date Added.
+        def update_saved(book, ask, saved_ask, items, ours)
           list = known_list(ask.key)
           item = list && items[[list.id, book.id]]
           return unless item
 
           mine = ours.include?(item.id)
+          recorded = recorded_dates(book)
           date = LibraryRules.completed_on(list, ask.rows)
-          follows = mine || dated.include?(item.id)
+          saved_date = LibraryRules.completed_on(list, saved_ask.rows)
+          follows = if recorded.key?(item.id.to_s)
+            recorded[item.id.to_s] == item.completed_on&.iso8601
+          elsif mine
+            item.completed_on == saved_date
+          end
           changes = {}
-          if (follows ? item.completed_on == LibraryRules.completed_on(list, saved_ask.rows) : item.completed_on.blank?) &&
+          if (follows || (!mine && !recorded.key?(item.id.to_s) && item.completed_on.blank? && saved_date.nil?)) &&
               date && date != item.completed_on
             changes[:completed_on] = date
-            record_dated(ask, item) unless follows
+            store_date(book, ask, item, date)
           end
           created = created_at(ask)
           changes[:created_at] = created if mine && item.created_at != created
@@ -293,26 +331,43 @@ module Services
           return unless list
 
           item = items[[list.id, book.id]]
-          return inserts[list] << Want.new(list: list, book_id: book.id, ask: ask) unless item
+          unless item
+            queued = inserts[list].find { |want| want.book_id == book.id }
+            if queued
+              # Two shelves that lead to one list: one item, from both asks.
+              queued.ask = Ask.new(key: queued.ask.key, names: (queued.ask.names + ask.names).uniq,
+                rows: (queued.ask.rows + ask.rows).uniq.sort_by(&:row_number))
+            else
+              inserts[list] << Want.new(list: list, book_id: book.id, ask: ask)
+            end
+            return
+          end
 
           date = LibraryRules.completed_on(list, ask.rows)
           return if date.nil? || item.completed_on.present?
 
           item.update!(completed_on: date)
-          record_dated(ask, item)
+          store_date(book, ask, item, date)
           @completion_changed = true
           @touched_list_ids << item.user_list_id
         end
 
-        def record_dated(ask, item)
-          row = ask.rows.find(&:pending?) || ask.rows.first
-          (@applied[row.id]["dated_item_ids"] ||= []) << item.id
+        def recorded_dates(book)
+          book.saved.reduce({}) { |all, row| all.merge(@applied[row.id]["dates"] || {}) }
+        end
+
+        # The date the import wrote on an item, kept on the row that already
+        # records the item's date, else on the first pending row of the ask.
+        def store_date(book, ask, item, date)
+          holder = book.rows.find { |row| @applied[row.id]["dates"]&.key?(item.id.to_s) }
+          holder ||= ask.rows.find(&:pending?) || ask.rows.first
+          (@applied[holder.id]["dates"] ||= {})[item.id.to_s] = date.iso8601
         end
 
         # The list a shelf was given, without making one: by id when the
         # import recorded it (nil if the member deleted it), else by name.
         def known_list(key)
-          return @defaults.fetch(DEFAULT_SHELVES[key]) if DEFAULT_SHELVES.key?(key)
+          return @defaults.fetch(DEFAULT_SHELVES[key.to_s]) if key.is_a?(Symbol)
 
           entry = @shelf_lists[key]
           entry ? @lists_by_id[entry["id"]] : @custom_by_name[key]
@@ -322,7 +377,7 @@ module Services
         # import has not given the shelf one: an id on record whose list is
         # gone is the member's deletion, and nothing is written for the shelf.
         def list_for(ask)
-          return known_list(ask.key) if DEFAULT_SHELVES.key?(ask.key) || @shelf_lists.key?(ask.key)
+          return known_list(ask.key) if ask.key.is_a?(Symbol) || @shelf_lists.key?(ask.key)
 
           list = @custom_by_name[ask.key]
           created = list.nil?
@@ -353,8 +408,11 @@ module Services
           by_book = ordered.index_by(&:book_id)
           inserted.rows.each do |id, listable_id|
             want = by_book.fetch(listable_id)
-            (@applied[want.ask.rows.first.id]["list_item_ids"] ||= []) << id
-            @completion_changed ||= LibraryRules.completed_on(user_list, want.ask.rows).present?
+            recorder = @applied[want.ask.rows.first.id]
+            (recorder["list_item_ids"] ||= []) << id
+            date = LibraryRules.completed_on(user_list, want.ask.rows)
+            (recorder["dates"] ||= {})[id.to_s] = date&.iso8601 if user_list.completed_on_enabled?
+            @completion_changed ||= date.present?
           end
           @touched_list_ids << user_list.id if inserted.rows.any?
         end
