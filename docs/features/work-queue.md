@@ -17,7 +17,7 @@ A lease lasts 30 minutes unless the queue's definition says otherwise. A row han
 | Strict | `lease_failure` | corrections, unapproved lists, book submissions (which still use their own copy of the rules, `Services::Books::BookSubmissions::Lease`) | The live matching token. A missing, wrong or expired token is a conflict (409). |
 | Holder | `holder_failure` | match decisions | A token only while the row is held, meaning still open and under a live lease. |
 
-The holder rule is for rows that are also acted on outside a queue run: an agent undoes a wrong link on a decision it never claimed, and Shane asks an agent to fix a single row. It works like this:
+The holder rule is for rows that are also acted on outside a queue run: an agent undoes a wrong link on a decision it never claimed, and an admin asks an agent to fix a single row. It works like this:
 
 | The row, when an API write arrives | Token needed |
 |---|---|
@@ -49,14 +49,13 @@ A late answer therefore still counts when nobody else has taken the row. The adm
 
 ## Match decisions: the third queue
 
-`Services::MatchDecisions::Queue` puts books match decisions on the core, with the holder rule. A claim takes 1 to 25 decisions (default 10), or only one kind when `entity` names it, and lasts one hour (`Queue::LEASE`), because splitting a mixed author takes much longer than confirming a link. Order is oldest first. `give_up` moves a decision to "needs a person" with the reason `abandoned by agents`.
+`Services::MatchDecisions::Queue` puts books match decisions on the core, with the holder rule. A claim takes 1 to 25 decisions (default 10), or only one kind when `entity` names it, and lasts one hour (`Queue::LEASE`), because splitting a mixed author takes much longer than confirming a link. Order is oldest first. `give_up` moves a decision to "needs a person" with the reason `abandoned by agents`, added on a new line after an earlier reason and standing alone when there is none. It keeps `lease_token` and clears only `lease_expires_at`: the last holder may still be finishing a long split, and its matching late token can still record the result, while any other token is a 409.
 
-`claimable` is the decisions the admin page lists as "Needs review" (flagged, not reviewed, `verify` false, one of the domain's finders), minus:
+`claimable` starts from the decisions needing review that are not verify runs (flagged, not reviewed, `verify` false, one of the domain's finders) and leaves out those already waiting for a person, then subtracts:
 
-- decisions that already need a person;
 - Wikidata and VIAF decisions decided by fallback, which means the AI call failed. Research cannot settle them, because the author's link step has to run again (`books:authors:clear_decision_queue`);
 - decisions to create a new record whose record does not exist yet, such as a Goodreads edition still waiting for its page. They become claimable once the record appears;
-- a decision whose subject has any other decision with an unexpired lease, open or closed. One author is never worked by two agents. Closed rows count, because rejecting a link closes that decision and re-runs the author's link step seconds later, which can flag a new decision while the first agent is still moving books. A batch may hold both decisions of one author, since that is one agent.
+- a decision whose subject has any other decision with an unexpired lease, open or closed. The guard is per subject: one author is never worked by two agents. Closed rows count, because rejecting a link closes that decision and re-runs the author's link step seconds later, which can flag a new decision while the first agent is still moving books. One claim pass may hold both of an author's decisions, since that is one agent.
 
 `Queue.waiting(domain)` is what a claim would hand out right now, and `Queue.needing_a_person(domain)` is the open decisions agents gave up on or skipped.
 
@@ -78,4 +77,4 @@ The tools, prompt and admin page are in `docs/features/mcp-server.md`, "The matc
 
 ## Later moves
 
-Duplicate pairs, the enrichment queue (`docs/features/enrichment-queue.md`) and book submissions (`docs/features/mcp-server.md`) keep their own claim code for now. Each moves onto this core in a later change, supplying a definition and keeping its own API. Duplicates gets the holder rule and a "Needs a person" tab like match decisions; enrichment and submissions change nothing an agent would notice.
+Duplicate pairs, the enrichment queue (`docs/features/enrichment-queue.md`) and book submissions (`docs/features/mcp-server.md`) keep their own claim code for now. Each moves onto this core in a later change, supplying a definition and keeping its own API. Duplicates is planned to get the holder rule and a "Needs a person" tab like match decisions; enrichment and submissions change nothing an agent would notice.
