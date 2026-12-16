@@ -139,12 +139,13 @@ module Services
           done(:complete)
         end
 
-        # A failure here must not undo the finished run: the import stays
-        # complete and pending for an admin to approve by hand.
+        # Publishes only the books Goodreads confirmed (Approve,
+        # confirmed_only). A failure here must not undo the finished run: the
+        # import stays complete and pending for an admin to approve by hand.
         def auto_approve
           return unless @import.member? && Rails.application.config.x.goodreads_imports.auto_approve
 
-          result = Approve.call(import: @import, reviewer: nil)
+          result = Approve.call(import: @import, reviewer: nil, confirmed_only: true)
           Rails.logger.error("#{self.class.name}: auto-approval of Goodreads import #{@import.id} refused: #{result.errors.join("; ")}") unless result.success?
         rescue => e
           Rails.logger.error("#{self.class.name}: auto-approval of Goodreads import #{@import.id} failed: #{e.class}: #{e.message}")

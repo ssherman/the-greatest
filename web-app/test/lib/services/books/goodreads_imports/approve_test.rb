@@ -31,6 +31,10 @@ module Services
           book
         end
 
+        def confirm(book)
+          book.goodreads_editions.each { |edition| edition.update!(verification: :verified) }
+        end
+
         test "promotes what it created and what its editions link to, minus the unticked, and records the reviewer" do
           result = Approve.call(import: @import, reviewer: @reviewer, exclude_book_ids: [@junk.id])
 
@@ -64,6 +68,50 @@ module Services
 
           assert_not author.reload.provisional?
           assert_includes result.data[:kept].map(&:first), author.id
+        end
+
+        # What the run's own approval asks for: only Goodreads' page for a book
+        # shows that it exists, and an export can name anything.
+        test "confirmed_only promotes the books Goodreads confirmed and leaves the rest, with their authors, provisional" do
+          confirm(@created)
+
+          result = Approve.call(import: @import, reviewer: nil, confirmed_only: true)
+
+          assert result.success?
+          assert_equal [false, false], [@created.reload.provisional?, @created.authors.sole.provisional?]
+          assert_equal [true, true], [@junk.reload.provisional?, @junk.authors.sole.provisional?]
+          assert @linked.reload.provisional?
+          assert_equal [@created.id], result.data[:promoted_book_ids]
+          assert_equal [@junk.id, @linked.id].sort, result.data[:unconfirmed_book_ids].sort
+        end
+
+        test "confirmed_only leaves the import pending while it holds unconfirmed books, for an admin to finish" do
+          confirm(@created)
+          Approve.call(import: @import, reviewer: nil, confirmed_only: true)
+          assert_equal ["pending", nil], [@import.reload.review_status, @import.reviewed_at]
+
+          assert Approve.call(import: @import, reviewer: @reviewer).success?
+          assert_not @junk.reload.provisional?
+          assert_equal ["approved", @reviewer.id], [@import.reload.review_status, @import.reviewed_by_id]
+        end
+
+        test "confirmed_only approves the import when every book is confirmed" do
+          [@created, @junk, @linked].each { |book| confirm(book) }
+
+          result = Approve.call(import: @import, reviewer: nil, confirmed_only: true)
+
+          assert_equal [], result.data[:unconfirmed_book_ids]
+          assert_equal ["approved", nil], [@import.reload.review_status, @import.reviewed_by_id]
+        end
+
+        test "confirmed_only takes no other verification for Goodreads' word" do
+          (::Books::GoodreadsEdition.verifications.keys - ["verified"]).each do |verification|
+            @created.goodreads_editions.update_all(verification: ::Books::GoodreadsEdition.verifications[verification])
+
+            Approve.call(import: @import, reviewer: nil, confirmed_only: true)
+
+            assert @created.reload.provisional?, "promoted a book whose verification is #{verification}"
+          end
         end
 
         test "an import another admin rejected after this request loaded it is not approved" do
