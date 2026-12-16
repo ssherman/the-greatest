@@ -175,6 +175,38 @@ module Services
           assert_equal "rejected", @import.reload.review_status
         end
 
+        test "an import rejected after some batches loses every batch, and a later save writes nothing" do
+          run = ::Books::GoodreadsImport.create!(user: @user, status: :writing)
+          own_before = @read.user_list_items.order(:position).pluck(:id, :position)
+          reviews_before = ::Review.where(user: @user).pluck(:id)
+          halfway = ::Books::Book.create!(title: "Revert Halfway Book", provisional: true)
+          run.records.create!(record: halfway, action: :created)
+          [books_books(:got), books_books(:clash), halfway].each_with_index do |book, index|
+            edition = goodreads_edition(title: "Revert Halfway #{index}", book: book, resolution: (book.provisional? ? :created : :matched),
+              resolved_at: Time.current)
+            run.rows.create!(row_number: index + 1, goodreads_edition: edition, exclusive_shelf: "read", rating: 5, review_body: "Batch #{index}.")
+          end
+          waiting = goodreads_edition(title: "Revert Still Waiting", verification: :pending, pending_import: run)
+          later = run.rows.create!(row_number: 4, goodreads_edition: waiting, exclusive_shelf: "read")
+          WriteLibrary.call(import: run, limit: 2)
+          WriteLibrary.call(import: run, limit: 2)
+          assert_equal 3, run.rows.applied.count
+          assert_operator @read.user_list_items.count, :>, own_before.size
+
+          assert Revert.call(import: run, reviewer: @reviewer).success?
+
+          assert_equal own_before, @read.user_list_items.order(:position).pluck(:id, :position)
+          assert_equal (1..own_before.size).to_a, @read.user_list_items.order(:position).pluck(:position)
+          assert_equal reviews_before, ::Review.where(user: @user).pluck(:id)
+          assert_not ::Books::Book.exists?(halfway.id)
+          assert_equal ["unchecked", ::Services::Books::GoodreadsImports::Revert::SET_ASIDE_DETAIL], [later.reload.outcome, later.outcome_detail]
+          assert_empty run.rows.where("applied != '{}'::jsonb")
+
+          waiting.update!(book: books_books(:of_mice_and_men), resolution: :matched, resolved_at: Time.current)
+          assert_equal 0, WriteLibrary.call(import: run.reload).data[:books]
+          assert_equal own_before, @read.user_list_items.order(:position).pluck(:id, :position)
+        end
+
         test "a replay import, or one already rejected, is refused" do
           @import.update!(status: :complete, review_status: :rejected)
           assert_not Revert.call(import: @import, reviewer: @reviewer).success?
