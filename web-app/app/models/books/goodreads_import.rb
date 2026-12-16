@@ -104,6 +104,13 @@ module Books
       member? && !review_rejected? && (failed? || stuck? || (complete? && lookups_stopped?))
     end
 
+    # What the admin page's Reject button offers and Revert accepts, so the
+    # two cannot disagree: any member import not already rejected, whatever it
+    # is doing. A running one is failed as it is rejected (Revert).
+    def rejectable?
+      member? && !review_rejected?
+    end
+
     # Ids one key of every row's `applied` names: "list_item_ids" (arrays)
     # or "review_id".
     def applied_ids(key)

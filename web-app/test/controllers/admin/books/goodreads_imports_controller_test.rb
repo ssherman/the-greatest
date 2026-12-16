@@ -152,6 +152,16 @@ module Admin
         assert_not ::Books::Book.exists?(@book.id)
       end
 
+      test "reject stops an import that is still running" do
+        running = User.create!(email: "admin-import-running@example.com", role: :user, email_verified: false)
+          .goodreads_imports.create!(status: :resolving, started_at: Time.current)
+        sign_in_as(@admin, stub_auth: true)
+
+        post reject_admin_books_goodreads_import_path(running)
+
+        assert_equal ["failed", "rejected"], running.reload.slice(:status, :review_status).values
+      end
+
       test "rerun queues a failed import" do
         @import.update!(status: :failed)
         ::Books::Goodreads::RunImportJob.expects(:perform_async).with(@import.id, anything)

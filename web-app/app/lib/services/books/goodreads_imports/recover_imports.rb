@@ -40,6 +40,10 @@ module Services
       #    QUEUED_GRACE, get a run queued. Every sweep queues another until
       #    one claims the import; a spare job claims nothing before retry_at
       #    (RunImport), so it cannot spend the retries early.
+      # 6. A lookup or a run was creating a book while an admin rejected the
+      #    import, and committed it after Revert looked: for a day after the
+      #    rejection the sweep deletes what the import created that is still
+      #    provisional and nothing uses (DeleteCreated), as Revert does.
       #
       # One import's error in any step is logged and never stops the others;
       # Postgres errors re-raise.
@@ -54,6 +58,8 @@ module Services
 
         # A queued import nothing has touched for this long has lost its job.
         QUEUED_GRACE = 10.minutes
+        # How long after a rejection the sweep still looks for books made for it.
+        CLEANUP_WINDOW = 24.hours
         POSTGRES_ERRORS = [ActiveRecord::StatementInvalid, ActiveRecord::ConnectionNotEstablished].freeze
 
         def self.call(now: Time.current)
@@ -74,7 +80,8 @@ module Services
           # on is resumed in this same sweep.
           request_lookups
           RunImport.resume_waiting
-          Result.new(success?: true, data: {requeued: requeued, retried: retried, fetches: fetches}, errors: [])
+          cleaned = delete_created_by_rejected
+          Result.new(success?: true, data: {requeued: requeued, retried: retried, fetches: fetches, cleaned: cleaned}, errors: [])
         end
 
         private
@@ -114,6 +121,17 @@ module Services
             isolated(id) do
               ::Books::Goodreads::RunImportJob.push(id, run_number: run_number)
               id
+            end
+          end
+        end
+
+        # Returns the ids of the imports a book or author was deleted for.
+        def delete_created_by_rejected
+          rejected = ::Books::GoodreadsImport.member.review_rejected.where(reviewed_at: (@now - CLEANUP_WINDOW)..)
+          rejected.find_each.filter_map do |import|
+            isolated(import.id) do
+              deleted = DeleteCreated.call(import: import).data
+              import.id if deleted[:book_ids].any? || deleted[:author_ids].any?
             end
           end
         end

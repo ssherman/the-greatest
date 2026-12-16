@@ -29,12 +29,13 @@ module Services
         test "a run quiet for longer than recover_after counts as a failed run and is queued once, after the usual delay" do
           freeze_time
           import = import_in(:resolving, updated_at: 61.minutes.ago)
-          ::Books::Goodreads::RunImportJob.expects(:perform_in).with(600, import.id, anything).once
+          # The sweep takes the import from the quiet run: the number goes from 0 to 1, stored and pushed.
+          ::Books::Goodreads::RunImportJob.expects(:perform_in).with(600, import.id, 1).once
 
           RecoverImports.call
           RecoverImports.call
 
-          assert_equal ["queued", 1, 10.minutes.from_now], import.reload.slice(:status, :run_failures, :retry_at).values
+          assert_equal ["queued", 1, 10.minutes.from_now, 1], import.reload.slice(:status, :run_failures, :retry_at, :run_number).values
           assert_match(/went quiet in resolving/, import.error)
         end
 
@@ -163,6 +164,70 @@ module Services
 
           assert_equal ["stopped", "unchecked"], [import.reload.lookups, waiting.reload.outcome]
           assert_equal :complete, RunImport.call(import: import).data[:outcome]
+        end
+
+        def rejected_import_with_book(reviewed_at:, user: another_user("rejected-book"), uses: nil)
+          import = import_in(:failed, updated_at: 1.minute.ago, user: user, review_status: :rejected, reviewed_at: reviewed_at)
+          book = ::Books::Book.create!(title: "Sweep Created Book #{import.id}", provisional: true)
+          author = ::Books::Author.create!(name: "Sweep Author #{import.id}", provisional: true)
+          ::Books::BookAuthor.create!(book: book, author: author, position: 1)
+          [book, author].each { |record| import.records.create!(record: record, action: :created) }
+          edition = goodreads_edition(title: "Sweep Created Book #{import.id}", book: book, resolution: :created, resolved_at: Time.current)
+          uses&.rows&.create!(row_number: 1, goodreads_edition: edition)
+          [import, book, author]
+        end
+
+        test "a book created while its import was being rejected is gone after the next sweep" do
+          _import, book, author = rejected_import_with_book(reviewed_at: 1.minute.ago)
+
+          RecoverImports.call
+
+          assert_not ::Books::Book.exists?(book.id)
+          assert_not ::Books::Author.exists?(author.id)
+        end
+
+        test "the sweep keeps a rejected import's book that another import uses" do
+          other = import_in(:complete, updated_at: 1.minute.ago, user: another_user("uses-book"))
+          _import, book, author = rejected_import_with_book(reviewed_at: 1.minute.ago, uses: other)
+
+          RecoverImports.call
+
+          assert ::Books::Book.exists?(book.id)
+          assert ::Books::Author.exists?(author.id)
+        end
+
+        test "the sweep leaves an import rejected more than a day ago alone" do
+          _import, book, _author = rejected_import_with_book(reviewed_at: 25.hours.ago)
+
+          RecoverImports.call
+
+          assert ::Books::Book.exists?(book.id)
+        end
+
+        test "a rejected replay import is not swept for books" do
+          import, book, _author = rejected_import_with_book(reviewed_at: 1.minute.ago)
+          import.update_columns(source: ::Books::GoodreadsImport.sources[:legacy_replay], legacy_import_id: 999_010)
+
+          RecoverImports.call
+
+          assert ::Books::Book.exists?(book.id)
+        end
+
+        test "one rejected import's error in the book cleanup does not stop the next" do
+          first, = rejected_import_with_book(reviewed_at: 1.minute.ago)
+          second, = rejected_import_with_book(reviewed_at: 1.minute.ago, user: another_user("second-rejected"))
+          DeleteCreated.stubs(:call).with(import: first).raises(RuntimeError, "boom")
+          DeleteCreated.expects(:call).with(import: second).once
+            .returns(DeleteCreated::Result.new(success?: true, data: {book_ids: [1], author_ids: []}, errors: []))
+
+          assert_equal [second.id], RecoverImports.call.data[:cleaned]
+        end
+
+        test "a Postgres error in the book cleanup re-raises" do
+          rejected_import_with_book(reviewed_at: 1.minute.ago)
+          DeleteCreated.stubs(:call).raises(ActiveRecord::StatementInvalid, "connection lost")
+
+          assert_raises(ActiveRecord::StatementInvalid) { RecoverImports.call }
         end
 
         test "a replay import is never recovered" do

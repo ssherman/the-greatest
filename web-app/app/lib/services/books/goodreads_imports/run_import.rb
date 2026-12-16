@@ -12,7 +12,7 @@ module Services
       # An import is claimed by a conditional update from queued or verifying,
       # so the job, the settle job's resume and the sweep can all ask for a run
       # and only one does it. Every later phase change is conditional too: an
-      # admin who rejects or reruns a stuck import changes its status, and the
+      # admin who rejects an import, or reruns a stuck one, changes its status, and the
       # old run stops (:superseded) instead of writing over it. After an import
       # is set verifying, the waiting editions are checked again: a settle that
       # finished in between found nothing verifying to resume, so this run
@@ -173,7 +173,7 @@ module Services
         end
 
         # Moves the import on only if this run still holds it: an admin's
-        # reject or rerun of a stuck import changes its status, and this run
+        # reject of an import, or rerun of a stuck one, changes its status, and this run
         # then stops rather than writing over the new state.
         def advance!(from:, to:)
           raise Superseded unless claim(from: from, to: to)

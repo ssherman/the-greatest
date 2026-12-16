@@ -134,6 +134,21 @@ module Books
       assert_not import.rerunnable?
     end
 
+    test "rejectable? is every member import that is not already rejected, whatever it is doing" do
+      import = GoodreadsImport.create!(user: users(:editor_user), status: :resolving)
+      assert import.rejectable?
+
+      %i[queued parsing verifying writing complete failed].each do |status|
+        import.update!(status: status)
+        assert import.rejectable?, status.to_s
+      end
+
+      import.update!(review_status: :rejected)
+      assert_not import.rejectable?
+      import.update!(review_status: :pending, source: :legacy_replay)
+      assert_not import.rejectable?
+    end
+
     test "an import waiting for Goodreads or for a retry is never stuck" do
       waiting = GoodreadsImport.create!(user: users(:editor_user), status: :verifying)
       waiting.rows.create!(row_number: 1, goodreads_edition: GoodreadsEdition.create!(goodreads_book_id: 1, signature: "a",

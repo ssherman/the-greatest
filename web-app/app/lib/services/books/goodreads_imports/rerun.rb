@@ -29,10 +29,18 @@ module Services
 
         def call
           return refuse("Only member imports are rerun here.") unless @import.member?
-          return refuse("A rejected import is not rerun.") if @import.review_rejected?
-          return refuse("Only a failed, stuck or stopped import can be rerun.") unless @import.rerunnable?
 
+          refusal = nil
           ActiveRecord::Base.transaction do
+            # Asked under the lock, on the reloaded row: a run that claimed
+            # the import since it was loaded has made it neither failed nor
+            # stuck, and taking it from that run would leave it running with
+            # a number nobody holds. FOR NO KEY UPDATE, as Revert and
+            # RequestLookups take it.
+            @import.lock!("FOR NO KEY UPDATE")
+            refusal = refusal_reason
+            next if refusal
+
             @import.rows.where(outcome: :unchecked).or(@import.rows.failed.where.not(goodreads_edition_id: nil).where("applied = '{}'::jsonb"))
               .update_all(outcome: ::Books::GoodreadsImportRow.outcomes[:pending], outcome_detail: nil, error: nil, retry_at: nil,
                 lookup_failures: 0, match_failures: 0, updated_at: Time.current)
@@ -46,6 +54,8 @@ module Services
             # A run still holding the import (a stuck one) is taken from it.
             ::Books::GoodreadsImport.where(id: @import.id).update_all("run_number = run_number + 1")
           end
+          return refuse(refusal) if refusal
+
           ::Books::Goodreads::RunImportJob.push(@import.id)
           Result.new(success?: true, data: {import: @import}, errors: [])
         rescue ActiveRecord::RecordNotUnique
@@ -53,6 +63,12 @@ module Services
         end
 
         private
+
+        def refusal_reason
+          return "A rejected import is not rerun." if @import.review_rejected?
+
+          "Only a failed, stuck or stopped import can be rerun." unless @import.rerunnable?
+        end
 
         def forced_attributes
           {lookups: :forced, review_status: :pending, reviewed_by: nil, reviewed_at: nil}

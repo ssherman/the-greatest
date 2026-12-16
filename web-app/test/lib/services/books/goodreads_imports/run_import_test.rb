@@ -186,6 +186,33 @@ module Services
           assert_equal "failed", import.reload.status
         end
 
+        test "a run whose import is rejected under it writes nothing more" do
+          ::Books::PurgeShowPagesJob.stubs(:perform_async)
+          goodreads_page(goodreads_book_id: 90_000_001)
+          goodreads_page(goodreads_book_id: 90_000_002, title: "The Second Year", authors: [["Beth Carter", "Author"]])
+          second = {"Book Id" => "90000002", "Title" => "The Second Year", "Author" => "Beth Carter", "Exclusive Shelf" => "read"}
+          import = start(goodreads_csv(QUIET_YEAR_ROW, second))
+          real = ::DataImporters::Books::Book::Finder.new
+          rejecting = Object.new
+          asked = []
+          admin = users(:admin_user)
+          rejecting.define_singleton_method(:call) do |query:, **options|
+            asked << query.title
+            # The admin rejects the import while the run is still resolving.
+            Revert.call(import: ::Books::GoodreadsImport.find(import.id), reviewer: admin)
+            real.call(query: query, **options)
+          end
+          rejecting.define_singleton_method(:asked) { asked }
+
+          assert_equal :superseded, RunImport.call(import: import, finder: rejecting).data[:outcome]
+
+          import.reload
+          assert_equal ["failed", "rejected"], [import.status, import.review_status]
+          assert_equal 1, rejecting.asked.size
+          assert_equal 0, ::UserListItem.where(user_list_id: ::Books::UserList.where(user: @user).select(:id)).count
+          assert_equal ["pending"], import.rows.where(row_number: 2).pluck(:outcome)
+        end
+
         test "a replay import sends no email" do
           import = start(goodreads_csv(cached_row(@book)))
           import.update!(source: :legacy_replay, legacy_import_id: 4242)

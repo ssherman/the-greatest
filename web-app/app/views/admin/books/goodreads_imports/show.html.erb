@@ -1,7 +1,7 @@
 <%# web-app/app/views/admin/books/goodreads_imports/show.html.erb %>
 <% content_for :title, "Goodreads Import #{@import.id}" %>
 <% approvable = @import.member? && @import.complete? && @import.review_pending? %>
-<% rejectable = @import.member? && !@import.review_rejected? && (!@import.in_progress? || @import.stuck?) %>
+<% rejectable = @import.rejectable? %>
 <% rerunnable = @import.rerunnable? %>
 
 <div class="space-y-4">
@@ -49,7 +49,7 @@
     <% end %>
     <% if rejectable && current_user_can_delete? %>
       <%= button_to "Reject", reject_admin_books_goodreads_import_path(@import), method: :post, class: "btn btn-sm btn-error btn-outline",
-            form: {data: {turbo_confirm: "Reject this import? The member's imported list items and reviews are deleted, and so are the new books nothing else uses."}} %>
+            form: {data: {turbo_confirm: "Reject this import? If it is still running it is stopped, and the member can upload again. The member's imported list items and reviews are deleted, and so are the new books nothing else uses."}} %>
     <% end %>
     <% if rerunnable && current_user_can_write? %>
       <%= button_to "Rerun", rerun_admin_books_goodreads_import_path(@import), method: :post, class: "btn btn-sm" %>
