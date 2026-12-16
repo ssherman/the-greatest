@@ -1,6 +1,6 @@
 # Moving the remaining agent queues onto the shared work queue
 
-Date: 2026-12-16. Status: draft, awaiting Shane's approval.
+Date: 2026-12-16. Status: approved by Shane 2026-12-16.
 
 ## Intent
 
