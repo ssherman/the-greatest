@@ -134,6 +134,62 @@ module Services
           assert_nil edition.reload.lookup_requested_at
         end
 
+        def sibling_of(edition, import:, **attributes)
+          goodreads_edition(goodreads_book_id: edition.goodreads_book_id, title: "Sibling", signature: "sibling|anna brenner", **attributes)
+            .tap do |sibling|
+              sibling.update!(verification: :pending, pending_import: import)
+              import.rows.create!(row_number: import.rows.count + 1, goodreads_edition: sibling)
+            end
+        end
+
+        test "a second edition that starts waiting after its id was asked for takes the id's time, with no second request" do
+          first = waiting_editions(1).first
+          RequestLookups.call(import: @import)
+          travel 5.minutes
+          second = sibling_of(first, import: @import)
+          ::Books::Goodreads::FetchPageJob.expects(:request).never
+
+          assert_empty RequestLookups.call(import: @import).data[:requested]
+          assert_equal first.reload.lookup_requested_at, second.reload.lookup_requested_at
+        end
+
+        test "an id is ready only when none of its waiting editions must still be left alone" do
+          first = waiting_editions(1).first
+          first.update!(lookup_after: 1.hour.from_now)
+          second = sibling_of(first, import: @import)
+
+          assert_empty RequestLookups.call(import: @import).data[:requested]
+          assert_nil second.reload.lookup_requested_at
+
+          travel 61.minutes
+
+          assert_equal [first.goodreads_book_id], RequestLookups.call(import: @import).data[:requested]
+          assert_equal [Time.current, Time.current], [first.reload.lookup_requested_at, second.reload.lookup_requested_at]
+        end
+
+        test "two imports sharing an id cannot both ask for it" do
+          other = ::Books::GoodreadsImport.create!(user: users(:regular_user), status: :verifying)
+          shared = waiting_editions(1).first
+          other.rows.create!(row_number: 1, goodreads_edition: shared)
+          # The other import takes its turn once ours has chosen what to ask
+          # for and before it locks the editions.
+          fired = false
+          subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+            next if fired || !payload[:sql].include?("MIN(books_goodreads_editions.id)")
+
+            fired = true
+            RequestLookups.call(import: other)
+          end
+          ::Books::Goodreads::FetchPageJob.expects(:request).with([shared.goodreads_book_id]).once
+
+          requested = RequestLookups.call(import: @import).data[:requested]
+
+          assert_empty requested
+          assert fired
+        ensure
+          ActiveSupport::Notifications.unsubscribe(subscriber)
+        end
+
         test "only editions still waiting are asked for" do
           verified = waiting_editions(1).first
           verified.update!(verification: :verified)

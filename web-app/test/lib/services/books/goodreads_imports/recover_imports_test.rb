@@ -48,6 +48,24 @@ module Services
           assert_not_includes asked, finished.id
         end
 
+        test "an edition waiting behind a sibling another import asked for is requested again once its time has passed" do
+          rejected = import_in(:complete, updated_at: 1.minute.ago, review_status: :rejected)
+          running = import_in(:verifying, updated_at: 1.minute.ago, user: another_user("running"))
+          first = goodreads_edition(verification: :pending)
+          second = goodreads_edition(goodreads_book_id: first.goodreads_book_id, title: "Sibling", signature: "sibling|anna brenner",
+            verification: :pending)
+          rejected.rows.create!(row_number: 1, goodreads_edition: first)
+          running.rows.create!(row_number: 1, goodreads_edition: second)
+          first.update!(lookup_requested_at: Time.current)
+          RequestLookups.call(import: running)
+          travel 30.days
+          ::Books::Goodreads::FetchPageJob.expects(:request).with([first.goodreads_book_id]).once
+
+          RecoverImports.call
+
+          assert_equal [Time.current, Time.current], [first.reload.lookup_requested_at, second.reload.lookup_requested_at]
+        end
+
         test "reports the imports it queued" do
           import = import_in(:parsing, updated_at: 2.hours.ago)
 
