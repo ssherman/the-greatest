@@ -299,7 +299,7 @@ queues `Books::Goodreads::RunImportJob`.
   that old. One in `verifying` with a row waiting on Goodreads or on a match retry, or whose `retry_at` is in the
   future, is waiting as designed, however quiet, and is not stuck. The admin page offers Rerun for a stuck import.
 - **The recovery sweep** (`Books::Goodreads::RecoverImportsJob`, every 10 minutes, `RecoverImports`), for member
-  imports only, in this order. A run touches its import after each edition it resolves, and every 250 rows it parses.
+  imports only, in this order. A run touches its import after each edition it resolves, after each batch it saves, and every 250 rows it parses.
   1. A run in `parsing`, `resolving` or `writing` untouched for `recover_after` (60 minutes: one edition can wait about
      30 on a hung AI call) is a failed run: it goes through `RunFailure` like any other, takes the import from
      that run (`run_number` + 1) and queues the next after the usual delay. Rejected imports are left alone.
@@ -316,27 +316,94 @@ queues `Books::Goodreads::RunImportJob`.
   6. For 24 hours after a rejection, what the import created that is still provisional and unused is deleted
      again (`DeleteCreated`), as `Revert` does.
 
-  One import's error is logged and does not stop the others; a Postgres error re-raises and stops the sweep,
-  which the next one repeats. The sweep does not re-check provisional books created unverified: `books:goodreads:verify_unverified` still does that, on request, because it spends Goodreads fetches.
+  One import's error is logged and does not stop the others. A Postgres error re-raises and stops the sweep, which
+  the next one repeats, except in the save step, where only an error another try can cure does. The sweep does not re-check provisional books created unverified: `books:goodreads:verify_unverified` still does that, on request, because it spends Goodreads fetches.
 - A failure with no retry left (or an unreadable file) fails the import with its error. The admin page's Rerun puts the unwritten
   failed rows and the `unchecked` rows back to pending and runs it again.
 - Each member import, complete or failed for good, sends `AdminMailer#goodreads_import_finished` to `notify_to`
   (contact@thegreatestbooks.org), with the counts, how many rows are `unchecked`, whether lookups were stopped
   and, for a failed import, how many runs failed.
 
-**WriteLibrary** writes in bulk under the user's row lock, the lock the list-item controller takes.
+**Saving to the lists.** The library is saved in batches while the import runs, not once at the end, so a
+member sees books land on their lists within seconds. `SaveSettled` loops `WriteLibrary` (one batch, up to
+`save_books`, 100 books) until it takes none. `ResolveImport`, `RunImport`, `SettleEditionsJob` and the recovery sweep
+call it. Books are saved:
+- **Before the first edition** is resolved: a returning member's file may be matched already.
+- **During resolving**, after an edition once `save_after_editions` (25) editions have been resolved or `save_after`
+  (10 seconds) has passed since the last save.
+- **At the end of each run**: when the loop ends, whether the import finished, handed itself back or was rejected
+  (saving refuses a rejected import by itself).
+- **When a page settles**: `SettleEditionsJob` saves the books that Goodreads confirmed, for every member import
+  waiting on them, before it asks for the next lookups or resumes anything.
+- **By the sweep**: a `verifying` import with a settled book nobody saved (the settle job's save failed, or another
+  import's match ended its wait) is saved before it is resumed.
+
+A run's own saves touch the import after each batch (the sweep reads `updated_at` as the run's sign of life). A settle
+job's or the sweep's does not, so it cannot make a dead run look alive.
+
+**WriteLibrary** takes the books that have a row not yet saved, lowest row number first, and writes only what their new
+rows add, under the import's lock and then the user's row lock (the lock the list-item controller takes). It reads
+every row of the import on each book, through the edition's current book, so two books merged between batches come
+together. A run of batches ends as one save of the whole file would have left the library.
 - Shelves:
   - `read`, `to-read` and `currently-reading` go to the default lists.
   - Every other shelf goes to a custom list, matched case-insensitively with hyphens read as spaces. A `favorites`
-    shelf is a custom list, never the favorites list type.
-  - A read book leaves the reading list, and Date Read is never replaced with today.
-- Items are appended in shelf-position order, with `created_at` set to Date Added.
-- An existing item only has a blank `completed_on` filled. The same file twice writes nothing, and its rows come
-  back `skipped` ("already on your lists").
+    shelf is a custom list, never the favorites list type. The list each shelf was given is kept on the import
+    (`shelf_lists`).
+  - A read book leaves the reading list the first time a read row arrives, and the same import never puts it back.
+    Date Read is never replaced with today.
+- Items are appended in shelf-position order, after what is already on the list, with `created_at` set to Date Added.
 - One review per book is written: rated row first, then the latest read, then the lowest row number. Goodreads
-  `<br/>` becomes newlines, and the user's existing review is left alone. Summaries are recalculated once per book.
-- The user's public goal pages are purged once, when a completion date changed.
-- Each row's `applied` holds the list item ids and the review id it wrote.
+  `<br/>` becomes newlines. Summaries are recalculated once per book after each batch (`WriteReviews`).
+- The user's public goal pages are purged when a completion date changed.
+- Each row's `applied` holds the list item ids and the review id it wrote, and the date it wrote on each item
+  (`dates`). Revert ignores `dates`.
+- A parked edition's rows are parked in the batch. A book whose rows wrote nothing is `skipped` ("already on your
+  lists"). The same file twice writes nothing, and its rows come back `skipped`.
+
+**A book that is already saved.** A later batch can meet a book the import saved earlier, or one the member changed.
+What the member did wins:
+
+| What is there | What the import does |
+|---|---|
+| An item the member removed | Not put back. |
+| A custom list the member renamed | Found through `shelf_lists`, and it keeps receiving books. |
+| A custom list the member deleted | Not made again. |
+| An item with a blank `completed_on` the import filled, or one it wrote | A later row can change the date. |
+| An item whose date the member changed | The date is left. The import owns a date only while the item still holds the one it wrote. |
+| An item the member added themselves, with a blank date | The date is filled. |
+| A review the import wrote and the member did not touch | Updated for a better row; deleted if the better row cannot make a valid review. |
+| A review the member wrote, edited or deleted | Left as it is. |
+| A reading item a read row replaces | Deleted. Nothing else is. |
+
+**The final order.** `FinishLibrary` runs once, in `writing`, after the last save. Batches append in the order the
+books settled, which is not shelf order, so it puts the items this import wrote in shelf order (`ShelfAsks`, the
+same key `WriteLibrary` sorts one batch by). Only the positions those items already hold are handed out again, so
+a book the member added meanwhile keeps its place. It also sets rows on editions nothing settled as `unchecked`, and
+recalculates review averages for books whose review it recorded. If a row settled since the last save it changes
+nothing and says so, and the run saves again (up to five rounds).
+
+A list is left alone when the member rearranged it. `WriteLibrary` records each list's `manually_ordered` the first
+time the import writes to it (`list_orders`). Where it was false then, the list was rearranged only if it is true now.
+Moving an item sets the flag; removing a book and putting it back with Undo does not, because the item keeps its
+place. Where the flag was already true, or nothing was recorded, the item ids decide: while nobody touched the list,
+every item older than ours comes before all the others. A list the member had ordered by hand before the import is
+left as it is. `list_orders` is cleared when the import is done.
+
+**Lock order.** Every save takes the import's row lock (`FOR NO KEY UPDATE`), then the user's row lock, never a
+book. `Revert` takes them in the same order. `FinishLibrary` does too, and none of them touches `updated_at`.
+
+**Bad data in one import.** Saving a batch can fail on the import's own data. `RunImport` takes the retries it always
+had, and the run fails after the fourth. The settle job and the sweep log the error with the import's id and carry on
+with the others, so one import's data never stops another. Only an error another try can cure re-raises there: a lost
+connection, a cancelled or timed-out query, a lock wait that ran out, a deadlock or a serialization failure. The
+file's own oddities no longer fail a save:
+- a date outside the years 1000 to 9999 is dropped, with a note on the row;
+- a shelf whose name is empty once hyphens become spaces (`-`) is ignored and gets no list;
+- a shelf position of more than nine digits is dropped.
+
+Accepted limit: a merge of two books that commits during a save is not guarded against. The next batch reads the
+merged book's rows together.
 
 **Admin: Books → Goodreads Imports.**
 - The index filters by source (member by default), status and review status. It marks as stuck an import in progress

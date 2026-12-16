@@ -243,5 +243,8 @@ end
 ## Calls made while planning
 
 - A list the member **renames** while the import runs keeps receiving its books. One they **delete** does not come back. The spec only covers single books.
-- A list is left unsorted if the member rearranged it, or removed a book from it and used Undo, while the import ran.
+- A list is left unsorted if the member rearranged it while the import ran. `manually_ordered`, recorded per list the first time the import writes to it (`list_orders`), decides. A book removed and put back with Undo keeps its place and does not count, so it no longer leaves the list unsorted.
+- The date a save writes on an item is recorded per item (`dates` on the row). The import may change a date only while the item still holds the one it wrote.
+- The settle job and the recovery sweep re-raise only the database errors another try can cure (a lost connection, a cancelled or timed-out query, a lock wait, a deadlock, a serialization failure). Any other error is logged with the import's id, so one import's data never stops the others.
+- Two things happening in the same millisecond (a merge that commits during a save, say) are accepted, as before. No tests or code for them.
 - Custom lists a rejected import created stay, empty, as today.
