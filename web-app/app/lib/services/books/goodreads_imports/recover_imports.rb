@@ -33,6 +33,10 @@ module Services
       #    judging the file): the stop rule runs and then RequestLookups asks
       #    for what is left, as after every settled page. A stopped import has
       #    its waiting rows set aside here, and is resumed in the same sweep.
+      #    Then each verifying import with a settled book nobody saved (the
+      #    settle job's save failed, or another import's match ended its wait)
+      #    has it saved to the lists (SaveSettled), before the resume above
+      #    can finish the import.
       # 5. A run was scheduled and its job was lost (Redis lost its scheduled
       #    jobs, or a new upload's job never ran): a verifying import with a
       #    book whose match retry is due, and a queued import whose retry_at
@@ -79,6 +83,9 @@ module Services
           # Before the resumes: an import this sets the last waiting row aside
           # on is resumed in this same sweep.
           request_lookups
+          # Before the resumes: the finished import must find its books saved.
+          # No heartbeat, so a save here never hides a dead run.
+          SaveSettled.for_verifying_imports
           RunImport.resume_waiting
           cleaned = delete_created_by_rejected
           Result.new(success?: true, data: {requeued: requeued, retried: retried, fetches: fetches, cleaned: cleaned}, errors: [])

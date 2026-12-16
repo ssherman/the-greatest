@@ -109,7 +109,34 @@ module Services
           WriteLibrary.stubs(:call).returns(WriteLibrary::Result.new(success?: true, data: {books: 1}, errors: []))
 
           error = assert_raises(RuntimeError) { SaveSettled.call(import: @import) }
-          assert_match(/left \d+ rows pending, as many as before/, error.message)
+          assert_match(/saved no more rows than before/, error.message)
+        end
+
+        test "rows that become pending while a save runs raise nothing" do
+          settle_rows(@import, [1, 2])
+          edition = @import.rows.first.goodreads_edition
+          calls = 0
+          # A rerun or a parse adds pending rows during the save, so the pending count rises with the saved one.
+          WriteLibrary.stubs(:call).with do |import:, limit:|
+            calls += 1
+            if calls == 1
+              @import.rows.pending.first.update_columns(outcome: ::Books::GoodreadsImportRow.outcomes.fetch(:applied))
+              2.times { |n| @import.rows.create!(row_number: 200 + n, goodreads_edition: edition) }
+            end
+            true
+          end.returns(WriteLibrary::Result.new(success?: true, data: {books: 1}, errors: []),
+            WriteLibrary::Result.new(success?: true, data: {books: 0}, errors: []))
+
+          assert_equal 1, SaveSettled.call(import: @import).data[:books]
+        end
+
+        test "for_goodreads_id leaves an import still parsing alone" do
+          settle_rows(@import, [1])
+          @import.update!(status: :parsing)
+
+          SaveSettled.for_goodreads_id(@import.rows.first.goodreads_edition.goodreads_book_id)
+
+          assert_equal 0, read_items
         end
 
         test "an error while saving is raised, and what an earlier batch saved stays saved" do

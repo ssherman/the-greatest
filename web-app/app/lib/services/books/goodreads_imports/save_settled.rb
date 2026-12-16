@@ -17,16 +17,62 @@ module Services
       # make a dead run look alive.
       #
       # A call that takes books turns their pending rows into saved or skipped
-      # ones, so the import's pending rows (which only a save of this import
-      # lowers) must have fallen after it. One that reports books and leaves
-      # them as they were has something wrong with it, and is raised at its
-      # first repeat rather than left to spin.
+      # ones, so the number of saved rows (applied or skipped) must have risen
+      # after it. The pending count would not do: parsing and an admin's rerun
+      # can raise it while a save is running, and a guard that fired on that
+      # would fail a good save. One that reports books and saves none has
+      # something wrong with it, and is raised at its first repeat rather than
+      # left to spin.
+      #
+      # for_goodreads_id is the settle job's way in (a page arrived, so the
+      # books waiting on it are settled): it saves each member import that has
+      # a row on that id and could use it. If that save fails for an import,
+      # the sweep tries again for a verifying one (RecoverImports), and the
+      # run's own last save takes it in any case.
       class SaveSettled
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
+
+        POSTGRES_ERRORS = [ActiveRecord::StatementInvalid, ActiveRecord::ConnectionNotEstablished].freeze
 
         def self.call(import:, heartbeat: false)
           new(import: import, heartbeat: heartbeat).call
         end
+
+        # Every member import in progress, not rejected, with a pending row on
+        # an edition of this Goodreads id that now has a book or is parked.
+        # An import still parsing is left to its run, whose first save takes
+        # its rows. One import's error is logged and never stops the others or
+        # the caller's own next step; Postgres errors re-raise. No heartbeat:
+        # the sweep reads updated_at as the sign of life of the import's run.
+        def self.for_goodreads_id(goodreads_book_id)
+          editions = ::Books::GoodreadsEdition.where(goodreads_book_id: goodreads_book_id)
+          each_with_settled_row(::Books::GoodreadsImport.member.in_progress.where.not(status: :parsing), editions) do |import|
+            call(import: import)
+          end
+        end
+
+        # The sweep's step: only verifying imports, and only those with a
+        # settled pending row, found in one query so a sweep with nothing to
+        # save does not lock every waiting import and its member.
+        def self.for_verifying_imports
+          each_with_settled_row(::Books::GoodreadsImport.member.verifying, ::Books::GoodreadsEdition.all) do |import|
+            call(import: import)
+          end
+        end
+
+        def self.each_with_settled_row(imports, editions, &block)
+          parked = ::Books::GoodreadsEdition.resolutions.fetch(:parked)
+          settled = editions.where.not(book_id: nil).or(editions.where(resolution: parked)).select(:id)
+          rows = ::Books::GoodreadsImportRow.pending.where(goodreads_edition_id: settled).select(:import_id)
+          imports.where.not(review_status: :rejected).where(id: rows).find_each do |import|
+            block.call(import)
+          rescue *POSTGRES_ERRORS
+            raise
+          rescue => e
+            Rails.logger.error("#{name}: saving the settled books of import #{import.id} failed: #{e.class}: #{e.message}")
+          end
+        end
+        private_class_method :each_with_settled_row
 
         def initialize(import:, heartbeat: false)
           @import = import
@@ -36,19 +82,25 @@ module Services
         def call
           limit = Rails.application.config.x.goodreads_imports.save_books
           total = 0
-          pending = @import.rows.pending.count
+          saved = saved_rows
           loop do
             taken = WriteLibrary.call(import: @import, limit: limit).data[:books].to_i
             break if taken.zero?
 
-            now = @import.rows.pending.count
-            raise "the library save took #{taken} books and left #{now} rows pending, as many as before" if now >= pending
+            now = saved_rows
+            raise "the library save took #{taken} books and saved no more rows than before (#{now})" if now <= saved
 
-            pending = now
+            saved = now
             total += taken
             @import.touch if @heartbeat
           end
           Result.new(success?: true, data: {books: total}, errors: [])
+        end
+
+        private
+
+        def saved_rows
+          @import.rows.where(outcome: [:applied, :skipped]).count
         end
       end
     end

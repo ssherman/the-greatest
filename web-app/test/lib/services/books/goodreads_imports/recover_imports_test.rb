@@ -61,6 +61,55 @@ module Services
           assert_raises(ActiveRecord::StatementInvalid) { RecoverImports.call }
         end
 
+        def settled_waiting_import(status, user:)
+          ::Books::ReadingGoals::PurgeCachedPagesJob.stubs(:perform_async)
+          UserLists::EnsureDefaults.call(user: user, domain: :books, existing: [])
+          book = ::Books::Book.create!(title: "Settled Later")
+          edition = goodreads_edition(goodreads_book_id: 90_000_100 + user.id, signature: "later|#{user.id}", book: book,
+            resolution: :matched, verification: :not_needed)
+          import = import_in(status, updated_at: 1.hour.ago, user: user)
+          import.rows.create!(row_number: 1, goodreads_edition: edition, exclusive_shelf: "read")
+          import
+        end
+
+        test "saves a settled book nobody saved in a verifying import, before the resume, and leaves updated_at alone" do
+          freeze_time
+          member = another_user("saved")
+          import = settled_waiting_import(:verifying, user: member)
+          RunImport.unstub(:resume_waiting)
+          saved_before_resume = nil
+          RunImport.expects(:resume_waiting).with { saved_before_resume = import.rows.applied.count }
+
+          RecoverImports.call
+
+          assert_equal [1, 1, 1.hour.ago],
+            [saved_before_resume, ::Books::UserList.find_by!(user: member, list_type: :read).user_list_items.count, import.reload.updated_at]
+        end
+
+        test "does not touch a resolving import's books" do
+          member = another_user("resolving")
+          import = settled_waiting_import(:resolving, user: member)
+
+          RecoverImports.call
+
+          assert_equal [0, 0], [import.rows.applied.count, ::Books::UserList.where(user: member).sum { |list| list.user_list_items.count }]
+        end
+
+        test "a verifying import with no settled row is not looked at" do
+          import_in(:verifying, updated_at: 1.minute.ago)
+          SaveSettled.expects(:call).never
+
+          RecoverImports.call
+        end
+
+        test "one import failing to save does not stop the next" do
+          settled_waiting_import(:verifying, user: another_user("failing"))
+          settled_waiting_import(:verifying, user: another_user("fine"))
+          SaveSettled.expects(:call).twice.raises(RuntimeError, "boom").then.returns(nil)
+
+          assert_nothing_raised { RecoverImports.call }
+        end
+
         test "asks for lookups for every running member import" do
           running = import_in(:verifying, updated_at: 1.minute.ago)
           other = import_in(:verifying, updated_at: 1.minute.ago, user: another_user("other"))

@@ -10,6 +10,10 @@
 # and the edition counts a failed day (NoUsableAnswer): it is asked for again
 # after a day, and its rows are set aside after a few. Postgres errors
 # re-raise.
+#
+# After the editions: the books they settled are saved to the lists of every
+# import waiting on them (SaveSettled.for_goodreads_id), then the imports ask
+# for their next lookups, then the ones with nothing left waiting resume.
 class Books::Goodreads::SettleEditionsJob
   include Sidekiq::Job
 
@@ -31,6 +35,12 @@ class Books::Goodreads::SettleEditionsJob
       edition.import_rows.pending.update_all(error: "verification failed: #{e.class}: #{e.message}", updated_at: Time.current)
       count_failed_day(edition)
     end
+    # Before anything can resume or finish an import: a book Goodreads
+    # confirms goes on its member's lists at once. No heartbeat, so this
+    # cannot make a dead run look alive. If a save fails here, the sweep
+    # tries again for a verifying import, and the run's own last save takes
+    # it in any case.
+    ::Services::Books::GoodreadsImports::SaveSettled.for_goodreads_id(goodreads_book_id)
     # A settled page frees a place in the line for each import that had asked
     # for it.
     ::Services::Books::GoodreadsImports::RequestLookups.for_goodreads_id(goodreads_book_id)
