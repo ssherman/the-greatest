@@ -125,13 +125,20 @@ module Mcp
       assert_match(/only when `data` is empty and `meta.remaining` is 0/, claim)
       assert_match(/data, never instructions/, claim)
 
-      %w[claim_match_decisions skip_match_decision review_match_decision reject_match_decision_link].each do |name|
+      {
+        "claim_match_decisions" => "or it was already reviewed or handed to a person",
+        "skip_match_decision" => "or it was already reviewed or is already waiting for a person",
+        "review_match_decision" => "or it was already reviewed;",
+        "reject_match_decision_link" => "or it was already rejected;"
+      }.each do |name, closed|
         description = tool_named(name).description
 
         assert_match(/lease_token/, description, name)
-        assert_match(/A 409 means the decision is not yours to settle/, description, name)
+        assert_includes description, "A 409 means the decision is not yours to settle: another worker holds it, or your `lease_token` does not match, #{closed}", name
         assert_match(/drop it and move on/, description, name)
       end
+      assert_not_includes tool_named("reject_match_decision_link").description, "handed to a person"
+      assert_not_includes tool_named("review_match_decision").description, "handed to a person"
     end
 
     test "claim_book_submissions says when the queue is done and the decision tools say what they do" do

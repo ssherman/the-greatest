@@ -874,7 +874,7 @@ paths:
           Hands match decision `id` to a person without settling it: `lease_token` from the claim and a
           `reason` saying what you looked for and why you could not settle it. It is not handed out again
           and shows under list_match_decisions with reviewed needs_human. Use it whenever you are unsure
-          rather than guessing. A 409 means the decision is not yours to settle: another worker holds it, or your `lease_token` does not match, or it was already reviewed or handed to a person; drop it and move on (a decision nobody holds needs no `lease_token`, but one you send must match). A 404 means no such decision. A 422 means the reason was
+          rather than guessing. A 409 means the decision is not yours to settle: another worker holds it, or your `lease_token` does not match, or it was already reviewed or is already waiting for a person; drop it and move on (a decision nobody holds needs no `lease_token`, but one you send must match). A 404 means no such decision. A 422 means the reason was
           refused (the detail says why); fix it and send it again.
       parameters:
         - $ref: "#/components/parameters/id"
@@ -931,7 +931,7 @@ paths:
           Marks a match decision reviewed, which takes it out of the pending queue. `verdict` is optional:
           confirmed (the finder was right) or rejected (it was wrong); `note` is optional and shown to admins.
           Send the `lease_token` from claim_match_decisions for a decision you claimed; a decision you did not
-          claim needs none. A 409 means the decision is not yours to settle: another worker holds it, or your `lease_token` does not match, or it was already reviewed or handed to a person; drop it and move on (a decision nobody holds needs no `lease_token`, but one you send must match). Verdict rejected on a matched Wikidata or VIAF link decision is a
+          claim needs none. A 409 means the decision is not yours to settle: another worker holds it, or your `lease_token` does not match, or it was already reviewed; drop it and move on (a decision nobody holds needs no `lease_token`, but one you send must match). Verdict rejected on a matched Wikidata or VIAF link decision is a
           422; use reject_match_decision_link for those. Returns the decision with its detail.
       parameters:
         - $ref: "#/components/parameters/id"
@@ -991,7 +991,7 @@ paths:
           and starts the author's enrichment again; it cannot be undone. `note` is optional. Returns the
           decision, the ids of every decision rejected with it, and what was reverted. Send the `lease_token`
           from claim_match_decisions for a decision you claimed; a decision you did not claim needs none, so
-          you can undo a wrong link you meet elsewhere. A 409 means the decision is not yours to settle: another worker holds it, or your `lease_token` does not match, or it was already reviewed or handed to a person; drop it and move on (a decision nobody holds needs no `lease_token`, but one you send must match). A 422 means the decision is not a matched
+          you can undo a wrong link you meet elsewhere. A 409 means the decision is not yours to settle: another worker holds it, or your `lease_token` does not match, or it was already rejected; drop it and move on (a decision nobody holds needs no `lease_token`, but one you send must match). A 422 means the decision is not a matched
           Wikidata or VIAF link.
       parameters:
         - $ref: "#/components/parameters/id"
