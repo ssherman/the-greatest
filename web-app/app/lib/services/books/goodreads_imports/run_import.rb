@@ -33,8 +33,10 @@ module Services
       # change the run makes is conditional on the new number as well as the
       # phase. So of several jobs for one import only one claims, and a run
       # whose import was taken away (Rerun, the sweep's recovery of a quiet
-      # run, both of which add one) changes nothing, queues nothing and
-      # sends nothing when it wakes. A run that gives the import up itself
+      # run, both of which add one) cannot move the import on, queue a run or
+      # send the email when it wakes. It may still finish the edition it was
+      # on (link or create a confirmed book, count a failed match, rewrite the
+      # counters, ask for lookups), which is safe to repeat. A run that gives the import up itself
       # (hand-back, retry, waiting in verifying) leaves the number as it is and
       # queues the next run with it. A revert ends an in-progress import
       # (failed), which no claim takes, so it needs no number.

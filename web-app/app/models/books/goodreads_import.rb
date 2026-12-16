@@ -60,8 +60,9 @@ module Books
     enum :source, {member: 0, legacy_replay: 1}
     enum :status, {queued: 0, parsing: 1, resolving: 2, verifying: 3, writing: 4, complete: 5, failed: 6}
     enum :review_status, {pending: 0, approved: 1, rejected: 2}, prefix: :review
-    # Whether the run may still ask Goodreads for pages: stopped when
-    # Goodreads keeps not answering, forced when an admin overrides that.
+    # Whether the run may still ask Goodreads for pages: stopped when Goodreads
+    # has shown it does not know the file (StopLookups), forced when an admin
+    # reruns a stopped import.
     enum :lookups, {open: 0, stopped: 1, forced: 2}, prefix: true
 
     # The statuses the one-in-progress-per-user index covers.

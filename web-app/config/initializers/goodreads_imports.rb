@@ -20,7 +20,8 @@ Rails.application.config.x.goodreads_imports = ActiveSupport::OrderedOptions.new
   # for this long is taken as a failed run (RecoverImports): a crash or a lost
   # job stopped it. It counts like any failed run (run_retry_delays below, and
   # the fourth time in a row fails the import), and taking the import adds one
-  # to its run_number, so the quiet run, if it wakes, changes nothing. A run
+  # to its run_number, so the quiet run, if it wakes, cannot move the import on,
+  # queue a run or send the email (it may still finish the edition it was on). A run
   # touches its import only between editions, and one edition can wait on a
   # hung AI call for about 30 minutes (the OpenAI client's 600 s timeout,
   # retried twice), so this sits well above that and below stuck_after. A
@@ -36,8 +37,8 @@ Rails.application.config.x.goodreads_imports = ActiveSupport::OrderedOptions.new
   match_retry_delays: [10.minutes, 2.hours, 22.hours].map(&:to_i),
   # Waits before each retry of a run that failed.
   run_retry_delays: [10.minutes, 1.hour, 6.hours].map(&:to_i),
-  # Goodreads answers an import must have before it may decide Goodreads is
-  # refusing us...
+  # Goodreads answers an import must have before it may decide Goodreads does
+  # not know its file...
   stop_after_answers: 25,
   # ...and the share of those answers that were misses at which it stops
   # asking.

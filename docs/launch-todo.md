@@ -489,12 +489,13 @@ In order. Each step says whether it is safe now or what it waits for.
     are flagged they pay the full western penalty. Afterwards, Refresh Rankings on the books primary
     ranking configuration.
 38. **Member Goodreads imports wait for Goodreads (deploy note).** Nothing to run by hand. The deploy runs two
-    migrations (the waiting state and `run_number` on `books_goodreads_imports`; `db/migrate/20261216055318` and
+    migrations (the waiting state, on `books_goodreads_imports`, `books_goodreads_editions` and `books_goodreads_import_rows`, and `run_number` on `books_goodreads_imports`; `db/migrate/20261216055318` and
     `20261216120000`), and the recovery sweep (every 10 minutes) does the rest. A member import never creates a book
     Goodreads has not confirmed any more, and stops asking Goodreads once it is clear the file is not real (25
-    answers, 80% misses, 200 books tried). Jobs pushed while the old and new workers overlap during the deploy may be
-    dropped by an old worker; the sweep queues them again. Afterwards, in Admin, Goodreads Imports: an import left
-    `unchecked` is not an error; Rerun looks every book up. Books created unverified by earlier imports stay
+    answers, 80% misses and more misses than matches, 200 books tried or every book of a smaller file). Jobs pushed while the old and new workers overlap during the deploy may be
+    dropped by an old worker; the sweep queues them again. Afterwards, in Admin, Goodreads Imports: an `unchecked` row is
+    not an error. Rerun is offered only for a failed, stuck or stopped import, and a stopped one is
+    rerun with every book looked up; a completed import with some `unchecked` rows has none: its reader uploads again. Books created unverified by earlier imports stay
     provisional: `bin/rails "books:goodreads:verify_unverified[limit]"` checks them and spends Goodreads fetches.
     Details: `docs/features/goodreads-import.md`, "Goodreads verification".
 

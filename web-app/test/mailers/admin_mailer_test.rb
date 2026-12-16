@@ -307,4 +307,18 @@ class AdminMailerTest < ActionMailer::TestCase
     import.update!(status: :complete, run_failures: 0)
     assert_no_match(/Failed runs/, AdminMailer.goodreads_import_finished(import).text_part.body.decoded)
   end
+
+  test "goodreads_import_finished shows one failed run for a file that could not be read" do
+    import = books_goodreads_imports(:regular_user_import)
+    import.update!(status: :failed, run_failures: 0, error: "ArgumentError: the uploaded file is not a readable Goodreads export")
+
+    assert_match(/Failed runs: 1/, AdminMailer.goodreads_import_finished(import).text_part.body.decoded)
+  end
+
+  test "goodreads_import_finished shows no failed runs for a rejected import" do
+    import = books_goodreads_imports(:regular_user_import)
+    import.update!(status: :failed, run_failures: 2, review_status: :rejected, error: "rejected while running")
+
+    assert_no_match(/Failed runs/, AdminMailer.goodreads_import_finished(import).text_part.body.decoded)
+  end
 end
