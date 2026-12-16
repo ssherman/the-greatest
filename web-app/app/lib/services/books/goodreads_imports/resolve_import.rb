@@ -29,7 +29,7 @@ module Services
 
         def call
           outcomes = Hash.new(0)
-          ::Books::GoodreadsEdition.where(id: edition_ids).order(:id).each do |edition|
+          ::Books::GoodreadsEdition.where(id: resolvable_edition_ids).order(:id).each do |edition|
             # An admin rejected the import while it ran: nothing more is
             # created on its behalf.
             break if rejected?
@@ -55,6 +55,13 @@ module Services
 
         def edition_ids
           @edition_ids ||= @import.rows.where.not(goodreads_edition_id: nil).distinct.pluck(:goodreads_edition_id)
+        end
+
+        # Only editions a pending row still waits on: a row set aside
+        # (SetAside) is finished, and resolving its edition again would send
+        # it back to wait for the same Goodreads answer.
+        def resolvable_edition_ids
+          @import.rows.pending.where.not(goodreads_edition_id: nil).distinct.pluck(:goodreads_edition_id)
         end
 
         def resolve(edition)

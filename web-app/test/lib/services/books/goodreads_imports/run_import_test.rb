@@ -96,6 +96,65 @@ module Services
           assert import.reload.complete?
         end
 
+        def waiting_import(book_id:, title:, user: @user)
+          goodreads_edition(title: title, primary_author: "Anna Brenner", goodreads_book_id: book_id, verification: :pending)
+          import = user.goodreads_imports.create!(status: :queued)
+          import.file.attach(io: StringIO.new(goodreads_csv({"Book Id" => book_id.to_s, "Title" => title, "Author" => "Anna Brenner",
+            "Exclusive Shelf" => "read"})), filename: "export.csv", content_type: "text/csv", identify: false)
+          assert_equal :verifying, RunImport.call(import: import).data[:outcome]
+          import
+        end
+
+        test "an import whose last waiting book is set aside completes" do
+          import = waiting_import(book_id: 88_000_020, title: "Given Up")
+          SetAside.call(rows: import.rows, detail: "could not be checked with Goodreads")
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(import.id)
+
+          RunImport.resume_waiting(goodreads_book_id: 88_000_020)
+
+          assert_equal :complete, RunImport.call(import: import).data[:outcome]
+          assert_equal ["complete", "unchecked"], [import.reload.status, import.rows.sole.outcome]
+        end
+
+        test "a set-aside row is not written when its edition settles later for someone else" do
+          ::Books::PurgeShowPagesJob.stubs(:perform_async)
+          first = waiting_import(book_id: 88_000_021, title: "Shared Book")
+          other = User.create!(email: "other-reader@example.com", role: :user, email_verified: false)
+          second = other.goodreads_imports.create!(status: :verifying)
+          edition = ::Books::GoodreadsEdition.find_by!(goodreads_book_id: 88_000_021)
+          second.rows.create!(row_number: 1, goodreads_edition: edition, exclusive_shelf: "read")
+          SetAside.call(rows: first.rows, detail: "could not be checked with Goodreads")
+          SettleEdition.call(edition: edition.reload, page: goodreads_page(goodreads_book_id: 88_000_021, title: "Shared Book"))
+
+          assert_equal :complete, RunImport.call(import: first).data[:outcome]
+
+          assert_equal [@user.id, "unchecked"], [first.user_id, first.rows.sole.outcome]
+          assert_empty ::UserListItem.where(user_list: ::Books::UserList.where(user: @user), listable: edition.reload.book)
+          assert_equal [edition.book], second.records.where(record_type: "Books::Book").map(&:record)
+        end
+
+        test "an import completes without waiting for an edition another import still waits on, once its own row is set aside" do
+          first = waiting_import(book_id: 88_000_022, title: "Kept Waiting")
+          other = User.create!(email: "still-waiting@example.com", role: :user, email_verified: false)
+          second = other.goodreads_imports.create!(status: :verifying)
+          edition = ::Books::GoodreadsEdition.find_by!(goodreads_book_id: 88_000_022)
+          second.rows.create!(row_number: 1, goodreads_edition: edition, exclusive_shelf: "read")
+          SetAside.call(rows: first.rows, detail: "could not be checked with Goodreads")
+
+          assert_equal :complete, RunImport.call(import: first).data[:outcome]
+
+          assert_equal [true, second.id], [edition.reload.verification_pending?, edition.pending_import_id]
+        end
+
+        test "a verifying import is resumed once its rows that still wait were set aside, even if another import holds the edition" do
+          import = @user.goodreads_imports.create!(status: :verifying)
+          edition = goodreads_edition(title: "Handed On", verification: :pending)
+          import.rows.create!(row_number: 1, goodreads_edition: edition, outcome: :unchecked)
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(import.id).once
+
+          RunImport.resume_waiting
+        end
+
         test "an edition settled between resolve and verifying does not strand the import" do
           waiting = goodreads_edition(title: "Racing Book", primary_author: "Anna Brenner", goodreads_book_id: 88_000_002,
             verification: :pending)
@@ -137,8 +196,9 @@ module Services
           assert_nil import.reviewed_by
         end
 
-        # The joke file: while Goodreads cannot be asked, a book is made from
-        # the file alone, and nothing but a person may publish it.
+        # The joke file: a book created unverified by an older import (before
+        # imports waited for Goodreads) is never published by the run; nothing
+        # but a person may publish it.
         test "a finished import never publishes a book Goodreads did not confirm" do
           ::Books::PurgeShowPagesJob.stubs(:perform_async)
           invented = ::Books::Book.create!(title: "The Invented Almanac", provisional: true)

@@ -81,6 +81,18 @@ module Books
       verification_pending.where(lookup_requested_at: ...((config.daily_fetch_cap * config.fetch_interval).seconds + WAIT_MARGIN).ago)
     }
 
+    # Takes the waiting editions of an id out of the lookup line until the
+    # given time, counting nothing against them: Goodreads cannot be asked
+    # (a block, the day's cap, an unreachable fetcher), which is no failure
+    # of the book. Older books created unverified are not waiting and are left
+    # alone. Locked in id order, like every write to several editions.
+    def self.postpone_lookup(goodreads_book_id, until_time)
+      transaction do
+        ids = verification_pending.where(goodreads_book_id: goodreads_book_id).order(:id).lock.pluck(:id)
+        where(id: ids).update_all(lookup_requested_at: nil, lookup_after: until_time, updated_at: Time.current)
+      end
+    end
+
     validates :goodreads_book_id, :signature, :title, :primary_author, presence: true
     validates :signature, uniqueness: {scope: :goodreads_book_id}
   end

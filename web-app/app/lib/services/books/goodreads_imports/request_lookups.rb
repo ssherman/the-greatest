@@ -37,8 +37,26 @@ module Services
       class RequestLookups
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
 
+        POSTGRES_ERRORS = [ActiveRecord::StatementInvalid, ActiveRecord::ConnectionNotEstablished].freeze
+
         def self.call(import:, gate: nil)
           new(import: import, gate: gate).call
+        end
+
+        # An id was settled or ran out of tries, which frees a place in the
+        # line: every running import with a row on it asks for its next
+        # lookups. One import's error is logged and never stops the others or
+        # the caller's own next step; Postgres errors re-raise.
+        def self.for_goodreads_id(goodreads_book_id)
+          editions = ::Books::GoodreadsEdition.where(goodreads_book_id: goodreads_book_id).select(:id)
+          ::Books::GoodreadsImport.in_progress
+            .where(id: ::Books::GoodreadsImportRow.where(goodreads_edition_id: editions).select(:import_id)).find_each do |import|
+            call(import: import)
+          rescue *POSTGRES_ERRORS
+            raise
+          rescue => e
+            Rails.logger.error("#{name}: asking for Goodreads lookups for import #{import.id} failed: #{e.class}: #{e.message}")
+          end
         end
 
         def initialize(import:, gate:)

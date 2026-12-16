@@ -78,9 +78,10 @@ module Services
         private
 
         # Pending rows that cannot be written: a parked edition's rows are
-        # parked, and an edition the resolver never settled fails its rows
-        # with the resolver's error. An edition still waiting on Goodreads is
-        # left alone: the import is not finished with it.
+        # parked, and an edition the resolver never settled leaves its rows
+        # unchecked (nothing confirmed the book), with the resolver's error.
+        # An edition still waiting on Goodreads is left alone: the import is
+        # not finished with it.
         def settle_unwritable_rows
           @import.rows.pending.where.not(goodreads_edition_id: nil).includes(:goodreads_edition).find_each do |row|
             edition = row.goodreads_edition
@@ -89,7 +90,7 @@ module Services
             if edition.parked?
               row.update!(outcome: :parked, outcome_detail: SettleEdition::PARKED_DETAIL.fetch(edition.verification.to_sym, "not found on Goodreads"))
             else
-              row.update!(outcome: :failed, error: row.error.presence || UNMATCHED_ERROR)
+              row.update!(outcome: :unchecked, outcome_detail: NoUsableAnswer::DETAIL, error: row.error.presence || UNMATCHED_ERROR)
             end
           end
         end

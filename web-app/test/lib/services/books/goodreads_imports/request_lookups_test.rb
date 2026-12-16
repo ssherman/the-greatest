@@ -268,6 +268,47 @@ module Services
 
           assert_empty RequestLookups.call(import: @import).data[:requested]
         end
+
+        test "for_goodreads_id asks for the next lookups of every running import with a row on the id, and of no other" do
+          edition = waiting_editions(1).first
+          other_import = ::Books::GoodreadsImport.create!(user: users(:regular_user), status: :verifying)
+          waiting_editions(1, import: other_import)
+          waiting_editions(1)
+          finished = ::Books::GoodreadsImport.create!(user: users(:admin_user), status: :complete)
+          finished.rows.create!(row_number: 1, goodreads_edition: edition)
+          asked = []
+          RequestLookups.stubs(:call).with { |import:, **| asked << import.id }
+
+          RequestLookups.for_goodreads_id(edition.goodreads_book_id)
+
+          assert_equal [@import.id], asked
+          asked.clear
+          other_import.rows.create!(row_number: 2, goodreads_edition: edition)
+
+          RequestLookups.for_goodreads_id(edition.goodreads_book_id)
+
+          assert_equal [@import.id, other_import.id].sort, asked.sort
+        end
+
+        test "for_goodreads_id lets one import's error stop neither the others nor the caller" do
+          edition = waiting_editions(1).first
+          other_import = ::Books::GoodreadsImport.create!(user: users(:regular_user), status: :verifying)
+          other_import.rows.create!(row_number: 1, goodreads_edition: edition)
+          asked = []
+          RequestLookups.stubs(:call).with { |import:, **| asked << import.id }.raises(RuntimeError, "boom").then.returns(nil)
+          Rails.logger.expects(:error).with(regexp_matches(/boom/))
+
+          RequestLookups.for_goodreads_id(edition.goodreads_book_id)
+
+          assert_equal 2, asked.size
+        end
+
+        test "for_goodreads_id re-raises Postgres errors" do
+          edition = waiting_editions(1).first
+          RequestLookups.stubs(:call).raises(ActiveRecord::StatementInvalid, "connection lost")
+
+          assert_raises(ActiveRecord::StatementInvalid) { RequestLookups.for_goodreads_id(edition.goodreads_book_id) }
+        end
       end
     end
   end

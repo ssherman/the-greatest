@@ -11,10 +11,13 @@ module Services
       # - a page that says the id does not exist, or names another book: the
       #   edition is parked, with its waiting rows, and nothing is created;
       # - no page (the fetcher is down, Goodreads blocked us, the day's cap is
-      #   spent): the book is created unverified, for the sweep to check.
+      #   spent): nothing is created and the edition keeps waiting. A file
+      #   alone is no proof the book exists, and an invented export once
+      #   polluted the catalogue. Asking again, and giving up after a few
+      #   failed days, is NoUsableAnswer's.
       #
-      # An edition already created unverified is checked instead: the page
-      # sets its verification and the book is left alone. A not-found or
+      # An edition created unverified before this (older imports) is checked
+      # instead: the page sets its verification and the book is left alone. A not-found or
       # mismatched provisional book is the admin page's to act on.
       #
       # ResolveEdition calls this at once when the page is cached, with the
@@ -46,11 +49,15 @@ module Services
           import = @import || owning_import
           return release if import.nil?
 
-          verdict = @page && ::Books::Goodreads::Agreement.call(edition: @edition, page: @page)
-          case verdict&.outcome
-          when :verified then create(import, page: @page, author_names: verdict.author_names)
-          when :not_found, :mismatch then park(verdict.outcome)
-          else create(import)
+          # Nothing is created without a page: a file alone is no proof the
+          # book exists. The edition keeps waiting and is asked for again.
+          return done(:waiting) if @page.nil?
+
+          verdict = ::Books::Goodreads::Agreement.call(edition: @edition, page: @page)
+          if verdict.outcome == :verified
+            create(import, page: @page, author_names: verdict.author_names)
+          else
+            park(verdict.outcome)
           end
         end
 
@@ -63,7 +70,7 @@ module Services
           done(:rechecked)
         end
 
-        def create(import, page: nil, author_names: nil)
+        def create(import, page:, author_names:)
           CreateBook.call(edition: @edition, import: import, match: @match || match_from_decision, importer: @importer,
             page: page, author_names: author_names)
         end

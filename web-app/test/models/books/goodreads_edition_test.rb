@@ -112,5 +112,24 @@ module Books
 
       assert_equal [late], GoodreadsEdition.waiting_too_long.to_a
     end
+
+    test "postpone_lookup takes the waiting editions of an id out of the line until the time, counting nothing" do
+      freeze_time
+      first = GoodreadsEdition.create!(goodreads_book_id: 7, signature: "a", title: "A", primary_author: "X",
+        verification: :pending, lookup_requested_at: 1.hour.ago)
+      second = GoodreadsEdition.create!(goodreads_book_id: 7, signature: "b", title: "B", primary_author: "X",
+        verification: :pending, lookup_requested_at: 2.hours.ago)
+      other_id = GoodreadsEdition.create!(goodreads_book_id: 8, signature: "c", title: "C", primary_author: "X",
+        verification: :pending, lookup_requested_at: 2.hours.ago)
+      older = GoodreadsEdition.create!(goodreads_book_id: 7, signature: "d", title: "D", primary_author: "X",
+        verification: :unverified, lookup_requested_at: 3.hours.ago)
+      until_time = 1.hour.from_now
+
+      GoodreadsEdition.postpone_lookup(7, until_time)
+
+      assert_equal [[nil, until_time], [nil, until_time]], [first, second].map { |e| e.reload.values_at(:lookup_requested_at, :lookup_after) }
+      assert_not_nil other_id.reload.lookup_requested_at
+      assert_equal [3.hours.ago, nil], [older.reload.lookup_requested_at, older.lookup_after]
+    end
   end
 end

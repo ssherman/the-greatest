@@ -14,9 +14,10 @@ module Services
       #    took: an overlapping sweep, or a run that moved meanwhile, wins.
       # 2. It waits in verifying for a wake-up SettleEditionsJob never sent:
       #    RunImport.resume_waiting.
-      # 3. An edition it waits on lost its fetch job: a page is requested again
-      #    for editions waiting longer than any turn in the line takes, once
-      #    per such window.
+      # 3. An edition one of its pending rows waits on lost its fetch job: a
+      #    page is requested again for editions waiting longer than any turn
+      #    in the line takes, once per such window. An import that set the row
+      #    aside, or was rejected or stopped, no longer waits.
       # 4. Editions wait unasked because the line was closed (blocked, or the
       #    day's cap spent) when they were last tried: RequestLookups asks for
       #    them once it reopens.
@@ -66,19 +67,24 @@ module Services
         end
 
         def request_lost_pages
-          waited_on = ::Books::GoodreadsImportRow
-            .where(import_id: ::Books::GoodreadsImport.member.in_progress.select(:id))
-            .select(:goodreads_edition_id)
+          running = ::Books::GoodreadsImport.member.in_progress.where.not(review_status: :rejected).where.not(lookups: :stopped)
+          waited_on = ::Books::GoodreadsImportRow.pending.where(import_id: running.select(:id)).select(:goodreads_edition_id)
           ids = ::Books::GoodreadsEdition.waiting_too_long.where(id: waited_on)
             .distinct.order(:goodreads_book_id).pluck(:goodreads_book_id)
           return ids if ids.empty?
 
           ::Books::Goodreads::FetchPageJob.request(ids)
-          # Restarts each edition's wait, so it is requested once per window
-          # rather than on every sweep: every request takes a turn in the fetch
-          # line and counts against the day's cap, even one that finds the page
-          # already settled.
-          ::Books::GoodreadsEdition.verification_pending.where(goodreads_book_id: ids).update_all(lookup_requested_at: @now)
+          # Restarts the wait of each edition in the line, so it is requested
+          # once per window rather than on every sweep: every request takes a
+          # turn in the fetch line and counts against the day's cap, even one
+          # that finds the page already settled. One made to wait
+          # (lookup_after) is not in the line and stays out. Locked in id
+          # order, like every write to several editions.
+          ::Books::GoodreadsEdition.transaction do
+            locked = ::Books::GoodreadsEdition.verification_pending.where(goodreads_book_id: ids).where.not(lookup_requested_at: nil)
+              .order(:id).lock.pluck(:id)
+            ::Books::GoodreadsEdition.where(id: locked).update_all(lookup_requested_at: @now)
+          end
           ids
         end
       end

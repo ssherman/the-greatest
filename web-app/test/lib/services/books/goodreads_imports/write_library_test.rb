@@ -174,17 +174,18 @@ module Services
           assert_equal 1, again.reload.skipped_count
         end
 
-        test "a parked edition's rows are parked; an unresolved one's are failed with its error" do
+        test "a parked edition's rows are parked; an unresolved one's are left unchecked, keeping its error" do
           parked = goodreads_edition(title: "Invented", resolution: :parked, verification: :not_found, resolved_at: Time.current)
           unresolved = goodreads_edition(title: "Broken")
           parked_row = @import.rows.create!(row_number: 1, goodreads_edition: parked, exclusive_shelf: "read")
-          failed_row = @import.rows.create!(row_number: 2, goodreads_edition: unresolved, exclusive_shelf: "read",
+          unchecked_row = @import.rows.create!(row_number: 2, goodreads_edition: unresolved, exclusive_shelf: "read",
             error: "resolution failed: Timeout")
 
           WriteLibrary.call(import: @import)
 
           assert_equal ["parked", "not found on Goodreads"], [parked_row.reload.outcome, parked_row.outcome_detail]
-          assert_equal ["failed", "resolution failed: Timeout"], [failed_row.reload.outcome, failed_row.error]
+          assert_equal ["unchecked", "could not be checked with Goodreads", "resolution failed: Timeout"],
+            [unchecked_row.reload.outcome, unchecked_row.outcome_detail, unchecked_row.error]
         end
 
         test "a completion date purges the user's goal pages" do

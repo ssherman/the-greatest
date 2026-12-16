@@ -73,6 +73,19 @@ module Services
           ResolveImport.call(import: @import)
         end
 
+        test "a row set aside is not resolved again, so its edition is not asked for a second time" do
+          ::Books::GoodreadsPage.delete_all
+          parse(QUIET_YEAR)
+          edition = @import.editions.sole
+          edition.update!(verification: :pending, pending_import: @import)
+          SetAside.call(rows: @import.rows, detail: "could not be checked with Goodreads")
+          ::DataImporters::Books::Book::Finder.any_instance.expects(:call).never
+
+          ResolveImport.call(import: @import)
+
+          assert_equal [true, nil], [edition.reload.verification_not_needed?, edition.resolved_at]
+        end
+
         test "a flagged decision is counted" do
           ::Search::Books::Search::BookByTitleAndAuthors.stubs(:call).returns([search_hit(books_books(:war_and_peace))])
           stub_matching_ai(selected_index: 1, confidence: "medium")

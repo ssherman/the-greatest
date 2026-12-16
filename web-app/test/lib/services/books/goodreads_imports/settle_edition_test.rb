@@ -24,6 +24,10 @@ module Services
           edition
         end
 
+        def page_for(edition)
+          goodreads_page(goodreads_book_id: edition.goodreads_book_id)
+        end
+
         def add_row(import, edition)
           import.rows.create!(row_number: import.rows.count + 1, goodreads_edition: edition)
         end
@@ -69,12 +73,13 @@ module Services
             [edition.reload.verification_mismatch?, edition.import_rows.sole.outcome_detail]
         end
 
-        test "with no page the book is created unverified, for the sweep" do
+        test "with no page nothing is created and the edition keeps waiting" do
           edition = waiting_edition
 
-          assert_equal :created, SettleEdition.call(edition: edition, page: nil).data[:outcome]
-
-          assert_equal [true, true], [edition.reload.created?, edition.verification_unverified?]
+          assert_no_difference(["::Books::Book.count", "::Books::Author.count"]) do
+            assert_equal :waiting, SettleEdition.call(edition: edition, page: nil).data[:outcome]
+          end
+          assert edition.reload.verification_pending?
         end
 
         test "the finder never runs again, and a book it turned down is still not adopted" do
@@ -83,7 +88,7 @@ module Services
           edition = waiting_edition(candidates: [{"record_type" => "Books::Book", "record_id" => turned_down.id}])
           ::DataImporters::Books::Book::Finder.any_instance.expects(:call).never
 
-          assert_equal :created, SettleEdition.call(edition: edition, page: nil).data[:outcome]
+          assert_equal :created, SettleEdition.call(edition: edition, page: page_for(edition)).data[:outcome]
 
           edition.reload
           assert_not_equal turned_down, edition.book
@@ -95,7 +100,7 @@ module Services
           later = ::Books::GoodreadsImport.create!(user: users(:regular_user), status: :resolving)
           add_row(later, edition)
 
-          SettleEdition.call(edition: edition, page: nil)
+          SettleEdition.call(edition: edition, page: page_for(edition))
 
           assert_includes @import.records.map(&:record), edition.reload.book
           assert_empty later.records
@@ -107,7 +112,7 @@ module Services
           add_row(later, edition)
           edition.update!(pending_import: nil)
 
-          SettleEdition.call(edition: edition, page: nil)
+          SettleEdition.call(edition: edition, page: page_for(edition))
 
           assert_includes later.records.map(&:record), edition.reload.book
         end
@@ -145,9 +150,10 @@ module Services
           created = waiting_edition(goodreads_book_id: 90_000_001)
           parked = waiting_edition(goodreads_book_id: 90_000_002)
           missing = goodreads_page(goodreads_book_id: 90_000_002, outcome: :not_found)
+          page = page_for(created)
 
           assert_difference("::Books::Book.count", 1) do
-            2.times { SettleEdition.call(edition: ::Books::GoodreadsEdition.find(created.id), page: nil) }
+            2.times { SettleEdition.call(edition: ::Books::GoodreadsEdition.find(created.id), page: page) }
           end
           outcomes = 2.times.map { SettleEdition.call(edition: ::Books::GoodreadsEdition.find(parked.id), page: missing).data[:outcome] }
 

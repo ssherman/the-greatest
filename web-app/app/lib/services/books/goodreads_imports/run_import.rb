@@ -34,7 +34,7 @@ module Services
         end
 
         # Queues a run for every verifying import that no longer waits on any
-        # edition: those naming goodreads_book_id, or all of them.
+        # row: those naming goodreads_book_id, or all of them.
         def self.resume_waiting(goodreads_book_id: nil)
           imports = ::Books::GoodreadsImport.verifying
           if goodreads_book_id
@@ -42,7 +42,7 @@ module Services
               .where(books_goodreads_editions: {goodreads_book_id: goodreads_book_id}).select(:import_id))
           end
           imports.find_each do |import|
-            next if import.editions.verification_pending.exists?
+            next if import.waiting?
 
             ::Books::Goodreads::RunImportJob.perform_async(import.id)
           end
@@ -123,8 +123,10 @@ module Services
           false
         end
 
+        # Only rows still pending wait: one set aside (SetAside) no longer
+        # holds the import, even while its edition waits for another import.
         def waiting?
-          @import.editions.verification_pending.exists?
+          @import.waiting?
         end
 
         def finish

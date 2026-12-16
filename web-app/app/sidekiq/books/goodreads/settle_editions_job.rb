@@ -1,11 +1,13 @@
 # frozen_string_literal: true
 
 # Settles every edition of one Goodreads id that a page could settle, against
-# the cached page or none (Goodreads import spec §6). Kept off the fetch
-# capsule, so creating books never holds up the next fetch.
+# the cached page (Goodreads import spec §6). Kept off the fetch capsule, so
+# creating books never holds up the next fetch. Without a page nothing is
+# settled: an edition never gets a book from the file alone.
 #
 # One failing edition never stops the rest: its waiting rows carry the error,
-# and it keeps waiting until the sweep queues it again. Postgres errors
+# and the edition counts a failed day (NoUsableAnswer): it is asked for again
+# after a day, and its rows are set aside after a few. Postgres errors
 # re-raise.
 class Books::Goodreads::SettleEditionsJob
   include Sidekiq::Job
@@ -26,14 +28,23 @@ class Books::Goodreads::SettleEditionsJob
     rescue => e
       Rails.logger.error("#{self.class.name}: Goodreads edition #{edition.id} failed: #{e.class}: #{e.message}")
       edition.import_rows.pending.update_all(error: "verification failed: #{e.class}: #{e.message}", updated_at: Time.current)
+      count_failed_day(edition)
     end
     # A settled page frees a place in the line for each import that had asked
     # for it.
-    imports = ::Books::GoodreadsImport.in_progress.where(id: ::Books::GoodreadsImportRow
-      .where(goodreads_edition_id: ::Books::GoodreadsEdition.where(goodreads_book_id: goodreads_book_id).select(:id)).select(:import_id))
-    imports.find_each { |import| ::Services::Books::GoodreadsImports::RequestLookups.call(import: import) }
+    ::Services::Books::GoodreadsImports::RequestLookups.for_goodreads_id(goodreads_book_id)
     # An import that waited on these editions in verifying writes its
     # library once nothing it names is still waiting.
     ::Services::Books::GoodreadsImports::RunImport.resume_waiting(goodreads_book_id: goodreads_book_id)
+  end
+
+  private
+
+  def count_failed_day(edition)
+    ::Services::Books::GoodreadsImports::NoUsableAnswer.call(editions: ::Books::GoodreadsEdition.where(id: edition.id))
+  rescue *POSTGRES_ERRORS
+    raise
+  rescue => e
+    Rails.logger.error("#{self.class.name}: Goodreads edition #{edition.id} could not be given a failed day: #{e.class}: #{e.message}")
   end
 end

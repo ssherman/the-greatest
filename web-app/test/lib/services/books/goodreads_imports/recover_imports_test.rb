@@ -151,6 +151,35 @@ module Services
           assert_equal [[96_000_005]], requested
         end
 
+        test "an edition the running import set aside, or only a rejected or stopped import still waits on, gets no request" do
+          set_aside = import_in(:verifying, updated_at: 1.minute.ago)
+          rejected = import_in(:verifying, updated_at: 1.minute.ago, user: another_user("rejected"), review_status: :rejected)
+          stopped = import_in(:verifying, updated_at: 1.minute.ago, user: another_user("stopped"), lookups: :stopped)
+          [[set_aside, {outcome: :unchecked}], [rejected, {}], [stopped, {}]].each_with_index do |(import, attributes), index|
+            edition = goodreads_edition(goodreads_book_id: 96_000_010 + index, verification: :pending)
+            import.rows.create!(row_number: 1, goodreads_edition: edition, **attributes)
+            edition.update_column(:lookup_requested_at, 14.hours.ago)
+          end
+          ::Books::Goodreads::FetchPageJob.expects(:request).never
+
+          assert_empty RecoverImports.call.data[:fetches]
+        end
+
+        test "a late request restarts the wait only of editions in the line, never an edition made to wait" do
+          freeze_time
+          import = import_in(:verifying, updated_at: 1.minute.ago)
+          late = goodreads_edition(goodreads_book_id: 96_000_020, verification: :pending)
+          told_to_wait = goodreads_edition(goodreads_book_id: 96_000_020, title: "Sibling", signature: "sibling|anna brenner", verification: :pending)
+          import.rows.create!(row_number: 1, goodreads_edition: late)
+          import.rows.create!(row_number: 2, goodreads_edition: told_to_wait)
+          late.update_column(:lookup_requested_at, 14.hours.ago)
+          told_to_wait.update_columns(lookup_after: 1.day.from_now)
+
+          RecoverImports.call
+
+          assert_equal [Time.current, nil], [late.reload.lookup_requested_at, told_to_wait.reload.lookup_requested_at]
+        end
+
         test "an edition only a finished import names gets no request" do
           import = import_in(:complete, updated_at: 1.minute.ago)
           edition = goodreads_edition(goodreads_book_id: 96_000_004, verification: :pending)

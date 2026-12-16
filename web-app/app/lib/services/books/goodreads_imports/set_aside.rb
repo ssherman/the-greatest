@@ -1,0 +1,78 @@
+# frozen_string_literal: true
+
+module Services
+  module Books
+    module GoodreadsImports
+      # Gives up on pending rows without a book: they become unchecked, with
+      # the reason as their detail, and the member is told that Goodreads
+      # could not confirm them. Nothing is created for them.
+      #
+      # An edition that was waiting for its page then goes to another import
+      # that is still running and still has a pending row on it, which owns
+      # what the page's answer creates; with none, nothing waits for it and it
+      # is released, as SettleEdition#release does. An edition that is not
+      # waiting (a match, a parked one, a book created unverified earlier) is
+      # left exactly as it is: setting a row aside says nothing about it.
+      #
+      # The editions are locked in id order before anything is decided, and
+      # the decision is made from the locked rows, so two of these (or this
+      # and a settle) never deadlock or overwrite each other. One transaction:
+      # a retry after a failure starts from nothing done.
+      class SetAside
+        Result = Struct.new(:success?, :data, :errors, keyword_init: true)
+
+        def self.call(rows:, detail:)
+          new(rows: rows, detail: detail).call
+        end
+
+        def initialize(rows:, detail:)
+          @rows = rows
+          @detail = detail
+        end
+
+        def call
+          row_ids = @rows.pending.pluck(:id)
+          ActiveRecord::Base.transaction do
+            edition_ids = ::Books::GoodreadsImportRow.where(id: row_ids).where.not(goodreads_edition_id: nil).distinct.pluck(:goodreads_edition_id)
+            editions = ::Books::GoodreadsEdition.verification_pending.where(id: edition_ids).order(:id).lock.to_a
+            ::Books::GoodreadsImportRow.pending.where(id: row_ids)
+              .update_all(outcome: ::Books::GoodreadsImportRow.outcomes[:unchecked], outcome_detail: @detail, updated_at: Time.current)
+            hand_over(editions)
+          end
+          Result.new(success?: true, data: {rows: row_ids}, errors: [])
+        end
+
+        private
+
+        def hand_over(editions)
+          waiting = importers(editions.map(&:id))
+          editions.each do |edition|
+            importing = waiting.fetch(edition.id, [])
+            next if importing.include?(edition.pending_import_id)
+
+            if importing.any?
+              edition.update!(pending_import_id: importing.first)
+            else
+              release(edition)
+            end
+          end
+        end
+
+        # The running imports that still have a pending row on each edition,
+        # oldest first. A rejected import is not one: it would own a book
+        # nobody is left to review.
+        def importers(edition_ids)
+          running = ::Books::GoodreadsImport.in_progress.where.not(review_status: :rejected).select(:id)
+          ::Books::GoodreadsImportRow.pending.where(goodreads_edition_id: edition_ids, import_id: running)
+            .distinct.order(:import_id).pluck(:goodreads_edition_id, :import_id)
+            .each_with_object(Hash.new { |hash, key| hash[key] = [] }) { |(edition_id, import_id), by_edition| by_edition[edition_id] << import_id }
+        end
+
+        def release(edition)
+          edition.update!(verification: :not_needed, pending_import: nil, lookup_requested_at: nil, lookup_after: nil)
+          edition.match_decision.update!(needs_review: false) if edition.match_decision&.needs_review?
+        end
+      end
+    end
+  end
+end

@@ -67,6 +67,7 @@ class Books::Goodreads::SettleEditionsJobTest < ActiveSupport::TestCase
 
   test "an edition that failed and then settles on a later run leaves no error on its rows" do
     edition = waiting_edition
+    goodreads_page(goodreads_book_id: 90_000_001)
     SETTLE.stubs(:call).raises(RuntimeError, "boom")
     Books::Goodreads::SettleEditionsJob.new.perform(90_000_001)
     SETTLE.unstub(:call)
@@ -87,6 +88,57 @@ class Books::Goodreads::SettleEditionsJobTest < ActiveSupport::TestCase
     assert_no_difference("Books::Book.count") { Books::Goodreads::SettleEditionsJob.new.perform(90_000_001) }
 
     assert_nil edition.reload.book_id
+  end
+
+  test "an edition that fails counts a failed day, leaves the line and waits; the third failed day sets its row aside" do
+    freeze_time
+    edition = waiting_edition
+    goodreads_page(goodreads_book_id: 90_000_001)
+    SETTLE.stubs(:call).raises(RuntimeError, "boom")
+    row = edition.import_rows.sole
+
+    3.times do |day|
+      edition.update_columns(lookup_requested_at: Time.current, lookup_after: nil)
+      Books::Goodreads::SettleEditionsJob.new.perform(90_000_001)
+      assert_equal day + 1, row.reload.lookup_failures
+      travel 25.hours
+    end
+
+    assert_equal ["unchecked", "verification failed: RuntimeError: boom"], [row.reload.outcome, row.error]
+    assert_equal [true, nil], [edition.reload.verification_not_needed?, edition.lookup_requested_at]
+  end
+
+  test "a failed edition that was not in the line counts nothing" do
+    edition = waiting_edition
+    goodreads_page(goodreads_book_id: 90_000_001)
+    SETTLE.stubs(:call).raises(RuntimeError, "boom")
+    # Asking for it again would settle it again at once, inline.
+    Books::Goodreads::FetchPageJob.stubs(:request)
+
+    Books::Goodreads::SettleEditionsJob.new.perform(90_000_001)
+
+    assert_equal [0, true], [edition.import_rows.sole.lookup_failures, edition.reload.verification_pending?]
+  end
+
+  test "an edition with no page stays waiting and nothing is created" do
+    edition = waiting_edition
+
+    assert_no_difference("Books::Book.count") { Books::Goodreads::SettleEditionsJob.new.perform(90_000_001) }
+
+    assert edition.reload.verification_pending?
+  end
+
+  test "one import failing to ask for its lookups stops neither the others nor the resume" do
+    edition = waiting_edition
+    other = Books::GoodreadsImport.create!(user: users(:regular_user), status: :verifying)
+    other.rows.create!(row_number: 1, goodreads_edition: edition)
+    asked = []
+    Services::Books::GoodreadsImports::RequestLookups.stubs(:call).with { |import:, **| asked << import.id }.raises(RuntimeError, "boom").then.returns(nil)
+    Services::Books::GoodreadsImports::RunImport.expects(:resume_waiting).with(goodreads_book_id: 90_000_001)
+
+    Books::Goodreads::SettleEditionsJob.new.perform(90_000_001)
+
+    assert_equal [@import.id, other.id].sort, asked.sort
   end
 
   test "a Postgres error re-raises" do

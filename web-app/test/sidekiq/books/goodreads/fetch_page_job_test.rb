@@ -18,8 +18,19 @@ class Books::Goodreads::FetchPageJobTest < ActiveSupport::TestCase
     # Run inline, a rescheduled job would run again at once, under a frozen
     # clock, forever.
     Books::Goodreads::FetchPageJob.stubs(:perform_in)
-    @edition = goodreads_edition(verification: :pending)
+    @import = Books::GoodreadsImport.create!(user: users(:editor_user), status: :verifying)
+    @edition = goodreads_edition(verification: :pending, lookup_requested_at: Time.current)
+    @row = @import.rows.create!(row_number: 1, goodreads_edition: @edition)
     @id = @edition.goodreads_book_id
+    # What happens after a give-up has its own tests.
+    Services::Books::GoodreadsImports::RunImport.stubs(:resume_waiting)
+  end
+
+  def postponed_until(time)
+    @edition.reload
+    assert_nil @edition.lookup_requested_at
+    assert_equal time, @edition.lookup_after
+    assert_equal 0, @row.reload.lookup_failures
   end
 
   def fetched(outcome)
@@ -90,51 +101,113 @@ class Books::Goodreads::FetchPageJobTest < ActiveSupport::TestCase
     Books::Goodreads::FetchPageJob.new.perform(@id)
   end
 
-  test "a spent daily cap or a block settles the editions, unverified, without fetching" do
+  test "a refused turn settles nothing; the editions wait until the gate reopens, or 10 minutes when it does not say" do
     FETCH.expects(:call).never
-    Books::Goodreads::SettleEditionsJob.expects(:perform_async).with(@id).twice
+    Books::Goodreads::SettleEditionsJob.expects(:perform_async).never
 
     @gate.stubs(:reserve).returns(Books::Goodreads::FetchGate::Reservation.new(wait: nil, refusal: :daily_cap))
     Books::Goodreads::FetchPageJob.new.perform(@id)
+    postponed_until(10.minutes.from_now)
+
     @gate.unstub(:reserve)
+    @edition.update!(lookup_requested_at: Time.current, lookup_after: nil)
     @gate.block!
     Books::Goodreads::FetchPageJob.new.perform(@id)
+    postponed_until(6.hours.from_now)
   end
 
-  test "a block that began while the job waited for its turn stops it" do
+  test "a refusal leaves an id with only an older unverified book as it is" do
+    book = Books::Book.create!(title: "The Quiet Year", provisional: true)
+    older = goodreads_edition(book: book, resolution: :created, verification: :unverified, resolved_at: 1.day.ago)
+    @edition.update!(verification: :not_needed)
+    @gate.block!
+    Books::Goodreads::SettleEditionsJob.expects(:perform_async).never
+
+    assert_no_changes -> { older.reload.attributes } do
+      Books::Goodreads::FetchPageJob.new.perform(older.goodreads_book_id)
+    end
+  end
+
+  test "a block that began while the job waited for its turn stops it, and the editions wait for the block to end" do
     @gate.block!
     FETCH.expects(:call).never
-    Books::Goodreads::SettleEditionsJob.expects(:perform_async).with(@id)
+    Books::Goodreads::SettleEditionsJob.expects(:perform_async).never
 
     Books::Goodreads::FetchPageJob.new.perform(@id, true)
+
+    postponed_until(6.hours.from_now)
   end
 
-  test "a challenge page stops all fetching for the cooldown" do
+  test "a challenge page stops all fetching for the cooldown, and the editions wait it out without a failure" do
     FETCH.stubs(:call).returns(fetched(:blocked))
-    @gate.expects(:block!)
+    Books::Goodreads::SettleEditionsJob.expects(:perform_async).never
+
+    Books::Goodreads::FetchPageJob.new.perform(@id, true)
+
+    assert @gate.blocked?
+    postponed_until(6.hours.from_now)
+  end
+
+  test "a block counts against no book, however long it lasts" do
+    FETCH.stubs(:call).returns(fetched(:blocked))
+    Books::Goodreads::FetchPageJob.new.perform(@id, true)
+    travel 2.days
+    @edition.update!(lookup_requested_at: Time.current, lookup_after: nil)
+
+    Books::Goodreads::FetchPageJob.new.perform(@id, true)
+
+    assert_equal [0, "pending"], [@row.reload.lookup_failures, @row.outcome]
+    assert_not_nil @edition.reload.lookup_after
+  end
+
+  test "a fetcher that cannot fetch makes the editions wait an hour, counting nothing" do
+    FETCH.stubs(:call).returns(fetched(:fetcher_down))
+    Books::Goodreads::SettleEditionsJob.expects(:perform_async).never
+
+    Books::Goodreads::FetchPageJob.new.perform(@id, true)
+
+    postponed_until(1.hour.from_now)
+    assert_not @gate.blocked?
+  end
+
+  test "a page that was not found is an answer: the editions settle" do
+    FETCH.stubs(:call).returns(fetched(:not_found))
+    Books::Goodreads::SettleEditionsJob.expects(:perform_async).with(@id)
 
     Books::Goodreads::FetchPageJob.new.perform(@id, true)
   end
 
-  test "an unrecognizable page settles its editions and leaves the gate open" do
+  test "an unrecognizable page counts a failed day, and the import is resumed; the gate stays open" do
     FETCH.stubs(:call).returns(fetched(:unparseable))
-    Books::Goodreads::SettleEditionsJob.expects(:perform_async).with(@id)
+    Books::Goodreads::SettleEditionsJob.expects(:perform_async).never
+    Services::Books::GoodreadsImports::RunImport.expects(:resume_waiting).with(goodreads_book_id: @id)
 
     Books::Goodreads::FetchPageJob.new.perform(@id, true)
 
     assert_not @gate.blocked?
+    assert_equal [1, nil, 24.hours.from_now], [@row.reload.lookup_failures, @edition.reload.lookup_requested_at, @edition.lookup_after]
   end
 
-  test "no answer tries again through the line, then leaves the edition to be created unverified" do
+  test "no answer tries again through the line, and counts a failed day only on the third try" do
     FETCH.stubs(:call).returns(fetched(:unavailable))
     Books::Goodreads::FetchPageJob.expects(:perform_async).with(@id, false, 2)
     Books::Goodreads::SettleEditionsJob.expects(:perform_async).never
+    Services::Books::GoodreadsImports::RunImport.expects(:resume_waiting).never
 
     Books::Goodreads::FetchPageJob.new.perform(@id, true, 1)
 
-    Books::Goodreads::SettleEditionsJob.expects(:perform_async).with(@id)
+    assert_equal [0, false], [@row.reload.lookup_failures, @edition.reload.lookup_requested_at.nil?]
+    Services::Books::GoodreadsImports::RunImport.expects(:resume_waiting).with(goodreads_book_id: @id)
     travel 15.seconds
     Books::Goodreads::FetchPageJob.new.perform(@id, true, 3)
     assert_not @gate.blocked?
+    assert_equal [1, nil], [@row.reload.lookup_failures, @edition.reload.lookup_requested_at]
+  end
+
+  test "giving up on an id lets every import with a row on it ask for its next lookups" do
+    FETCH.stubs(:call).returns(fetched(:unparseable))
+    Services::Books::GoodreadsImports::RequestLookups.expects(:for_goodreads_id).with(@id)
+
+    Books::Goodreads::FetchPageJob.new.perform(@id, true)
   end
 end
