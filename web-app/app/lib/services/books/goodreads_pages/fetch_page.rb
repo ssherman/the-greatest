@@ -14,11 +14,14 @@ module Services
       # - :found, :not_found: stored, and the answer from now on;
       # - :blocked, :unparseable: stored with the HTML for a later look, and
       #   fetched again later; a blocked one stops all fetches for a while;
-      # - :unavailable: Goodreads' error page, a timeout or a network failure;
-      #   nothing stored, worth another try;
+      # - :unavailable: Goodreads' error page, a timeout, an error of the
+      #   fetcher about this one page (an upstream failure, a browser error or
+      #   navigation timeout, an unreadable answer); nothing stored, worth
+      #   another try, and a count against the book once the tries are spent;
       # - :fetcher_down: the page fetcher cannot fetch at all (its breaker is
-      #   open, it is not configured, or it refused the request); nothing
-      #   stored.
+      #   open, it is not configured, it refused the request, the connection
+      #   was refused or dropped, or it answered 5xx with no page-failure
+      #   code); nothing stored, and no fault of the book.
       #
       # refresh: true refetches a found page whose row predates the enrichment
       # columns (a legacy row has no HTML at all) and fills them. Nothing the
@@ -62,14 +65,29 @@ module Services
         rescue *FETCHER_DOWN => e
           Rails.logger.error("#{self.class.name}: Goodreads #{@goodreads_book_id}: #{e.class}: #{e.message}")
           done(:fetcher_down)
+        rescue ::PageFetcher::Exceptions::TimeoutError => e
+          log_unavailable(e)
+        rescue ::PageFetcher::Exceptions::NetworkError => e
+          # Connection refused or dropped: the service is not there.
+          Rails.logger.error("#{self.class.name}: Goodreads #{@goodreads_book_id}: #{e.class}: #{e.message}")
+          done(:fetcher_down)
+        rescue ::PageFetcher::Exceptions::ServerError => e
+          return log_unavailable(e) if ::PageFetcher::Exceptions::PAGE_FAILURE_CODES.include?(e.error_code)
+
+          Rails.logger.error("#{self.class.name}: Goodreads #{@goodreads_book_id}: #{e.class}: #{e.message}")
+          done(:fetcher_down)
         rescue ::PageFetcher::Exceptions::Error => e
-          Rails.logger.warn("#{self.class.name}: Goodreads #{@goodreads_book_id}: #{e.class}: #{e.message}")
-          done(:unavailable)
+          log_unavailable(e)
         end
 
         private
 
         def client = (@client ||= ::PageFetcher::Client.new)
+
+        def log_unavailable(error)
+          Rails.logger.warn("#{self.class.name}: Goodreads #{@goodreads_book_id}: #{error.class}: #{error.message}")
+          done(:unavailable)
+        end
 
         def config = Rails.application.config.x.goodreads
 

@@ -23,8 +23,6 @@ module Api
           FETCH_TIMEOUT_MS = 45_000
           ALLOWED = %w[url format].freeze
           GOODREADS_HOST = /(\A|\.)goodreads\.com\z/i
-          # ServerError codes that describe the site or the browser's attempt, not the service being down.
-          PAGE_FAILURE_CODES = %w[browser_error navigation_timeout].freeze
 
           def create
             body = json_body
@@ -85,7 +83,7 @@ module Api
           rescue PageFetcher::Exceptions::UpstreamError => e
             page_failed(host, format, e)
           rescue PageFetcher::Exceptions::ServerError => e
-            return page_failed(host, format, e) if PAGE_FAILURE_CODES.include?(e.error_code)
+            return page_failed(host, format, e) if PageFetcher::Exceptions::PAGE_FAILURE_CODES.include?(e.error_code)
 
             unavailable(host, format, e)
           rescue PageFetcher::Exceptions::Error => e

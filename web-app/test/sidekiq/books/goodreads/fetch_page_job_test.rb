@@ -170,6 +170,20 @@ class Books::Goodreads::FetchPageJobTest < ActiveSupport::TestCase
     assert_not @gate.blocked?
   end
 
+  test "three days of a fetcher that refuses connections count nothing against the book" do
+    refused = ::PageFetcher::Client.new
+    refused.stubs(:fetch).raises(::PageFetcher::Exceptions::NetworkError.new("Connection failed: refused"))
+    ::PageFetcher::Client.stubs(:new).returns(refused)
+
+    3.times do
+      @edition.update!(lookup_requested_at: Time.current, lookup_after: nil)
+      Books::Goodreads::FetchPageJob.new.perform(@id, true, Rails.application.config.x.goodreads.fetch_attempts)
+      travel 1.day
+    end
+
+    assert_equal [0, "pending"], [@row.reload.lookup_failures, @row.outcome]
+  end
+
   test "a page that was not found is an answer: the editions settle" do
     FETCH.stubs(:call).returns(fetched(:not_found))
     Books::Goodreads::SettleEditionsJob.expects(:perform_async).with(@id)

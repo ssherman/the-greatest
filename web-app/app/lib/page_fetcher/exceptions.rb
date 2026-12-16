@@ -37,6 +37,12 @@ module PageFetcher
     # 5xx meaning the service is unhealthy. Counts against the breaker.
     class ServerError < HttpError; end
 
+    # ServerError codes that describe the site or the browser's attempt at one
+    # page, not the service being down. Any other ServerError (a 5xx with no
+    # code is what the tunnel answers when the service is off) means the
+    # service is down.
+    PAGE_FAILURE_CODES = %w[browser_error navigation_timeout].freeze
+
     # 5xx describing the site, not the service (upstream_unreachable,
     # html_too_large). Never counts against the breaker: one dead publisher
     # domain must not stop fetches to every other site.
