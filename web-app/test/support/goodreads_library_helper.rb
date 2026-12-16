@@ -13,13 +13,23 @@ module GoodreadsLibraryHelper
   FIXTURE_TITLES = ["War and Peace", "Crime and Punishment", "A Game of Thrones", "A Clash of Kings",
     "Of Mice and Men", "Cannery Row"].freeze
   EXTRA_TITLES = ["Judge Extra One", "Judge Extra Two", "Judge Extra Three", "Judge Extra Four"].freeze
-  CUSTOM_SHELVES = %w[classics favorites abandoned].freeze
+  CUSTOM_SHELVES = %w[classics favorites abandoned sci-fi].freeze
   EXCLUSIVE_SHELVES = %w[read to-read currently-reading abandoned].freeze
   DEFAULT_LIST_TYPES = %i[read want_to_read reading].freeze
 
   # A book by title: a fixture where one has it, else created once.
   def library_book(title)
-    ::Books::Book.find_by(title: title) || ::Books::Book.create!(title: title)
+    @library_book_cache ||= {}
+    @library_book_cache[title] ||= ::Books::Book.find_by(title: title) || ::Books::Book.create!(title: title)
+  end
+
+  # A member with no lists at all. User.create! also makes default lists for
+  # every site through a callback; build_library makes the books ones itself,
+  # and a library is judged on those alone.
+  def library_user(label)
+    id = ::User.insert_all([{email: "#{label}-#{SecureRandom.hex(4)}@example.com", role: ::User.roles.fetch(:user),
+                             email_verified: false}], returning: %w[id]).rows.first.first
+    ::User.find(id)
   end
 
   # The import for `user` and `spec`. `before` is what the member already had:
@@ -29,30 +39,31 @@ module GoodreadsLibraryHelper
     ::Services::UserLists::EnsureDefaults.call(user: user, domain: :books, existing: [])
     build_existing_library(user, before)
     import = ::Books::GoodreadsImport.create!(user: user, status: :writing, created_at: LIBRARY_CREATED_AT)
-    @library_books ||= {}
-    @library_books[import.id] = {}
-    spec.each_with_index do |entry, index|
-      number = index + 1
-      book = library_book(entry.fetch(:book))
-      edition = ::Books::GoodreadsEdition.create!(
-        goodreads_book_id: 80_000_000 + ::Books::GoodreadsEdition.count,
-        signature: ::Books::Goodreads::ExportRow.signature("#{book.title} #{number}", "Judge Author"),
-        title: "#{book.title} #{number}", primary_author: "Judge Author"
-      )
-      import.rows.create!(row_number: number, goodreads_edition: edition,
-        exclusive_shelf: entry[:exclusive_shelf], shelves: entry[:shelves] || [],
-        shelf_positions: entry[:shelf_positions] || {}, date_read: entry[:date_read],
-        date_added: entry[:date_added], rating: entry[:rating], review_body: entry[:review_body])
-      @library_books[import.id][number] = book
-    end
+    books = spec.map { |entry| library_book(entry.fetch(:book)) }
+    # Unique across the libraries of one test: an edition is one Goodreads id
+    # under one signature.
+    @library_edition_serial ||= 80_000_000
+    editions = ::Books::GoodreadsEdition.insert_all(spec.each_index.map do |index|
+      title = "#{books[index].title} #{index + 1}"
+      {goodreads_book_id: @library_edition_serial += 1,
+       signature: ::Books::Goodreads::ExportRow.signature(title, "Judge Author"), title: title, primary_author: "Judge Author"}
+    end, returning: %w[id]).rows.flatten
+    ::Books::GoodreadsImportRow.insert_all(spec.each_with_index.map do |entry, index|
+      {import_id: import.id, row_number: index + 1, goodreads_edition_id: editions[index],
+       exclusive_shelf: entry[:exclusive_shelf], shelves: entry[:shelves] || [],
+       shelf_positions: entry[:shelf_positions] || {}, date_read: entry[:date_read],
+       date_added: entry[:date_added], rating: entry[:rating], review_body: entry[:review_body]}
+    end)
+    @library_settle ||= {}
+    @library_settle[import.id] = spec.each_index.to_h { |index| [index + 1, [editions[index], books[index].id]] }
     import
   end
 
-  # Gives the editions of these rows their book, as a resolved match.
+  # Gives the editions of these rows their book, as a resolved match: one
+  # update per book, none when there is nothing to settle.
   def settle_rows(import, row_numbers)
-    row_numbers.each do |number|
-      row = import.rows.find_by!(row_number: number)
-      row.goodreads_edition.update!(book: @library_books.fetch(import.id).fetch(number), resolution: :matched,
+    row_numbers.map { |number| @library_settle.fetch(import.id).fetch(number) }.group_by(&:last).each do |book_id, pairs|
+      ::Books::GoodreadsEdition.where(id: pairs.map(&:first)).update_all(book_id: book_id, resolution: ::Books::GoodreadsEdition.resolutions.fetch(:matched),
         resolved_at: LIBRARY_CREATED_AT)
     end
   end
@@ -61,18 +72,34 @@ module GoodreadsLibraryHelper
   # updated_at, so two libraries built separately compare equal. order: false
   # leaves positions out and sorts items by title, to compare membership only.
   def library_snapshot(user, import, order: true)
-    lists = ::Books::UserList.where(user: user).includes(user_list_items: :listable).order(:name).to_h do |list|
+    # Pairs, not a hash by name: two lists may share a name and both count.
+    lists = ::Books::UserList.where(user: user).includes(user_list_items: :listable).map do |list|
       items = list.user_list_items.sort_by(&:position).map do |item|
         row = [item.listable.title, item.completed_on, item.created_at]
         order ? row.insert(1, item.position) : row
       end
       [list.name, order ? items : items.sort_by(&:first)]
-    end
+    end.sort_by { |name, items| [name, items.inspect] }
     reviews = ::Review.where(user: user).includes(:reviewable).map do |review|
       [review.reviewable.title, review.rating, review.body, review.created_at]
     end
-    rows = import.rows.reload.order(:row_number).map { |row| [row.row_number, row.outcome, row.outcome_detail, row.error] }
-    {lists: lists, reviews: reviews.sort_by(&:first), rows: rows}
+    rows = import.rows.reload.order(:row_number).includes(goodreads_edition: :book).to_a
+    {lists: lists, reviews: reviews.sort_by(&:first),
+     rows: rows.map { |row| [row.row_number, row.outcome, row.outcome_detail, row.error] },
+     recorded: recorded_by_book(rows)}
+  end
+
+  # What the import recorded for Revert, per book and not per row: whether a
+  # review was recorded, and the names of the lists the recorded item ids are
+  # on (ids that no longer exist are ignored). Which row holds an id is the
+  # one thing a save in pieces may legitimately change.
+  def recorded_by_book(rows)
+    ids = rows.flat_map { |row| row.applied["list_item_ids"] || [] }
+    names = ::UserListItem.where(id: ids).includes(:user_list).to_h { |item| [item.id, item.user_list.name] }
+    rows.select { |row| row.goodreads_edition.book }.group_by { |row| row.goodreads_edition.book.title }.sort.map do |title, book_rows|
+      [title, book_rows.any? { |row| row.applied["review_id"].present? },
+        book_rows.flat_map { |row| (row.applied["list_item_ids"] || []).filter_map { |id| names[id] } }.sort]
+    end
   end
 
   # A random library from `random`: {before:, rows:}. Fixed seeds make a
@@ -89,18 +116,34 @@ module GoodreadsLibraryHelper
   def library_features(library)
     rows = library[:rows]
     by_book = rows.group_by { |row| row[:book] }
+    groups = by_book.values
     had_items = library[:before][:items]
     had_reviews = library[:before][:reviews]
+    long = ->(row) { row[:review_body].to_s.length > ::Review::MAX_BODY_LENGTH }
+    reviewable = ->(row) { row[:rating]&.positive? || row[:review_body].present? }
     {
-      several_rows_one_book: by_book.values.any? { |group| group.size > 1 },
-      read_and_currently_reading: by_book.values.any? { |group| (group.map { |row| row[:exclusive_shelf] } & %w[read currently-reading]).size == 2 },
+      several_rows_one_book: groups.any? { |group| group.size > 1 },
+      read_and_currently_reading: groups.any? { |group| (group.map { |row| row[:exclusive_shelf] } & %w[read currently-reading]).size == 2 },
       book_already_on_a_list: had_items.any? { |_list, title, _date| by_book.key?(title) },
       book_already_dated_blank: had_items.any? { |_list, title, date| date.nil? && by_book.key?(title) },
-      book_already_reviewed: had_reviews.any? { |title, _rating, _body| by_book[title]&.any? { |row| row[:rating] || row[:review_body] } },
-      over_long_review: rows.any? { |row| row[:review_body].to_s.length > ::Review::MAX_BODY_LENGTH },
-      rated_after_text_only: by_book.values.any? { |group| group.each_cons(2).any? { |a, b| a[:rating].nil? && a[:review_body] && b[:rating]&.positive? } },
-      positions_out_of_order: rows.each_cons(2).any? { |a, b| a[:shelf_positions].any? && b[:shelf_positions].any? && b[:shelf_positions].values.min < a[:shelf_positions].values.min }
+      book_already_reviewed: had_reviews.any? { |title, _rating, _body| by_book[title]&.any?(&reviewable) },
+      over_long_review: rows.any?(&long),
+      over_long_review_wins_over_valid: groups.any? { |group| (winner = library_winner(group)) && long.call(winner) && group.any? { |row| reviewable.call(row) && !long.call(row) } },
+      body_blank_after_sanitising: rows.any? { |row| row[:review_body] == "<br/>" && !row[:rating]&.positive? },
+      rated_after_text_only: groups.any? { |group| group.each_cons(2).any? { |a, b| a[:rating].nil? && a[:review_body] && b[:rating]&.positive? } },
+      later_date_read_in_later_row: groups.any? { |group| group.each_cons(2).any? { |a, b| a[:date_read] && b[:date_read] && b[:date_read] > a[:date_read] } },
+      earlier_date_added_in_later_row: groups.any? { |group| group.each_cons(2).any? { |a, b| a[:date_added] && b[:date_added] && b[:date_added] < a[:date_added] } },
+      reading_item_removed_by_read_row: had_items.any? { |list, title, _date| list == :reading && by_book[title]&.any? { |row| row[:exclusive_shelf] == "read" } },
+      positions_out_of_order: rows.each_cons(2).any? { |a, b| a[:shelf_positions].any? && b[:shelf_positions].any? && b[:shelf_positions].values.min < a[:shelf_positions].values.min },
+      hyphenated_shelf_with_positions: rows.any? { |row| row[:shelf_positions].key?("sci-fi") }
     }
+  end
+
+  # The row whose review a book gets, by the import's rule (test-side, only to
+  # measure coverage).
+  def library_winner(group)
+    group.each_with_index.select { |row, _| row[:rating]&.positive? || row[:review_body].present? }
+      .min_by { |row, index| [row[:rating]&.positive? ? 0 : 1, -(row[:date_read]&.jd || 0), index] }&.first
   end
 
   private
@@ -125,15 +168,19 @@ module GoodreadsLibraryHelper
     shelves = CUSTOM_SHELVES.select { random.rand < 0.3 }
     shelves |= [exclusive] if random.rand < 0.5
     positions = shelves.select { random.rand < 0.5 }.to_h { |shelf| [shelf, random.rand(1..8)] }
+    body = random_review(random)
+    # An over-long review is often the rated one, so it wins over a valid one.
+    rated_long = body && body.length > ::Review::MAX_BODY_LENGTH && random.rand < 0.7
     {book: title, exclusive_shelf: exclusive, shelves: shelves, shelf_positions: positions,
      date_read: (random_date(random) if random.rand < 0.6), date_added: (random_date(random) if random.rand < 0.5),
-     rating: [nil, nil, 0, 1, 2, 3, 3.5, 4, 4.25, 5].sample(random: random), review_body: random_review(random)}
+     rating: rated_long ? [4, 5].sample(random: random) : [nil, nil, 0, 1, 2, 3, 3.5, 4, 4.25, 5].sample(random: random), review_body: body}
   end
 
   def random_review(random)
     roll = random.rand
-    if roll < 0.55 then nil
-    elsif roll < 0.62 then "x" * (::Review::MAX_BODY_LENGTH + 1 + random.rand(0..50))
+    if roll < 0.5 then nil
+    elsif roll < 0.54 then "<br/>"
+    elsif roll < 0.64 then "x" * (::Review::MAX_BODY_LENGTH + 1 + random.rand(0..50))
     elsif roll < 0.8 then "First line.<br/>Second line #{random.rand(100)}."
     else "A review, number #{random.rand(100)}."
     end
