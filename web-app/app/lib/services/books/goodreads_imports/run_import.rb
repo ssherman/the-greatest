@@ -256,8 +256,11 @@ module Services
           raise Superseded unless completed == 1
 
           @import.reload
-          notify
+          # Approval first: it publishes books and must not depend on the
+          # email going out (a queue error, or a shutdown, after `complete`
+          # is saved ends the run there, and nothing runs approval later).
           auto_approve
+          notify
           done(:complete)
         end
 

@@ -336,6 +336,15 @@ module Services
           assert_equal ["complete", "pending"], [import.reload.status, import.review_status]
         end
 
+        test "an error while telling the admin does not keep the finished import from being approved" do
+          import = start(goodreads_csv(cached_row(@book)))
+          AdminMailer.stubs(:goodreads_import_finished).raises(Redis::CannotConnectError, "mail queue down")
+
+          RunImport.call(import: import)
+
+          assert_equal ["complete", "approved"], [import.reload.status, import.review_status]
+        end
+
         test "resume_waiting queues verifying imports with nothing pending" do
           ready = @user.goodreads_imports.create!(status: :verifying)
           other = User.create!(email: "waiter@example.com", role: :user, email_verified: false)
