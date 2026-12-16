@@ -38,6 +38,10 @@ Rails.application.config.x.goodreads_imports = ActiveSupport::OrderedOptions.new
   # ...and the share of those answers that were misses at which it stops
   # asking.
   stop_miss_share: 0.8,
+  # Books an import must have tried (matched, settled or waiting on Goodreads)
+  # before that rule may stop it, unless every book of the file is tried
+  # already: the matches of a real library may come after its dead pages.
+  stop_after_tried: 200,
   # How long one run works before handing the import back to the queue.
   run_slice: 5.minutes.to_i
 )

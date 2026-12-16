@@ -16,6 +16,15 @@ module Services
       # stop_after_answers answers, stop_miss_share of them misses, and more
       # misses than matches. Real books ahead of a joke file only delay this.
       #
+      # Matches are only counted as the run resolves the file, so the rule
+      # waits until the import has tried enough of its books: an edition is
+      # untried while it has no resolution and is not waiting on Goodreads. It
+      # may stop the import only when none is untried (a small file, judged
+      # whole) or at least stop_after_tried are tried. Without that, dead pages
+      # early in a real library stopped it before its matches were counted.
+      # Untried books are not counted as matches instead: a 10,000-book joke
+      # file would then spend thousands of lookups before it stopped.
+      #
       # Stopping sets aside every row still waiting on Goodreads (SetAside), so
       # the import has nothing left to wait for and completes with what it has.
       # An already stopped import has whatever started waiting since set aside
@@ -64,6 +73,10 @@ module Services
           misses = counts.sum { |(resolution, _), count| (resolution == "parked") ? count : 0 }
           confirmed = counts.fetch(["created", "verified"], 0)
           matched = counts.sum { |(resolution, _), count| (resolution == "matched") ? count : 0 }
+          untried = counts.sum { |(resolution, verification), count| (resolution.nil? && verification != "pending") ? count : 0 }
+          tried = counts.values.sum - untried
+          return false unless untried.zero? || tried >= config.stop_after_tried
+
           answered = misses + confirmed
           answered >= config.stop_after_answers && misses >= config.stop_miss_share * answered && misses > matched
         end

@@ -106,6 +106,62 @@ module Services
           assert stop.data[:stopped]
         end
 
+        def untried(count, import: @import)
+          Array.new(count) do
+            row_on(goodreads_edition(title: "Untried #{import.rows.count}"), import)
+          end
+        end
+
+        # Answers the finder with a match for the "Real" titles and nothing for
+        # the rest, so ResolveImport runs for real.
+        class FakeFinder
+          def initialize(book)
+            @book = book
+          end
+
+          def call(query:, subject:)
+            decision = ::MatchDecision.create!(finder: "DataImporters::Books::Book::Finder", subject: subject,
+              outcome: subject.title.start_with?("Real") ? :matched : :unmatched, confidence: :high, decided_by: :rule)
+            matched = subject.title.start_with?("Real")
+            ::DataImporters::Match.new(outcome: matched ? :matched : :unmatched, record: matched ? @book : nil, confidence: :high,
+              decided_by: :rule, reason: "test", candidates: [], decision: decision)
+          end
+        end
+
+        test "dead pages early in a file do not stop a real library whose matches come after" do
+          rows = Array.new(30) { |index| {"Book Id" => (95_000_000 + index).to_s, "Title" => "Dead #{index}", "Author" => "Anna Brenner"} } +
+            Array.new(200) { |index| {"Book Id" => (95_100_000 + index).to_s, "Title" => "Real #{index}", "Author" => "Leo Tolstoy"} } +
+            [{"Book Id" => "95200000", "Title" => "Unknown", "Author" => "Nobody Known"}]
+          30.times { |index| goodreads_page(goodreads_book_id: 95_000_000 + index, outcome: :not_found) }
+          @import.update!(status: :resolving)
+          ParseRows.call(import: @import, rows: goodreads_rows(*rows))
+
+          ResolveImport.call(import: @import, finder: FakeFinder.new(@book))
+
+          assert @import.reload.lookups_open?
+          assert_equal [30, 200], [@import.parked_count, @import.matched_count]
+          assert_empty @import.rows.unchecked
+        end
+
+        test "a file of more than 200 books is judged once 200 are tried, and not at 199" do
+          parked(198)
+          verified(1)
+          untried(50)
+          assert_not stop.data[:stopped]
+
+          verified(1)
+          assert stop.data[:stopped]
+        end
+
+        test "a file smaller than 200 is judged only once all of it is tried" do
+          parked(25)
+          late = untried(1)
+          assert_not stop.data[:stopped]
+
+          late.first.goodreads_edition.update!(resolution: :parked, verification: :not_found, resolved_at: Time.current)
+          assert stop.data[:stopped]
+        end
+
         test "an edition is counted once however many rows name it" do
           edition = goodreads_edition(resolution: :parked, verification: :not_found, resolved_at: Time.current)
           25.times { row_on(edition) }

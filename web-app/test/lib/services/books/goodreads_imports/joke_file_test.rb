@@ -16,6 +16,13 @@ module Services
         FETCH = Services::Books::GoodreadsPages::FetchPage
         ROWS = 30
         FIRST_ID = 91_000_000
+        # A 30-book file is smaller than stop_after_tried, so it is judged only
+        # once every book is tried (resolved, or waiting on Goodreads). When
+        # each lookup is answered as the run resolves the file, the 30th is
+        # resolved but not yet asked for when the 29th answer arrives; when the
+        # whole file already waits (a block, the day's cap), 25 answers do it.
+        ASKED_AS_RESOLVED = ROWS - 1
+        ASKED_ALL_WAITING = 25
 
         setup do
           freeze_time
@@ -106,16 +113,16 @@ module Services
           assert import.rows.none?(&:applied?)
         end
 
-        def assert_finished_without_looking_up_everything(import)
+        def assert_finished_without_looking_up_everything(import, asked: ASKED_AS_RESOLVED)
           assert import.complete?, "import is #{import.status}"
           assert_not_nil import.finished_at
           assert import.lookups_stopped?
-          assert_equal 25, @fetched.size, "Goodreads was asked for #{@fetched.size} of #{ROWS} books"
-          assert_equal [25, 5], [import.rows.parked.count, import.rows.unchecked.count]
+          assert_equal asked, @fetched.size, "Goodreads was asked for #{@fetched.size} of #{ROWS} books"
+          assert_equal [asked, ROWS - asked], [import.rows.parked.count, import.rows.unchecked.count]
           assert_empty import.rows.awaiting_goodreads
         end
 
-        test "when every page is not found, the import stops asking at 25 answers and creates nothing" do
+        test "when every page is not found, the import stops before every book is looked up and creates nothing" do
           goodreads_says(:not_found)
           import = upload
           @before = catalogue
@@ -152,13 +159,13 @@ module Services
           sweep
 
           import.reload
-          assert_equal 26, @fetched.size
+          assert_equal 1 + ASKED_ALL_WAITING, @fetched.size
           assert import.complete?
           assert import.lookups_stopped?
           assert_nothing_created(import)
         end
 
-        test "when the day's cap is spent, the import waits for each day, and stops once it has 25 answers" do
+        test "when the day's cap is spent, the import waits for each day, and stops once it has judged the file" do
           @gate = stub_fetch_gate(fetch_interval: 0, daily_fetch_cap: 10)
           goodreads_says(:not_found)
           import = upload
@@ -172,7 +179,7 @@ module Services
             sweep
           end
 
-          assert_finished_without_looking_up_everything(import.reload)
+          assert_finished_without_looking_up_everything(import.reload, asked: ASKED_ALL_WAITING)
           assert_nothing_created(import)
         end
 
@@ -208,7 +215,7 @@ module Services
           assert_equal asked, @fetched.size
           assert again.complete?
           assert again.lookups_stopped?
-          assert_equal [25, 5], [again.rows.parked.count, again.rows.unchecked.count]
+          assert_equal [ASKED_AS_RESOLVED, 1], [again.rows.parked.count, again.rows.unchecked.count]
           assert_equal @before, catalogue
         end
 
@@ -218,9 +225,11 @@ module Services
           import = upload
           run_import(import)
           assert import.lookups_stopped?
-          assert_equal 25, @fetched.size
+          assert_equal ASKED_AS_RESOLVED, @fetched.size
           first_finished_at = import.finished_at
-          assert_equal 0, ::Books::Book.where(title: confirmed.map { |index| joke_row(index)["Title"] }).count
+          # The confirmed books asked for before the stop were made and approved;
+          # the one set aside was not looked up.
+          assert_equal [4, 1], [import.created_count, import.rows.unchecked.count]
 
           travel 1.hour
           assert Rerun.call(import: import).success?

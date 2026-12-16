@@ -10,8 +10,8 @@ module Services
       # resolves and writes them; rows that never parsed stay failed. The run
       # continues from where the import stopped.
       #
-      # An import that completed because its lookups were stopped (StopLookups)
-      # is run again as forced: every book is looked up, without the stop rule,
+      # An import whose lookups were stopped (StopLookups), complete or not, is
+      # run again as forced, since a rerun means "look them up anyway": every book is looked up, without the stop rule,
       # and the import is reviewed afresh, so its confirmed books are approved
       # at the end as for any import. Whether an import can be rerun is the
       # model's (rerunnable?), which the admin page's button uses too.
@@ -35,7 +35,7 @@ module Services
             @import.rows.where(outcome: :unchecked).or(@import.rows.failed.where.not(goodreads_edition_id: nil).where("applied = '{}'::jsonb"))
               .update_all(outcome: ::Books::GoodreadsImportRow.outcomes[:pending], outcome_detail: nil, error: nil, retry_at: nil,
                 lookup_failures: 0, match_failures: 0, updated_at: Time.current)
-            @import.assign_attributes(forced_attributes) if @import.complete? && @import.lookups_stopped?
+            @import.assign_attributes(forced_attributes) if @import.lookups_stopped?
             # What makes an import stuck is a quiet updated_at, so it is set
             # here even when nothing else changes (a queued import that never
             # started): otherwise it would still be stuck once queued again.

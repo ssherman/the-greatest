@@ -59,6 +59,15 @@ module Services
             [@import.status, @import.lookups, @import.review_status, @import.reviewed_by_id, @import.reviewed_at, @import.finished_at]
         end
 
+        test "a failed import whose lookups were stopped is forced by the rerun" do
+          ::Books::Goodreads::RunImportJob.stubs(:perform_async)
+          @import.update!(status: :failed, lookups: :stopped)
+
+          assert Rerun.call(import: @import).success?
+
+          assert_equal ["queued", "forced"], @import.reload.slice(:status, :lookups).values
+        end
+
         test "a complete import whose lookups were not stopped, or were forced, is not rerun" do
           ::Books::Goodreads::RunImportJob.expects(:perform_async).never
           @import.update!(status: :complete)
