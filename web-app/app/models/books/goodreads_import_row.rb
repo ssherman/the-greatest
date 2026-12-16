@@ -62,8 +62,13 @@ module Books
       unchecked: "Couldn't check with Goodreads"
     }.freeze
 
-    # Rows whose edition waits for its Goodreads page.
-    scope :awaiting_goodreads, -> { pending.joins(:goodreads_edition).merge(GoodreadsEdition.verification_pending) }
+    # Rows whose edition waits for its Goodreads page. An edition that has a
+    # book needs no page, whatever its verification still says (a match
+    # written from a copy that never saw it wait): the row is ready to write,
+    # and the edition is put right when a page settles it.
+    scope :awaiting_goodreads, -> {
+      pending.joins(:goodreads_edition).merge(GoodreadsEdition.verification_pending.where(book_id: nil))
+    }
 
     # Rows waiting for a match retry (ResolveImport sets retry_at after a
     # failed match): the edition has no book, is not parked and is not waiting

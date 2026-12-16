@@ -105,6 +105,16 @@ module Books
       assert_equal [row], GoodreadsImportRow.awaiting_goodreads.to_a
     end
 
+    test "awaiting_goodreads: not a row whose edition has a book, whatever its verification says" do
+      import = GoodreadsImport.create!(user: users(:editor_user), status: :verifying)
+      edition = GoodreadsEdition.create!(goodreads_book_id: 1, signature: "s1", title: "T", primary_author: "X",
+        verification: :pending, book: books_books(:war_and_peace), resolution: :matched, resolved_at: Time.current)
+      import.rows.create!(row_number: 1, goodreads_edition: edition)
+
+      assert_empty GoodreadsImportRow.awaiting_goodreads
+      assert_not import.waiting?
+    end
+
     test "awaiting_match: a pending row with a retry set, whose edition is neither resolved nor waiting for its page" do
       import = GoodreadsImport.create!(user: users(:editor_user), status: :verifying)
       edition = ->(id, **attrs) { GoodreadsEdition.create!(goodreads_book_id: id, signature: "s#{id}", title: "T", primary_author: "X", **attrs) }

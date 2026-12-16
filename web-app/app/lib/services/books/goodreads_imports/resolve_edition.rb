@@ -63,11 +63,7 @@ module Services
         private
 
         def resolve(match)
-          if match.matched?
-            @edition.update!(book: match.record, resolution: :matched, verification: :not_needed,
-              match_decision: match.decision, resolved_at: Time.current)
-            return :matched
-          end
+          return link(match) if match.matched?
           if match.decided_by == :fallback
             raise MatchingFailed, "matching failed for Goodreads edition #{@edition.id}: #{match.reason}"
           end
@@ -78,6 +74,33 @@ module Services
           end
 
           await_verification(match)
+        end
+
+        # Under the signature lock CreateBook takes, from the edition as it is
+        # now: this run loaded it when its slice began, and another import may
+        # have settled it, or sent it to wait, since. A settled one is left as
+        # it is. One that waited is no longer waiting, so every mark of the
+        # wait goes with it (the copy this run holds may not have known it
+        # waited, and an unchanged attribute is not written), and the imports
+        # that waited on it are woken: nothing else would tell them.
+        def link(match)
+          was_waiting = false
+          outcome = ActiveRecord::Base.transaction(requires_new: true) do
+            CreateBook.lock(@edition)
+            @edition.reload
+            next :cached if settled?
+
+            was_waiting = @edition.verification_pending?
+            @edition.update!(book: match.record, resolution: :matched, verification: :not_needed,
+              match_decision: match.decision, resolved_at: Time.current, pending_import: nil,
+              lookup_requested_at: nil, lookup_after: nil)
+            :matched
+          end
+          if was_waiting
+            goodreads_book_id = @edition.goodreads_book_id
+            ActiveRecord.after_all_transactions_commit { RunImport.resume_waiting(goodreads_book_id: goodreads_book_id) }
+          end
+          outcome
         end
 
         # Under the signature lock CreateBook takes, so an edition another

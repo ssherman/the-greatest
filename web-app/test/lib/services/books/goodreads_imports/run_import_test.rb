@@ -102,6 +102,50 @@ module Services
           assert import.reload.complete?
         end
 
+        # Another import's run wrote a match onto an edition it had loaded before this
+        # import sent the edition to wait, and left it marked as waiting.
+        test "an import waiting on an edition that has a book but still reads as pending is resumed, and writes the row" do
+          ::Books::PurgeShowPagesJob.stubs(:perform_async)
+          edition = goodreads_edition(title: "Stuck Book", primary_author: "Anna Brenner", goodreads_book_id: 88_000_030,
+            verification: :pending, book: @book, resolution: :matched, resolved_at: Time.current, lookup_after: 1.hour.from_now)
+          import = @user.goodreads_imports.create!(status: :verifying)
+          row = import.rows.create!(row_number: 1, goodreads_edition: edition, exclusive_shelf: "read")
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(import.id, anything).once
+
+          RunImport.resume_waiting(goodreads_book_id: 88_000_030)
+
+          assert_equal :complete, RunImport.call(import: import).data[:outcome]
+          assert_equal ["complete", "applied"], [import.reload.status, row.reload.outcome]
+        end
+
+        test "a match written over another import's wait lets that import finish" do
+          ::Books::PurgeShowPagesJob.stubs(:perform_async)
+          edition = goodreads_edition(title: "War and Peace", primary_author: "Leo Tolstoy", original_publication_year: 1869,
+            goodreads_book_id: 88_000_031)
+          reader = User.create!(email: "waiting-reader@example.com", role: :user, email_verified: false)
+          waiting = reader.goodreads_imports.create!(status: :verifying)
+          waiting.rows.create!(row_number: 1, goodreads_edition: edition, exclusive_shelf: "read")
+          # The edition is loaded as not waiting; before the finder answers, the other import sends it to wait.
+          real = ::DataImporters::Books::Book::Finder.new
+          racing = Object.new
+          racing.define_singleton_method(:call) do |**options|
+            real.call(**options).tap do
+              ::Books::GoodreadsEdition.where(id: edition.id).update_all(verification: 1, pending_import_id: waiting.id,
+                lookup_requested_at: Time.current, lookup_after: 1.day.from_now)
+            end
+          end
+          import = @user.goodreads_imports.create!(status: :resolving)
+          import.rows.create!(row_number: 1, goodreads_edition: edition, exclusive_shelf: "read")
+          pushed = []
+          ::Books::Goodreads::RunImportJob.stubs(:perform_async).with { |*args| pushed << args }
+
+          ResolveImport.call(import: import, finder: racing)
+
+          assert_equal [[waiting.id, waiting.run_number]], pushed
+          assert_equal :complete, RunImport.call(import: waiting).data[:outcome]
+          assert_equal ["complete", "applied"], [waiting.reload.status, waiting.rows.sole.outcome]
+        end
+
         def waiting_import(book_id:, title:, user: @user)
           goodreads_edition(title: title, primary_author: "Anna Brenner", goodreads_book_id: book_id, verification: :pending)
           import = user.goodreads_imports.create!(status: :queued)
