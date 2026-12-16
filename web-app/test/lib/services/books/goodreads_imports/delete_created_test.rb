@@ -96,7 +96,7 @@ module Services
           DeleteCreated.call(import: @import)
 
           locks = statements.select { |sql| sql.include?('FROM "books_books"') && sql.include?("FOR UPDATE") }
-          assert locks.any? { |sql| sql.include?("provisional") }
+          assert locks.any? { |sql| sql.include?("provisional") && sql.include?("SKIP LOCKED") }
         ensure
           ActiveSupport::Notifications.unsubscribe(subscriber)
         end
