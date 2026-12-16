@@ -7,6 +7,7 @@ module Services
     module GoodreadsImports
       class RecoverImportsTest < ActiveSupport::TestCase
         include GoodreadsImportHelper
+        include ActionMailer::TestHelper
 
         # Sidekiq runs inline in tests: each test names the jobs it expects.
         setup do
@@ -25,14 +26,38 @@ module Services
           User.create!(email: "#{name}@example.com", role: :user, email_verified: false)
         end
 
-        test "a run quiet for longer than recover_after is handed back and queued once" do
+        test "a run quiet for longer than recover_after counts as a failed run and is queued once, after the usual delay" do
+          freeze_time
           import = import_in(:resolving, updated_at: 61.minutes.ago)
+          ::Books::Goodreads::RunImportJob.expects(:perform_in).with(600, import.id).once
+
+          RecoverImports.call
+          RecoverImports.call
+
+          assert_equal ["queued", 1, 10.minutes.from_now], import.reload.slice(:status, :run_failures, :retry_at).values
+          assert_match(/went quiet in resolving/, import.error)
+        end
+
+        test "a run that goes quiet four times in a row fails the import and tells the admin" do
+          freeze_time
+          import = import_in(:resolving, updated_at: 61.minutes.ago, run_failures: 3)
+          ::Books::Goodreads::RunImportJob.expects(:perform_in).never
+
+          assert_enqueued_emails 1 do
+            assert_equal [], RecoverImports.call.data[:requeued]
+          end
+
+          assert_equal ["failed", 3, nil], import.reload.slice(:status, :run_failures, :retry_at).values
+          assert import.finished_at.present?
+        end
+
+        test "a due retry is queued even when the lookup step raises" do
+          import = import_in(:queued, updated_at: 1.minute.ago, retry_at: 1.minute.ago)
+          import_in(:verifying, updated_at: 1.minute.ago, user: another_user("lookups"))
+          RequestLookups.stubs(:call).raises(ActiveRecord::StatementInvalid, "connection lost")
           ::Books::Goodreads::RunImportJob.expects(:perform_async).with(import.id).once
 
-          RecoverImports.call
-          RecoverImports.call
-
-          assert_equal "queued", import.reload.status
+          assert_raises(ActiveRecord::StatementInvalid) { RecoverImports.call }
         end
 
         test "asks for lookups for every running member import" do
@@ -158,7 +183,7 @@ module Services
 
         test "a finishing-legacy import is recovered like an upload" do
           import = import_in(:writing, updated_at: 2.hours.ago, finishes_legacy_import_id: 999_002)
-          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(import.id).once
+          ::Books::Goodreads::RunImportJob.expects(:perform_in).with(600, import.id).once
 
           RecoverImports.call
         end
@@ -274,8 +299,8 @@ module Services
         test "an error handing back one quiet run does not stop the next" do
           bad = import_in(:resolving, updated_at: 2.hours.ago)
           good = import_in(:resolving, updated_at: 2.hours.ago, user: another_user("good"))
-          ::Books::Goodreads::RunImportJob.stubs(:perform_async).with(bad.id).raises(RuntimeError, "redis down")
-          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(good.id).once
+          RunFailure.stubs(:call).with { |import_id:, **| import_id == bad.id }.raises(RuntimeError, "boom")
+          RunFailure.stubs(:call).with { |import_id:, **| import_id == good.id }.returns(:retry_queued)
 
           assert_equal [good.id], RecoverImports.call.data[:requeued]
         end

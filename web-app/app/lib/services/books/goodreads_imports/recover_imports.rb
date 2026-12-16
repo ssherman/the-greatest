@@ -8,10 +8,14 @@ module Services
       #
       # 1. Its run stopped mid-phase (parsing, resolving, writing): a crash, or
       #    a deploy whose pushed-back job was lost. A run touches its import as
-      #    it progresses, so one untouched for recover_after has stopped. It is
-      #    set back to queued with a conditional update on the id, status and
-      #    updated_at it was seen with, and a run is queued only if that update
-      #    took: an overlapping sweep, or a run that moved meanwhile, wins.
+      #    it progresses, so one untouched for recover_after has stopped. That
+      #    counts as a failed run (RunFailure): the import goes back to queued
+      #    with a conditional update on the id, status and updated_at it was
+      #    seen with, a run is queued after the usual delay only if that update
+      #    took (an overlapping sweep, or a run that moved meanwhile, wins),
+      #    and the fourth time in a row it fails with its email, so a file
+      #    that kills its worker every time is not tried for ever. A deploy's
+      #    hand-back (RunImportJob, Sidekiq::Shutdown) is not counted.
       # 2. It waits in verifying for a wake-up SettleEditionsJob never sent:
       #    RunImport.resume_waiting.
       # 3. An edition one of its pending rows waits on lost its fetch job (a
@@ -61,11 +65,13 @@ module Services
         def call
           requeued = requeue_quiet_runs
           fetches = request_lost_pages
+          # Before the step below, so an error there cannot keep a due run
+          # from being queued.
+          retried = queue_due_retries
           # Before the resumes: an import this sets the last waiting row aside
           # on is resumed in this same sweep.
           request_lookups
           RunImport.resume_waiting
-          retried = queue_due_retries
           Result.new(success?: true, data: {requeued: requeued, retried: retried, fetches: fetches}, errors: [])
         end
 
@@ -88,12 +94,9 @@ module Services
             .where(updated_at: ...(@now - Rails.application.config.x.goodreads_imports.recover_after))
           quiet.pluck(:id, :status, :updated_at).filter_map do |id, status, updated_at|
             isolated(id) do
-              handed = ::Books::GoodreadsImport.where(id: id, status: status, updated_at: updated_at)
-                .update_all(status: ::Books::GoodreadsImport.statuses[:queued], updated_at: @now)
-              next unless handed == 1
-
-              ::Books::Goodreads::RunImportJob.perform_async(id)
-              id
+              failed = RunFailure.call(import_id: id, status: status, seen_updated_at: updated_at,
+                message: "RuntimeError: the run went quiet in #{status}")
+              id if failed == :retry_queued
             end
           end
         end

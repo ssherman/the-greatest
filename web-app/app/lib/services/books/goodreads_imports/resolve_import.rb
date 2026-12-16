@@ -20,6 +20,14 @@ module Services
       # Goodreads is not the matcher's, and a row waiting for its retry is not
       # tried early. Postgres errors re-raise.
       #
+      # A deadline keeps one import from holding a worker for days (a large
+      # export is thousands of books at about ten seconds each): once it has
+      # passed after an edition, the run stops with data[:finished] false and
+      # editions left, and RunImport hands the import back to the queue. The
+      # deadline is only looked at after an edition, so every run resolves at
+      # least one and the import always moves; one that passes on the last
+      # edition is finished. DryRun gives none and resolves everything.
+      #
       # Asking Goodreads to stop or to look up pages is a step on the side:
       # an error there is logged and never fails the edition or the import
       # (the recovery sweep asks again). Postgres errors re-raise.
@@ -28,21 +36,24 @@ module Services
         POSTGRES_ERRORS = [ActiveRecord::StatementInvalid, ActiveRecord::ConnectionNotEstablished].freeze
         MATCH_DETAIL = "could not be matched"
 
-        def self.call(import:, finder: nil, importer: ::DataImporters::Books::Book::Importer)
-          new(import: import, finder: finder, importer: importer).call
+        def self.call(import:, finder: nil, importer: ::DataImporters::Books::Book::Importer, deadline: nil)
+          new(import: import, finder: finder, importer: importer, deadline: deadline).call
         end
 
-        def initialize(import:, finder:, importer:)
+        def initialize(import:, finder:, importer:, deadline: nil)
           @import = import
+          @deadline = deadline
           @finder = finder || ::DataImporters::Books::Book::Finder.new
           @importer = importer
         end
 
         def call
           outcomes = Hash.new(0)
-          ::Books::GoodreadsEdition.where(id: resolvable_edition_ids).order(:id).each do |edition|
+          finished = true
+          editions = ::Books::GoodreadsEdition.where(id: resolvable_edition_ids).order(:id).to_a
+          editions.each_with_index do |edition, index|
             # An admin rejected the import while it ran: nothing more is
-            # created on its behalf.
+            # created on its behalf, and nothing is left to hand back for.
             break if rejected?
             # Nothing waits on this edition any more (a stop or a settle job
             # set its rows aside meanwhile): resolving it would only send it
@@ -57,9 +68,13 @@ module Services
             # The recovery sweep reads updated_at as this run's heartbeat
             # (RecoverImports): a failed edition is progress too.
             @import.touch
+            if @deadline && Time.current >= @deadline && index < editions.size - 1
+              finished = false
+              break
+            end
           end
           recount
-          Result.new(success?: true, data: {import: @import, outcomes: outcomes}, errors: [])
+          Result.new(success?: true, data: {import: @import, outcomes: outcomes, finished: finished}, errors: [])
         end
 
         private

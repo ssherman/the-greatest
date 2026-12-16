@@ -171,6 +171,7 @@ module Services
           import = start(goodreads_csv(cached_row(@book)))
           # An admin rejects the stuck import while this run is resolving.
           ResolveImport.stubs(:call).with { |**| import.class.where(id: import.id).update_all(status: import.class.statuses[:failed]) }
+            .returns(ResolveImport::Result.new(success?: true, data: {finished: true}, errors: []))
           WriteLibrary.expects(:call).never
 
           assert_no_enqueued_emails do
@@ -498,6 +499,123 @@ module Services
           assert_no_enqueued_emails { RunImport.call(import: import) }
 
           assert_equal ["writing", 0, nil], import.reload.slice(:status, :run_failures, :retry_at).values
+        end
+
+        # A finder that takes `minutes` of the clock for every book it is asked
+        # about, and counts the books.
+        def slow_finder(minutes)
+          real = ::DataImporters::Books::Book::Finder.new
+          counter = []
+          clock = self
+          finder = Object.new
+          finder.define_singleton_method(:calls) { counter }
+          finder.define_singleton_method(:call) do |query:, **options|
+            counter << query.title
+            clock.travel minutes.minutes
+            real.call(query: query, **options)
+          end
+          finder
+        end
+
+        def slow_import(count)
+          ::Books::PurgeShowPagesJob.stubs(:perform_async)
+          # Sidekiq runs inline in tests: a hand-back would run the next slice at once.
+          ::Books::Goodreads::RunImportJob.stubs(:perform_async)
+          rows = Array.new(count) do |index|
+            id = 91_000_000 + index
+            title = "Slow Book #{index}"
+            goodreads_page(goodreads_book_id: id, title: title)
+            {"Book Id" => id.to_s, "Title" => title, "Author" => "Anna Brenner", "Exclusive Shelf" => "read"}
+          end
+          start(goodreads_csv(*rows))
+        end
+
+        test "a run past its slice hands the import back and the next run carries on" do
+          freeze_time
+          import = slow_import(3)
+          import.update!(run_failures: 2)
+          finder = slow_finder(3)
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(import.id).once
+
+          first = RunImport.call(import: import, finder: finder)
+
+          assert_equal [:handed_back, true], [first.data[:outcome], first.success?]
+          import.reload
+          assert_equal ["queued", 0], [import.status, import.run_failures]
+          assert import.retry_at <= Time.current
+          assert_equal 2, finder.calls.size
+
+          assert_equal :complete, RunImport.call(import: import, finder: finder).data[:outcome]
+          assert_equal ["complete", 3], [import.reload.status, import.created_count]
+          assert_equal 3, finder.calls.size
+        end
+
+        test "a handed-back import does not read its file again" do
+          import = slow_import(2)
+          RunImport.call(import: import, finder: slow_finder(6))
+          assert_equal "queued", import.reload.status
+
+          ::Books::Goodreads::ExportFile.expects(:parse).never
+
+          assert_equal :complete, RunImport.call(import: import, finder: slow_finder(0)).data[:outcome]
+        end
+
+        test "an import whose run died while parsing reads its file again" do
+          import = slow_import(2)
+          import.update!(status: :queued, retry_at: nil, rows_count: 0)
+          parsed = ::Books::Goodreads::ExportFile.parse(import.file.download)
+          ::Books::Goodreads::ExportFile.expects(:parse).once.returns(parsed)
+
+          RunImport.call(import: import)
+
+          assert_equal 2, import.reload.rows.count
+        end
+
+        test "at least one edition is resolved per run, however slow" do
+          import = slow_import(2)
+          finder = slow_finder(60)
+
+          assert_equal :handed_back, RunImport.call(import: import, finder: finder).data[:outcome]
+          assert_equal 1, finder.calls.size
+        end
+
+        test "a run that reaches its slice on the last edition finishes the import" do
+          import = slow_import(2)
+          finder = slow_finder(3)
+
+          assert_equal :complete, RunImport.call(import: import, finder: finder).data[:outcome]
+        end
+
+        test "a hand-back whose job cannot be queued still hands the import back" do
+          import = slow_import(2)
+          ::Books::Goodreads::RunImportJob.stubs(:perform_async).raises(RuntimeError, "redis down")
+
+          assert_equal :handed_back, RunImport.call(import: import, finder: slow_finder(6)).data[:outcome]
+          assert_equal ["queued", nil], import.reload.slice(:status, :error).values
+        end
+
+        test "a hand-back of an import an admin changed meanwhile leaves it alone" do
+          import = slow_import(2)
+          ResolveImport.stubs(:call).with { import.class.where(id: import.id).update_all(status: import.class.statuses[:failed]) }
+            .returns(ResolveImport::Result.new(success?: true, data: {finished: false}, errors: []))
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).never
+
+          assert_equal :superseded, RunImport.call(import: import).data[:outcome]
+          assert_equal "failed", import.reload.status
+        end
+
+        test "an edition that has its book but is still marked as waiting for a page no longer holds its import" do
+          waiting = goodreads_edition(title: "Given A Book", primary_author: "Anna Brenner", goodreads_book_id: 88_000_030,
+            verification: :pending, lookup_requested_at: Time.current, lookup_after: 1.hour.from_now)
+          import = start(goodreads_csv({"Book Id" => "88000030", "Title" => "Given A Book", "Author" => "Anna Brenner",
+            "Exclusive Shelf" => "read"}))
+          assert_equal :verifying, RunImport.call(import: import).data[:outcome]
+          waiting.update!(book: @book, resolution: :matched, resolved_at: Time.current)
+
+          assert_equal :cached, SettleEdition.call(edition: waiting.reload, page: nil).data[:outcome]
+          assert_equal [true, nil, nil], [waiting.reload.verification_not_needed?, waiting.lookup_requested_at, waiting.lookup_after]
+
+          assert_equal :complete, RunImport.call(import: import).data[:outcome]
         end
       end
     end

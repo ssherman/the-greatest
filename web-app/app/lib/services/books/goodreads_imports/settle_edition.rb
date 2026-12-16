@@ -50,7 +50,7 @@ module Services
           # edition it just changed.
           @edition.reload if @import.nil?
           return recheck if @edition.created? && @edition.verification_unverified? && @edition.book_id.present?
-          return done(:cached) if settled?
+          return settled_already if settled?
 
           # No longer waiting (every import gave up on it and it was
           # released): there is nothing for this page to settle, and nobody to
@@ -140,6 +140,16 @@ module Services
           @edition.update!(verification: :not_needed, pending_import: nil)
           @edition.match_decision.update!(needs_review: false) if @edition.match_decision&.needs_review?
           done(:released)
+        end
+
+        # Another path gave the edition its book (a re-import verdict can) and
+        # left it marked as waiting for a page: no import may wait on that for
+        # ever, and nothing will ask Goodreads for it.
+        def settled_already
+          if @edition.verification_pending?
+            @edition.update!(verification: :not_needed, pending_import: nil, lookup_requested_at: nil, lookup_after: nil)
+          end
+          done(:cached)
         end
 
         def settled?
