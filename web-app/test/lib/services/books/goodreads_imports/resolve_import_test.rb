@@ -7,6 +7,7 @@ module Services
     module GoodreadsImports
       class ResolveImportTest < ActiveSupport::TestCase
         include GoodreadsImportHelper
+        include GoodreadsLibraryHelper
 
         # Not 656: the war_and_peace_edition fixture holds 656 under this
         # signature, already resolved, and would be reused without a finder run.
@@ -16,6 +17,10 @@ module Services
 
         setup do
           stub_resolution_services
+          # These tests are about resolving: a book they settle must stay a
+          # pending row. The tests at the end ("the run saves as it goes")
+          # call #saving to let the real save happen.
+          SaveSettled.stubs(:call)
           @import = ::Books::GoodreadsImport.create!(user: users(:editor_user), status: :resolving)
           # QUIET_YEAR's page is cached, so its book is created at once.
           goodreads_page(goodreads_book_id: 90_000_001)
@@ -364,6 +369,162 @@ module Services
 
           assert_equal 1, result.data[:outcomes][:pending]
           assert_equal [0, 0, 0, 0, 0], counters
+        end
+
+        # --- the run saves as it goes ---
+
+        def saving
+          SaveSettled.unstub(:call)
+        end
+
+        def with_goodreads_config(**settings)
+          config = Rails.application.config.x.goodreads_imports
+          was = settings.keys.index_with { |key| config[key] }
+          settings.each { |key, value| config[key] = value }
+          yield
+        ensure
+          was.each { |key, value| config[key] = value }
+        end
+
+        def read_list
+          ::Books::UserList.find_by!(user: @import.user, list_type: :read)
+        end
+
+        # `count` unresolved editions whose pages are cached, so each is
+        # created at once, on the read shelf.
+        def parse_slow_books(count)
+          rows = Array.new(count) do |index|
+            id = 92_000_000 + index
+            title = "Saved As It Goes #{index}"
+            goodreads_page(goodreads_book_id: id, title: title)
+            {"Book Id" => id.to_s, "Title" => title, "Author" => "Anna Brenner", "Exclusive Shelf" => "read"}
+          end
+          parse(*rows)
+        end
+
+        # A finder that notes how many items the read list holds when it is
+        # asked, and runs `before` first.
+        def watching_finder(seen, user: @import.user, &before)
+          real = ::DataImporters::Books::Book::Finder.new
+          list = -> { ::Books::UserList.where(user: user, list_type: :read).first&.user_list_items&.count.to_i }
+          finder = Object.new
+          finder.define_singleton_method(:call) do |query:, **options|
+            seen << list.call
+            before&.call
+            real.call(query: query, **options)
+          end
+          finder
+        end
+
+        test "books matched before the run are on the lists before the first edition is resolved, in three saves" do
+          saving
+          user = library_user("returning")
+          import = build_library(user: user, spec: Array.new(250) { |index| {book: "Matched Book #{index}", exclusive_shelf: "read"} })
+          settle_rows(import, (1..250).to_a)
+          import.update!(status: :resolving)
+          goodreads_edition(title: "The Quiet Year", goodreads_book_id: 90_000_001)
+          import.rows.create!(row_number: 251, goodreads_edition: ::Books::GoodreadsEdition.find_by!(goodreads_book_id: 90_000_001),
+            exclusive_shelf: "read")
+          locks = 0
+          counter = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+            locks += 1 if payload[:sql].include?("FOR NO KEY UPDATE") && payload[:sql].include?("books_goodreads_imports")
+          end
+          seen = []
+          saves_before = nil
+          finder = watching_finder(seen, user: user) { saves_before = locks }
+
+          with_goodreads_config(save_after_editions: 1000) { ResolveImport.call(import: import, finder: finder) }
+
+          assert_equal [250], seen
+          # Three saves that took books, and the one that found none.
+          assert_equal 4, saves_before
+          assert_equal 251, ::Books::UserList.find_by!(user: user, list_type: :read).user_list_items.count
+        ensure
+          ActiveSupport::Notifications.unsubscribe(counter) if counter
+        end
+
+        test "26 editions with the clock stopped: 25 are saved when the 26th starts" do
+          saving
+          freeze_time
+          parse_slow_books(26)
+          seen = []
+
+          ResolveImport.call(import: @import, finder: watching_finder(seen))
+
+          assert_equal [0] * 25 + [25], seen
+          assert_equal 26, read_list.user_list_items.count
+        end
+
+        test "an edition that took 11 seconds is saved before the next one starts" do
+          saving
+          parse_slow_books(2)
+          seen = []
+
+          ResolveImport.call(import: @import, finder: watching_finder(seen) { travel 11.seconds })
+
+          assert_equal [0, 1], seen
+        end
+
+        test "the timer runs from the last save, not from the start of the run" do
+          saving
+          parse_slow_books(3)
+          seen = []
+          # 6 seconds an edition: the save after the second (12 s), not before.
+          ResolveImport.call(import: @import, finder: watching_finder(seen) { travel 6.seconds })
+
+          assert_equal [0, 0, 2], seen
+        end
+
+        test "a slice that ends with editions left leaves every settled book saved" do
+          saving
+          parse_slow_books(3)
+
+          result = with_goodreads_config(save_after_editions: 1000, save_after: 1.hour.to_i) do
+            ResolveImport.call(import: @import, deadline: 1.second.ago)
+          end
+
+          assert_equal 1, @import.rows.joins(:goodreads_edition).where.not(books_goodreads_editions: {book_id: nil}).count
+          assert_equal [false, 1], [result.data[:finished], read_list.user_list_items.count]
+        end
+
+        test "an import rejected mid-run writes nothing more" do
+          saving
+          parse_slow_books(2)
+          import_id = @import.id
+          reject = -> { ::Books::GoodreadsImport.where(id: import_id).update_all(review_status: ::Books::GoodreadsImport.review_statuses[:rejected]) }
+
+          ResolveImport.call(import: @import, finder: watching_finder([], &reject))
+
+          assert_equal 0, ::Books::UserList.where(user: @import.user, list_type: :read).first&.user_list_items&.count.to_i
+        end
+
+        test "counters are right after the final save" do
+          saving
+          parse_slow_books(2)
+
+          ResolveImport.call(import: @import)
+
+          assert_equal [0, 2], counters.first(2)
+          assert_equal 2, read_list.user_list_items.count
+        end
+
+        test "an error while saving is the run's: it leaves ResolveImport and no edition is counted as failed" do
+          saving
+          parse_slow_books(2)
+          WriteLibrary.stubs(:call).raises(RuntimeError, "save broke")
+
+          assert_raises(RuntimeError) { ResolveImport.call(import: @import) }
+          assert_equal [0, 0], [@import.rows.where.not(error: nil).count, @import.rows.sum(:match_failures)]
+        end
+
+        test "a dry run saves nothing: its import is complete, which saving refuses" do
+          saving
+          goodreads_page(goodreads_book_id: 12_345_678, title: "War and Peace", authors: [["Leo Tolstoy", "Author"]])
+          bytes = goodreads_csv(WAR_AND_PEACE.merge("Exclusive Shelf" => "read"))
+
+          assert_no_difference(["::UserListItem.count", "::UserList.count"]) do
+            DryRun.call(bytes: bytes, user: users(:regular_user))
+          end
         end
       end
     end

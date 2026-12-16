@@ -1,0 +1,112 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+module Services
+  module Books
+    module GoodreadsImports
+      class SaveSettledTest < ActiveSupport::TestCase
+        include GoodreadsLibraryHelper
+
+        setup do
+          ::Books::ReadingGoals::PurgeCachedPagesJob.stubs(:perform_async)
+          @user = library_user("saver")
+          titles = ["War and Peace", "Crime and Punishment", "A Game of Thrones", "A Clash of Kings", "Of Mice and Men"]
+          @import = build_library(user: @user, spec: titles.map { |title| {book: title, exclusive_shelf: "read"} })
+          @import.update!(status: :resolving)
+        end
+
+        def with_save_books(count)
+          config = Rails.application.config.x.goodreads_imports
+          was = config.save_books
+          config.save_books = count
+          yield
+        ensure
+          config.save_books = was
+        end
+
+        def read_items
+          ::Books::UserList.find_by!(user: @user, list_type: :read).user_list_items.count
+        end
+
+        test "saves every settled book, a batch at a time, and says how many" do
+          settle_rows(@import, [1, 2, 3, 4, 5])
+
+          result = with_save_books(2) { SaveSettled.call(import: @import) }
+
+          assert_equal [true, 5, 5], [result.success?, result.data[:books], read_items]
+          assert_equal 5, @import.rows.applied.count
+        end
+
+        test "asks for the configured number of books at a time, until a call takes none" do
+          settle_rows(@import, [1, 2, 3])
+          sizes = []
+          WriteLibrary.stubs(:call).with { |import:, limit:| sizes << limit }.returns(
+            WriteLibrary::Result.new(success?: true, data: {books: 2}, errors: []),
+            WriteLibrary::Result.new(success?: true, data: {books: 1}, errors: []),
+            WriteLibrary::Result.new(success?: true, data: {books: 0}, errors: [])
+          )
+
+          result = with_save_books(2) { SaveSettled.call(import: @import) }
+
+          assert_equal [[2, 2, 2], 3], [sizes, result.data[:books]]
+        end
+
+        test "nothing settled saves nothing and does not touch the import" do
+          freeze_time
+          @import.update_columns(updated_at: 1.hour.ago)
+
+          result = SaveSettled.call(import: @import, heartbeat: true)
+
+          assert_equal [0, 0], [result.data[:books], read_items]
+          assert_equal 1.hour.ago, @import.reload.updated_at
+        end
+
+        test "the run's own save touches the import after each batch that took books" do
+          settle_rows(@import, [1, 2, 3])
+          freeze_time
+          @import.update_columns(updated_at: 1.hour.ago)
+          touches = 0
+          ::Books::GoodreadsImport.any_instance.stubs(:touch).with { touches += 1 }.returns(true)
+
+          with_save_books(2) { SaveSettled.call(import: @import, heartbeat: true) }
+
+          assert_equal 2, touches
+        end
+
+        test "by default a save leaves the import's updated_at alone, so a settle job cannot hide a dead run" do
+          settle_rows(@import, [1, 2, 3])
+          freeze_time
+          @import.update_columns(updated_at: 1.hour.ago)
+
+          SaveSettled.call(import: @import)
+
+          assert_equal 3, read_items
+          assert_equal 1.hour.ago, @import.reload.updated_at
+        end
+
+        test "an import that is not in progress is left alone" do
+          settle_rows(@import, [1, 2])
+          @import.update!(status: :complete)
+
+          assert_equal [0, 0], [SaveSettled.call(import: @import).data[:books], read_items]
+        end
+
+        test "a save that never runs out of books is a fault, not an endless loop" do
+          WriteLibrary.stubs(:call).returns(WriteLibrary::Result.new(success?: true, data: {books: 1}, errors: []))
+
+          error = assert_raises(RuntimeError) { SaveSettled.call(import: @import) }
+          assert_match(/did not run out of books/, error.message)
+        end
+
+        test "an error while saving is raised, and what an earlier batch saved stays saved" do
+          settle_rows(@import, [1, 2, 3])
+          WriteReviews.stubs(:call).returns([]).then.raises(RuntimeError, "boom")
+
+          assert_raises(RuntimeError) { with_save_books(2) { SaveSettled.call(import: @import) } }
+          assert_equal 2, read_items
+        end
+      end
+    end
+  end
+end

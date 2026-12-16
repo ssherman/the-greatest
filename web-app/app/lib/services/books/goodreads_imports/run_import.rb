@@ -5,9 +5,11 @@ module Services
     module GoodreadsImports
       # Drives one import through its phases (Goodreads import spec §5–§7,
       # §13): parse the file, resolve every edition, wait for Goodreads where
-      # an edition needs its page, write the library, complete. Every phase can
-      # run again: rows are parsed once, editions resolve once, writes skip on
-      # conflict.
+      # an edition needs its page, finish the library, complete. The library is
+      # written while the import resolves (ResolveImport saves the books it
+      # has settled as it goes); the writing phase saves what is left and puts
+      # the lists in order (FinishLibrary). Every phase can run again: rows are
+      # parsed once, editions resolve once, a save writes only what is new.
       #
       # An import is claimed by a conditional update from queued or verifying,
       # so the job, the settle job's resume and the sweep can all ask for a run
@@ -131,13 +133,15 @@ module Services
 
         private
 
-        # A row can settle between the last save and the finish: FinishLibrary
-        # then changes nothing and says so, and the save is run again. A run
+        # Saves what ResolveImport has not saved yet, then finishes the
+        # library. A row can settle between the last save and the finish:
+        # FinishLibrary then changes nothing and says so, and the save is run
+        # again. A run
         # that lost the import stops; one whose rows keep settling that long
         # has something wrong, and fails (and is retried) rather than spinning.
         def save_library
           SAVE_ROUNDS.times do
-            WriteLibrary.call(import: @import)
+            SaveSettled.call(import: @import, heartbeat: true)
             return if FinishLibrary.call(import: @import).data[:finished]
 
             raise Superseded unless ::Books::GoodreadsImport.where(id: @import.id, run_number: @held_number).exists?

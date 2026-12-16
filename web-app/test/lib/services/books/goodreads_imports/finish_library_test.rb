@@ -560,6 +560,48 @@ module Services
           assert_equal ["unchecked", "could not be matched", "resolution failed: Timeout"],
             [failed.reload.outcome, failed.outcome_detail, failed.error]
         end
+
+        test "a row whose edition gets its book while the unchecked rows are settled changes nothing and says the import is not finished" do
+          row(@a, position: 2)
+          write
+          late = goodreads_edition(title: "Late")
+          late_row = @import.rows.create!(row_number: 2, goodreads_edition: late, exclusive_shelf: "to-read")
+          book = @c
+          racing = Class.new(FinishLibrary) do
+            define_method(:settle_unchecked_rows) do
+              late.update!(book: book, resolution: :matched, resolved_at: Time.current)
+              super()
+            end
+          end
+          result = racing.call(import: @import)
+
+          assert_equal false, result.data[:finished]
+          assert_equal [true, false], [late_row.reload.pending?, @import.reload.list_orders.empty?]
+
+          # In life the other session's update is committed and stays; the hook
+          # ran in this transaction and went with it.
+          late.reload.update!(book: book, resolution: :matched, resolved_at: Time.current)
+          write
+          assert_equal true, finish.data[:finished]
+          assert_equal "applied", late_row.reload.outcome
+        end
+
+        test "the positions are read in the order a renumbering walks the list, position and then id" do
+          row(@a, position: 2)
+          row(@b, position: 1)
+          2.times { write(limit: 1) }
+          reads = []
+          subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+            reads << payload[:sql] if payload[:sql].include?('"user_list_items"."position"') && payload[:sql].start_with?("SELECT")
+          end
+
+          finish
+
+          assert reads.any?
+          assert reads.all? { |sql| sql.include?('ORDER BY "user_list_items"."position" ASC, "user_list_items"."id" ASC') }, reads.inspect
+        ensure
+          ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+        end
       end
     end
   end

@@ -31,6 +31,10 @@ module Services
       # others, and the others are in id order, whoever added items between.
       # An item removed and put back with RestoreItem is no reorder (it keeps
       # its place and resets the flag itself), and is not one of ours any more.
+      # That holds where the flag decides. On a list that was hand-ordered
+      # before the import the ids decide, and a restored item has a new id, so
+      # that list is left as it is (the member's order wins, and the import's
+      # items may not be in shelf order there).
       # What the member did wins. The record is cleared when the import is
       # done, so an import run again records afresh.
       #
@@ -78,6 +82,15 @@ module Services
               end
 
               settle_unchecked_rows
+              # An edition can get its book (or be parked) between the check
+              # above and the end of settling the unchecked rows; its row is
+              # then one WriteLibrary has yet to write. Everything done here
+              # is taken back, and the caller saves again and comes back.
+              if unsaved_rows?
+                finished = false
+                raise ActiveRecord::Rollback
+              end
+
               put_in_shelf_order
               @import.update_columns(list_orders: {}) if @import.list_orders.present?
             end
@@ -153,8 +166,10 @@ module Services
           return if items.empty?
 
           # Locked, so a renumbering after a removal cannot land between this
-          # read and the write below (in id order, whatever else locks them).
-          positions = ::UserListItem.where(user_list_id: items.map(&:second).uniq).order(:id).lock.pluck(:user_list_id, :id, :position)
+          # read and the write below. In position and then id order, the order
+          # UserListItem.renumber walks a list in, so the two lock the same
+          # rows in the same order and cannot deadlock.
+          positions = ::UserListItem.where(user_list_id: items.map(&:second).uniq).order(:position, :id).lock.pluck(:user_list_id, :id, :position)
             .group_by(&:first)
           @rows_by_book = rows.select(&:settled_book_id).group_by(&:settled_book_id)
           @asks = {}
