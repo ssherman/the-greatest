@@ -17,18 +17,26 @@ module Services
       #
       # A provisional book several imports reference is promoted by whichever
       # is approved first.
+      #
+      # confirmed_only: the run's own approval, with nobody looking. An export
+      # is a text file that can name anything, so only Goodreads' page for a
+      # book (an edition verified against it) shows that the book exists. Books
+      # without one stay provisional with their authors, and the import stays
+      # pending while it has any, for an admin to approve or reject.
       class Approve
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
 
-        def self.call(import:, reviewer:, exclude_book_ids: [], exclude_author_ids: [])
-          new(import: import, reviewer: reviewer, exclude_book_ids: exclude_book_ids, exclude_author_ids: exclude_author_ids).call
+        def self.call(import:, reviewer:, exclude_book_ids: [], exclude_author_ids: [], confirmed_only: false)
+          new(import: import, reviewer: reviewer, exclude_book_ids: exclude_book_ids, exclude_author_ids: exclude_author_ids,
+            confirmed_only: confirmed_only).call
         end
 
-        def initialize(import:, reviewer:, exclude_book_ids:, exclude_author_ids:)
+        def initialize(import:, reviewer:, exclude_book_ids:, exclude_author_ids:, confirmed_only:)
           @import = import
           @reviewer = reviewer
           @exclude_book_ids = Array(exclude_book_ids).map(&:to_i).to_set
           @exclude_author_ids = Array(exclude_author_ids).map(&:to_i).to_set
+          @confirmed_only = confirmed_only
         end
 
         def call
@@ -36,6 +44,7 @@ module Services
           kept = []
           deleted = []
           promoted = nil
+          unconfirmed = []
           ActiveRecord::Base.transaction do
             # Checked under the lock, on the reloaded row: a reject that
             # committed first wins over this approval.
@@ -48,16 +57,18 @@ module Services
               result.data[:deleted] ? deleted << [record.id, record.class.name] : kept << [record.id, result.errors.first]
             end
             books = promotable_books
+            books, unconfirmed = split_confirmed(books) if @confirmed_only
             authors = promotable_authors(books)
             authors.each { |author| kept << [author.id, "Kept: still credited on a promoted book."] if @exclude_author_ids.include?(author.id) && credited_on?(author, books) }
             promoted = PromoteRecords.call(books: books, authors: authors.reject { |author| @exclude_author_ids.include?(author.id) && !credited_on?(author, books) })
-            @import.update!(review_status: :approved, reviewed_by: @reviewer, reviewed_at: Time.current)
+            @import.update!(review_status: :approved, reviewed_by: @reviewer, reviewed_at: Time.current) if unconfirmed.empty?
           end
           return Result.new(success?: false, data: {}, errors: [refusal]) if refusal
 
           data = {
             promoted_book_ids: promoted.data[:book_ids],
             promoted_author_ids: promoted.data[:author_ids],
+            unconfirmed_book_ids: unconfirmed.map(&:id),
             deleted: deleted,
             kept: kept.uniq
           }
@@ -87,7 +98,14 @@ module Services
             .where.not(id: @exclude_book_ids.to_a).includes(:authors, :book_authors).to_a
         end
 
+        def split_confirmed(books)
+          confirmed_ids = ::Books::GoodreadsEdition.verification_verified.where(book_id: books.map(&:id)).pluck(:book_id).to_set
+          books.partition { |book| confirmed_ids.include?(book.id) }
+        end
+
         def promotable_authors(books)
+          return books.flat_map(&:authors).select(&:provisional?).uniq if @confirmed_only
+
           ids = @import.records.created.where(record_type: "Books::Author").select(:record_id)
           (::Books::Author.where(provisional: true, id: ids).to_a + books.flat_map(&:authors).select(&:provisional?)).uniq
         end

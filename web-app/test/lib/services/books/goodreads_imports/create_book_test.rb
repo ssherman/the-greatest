@@ -40,6 +40,27 @@ module Services
           assert_equal 0, WorkflowRun.where(enrichable: [book, author]).count
         end
 
+        test "with a Goodreads page the book's ISBNs are the page's, never the file's" do
+          edition = goodreads_edition(goodreads_book_id: 90_000_020, isbn13: "9780441013593", isbn10: "0441013597")
+          page = goodreads_page(goodreads_book_id: 90_000_020, isbn13: "9780140449136")
+
+          CreateBook.call(edition: edition, import: @import, match: unmatched_match(subject: edition), page: page,
+            author_names: ["Anna Brenner"])
+
+          assert_equal [["books_work_goodreads_id", "90000020"], ["books_work_isbn13", "9780140449136"]],
+            edition.reload.book.identifiers.map { |identifier| [identifier.identifier_type, identifier.value] }.sort
+        end
+
+        test "a Goodreads page with no ISBN leaves the book without one" do
+          edition = goodreads_edition(goodreads_book_id: 90_000_021, isbn13: "9780441013593", isbn10: "0441013597")
+          page = goodreads_page(goodreads_book_id: 90_000_021)
+
+          CreateBook.call(edition: edition, import: @import, match: unmatched_match(subject: edition), page: page,
+            author_names: ["Anna Brenner"])
+
+          assert_equal ["books_work_goodreads_id"], edition.reload.book.identifiers.map(&:identifier_type)
+        end
+
         test "provisional: false makes a book and author that are not provisional" do
           edition = goodreads_edition(goodreads_book_id: 90_000_002)
 

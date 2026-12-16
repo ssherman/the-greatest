@@ -97,8 +97,8 @@ module Services
             title: BookTitle.call(text: @page&.title.presence || @edition.title, author_names: author_names),
             author_names: author_names,
             year: @edition.original_publication_year || @page&.original_publication_year || @edition.year_published,
-            isbn13: [@edition.isbn13 || @page&.isbn13].compact,
-            isbn10: [@edition.isbn10 || @page&.isbn10].compact,
+            isbn13: [isbn_source.isbn13].compact,
+            isbn10: [isbn_source.isbn10].compact,
             goodreads_id: [@edition.goodreads_book_id.to_s],
             subject: @edition,
             match: @match,
@@ -122,6 +122,11 @@ module Services
           resolve!(book, :created, @page ? :verified : :unverified)
           done(:created, created_author_ids: created_author_ids)
         end
+
+        # The page's ISBNs alone once there is a page, even when it names none:
+        # a file can pair a real book with another book's ISBN, and that ISBN
+        # would then match every later import to the wrong book.
+        def isbn_source = @page || @edition
 
         def record_provenance(book, created_author_ids)
           records = [book] +

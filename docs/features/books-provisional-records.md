@@ -1,13 +1,13 @@
 # Books: provisional records
 
 A provisional book or author is a real row that an import or a reader's book submission created
-and that nobody has approved yet. A member import is approved automatically when it finishes (`RunImport#finish`), so its books are promoted then; admins can still reject it. `books_books.provisional` and `books_authors.provisional` (boolean, default false) carry the
+and that nobody has approved yet. When a member import finishes (`RunImport#finish`), the books Goodreads confirmed are promoted automatically; a book it could not confirm stays provisional until an admin approves the import. `books_books.provisional` and `books_authors.provisional` (boolean, default false) carry the
 flag. The design is §9 of `docs/superpowers/specs/2026-10-03-goodreads-import-design.md`.
 
 Three things set the flag: the Goodreads resolver and member import, the legacy replay's apply step
 (on a book it flags), and a reader's book submission (`docs/features/user-added-books.md`), which
 creates a provisional book through the book importer. An approval clears it, always through
-`Services::Books::GoodreadsImports::PromoteRecords`: an import approval (automatic when a member import finishes, or an admin's), an admin
+`Services::Books::GoodreadsImports::PromoteRecords`: an import approval (automatic for the books Goodreads confirmed, or an admin's), an admin
 approving a submission on the admin page, or an agent holding a token with `books:admin:merge`
 (`approve_book_submission`). Approving a submission also closes every other submission on the book.
 The legacy replay's revert of a `mark_provisional` verdict, and a merge that folds a real book into a provisional one (`Books::Book::Merger#reconcile_provisional`), also clear it. A merge into a public book, or a delete, ends a provisional record without clearing the flag.

@@ -137,6 +137,25 @@ module Services
           assert_nil import.reviewed_by
         end
 
+        # The joke file: while Goodreads cannot be asked, a book is made from
+        # the file alone, and nothing but a person may publish it.
+        test "a finished import never publishes a book Goodreads did not confirm" do
+          ::Books::PurgeShowPagesJob.stubs(:perform_async)
+          invented = ::Books::Book.create!(title: "The Invented Almanac", provisional: true)
+          import = start(goodreads_csv(
+            cached_row(@book),
+            {"Book Id" => "88000010", "Title" => "The Invented Almanac", "Author" => "Nobody Real", "Exclusive Shelf" => "read"}
+          ))
+          goodreads_edition(title: "The Invented Almanac", primary_author: "Nobody Real", goodreads_book_id: 88_000_010,
+            book: invented, resolution: :created, verification: :unverified, resolved_at: Time.current)
+
+          RunImport.call(import: import)
+
+          assert_equal ["complete", "pending"], [import.reload.status, import.review_status]
+          assert invented.reload.provisional?
+          assert_equal 0, WorkflowRun.where(enrichable: invented).count
+        end
+
         test "auto-approval is off when the config says so" do
           config = Rails.application.config.x.goodreads_imports
           previous = config.auto_approve
