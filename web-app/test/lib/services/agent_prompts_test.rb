@@ -56,7 +56,7 @@ module Services
     end
 
     test "match decisions renders the admin MCP url and the pending counts per finder" do
-      pending = MatchDecision.needing_review.where(verify: false).group(:finder).count
+      pending = MatchDecisions::Queue.waiting(:books).group(:finder).count
       prompt = AgentPrompts.call(domain: :books, queue: :match_decisions)
 
       assert_includes prompt, "#{::Api::Host.base_url}/api/mcp/admin"
@@ -64,13 +64,6 @@ module Services
       assert_includes prompt, "#{pending["Services::Books::Authors::ResolveViaf"].to_i} pending VIAF link decisions"
       assert_includes prompt, "#{pending["DataImporters::Books::Author::Finder"].to_i} pending author match decisions"
       assert_includes prompt, "review_match_decision"
-    end
-
-    test "match decisions tells the agent to skip unmatched link decisions, which only fallbacks reach" do
-      prompt = AgentPrompts.call(domain: :books, queue: :match_decisions)
-
-      assert_includes prompt, "Skip them"
-      refute_includes prompt, "look for the right entity"
     end
 
     test "match decisions directs credit corrections through available admin tools" do
@@ -87,7 +80,7 @@ module Services
       finder = "DataImporters::Books::Author::Finder"
       count = -> { AgentPrompts.call(domain: :books, queue: :match_decisions)[/(\d+) pending author match decisions/, 1].to_i }
       before = count.call
-      attrs = {finder: finder, outcome: :unmatched, confidence: :low, decided_by: :rule}
+      attrs = {finder: finder, outcome: :unmatched, confidence: :low, decided_by: :rule, record: books_authors(:king)}
 
       MatchDecision.create!(**attrs, needs_review: true, reviewed_at: Time.current, verify: false)
       MatchDecision.create!(**attrs, needs_review: true, verify: true)
@@ -99,7 +92,7 @@ module Services
     end
 
     test "match decisions counts pending book matches and creates" do
-      scope = MatchDecision.needing_review.where(verify: false, finder: "DataImporters::Books::Book::Finder")
+      scope = MatchDecisions::Queue.waiting(:books).where(finder: "DataImporters::Books::Book::Finder")
       prompt = AgentPrompts.call(domain: :books, queue: :match_decisions)
 
       assert_includes prompt, "#{scope.where(outcome: :matched).count} pending book match decisions"
@@ -122,11 +115,65 @@ module Services
       assert_equal before + 1, count.call
     end
 
-    test "match decisions tells the agent to skip a new-book decision with no record, not confirm it" do
+    test "match decisions counts what the queue would hand out, and the ones waiting for a person" do
+      queue = ->(name) { AgentPrompts.call(domain: :books, queue: :match_decisions)[/(\d+) #{name}/, 1].to_i }
+      counts = -> { ["pending Wikidata link decisions", "pending author match decisions", "pending new-book decisions", "more wait for a person"].map { |name| queue.call(name) } }
+      before = counts.call
+      author = {finder: "DataImporters::Books::Author::Finder", outcome: :matched, confidence: :low, decided_by: :rule, needs_review: true, verify: false}
+
+      MatchDecision.create!(**author, lease_token: "held", lease_expires_at: 30.minutes.from_now)
+      MatchDecision.create!(finder: "Services::Books::Authors::ResolveWikidata", outcome: :unmatched, confidence: :low,
+        decided_by: :fallback, needs_review: true, verify: false)
+      assert_equal before, counts.call
+
+      MatchDecision.create!(**author)
+      MatchDecision.create!(**author, needs_human_at: Time.current, needs_human_reason: "tried")
+      after = counts.call
+      assert_equal [before[0], before[1] + 1, before[2], before[3] + 1], after
+    end
+
+    test "match decisions works the queue by claiming" do
+      prompt = AgentPrompts.call(domain: :books, queue: :match_decisions)
+      tools = ::Mcp::Catalog.for(document: :admin, domain: :books).operations.map(&:tool_name)
+
+      ["claim_match_decisions", "skip_match_decision", "meta.lease_token", "one hour", "409", "meta.remaining is 0", "needs_human_reason"].each do |text|
+        assert_includes prompt, text
+      end
+      %w[claim_match_decisions skip_match_decision review_match_decision reject_match_decision_link get_match_decision].each do |tool|
+        assert_includes tools, tool
+      end
+    end
+
+    test "match decisions tells the agent to send no lease token on a decision it did not claim" do
       prompt = AgentPrompts.call(domain: :books, queue: :match_decisions)
 
-      assert_includes prompt, "If `record` is null, skip the decision and do not review it"
-      refute_includes prompt, "the book was merged or deleted since: review confirmed"
+      assert_includes prompt, "send no lease_token"
+    end
+
+    test "both prompts carry the split rule once" do
+      rule = AgentPrompts.render_partial("split_author_rule").strip
+
+      assert_predicate rule, :present?
+      [:match_decisions, :duplicates].each do |queue|
+        prompt = AgentPrompts.call(domain: :books, queue: queue)
+        assert_equal 1, prompt.scan(rule).size, queue.to_s
+      end
+    end
+
+    test "the split rule rejects the link before it creates the other author" do
+      rule = AgentPrompts.render_partial("split_author_rule").strip
+
+      assert_operator rule.index("reject_match_decision_link"), :<, rule.index("create_admin_author")
+      assert_includes rule, "book_count"
+      assert_includes rule, "There is no undo"
+    end
+
+    test "each prompt says what to do with a book it cannot place" do
+      decisions = AgentPrompts.call(domain: :books, queue: :match_decisions)
+      duplicates = AgentPrompts.call(domain: :books, queue: :duplicates)
+
+      assert_includes decisions, "change nothing and skip"
+      assert_includes duplicates, "leave it where it is and dismiss the pair"
     end
 
     test "book counts exclude verify and reviewed decisions" do
