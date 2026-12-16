@@ -47,6 +47,74 @@ module Services
           assert_not @import.reload.stuck?
         end
 
+        test "an import that completed with its lookups stopped is rerun as forced, to be reviewed again" do
+          ::Books::Goodreads::RunImportJob.stubs(:perform_async)
+          @import.update!(status: :complete, lookups: :stopped, review_status: :approved, reviewed_by: users(:admin_user),
+            reviewed_at: Time.current)
+
+          assert Rerun.call(import: @import).success?
+
+          @import.reload
+          assert_equal ["queued", "forced", "pending", nil, nil, nil],
+            [@import.status, @import.lookups, @import.review_status, @import.reviewed_by_id, @import.reviewed_at, @import.finished_at]
+        end
+
+        test "a complete import whose lookups were not stopped, or were forced, is not rerun" do
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).never
+          @import.update!(status: :complete)
+          assert_not Rerun.call(import: @import).success?
+
+          @import.update!(lookups: :forced)
+          assert_not Rerun.call(import: @import).success?
+        end
+
+        test "a rejected import is not rerun, stopped or not" do
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).never
+          @import.update!(status: :complete, lookups: :stopped, review_status: :rejected)
+
+          assert_not Rerun.call(import: @import).success?
+        end
+
+        test "unchecked rows go back to pending with the failed ones, with their errors, retries and failure counts cleared" do
+          ::Books::Goodreads::RunImportJob.stubs(:perform_async)
+          @import.update!(retry_at: 1.hour.from_now, run_failures: 2)
+          unchecked = @import.rows.create!(row_number: 1, goodreads_edition: goodreads_edition(title: "A"), outcome: :unchecked,
+            outcome_detail: "could not be checked with Goodreads", lookup_failures: 3, match_failures: 1, retry_at: 1.hour.from_now)
+          failed = @import.rows.create!(row_number: 2, goodreads_edition: goodreads_edition(title: "B"), outcome: :failed,
+            error: "boom", match_failures: 2, retry_at: 1.hour.from_now)
+          parked = @import.rows.create!(row_number: 3, goodreads_edition: goodreads_edition(title: "C"), outcome: :parked,
+            outcome_detail: "not found on Goodreads")
+
+          assert Rerun.call(import: @import).success?
+
+          [unchecked, failed].each do |row|
+            assert_equal ["pending", nil, nil, nil, 0, 0], row.reload.slice(:outcome, :outcome_detail, :error, :retry_at, :lookup_failures, :match_failures).values
+          end
+          assert_equal ["parked", "not found on Goodreads"], parked.reload.slice(:outcome, :outcome_detail).values
+          assert_equal [0, nil], [@import.reload.run_failures, @import.retry_at]
+        end
+
+        test "a stuck queued import with nothing else to reset is no longer stuck after the rerun" do
+          ::Books::Goodreads::RunImportJob.stubs(:perform_async)
+          @import.update!(status: :queued, error: nil, started_at: nil, finished_at: nil)
+          @import.update_column(:updated_at, 3.hours.ago)
+          assert @import.stuck?
+
+          assert Rerun.call(import: @import).success?
+
+          assert_not @import.reload.stuck?
+        end
+
+        test "a stopped import cannot rerun while the member has another in progress, and nothing is reset" do
+          @import.update!(status: :complete, lookups: :stopped)
+          row = @import.rows.create!(row_number: 1, goodreads_edition: goodreads_edition, outcome: :unchecked)
+          @user.goodreads_imports.create!(status: :parsing)
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).never
+
+          assert_not Rerun.call(import: @import).success?
+          assert_equal ["complete", "stopped", "unchecked"], [@import.reload.status, @import.lookups, row.reload.outcome]
+        end
+
         test "a failed import cannot rerun while the member has another in progress" do
           @user.goodreads_imports.create!(status: :parsing)
           ::Books::Goodreads::RunImportJob.expects(:perform_async).never

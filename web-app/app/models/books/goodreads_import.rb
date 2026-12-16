@@ -95,6 +95,14 @@ module Books
         !(retry_at && retry_at > now)
     end
 
+    # What the admin page's Rerun button offers and Rerun accepts, so the two
+    # cannot disagree: a failed or stuck member import, or one that completed
+    # because its lookups were stopped (it is run again as forced). A rejected
+    # import is never rerun.
+    def rerunnable?
+      member? && !review_rejected? && (failed? || stuck? || (complete? && lookups_stopped?))
+    end
+
     # Ids one key of every row's `applied` names: "list_item_ids" (arrays)
     # or "review_id".
     def applied_ids(key)

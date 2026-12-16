@@ -117,6 +117,54 @@ module Services
           assert_includes later.records.map(&:record), edition.reload.book
         end
 
+        test "the fallback owner has a pending row on the edition: an import that gave up on it owns nothing" do
+          edition = waiting_edition
+          gave_up = ::Books::GoodreadsImport.create!(user: users(:regular_user), status: :complete)
+          add_row(gave_up, edition).update!(outcome: :unchecked)
+          edition.update!(pending_import: nil)
+
+          SettleEdition.call(edition: edition, page: page_for(edition))
+
+          assert_includes @import.records.map(&:record), edition.reload.book
+          assert_empty gave_up.records
+        end
+
+        test "with every import having given up, the edition is released and nothing is created" do
+          edition = waiting_edition
+          @import.rows.update_all(outcome: ::Books::GoodreadsImportRow.outcomes[:unchecked])
+          edition.update!(pending_import: nil)
+
+          assert_no_difference("::Books::Book.count") do
+            assert_equal :released, SettleEdition.call(edition: edition, page: page_for(edition)).data[:outcome]
+          end
+          assert edition.reload.verification_not_needed?
+        end
+
+        test "an edition the import gave up on since it was loaded is not settled for it" do
+          edition = waiting_edition
+          loaded = ::Books::GoodreadsEdition.find(edition.id)
+          SetAside.call(rows: @import.rows, detail: "could not be checked with Goodreads")
+
+          assert_no_difference("::Books::Book.count") do
+            assert_equal :released, SettleEdition.call(edition: loaded, page: page_for(edition)).data[:outcome]
+          end
+          assert_equal ["unchecked", true], [@import.rows.sole.outcome, edition.reload.verification_not_needed?]
+          assert_empty @import.records
+        end
+
+        test "an edition settled since it was loaded is left as it is" do
+          edition = waiting_edition
+          loaded = ::Books::GoodreadsEdition.find(edition.id)
+          page = page_for(edition)
+          SettleEdition.call(edition: edition, page: page)
+          book = edition.reload.book
+
+          assert_no_difference("::Books::Book.count") do
+            assert_equal :cached, SettleEdition.call(edition: loaded, page: page).data[:outcome]
+          end
+          assert_equal book, edition.reload.book
+        end
+
         test "a rejected import never owns what a settle creates; with no live import the edition is released" do
           edition = waiting_edition(goodreads_book_id: 90_000_005)
           @import.update!(status: :failed, review_status: :rejected)

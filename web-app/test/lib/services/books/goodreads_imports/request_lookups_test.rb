@@ -304,6 +304,15 @@ module Services
           assert_equal [@import.id, other_import.id].sort, asked.sort
         end
 
+        test "for_goodreads_id applies the stop rule to each import before asking it for lookups" do
+          edition = waiting_editions(1).first
+          order = sequence("turns")
+          StopLookups.expects(:call).with(import: @import).in_sequence(order)
+          RequestLookups.expects(:call).with(import: @import).in_sequence(order)
+
+          RequestLookups.for_goodreads_id(edition.goodreads_book_id)
+        end
+
         test "for_goodreads_id lets one import's error stop neither the others nor the caller" do
           edition = waiting_editions(1).first
           other_import = ::Books::GoodreadsImport.create!(user: users(:regular_user), status: :verifying)

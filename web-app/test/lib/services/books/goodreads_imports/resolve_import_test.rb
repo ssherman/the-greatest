@@ -48,6 +48,32 @@ module Services
           assert_not_nil @import.editions.find_by(goodreads_book_id: 90_000_001).lookup_requested_at
         end
 
+        test "after each edition that waits or is parked, the stop rule runs before the next lookups are asked for" do
+          parse(WAR_AND_PEACE, QUIET_YEAR, {"Book Id" => "90000002", "Title" => "A", "Author" => "B"},
+            {"Book Id" => "90000003", "Title" => "C", "Author" => "D"})
+          outcomes = %i[matched pending parked cached].map { |outcome| ResolveEdition::Result.new(success?: true, data: {outcome: outcome}, errors: []) }
+          ResolveEdition.stubs(:call).returns(*outcomes)
+          order = sequence("turns")
+          StopLookups.expects(:call).with(import: @import).in_sequence(order).returns(StopLookups::Result.new(success?: true, data: {stopped: false}, errors: []))
+          RequestLookups.expects(:call).with(import: @import).in_sequence(order)
+          StopLookups.expects(:call).with(import: @import).in_sequence(order).returns(StopLookups::Result.new(success?: true, data: {stopped: false}, errors: []))
+
+          ResolveImport.call(import: @import)
+        end
+
+        test "once the import has stopped, an edition no pending row waits on is not resolved" do
+          parse(QUIET_YEAR, {"Book Id" => "90000002", "Title" => "A", "Author" => "B"})
+          first, second = @import.rows.order(:row_number).to_a
+          ResolveEdition.expects(:call).once.with do |edition:, **|
+            second.update!(outcome: :unchecked)
+            edition.id == first.goodreads_edition_id
+          end.returns(ResolveEdition::Result.new(success?: true, data: {outcome: :pending}, errors: []))
+          StopLookups.stubs(:call).returns(StopLookups::Result.new(success?: true, data: {stopped: true}, errors: []))
+          RequestLookups.stubs(:call)
+
+          ResolveImport.call(import: @import)
+        end
+
         test "each edition resolved touches the import, the recovery sweep's heartbeat" do
           parse(WAR_AND_PEACE, QUIET_YEAR)
           ::Books::GoodreadsImport.any_instance.expects(:touch).twice

@@ -45,12 +45,15 @@ module Services
 
         # An id was settled or ran out of tries, which frees a place in the
         # line: every running import with a row on it asks for its next
-        # lookups. One import's error is logged and never stops the others or
-        # the caller's own next step; Postgres errors re-raise.
+        # lookups, after the stop rule (StopLookups), since this answer may be
+        # the one that shows Goodreads does not know the import's file. One
+        # import's error is logged and never stops the others or the caller's
+        # own next step; Postgres errors re-raise.
         def self.for_goodreads_id(goodreads_book_id)
           editions = ::Books::GoodreadsEdition.where(goodreads_book_id: goodreads_book_id).select(:id)
           ::Books::GoodreadsImport.in_progress
             .where(id: ::Books::GoodreadsImportRow.where(goodreads_edition_id: editions).select(:import_id)).find_each do |import|
+            StopLookups.call(import: import)
             call(import: import)
           rescue *POSTGRES_ERRORS
             raise

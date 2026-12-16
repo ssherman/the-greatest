@@ -2,7 +2,7 @@
 <% content_for :title, "Goodreads Import #{@import.id}" %>
 <% approvable = @import.member? && @import.complete? && @import.review_pending? %>
 <% rejectable = @import.member? && !@import.review_rejected? && (!@import.in_progress? || @import.stuck?) %>
-<% rerunnable = @import.member? && !@import.review_rejected? && (@import.failed? || @import.stuck?) %>
+<% rerunnable = @import.rerunnable? %>
 
 <div class="space-y-4">
   <p><%= link_to "Goodreads Imports", admin_books_goodreads_imports_path, class: "link text-sm" %></p>

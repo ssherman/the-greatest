@@ -12,7 +12,8 @@ module Services
       # such answer, so its rows are set aside.
       #
       # An edition that was waiting for its page then goes to another import
-      # that is still running and still has a pending row on it, which owns
+      # that is still running (and has not stopped looking up pages) and still
+      # has a pending row on it, which owns
       # what the page's answer creates; with none, nothing waits for it and it
       # is released, as SettleEdition#release does. An edition that is not
       # waiting (an unresolved one, a match, a parked one, a book created
@@ -69,9 +70,10 @@ module Services
 
         # The running imports that still have a pending row on each edition,
         # oldest first. A rejected import is not one: it would own a book
-        # nobody is left to review.
+        # nobody is left to review. Nor is a stopped one (StopLookups): it
+        # asks for nothing more and would wait on the edition for ever.
         def importers(edition_ids)
-          running = ::Books::GoodreadsImport.in_progress.where.not(review_status: :rejected).select(:id)
+          running = ::Books::GoodreadsImport.in_progress.where.not(review_status: :rejected).where.not(lookups: :stopped).select(:id)
           ::Books::GoodreadsImportRow.pending.where(goodreads_edition_id: edition_ids, import_id: running)
             .distinct.order(:import_id).pluck(:goodreads_edition_id, :import_id)
             .each_with_object(Hash.new { |hash, key| hash[key] = [] }) { |(edition_id, import_id), by_edition| by_edition[edition_id] << import_id }

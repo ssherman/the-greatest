@@ -29,15 +29,22 @@ module Services
 
         def call
           outcomes = Hash.new(0)
+          stopped = false
           ::Books::GoodreadsEdition.where(id: resolvable_edition_ids).order(:id).each do |edition|
             # An admin rejected the import while it ran: nothing more is
             # created on its behalf.
             break if rejected?
+            # A stopped import set its waiting rows aside: resolving an edition
+            # nothing waits on any more would only send it back to wait.
+            next if stopped && !rows_for(edition).pending.exists?
 
             outcome = resolve(edition)
             outcomes[outcome] += 1
-            # Each edition that starts waiting may be the one that fills a
-            # free place in the import's share of the line.
+            # Each edition that waits or is parked is an answer or a wait that
+            # may show Goodreads does not know this file: stop asking before
+            # the next lookups. Each that starts waiting may fill a free place
+            # in the import's share of the line.
+            stopped = StopLookups.call(import: @import).data[:stopped] if %i[pending parked].include?(outcome)
             RequestLookups.call(import: @import) if outcome == :pending
             # The recovery sweep reads updated_at as this run's heartbeat
             # (RecoverImports): a failed edition is progress too.

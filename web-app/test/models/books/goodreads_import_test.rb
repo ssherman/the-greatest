@@ -111,6 +111,28 @@ module Books
       assert_not import.stuck?
     end
 
+    test "rerunnable? is a member import that failed, is stuck, or completed with its lookups stopped, and was not rejected" do
+      import = GoodreadsImport.create!(user: users(:editor_user), status: :failed)
+      assert import.rerunnable?
+
+      import.update!(status: :resolving)
+      assert_not import.rerunnable?
+      import.update_column(:updated_at, 3.hours.ago)
+      assert import.rerunnable?
+
+      import.update!(status: :complete)
+      assert_not import.rerunnable?
+      import.update!(lookups: :stopped)
+      assert import.rerunnable?
+      import.update!(lookups: :forced)
+      assert_not import.rerunnable?
+
+      import.update!(lookups: :stopped, review_status: :rejected)
+      assert_not import.rerunnable?
+      import.update!(review_status: :pending, source: :legacy_replay)
+      assert_not import.rerunnable?
+    end
+
     test "an import waiting for Goodreads or for a retry is never stuck" do
       waiting = GoodreadsImport.create!(user: users(:editor_user), status: :verifying)
       waiting.rows.create!(row_number: 1, goodreads_edition: GoodreadsEdition.create!(goodreads_book_id: 1, signature: "a",

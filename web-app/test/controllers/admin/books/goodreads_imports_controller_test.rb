@@ -162,6 +162,16 @@ module Admin
         assert @import.reload.queued?
       end
 
+      test "rerun queues a completed import whose lookups were stopped, as forced" do
+        @import.update!(status: :complete, lookups: :stopped)
+        ::Books::Goodreads::RunImportJob.expects(:perform_async).with(@import.id)
+        sign_in_as(@admin, stub_auth: true)
+
+        post rerun_admin_books_goodreads_import_path(@import)
+
+        assert_equal ["queued", "forced"], @import.reload.slice(:status, :lookups).values
+      end
+
       test "promote_record and delete_record act on one created record" do
         other = ::Books::Book.create!(title: "Admin Import Other", provisional: true)
         @import.records.create!(record: other, action: :created)

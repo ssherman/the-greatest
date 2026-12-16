@@ -1,0 +1,209 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+module Services
+  module Books
+    module GoodreadsImports
+      class StopLookupsTest < ActiveSupport::TestCase
+        include GoodreadsImportHelper
+
+        DETAIL = "lookups stopped: too few of this file's books are on Goodreads"
+
+        setup do
+          freeze_time
+          stub_resolution_services
+          @import = ::Books::GoodreadsImport.create!(user: users(:editor_user), status: :verifying)
+          @book = books_books(:war_and_peace)
+        end
+
+        def row_on(edition, import = @import)
+          import.rows.create!(row_number: import.rows.count + 1, goodreads_edition: edition)
+        end
+
+        def parked(count, import: @import)
+          Array.new(count) do
+            row_on(goodreads_edition(title: "Parked #{import.rows.count}", resolution: :parked, verification: :not_found, resolved_at: Time.current), import)
+          end
+        end
+
+        def verified(count, import: @import)
+          Array.new(count) do
+            row_on(goodreads_edition(title: "Verified #{import.rows.count}", book: @book, resolution: :created, verification: :verified,
+              resolved_at: Time.current), import)
+          end
+        end
+
+        def matched(count, import: @import)
+          Array.new(count) do
+            row_on(goodreads_edition(title: "Matched #{import.rows.count}", book: @book, resolution: :matched, verification: :not_needed,
+              resolved_at: Time.current), import)
+          end
+        end
+
+        def waiting(import: @import)
+          edition = goodreads_edition(title: "Waiting #{import.rows.count}")
+          decision = ::MatchDecision.create!(finder: "DataImporters::Books::Book::Finder", subject: edition, outcome: :unmatched,
+            confidence: :high, decided_by: :rule, needs_review: true)
+          edition.update!(verification: :pending, match_decision: decision, pending_import: import)
+          [edition, row_on(edition, import)]
+        end
+
+        def stop(import = @import)
+          StopLookups.call(import: import)
+        end
+
+        test "19 misses of 25 answers do not stop the import" do
+          parked(19)
+          verified(6)
+
+          assert_not stop.data[:stopped]
+          assert @import.reload.lookups_open?
+        end
+
+        test "20 misses of 25 answers stop it" do
+          parked(20)
+          verified(5)
+
+          assert stop.data[:stopped]
+          assert @import.reload.lookups_stopped?
+        end
+
+        test "24 answers are too few however many are misses; 25 are enough" do
+          parked(24)
+          assert_not stop.data[:stopped]
+
+          parked(1)
+          assert stop.data[:stopped]
+        end
+
+        test "a real library with a few dead pages is not stopped" do
+          parked(25)
+          matched(26)
+
+          assert_not stop.data[:stopped]
+          assert @import.reload.lookups_open?
+        end
+
+        test "misses equal to matches do not stop it; one more does" do
+          parked(25)
+          matched(25)
+          assert_not stop.data[:stopped]
+
+          parked(1)
+          assert stop.data[:stopped]
+        end
+
+        test "real books first do not get a joke file through" do
+          verified(25)
+          parked(98)
+          assert_not stop.data[:stopped]
+
+          parked(1)
+          assert_not stop.data[:stopped]
+
+          parked(1)
+          assert stop.data[:stopped]
+        end
+
+        test "an edition is counted once however many rows name it" do
+          edition = goodreads_edition(resolution: :parked, verification: :not_found, resolved_at: Time.current)
+          25.times { row_on(edition) }
+
+          assert_not stop.data[:stopped]
+        end
+
+        test "stopping sets aside what waits, keeps what matched, and asks for nothing more" do
+          parked(25)
+          matches = matched(1)
+          edition, row = waiting
+          edition.update!(lookup_requested_at: Time.current)
+
+          assert stop.data[:stopped]
+
+          assert_equal ["unchecked", DETAIL], row.reload.slice(:outcome, :outcome_detail).values
+          assert_equal "pending", matches.first.reload.outcome
+          assert edition.reload.verification_not_needed?
+          assert_empty @import.rows.awaiting_goodreads
+
+          # Whatever starts waiting afterwards is set aside on the next call.
+          later, later_row = waiting
+          assert stop.data[:stopped]
+          assert_equal ["unchecked", true], [later_row.reload.outcome, later.reload.verification_not_needed?]
+          ::Books::Goodreads::FetchPageJob.expects(:request).never
+          assert_empty RequestLookups.call(import: @import).data[:requested]
+        end
+
+        test "an edition shared with another reader's running import goes to that import" do
+          parked(25)
+          edition, row = waiting
+          other = ::Books::GoodreadsImport.create!(user: users(:regular_user), status: :verifying)
+          row_on(edition, other)
+
+          stop
+
+          assert_equal "unchecked", row.reload.outcome
+          assert_equal [true, other.id], [edition.reload.verification_pending?, edition.pending_import_id]
+        end
+
+        test "an edition is never handed to an import that has stopped" do
+          parked(25)
+          edition, = waiting
+          other = ::Books::GoodreadsImport.create!(user: users(:regular_user), status: :verifying, lookups: :stopped)
+          other_row = row_on(edition, other)
+
+          stop
+
+          assert_equal [true, nil], [edition.reload.verification_not_needed?, edition.pending_import_id]
+          assert_equal "pending", other_row.reload.outcome
+        end
+
+        test "a forced import is never stopped" do
+          parked(25)
+          @import.update!(lookups: :forced)
+
+          assert_not stop.data[:stopped]
+          assert @import.reload.lookups_forced?
+        end
+
+        test "an import that is not in progress, or was rejected, is left alone" do
+          parked(25)
+          _, row = waiting
+          @import.update!(status: :complete)
+          assert_not stop.data[:stopped]
+
+          @import.update!(status: :verifying, review_status: :rejected)
+          assert_not stop.data[:stopped]
+
+          assert_equal ["open", "pending"], [@import.reload.lookups, row.reload.outcome]
+        end
+
+        test "it reads the import fresh, so a copy loaded before the import finished stops nothing" do
+          parked(25)
+          stale = ::Books::GoodreadsImport.find(@import.id)
+          ::Books::GoodreadsImport.where(id: @import.id).update_all(status: ::Books::GoodreadsImport.statuses[:complete])
+
+          assert_not stop(stale).data[:stopped]
+          assert @import.reload.lookups_open?
+        end
+
+        test "an import being stopped twice at once is stopped once" do
+          parked(25)
+          _, row = waiting
+          stale = ::Books::GoodreadsImport.find(@import.id)
+
+          assert stop.data[:stopped]
+          assert stop(stale).data[:stopped]
+          assert_equal "unchecked", row.reload.outcome
+        end
+
+        test "a dry run is never stopped" do
+          parked(25)
+          ::Books::GoodreadsImport.where(id: @import.id).update_all(status: ::Books::GoodreadsImport.statuses[:complete])
+
+          assert_not stop.data[:stopped]
+        end
+      end
+    end
+  end
+end

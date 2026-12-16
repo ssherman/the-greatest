@@ -24,8 +24,9 @@ module Services
       # finder's live match. Books::Goodreads::SettleEditionsJob calls it after
       # a fetch, and the match is rebuilt from the decision the edition kept:
       # the finder never runs twice. The import that waited owns what is
-      # created; if it is gone, the latest import with rows on the edition
-      # does; with none, nothing waits for the edition and it is released.
+      # created; if it is gone, the latest import with a pending row on the
+      # edition does; with none, nothing waits for the edition and it is
+      # released.
       class SettleEdition
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
         PARKED_DETAIL = {not_found: "not found on Goodreads", mismatch: "does not match its Goodreads page"}.freeze
@@ -43,8 +44,18 @@ module Services
         end
 
         def call
+          # A settle job read the edition before it got here, and an import
+          # may have given up on it, or another settle finished it, meanwhile.
+          # With an import named the caller is mid-resolution and holds the
+          # edition it just changed.
+          @edition.reload if @import.nil?
           return recheck if @edition.created? && @edition.verification_unverified? && @edition.book_id.present?
           return done(:cached) if settled?
+
+          # No longer waiting (every import gave up on it and it was
+          # released): there is nothing for this page to settle, and nobody to
+          # own what it would create.
+          return done(:released) if @import.nil? && !@edition.verification_pending?
 
           import = @import || owning_import
           return release if import.nil?
@@ -112,12 +123,14 @@ module Services
         end
 
         # A rejected import owns nothing new: a book made for it would be
-        # provisional with nobody left to review it.
+        # provisional with nobody left to review it. Nor does one that gave up
+        # on the edition (no pending row on it left): its member would never
+        # be shown the book and nobody would publish it.
         def owning_import
           pending = @edition.pending_import
           return pending if pending && !pending.review_rejected?
 
-          ::Books::GoodreadsImport.where(id: @edition.import_rows.select(:import_id))
+          ::Books::GoodreadsImport.where(id: @edition.import_rows.pending.select(:import_id))
             .where.not(review_status: :rejected).order(:id).last
         end
 

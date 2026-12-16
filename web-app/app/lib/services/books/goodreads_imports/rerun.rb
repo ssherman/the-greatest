@@ -3,10 +3,18 @@
 module Services
   module Books
     module GoodreadsImports
-      # Runs a failed or stuck member import again (Goodreads import spec §10,
-      # "Retry"; §13). Rows that failed after parsing and wrote nothing go back
-      # to pending, so the run resolves and writes them; rows that never
-      # parsed stay failed. The run continues from where the import stopped.
+      # Runs a failed, stuck or stopped member import again (Goodreads import
+      # spec §10, "Retry"; §13). Rows that failed after parsing and wrote
+      # nothing, and rows set aside as unchecked, go back to pending, with
+      # their errors, retry times and failure counts cleared, so the run
+      # resolves and writes them; rows that never parsed stay failed. The run
+      # continues from where the import stopped.
+      #
+      # An import that completed because its lookups were stopped (StopLookups)
+      # is run again as forced: every book is looked up, without the stop rule,
+      # and the import is reviewed afresh, so its confirmed books are approved
+      # at the end as for any import. Whether an import can be rerun is the
+      # model's (rerunnable?), which the admin page's button uses too.
       class Rerun
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
 
@@ -20,15 +28,20 @@ module Services
 
         def call
           return refuse("Only member imports are rerun here.") unless @import.member?
-          return refuse("Only a failed or stuck import can be rerun.") unless @import.failed? || @import.stuck?
           return refuse("A rejected import is not rerun.") if @import.review_rejected?
+          return refuse("Only a failed, stuck or stopped import can be rerun.") unless @import.rerunnable?
 
           ActiveRecord::Base.transaction do
-            @import.rows.failed.where.not(goodreads_edition_id: nil).where("applied = '{}'::jsonb")
-              .update_all(outcome: ::Books::GoodreadsImportRow.outcomes[:pending], error: nil, updated_at: Time.current)
-            # started_at restarts with the new run, so the import is not
-            # flagged stuck (and re-offered for rerun or reject) at once.
-            @import.update!(status: :queued, error: nil, started_at: nil, finished_at: nil)
+            @import.rows.where(outcome: :unchecked).or(@import.rows.failed.where.not(goodreads_edition_id: nil).where("applied = '{}'::jsonb"))
+              .update_all(outcome: ::Books::GoodreadsImportRow.outcomes[:pending], outcome_detail: nil, error: nil, retry_at: nil,
+                lookup_failures: 0, match_failures: 0, updated_at: Time.current)
+            @import.assign_attributes(forced_attributes) if @import.complete? && @import.lookups_stopped?
+            # What makes an import stuck is a quiet updated_at, so it is set
+            # here even when nothing else changes (a queued import that never
+            # started): otherwise it would still be stuck once queued again.
+            # started_at restarts with the new run.
+            @import.update!(status: :queued, error: nil, retry_at: nil, run_failures: 0, started_at: nil, finished_at: nil,
+              updated_at: Time.current)
           end
           ::Books::Goodreads::RunImportJob.perform_async(@import.id)
           Result.new(success?: true, data: {import: @import}, errors: [])
@@ -37,6 +50,10 @@ module Services
         end
 
         private
+
+        def forced_attributes
+          {lookups: :forced, review_status: :pending, reviewed_by: nil, reviewed_at: nil}
+        end
 
         def refuse(message)
           Result.new(success?: false, data: {}, errors: [message])
