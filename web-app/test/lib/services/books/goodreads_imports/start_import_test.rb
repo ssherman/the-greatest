@@ -16,7 +16,7 @@ module Services
         end
 
         test "a valid upload makes a queued member import with the file and queues the job" do
-          ::Books::Goodreads::RunImportJob.expects(:perform_async).with { |id| id.is_a?(Integer) }
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with { |id, _| id.is_a?(Integer) }
 
           result = StartImport.call(user: @user, upload: upload(@bytes))
 

@@ -27,6 +27,18 @@ module Services
       # failures. A member import emails the admin once it completes or fails
       # for good; replay imports send nothing.
       #
+      # Each run holds a run_number. A job carries the number the import had
+      # when it was pushed (RunImportJob); a claim from queued or verifying
+      # needs the import still to have that number and adds one, and every later
+      # change the run makes is conditional on the new number as well as the
+      # phase. So of several jobs for one import only one claims, and a run
+      # whose import was taken away (Rerun, the sweep's recovery of a quiet
+      # run, both of which add one) changes nothing, queues nothing and
+      # sends nothing when it wakes. A run that gives the import up itself
+      # (hand-back, retry, waiting in verifying) leaves the number as it is and
+      # queues the next run with it. A revert ends an in-progress import
+      # (failed), which no claim takes, so it needs no number.
+      #
       # A run works for run_slice, then hands the import back: a large export
       # is thousands of books at about ten seconds each, and one import would
       # hold a worker for days while every other waits. The import goes from
@@ -51,8 +63,8 @@ module Services
         # A file no run can read: trying again would change nothing.
         Unreadable = Class.new(ArgumentError)
 
-        def self.call(import:, finder: nil, importer: ::DataImporters::Books::Book::Importer)
-          new(import: import, finder: finder, importer: importer).call
+        def self.call(import:, finder: nil, importer: ::DataImporters::Books::Book::Importer, run_number: nil)
+          new(import: import, finder: finder, importer: importer, run_number: run_number).call
         end
 
         # Queues a run for every verifying import that no longer waits on any
@@ -67,7 +79,7 @@ module Services
           imports.find_each do |import|
             next if import.waiting?
 
-            ::Books::Goodreads::RunImportJob.perform_async(import.id)
+            ::Books::Goodreads::RunImportJob.push(import.id, run_number: import.run_number)
           rescue *POSTGRES_ERRORS
             raise
           rescue => e
@@ -75,15 +87,20 @@ module Services
           end
         end
 
-        def initialize(import:, finder:, importer:)
+        # The number this run holds once it has claimed the import, nil before:
+        # RunImportJob reads it after a shutdown to hand the import back.
+        attr_reader :held_number
+
+        def initialize(import:, finder: nil, importer: ::DataImporters::Books::Book::Importer, run_number: nil)
           @import = import
           @finder = finder
           @importer = importer
+          @run_number = run_number
         end
 
         def call
           resuming = @import.verifying?
-          return done(:not_claimed) unless claim(from: resuming ? :verifying : :queued, to: resuming ? :resolving : :parsing)
+          return done(:not_claimed) unless take(from: resuming ? :verifying : :queued, to: resuming ? :resolving : :parsing)
 
           @import.reload
           unless resuming
@@ -111,22 +128,40 @@ module Services
 
         private
 
-        # A queued import whose retry time is still ahead is not claimed: a
-        # spare job (a duplicate, the sweep's) must not spend the retries of a
-        # failed run in seconds. The phase claimed is the one this run holds,
-        # which fail! conditions on.
-        def claim(from:, to:)
+        # Takes the import from the queue or from waiting: only with the number
+        # the job carries (the import's own now, for a job with none), and the
+        # run then holds the number after it. A queued import whose retry time
+        # is still ahead is not taken: a spare job (a duplicate, the sweep's)
+        # must not spend the retries of a failed run in seconds. The phase
+        # claimed is the one this run holds, which the run's later changes
+        # condition on.
+        def take(from:, to:)
+          number = @run_number || ::Books::GoodreadsImport.where(id: @import.id).pick(:run_number)
+          return false if number.nil?
+
           now = Time.current
-          claimable = ::Books::GoodreadsImport.where(id: @import.id, status: from)
+          claimable = ::Books::GoodreadsImport.where(id: @import.id, status: from, run_number: number)
           claimable = claimable.where("retry_at IS NULL OR retry_at <= ?", now) if from == :queued
           claimed = claimable.update_all([
-            "status = ?, started_at = COALESCE(started_at, ?), retry_at = NULL, updated_at = ?",
-            ::Books::GoodreadsImport.statuses[to], now, now
+            "status = ?, started_at = COALESCE(started_at, ?), retry_at = NULL, run_number = ?, updated_at = ?",
+            ::Books::GoodreadsImport.statuses[to], now, number + 1, now
           ]) == 1
-          if claimed
-            @phase = to
-            @deadline ||= now + Rails.application.config.x.goodreads_imports.run_slice
-          end
+          return false unless claimed
+
+          @phase = to
+          @held_number = number + 1
+          @deadline ||= now + Rails.application.config.x.goodreads_imports.run_slice
+          true
+        end
+
+        # A change of phase by the run that holds the import: conditional on
+        # the phase and on the number, so a run that lost the import changes
+        # nothing.
+        def claim(from:, to:)
+          now = Time.current
+          claimed = ::Books::GoodreadsImport.where(id: @import.id, status: from, run_number: @held_number)
+            .update_all(status: ::Books::GoodreadsImport.statuses[to], retry_at: nil, updated_at: now) == 1
+          @phase = to if claimed
           claimed
         end
 
@@ -172,12 +207,12 @@ module Services
         # passed. No failure counted: the run did not fail.
         def hand_back
           now = Time.current
-          handed = ::Books::GoodreadsImport.where(id: @import.id, status: :resolving)
+          handed = ::Books::GoodreadsImport.where(id: @import.id, status: :resolving, run_number: @held_number)
             .update_all(status: ::Books::GoodreadsImport.statuses[:queued], retry_at: now, run_failures: 0, updated_at: now)
           raise Superseded unless handed == 1
 
           begin
-            ::Books::Goodreads::RunImportJob.perform_async(@import.id)
+            ::Books::Goodreads::RunImportJob.push(@import.id, run_number: @held_number)
           rescue => e
             Rails.logger.error("#{self.class.name}: could not queue the next run of Goodreads import #{@import.id}: #{e.class}: #{e.message}")
           end
@@ -195,14 +230,14 @@ module Services
         end
 
         def schedule(delay)
-          ::Books::Goodreads::RunImportJob.perform_in(delay, @import.id)
+          ::Books::Goodreads::RunImportJob.push(@import.id, run_number: @held_number, delay: delay)
         rescue => e
           Rails.logger.error("#{self.class.name}: could not queue the next run of Goodreads import #{@import.id}: #{e.class}: #{e.message}")
         end
 
         # A run that ends normally has no failures in a row any more.
         def forget_failures(status)
-          ::Books::GoodreadsImport.where(id: @import.id, status: status).update_all(run_failures: 0)
+          ::Books::GoodreadsImport.where(id: @import.id, status: status, run_number: @held_number).update_all(run_failures: 0)
         end
 
         # Only rows still pending wait: one set aside (SetAside) no longer
@@ -213,7 +248,7 @@ module Services
 
         def finish
           now = Time.current
-          completed = ::Books::GoodreadsImport.where(id: @import.id, status: :writing)
+          completed = ::Books::GoodreadsImport.where(id: @import.id, status: :writing, run_number: @held_number)
             .update_all(status: ::Books::GoodreadsImport.statuses[:complete], finished_at: now, error: nil, retry_at: nil,
               run_failures: 0, updated_at: now)
           raise Superseded unless completed == 1
@@ -244,7 +279,7 @@ module Services
           Rails.logger.error("#{self.class.name}: Goodreads import #{@import.id} failed: #{error.class}: #{error.message}")
           return :failed if @phase.nil?
 
-          RunFailure.call(import_id: @import.id, status: @phase, message: "#{error.class}: #{error.message}",
+          RunFailure.call(import_id: @import.id, status: @phase, run_number: @held_number, message: "#{error.class}: #{error.message}",
             retryable: !error.is_a?(Unreadable)) || :failed
         rescue *POSTGRES_ERRORS
           :failed

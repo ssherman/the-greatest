@@ -44,13 +44,19 @@ module Services
         test "an import handed back by a shutdown mid-resolve completes on the pushed-back run" do
           import = start(goodreads_csv(cached_row(@book)))
           ResolveImport.stubs(:call).raises(::Sidekiq::Shutdown)
+          pushed = []
+          ::Books::Goodreads::RunImportJob.stubs(:perform_async).with { |*args| pushed << args }
 
-          assert_raises(::Sidekiq::Shutdown) { ::Books::Goodreads::RunImportJob.new.perform(import.id) }
+          assert_raises(::Sidekiq::Shutdown) { ::Books::Goodreads::RunImportJob.new.perform(import.id, 0) }
           assert_equal "queued", import.reload.status
           assert_equal 1, import.rows.count
+          assert_equal [[import.id, 1]], pushed
 
           ResolveImport.unstub(:call)
-          ::Books::Goodreads::RunImportJob.new.perform(import.id)
+          # Sidekiq's own pushed-back copy carries the old number and claims nothing.
+          ::Books::Goodreads::RunImportJob.new.perform(import.id, 0)
+          assert_equal "queued", import.reload.status
+          ::Books::Goodreads::RunImportJob.new.perform(*pushed.first)
 
           import.reload
           assert_equal ["complete", 1, 1], [import.status, import.rows.count, import.matched_count]
@@ -108,7 +114,7 @@ module Services
         test "an import whose last waiting book is set aside completes" do
           import = waiting_import(book_id: 88_000_020, title: "Given Up")
           SetAside.call(rows: import.rows, detail: "could not be checked with Goodreads")
-          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(import.id)
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(import.id, anything)
 
           RunImport.resume_waiting(goodreads_book_id: 88_000_020)
 
@@ -150,7 +156,7 @@ module Services
           import = @user.goodreads_imports.create!(status: :verifying)
           edition = goodreads_edition(title: "Handed On", verification: :pending)
           import.rows.create!(row_number: 1, goodreads_edition: edition, outcome: :unchecked)
-          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(import.id).once
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(import.id, anything).once
 
           RunImport.resume_waiting
         end
@@ -264,8 +270,8 @@ module Services
           other = User.create!(email: "waiter@example.com", role: :user, email_verified: false)
           still = other.goodreads_imports.create!(status: :verifying)
           still.rows.create!(row_number: 1, goodreads_edition: goodreads_edition(title: "Still Waiting", verification: :pending))
-          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(ready.id).once
-          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(still.id).never
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(ready.id, anything).once
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(still.id, anything).never
 
           RunImport.resume_waiting
         end
@@ -274,8 +280,8 @@ module Services
           bad = @user.goodreads_imports.create!(status: :verifying)
           good = User.create!(email: "resume-good@example.com", role: :user, email_verified: false)
             .goodreads_imports.create!(status: :verifying)
-          ::Books::Goodreads::RunImportJob.stubs(:perform_async).with(bad.id).raises(RuntimeError, "redis down")
-          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(good.id).once
+          ::Books::Goodreads::RunImportJob.stubs(:perform_async).with(bad.id, anything).raises(RuntimeError, "redis down")
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(good.id, anything).once
 
           RunImport.resume_waiting
         end
@@ -283,7 +289,7 @@ module Services
         test "resume_waiting by Goodreads id looks only at imports naming it" do
           ready = @user.goodreads_imports.create!(status: :verifying)
           ready.rows.create!(row_number: 1, goodreads_edition: goodreads_edition(title: "Settled", goodreads_book_id: 88_000_003))
-          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(ready.id).once
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(ready.id, anything).once
 
           RunImport.resume_waiting(goodreads_book_id: 88_000_003)
           RunImport.resume_waiting(goodreads_book_id: 1)
@@ -317,7 +323,7 @@ module Services
         test "a match that fails once is tried again and the book is imported" do
           freeze_time
           import = quiet_year_import
-          ::Books::Goodreads::RunImportJob.expects(:perform_in).with(600, import.id).once
+          ::Books::Goodreads::RunImportJob.expects(:perform_in).with(600, import.id, anything).once
 
           assert_equal :verifying, RunImport.call(import: import, finder: down_finder("The Quiet Year")).data[:outcome]
 
@@ -335,7 +341,7 @@ module Services
           import = quiet_year_import
           finder = down_finder("The Quiet Year")
           queued = []
-          ::Books::Goodreads::RunImportJob.stubs(:perform_in).with { |delay, _| queued << delay }
+          ::Books::Goodreads::RunImportJob.stubs(:perform_in).with { |delay, *| queued << delay }
 
           outcomes = Array.new(4) do
             result = RunImport.call(import: import, finder: finder).data[:outcome]
@@ -354,11 +360,11 @@ module Services
           freeze_time
           import = quiet_year_import
           finder = down_finder("The Quiet Year")
-          ::Books::Goodreads::RunImportJob.expects(:perform_in).with(600, import.id).once
+          ::Books::Goodreads::RunImportJob.expects(:perform_in).with(600, import.id, anything).once
           RunImport.call(import: import, finder: finder)
 
           travel 5.minutes
-          ::Books::Goodreads::RunImportJob.expects(:perform_in).with(300, import.id).once
+          ::Books::Goodreads::RunImportJob.expects(:perform_in).with(300, import.id, anything).once
           assert_equal :verifying, RunImport.call(import: import, finder: finder).data[:outcome]
 
           assert_equal [1, "verifying"], [finder.calls["The Quiet Year"], import.reload.status]
@@ -370,7 +376,7 @@ module Services
           goodreads_page(goodreads_book_id: 90_000_001)
           import = start(goodreads_csv(QUIET_YEAR_ROW,
             {"Book Id" => "90000002", "Title" => "The Loud Year", "Author" => "Anna Brenner", "Exclusive Shelf" => "read"}))
-          ::Books::Goodreads::RunImportJob.expects(:perform_in).with(600, import.id).once
+          ::Books::Goodreads::RunImportJob.expects(:perform_in).with(600, import.id, anything).once
 
           assert_equal :verifying, RunImport.call(import: import, finder: down_finder("The Quiet Year")).data[:outcome]
           loud = import.rows.joins(:goodreads_edition).find_by!(books_goodreads_editions: {title: "The Loud Year"})
@@ -388,7 +394,7 @@ module Services
           import = start(goodreads_csv(cached_row(@book)))
           ResolveImport.stubs(:call).raises(RuntimeError, "boom")
           waits = []
-          ::Books::Goodreads::RunImportJob.stubs(:perform_in).with { |delay, id| waits << [delay, id] }
+          ::Books::Goodreads::RunImportJob.stubs(:perform_in).with { |delay, id, _| waits << [delay, id] }
 
           assert_enqueued_emails 0 do
             3.times do |index|
@@ -535,7 +541,7 @@ module Services
           import = slow_import(3)
           import.update!(run_failures: 2)
           finder = slow_finder(3)
-          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(import.id).once
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(import.id, anything).once
 
           first = RunImport.call(import: import, finder: finder)
 
@@ -560,15 +566,18 @@ module Services
           assert_equal :complete, RunImport.call(import: import, finder: slow_finder(0)).data[:outcome]
         end
 
-        test "an import whose run died while parsing reads its file again" do
-          import = slow_import(2)
-          import.update!(status: :queued, retry_at: nil, rows_count: 0)
+        test "an import whose run died while parsing reads its file again and ends with every row" do
+          import = slow_import(3)
+          first = ::Books::Goodreads::ExportFile.parse(import.file.download).data[:rows].first
+          ParseRows.call(import: import, rows: [first])
+          import.update!(status: :queued, rows_count: 0)
+          assert_equal 1, import.rows.count
           parsed = ::Books::Goodreads::ExportFile.parse(import.file.download)
           ::Books::Goodreads::ExportFile.expects(:parse).once.returns(parsed)
 
           RunImport.call(import: import)
 
-          assert_equal 2, import.reload.rows.count
+          assert_equal [3, 3], [import.reload.rows.count, import.rows_count]
         end
 
         test "at least one edition is resolved per run, however slow" do
@@ -616,6 +625,100 @@ module Services
           assert_equal [true, nil, nil], [waiting.reload.verification_not_needed?, waiting.lookup_requested_at, waiting.lookup_after]
 
           assert_equal :complete, RunImport.call(import: import).data[:outcome]
+        end
+
+        def take_away(import)
+          import.class.where(id: import.id).update_all("run_number = run_number + 1")
+        end
+
+        def number_of(import)
+          import.class.where(id: import.id).pick(:run_number)
+        end
+
+        test "a slice that starts from verifying hands back to queued and the next run carries on" do
+          import = slow_import(3)
+          ParseRows.call(import: import, rows: ::Books::Goodreads::ExportFile.parse(import.file.download).data[:rows])
+          import.update!(status: :verifying)
+          finder = slow_finder(6)
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(import.id, 1).once
+
+          assert_equal :handed_back, RunImport.call(import: import, finder: finder).data[:outcome]
+          assert_equal [1, "queued"], [finder.calls.size, import.reload.status]
+
+          assert_equal :complete, RunImport.call(import: import, finder: slow_finder(0)).data[:outcome]
+        end
+
+        test "a spare job with the number of a run that already claimed, or an older one, claims nothing" do
+          import = slow_import(2)
+          number = number_of(import)
+          assert_equal :handed_back, RunImport.call(import: import, finder: slow_finder(6), run_number: number).data[:outcome]
+          assert_equal [number + 1, "queued"], [number_of(import), import.reload.status]
+
+          assert_equal :not_claimed, RunImport.call(import: import, finder: slow_finder(0), run_number: number).data[:outcome]
+          assert_equal :not_claimed, RunImport.call(import: import, finder: slow_finder(0), run_number: number - 1).data[:outcome]
+          assert_equal "queued", import.reload.status
+
+          assert_equal :complete, RunImport.call(import: import, finder: slow_finder(0), run_number: number + 1).data[:outcome]
+          assert_equal number + 2, number_of(import)
+        end
+
+        test "a job with no number takes the import as it is" do
+          import = slow_import(1)
+          import.class.where(id: import.id).update_all(run_number: 5)
+
+          ::Books::Goodreads::RunImportJob.new.perform(import.id)
+          assert_equal "complete", import.reload.status
+        end
+
+        test "a run whose import was taken away while it parsed changes nothing, queues nothing and sends nothing" do
+          import = slow_import(1)
+          ParseRows.stubs(:call).with { take_away(import) }
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).never
+          ::Books::Goodreads::RunImportJob.expects(:perform_in).never
+
+          assert_no_enqueued_emails do
+            assert_equal :superseded, RunImport.call(import: import).data[:outcome]
+          end
+          assert_equal ["parsing", 0], import.reload.slice(:status, :run_failures).values
+        end
+
+        test "a run whose import was taken away while it resolved hands nothing back" do
+          import = slow_import(1)
+          ResolveImport.stubs(:call).with { take_away(import) }
+            .returns(ResolveImport::Result.new(success?: true, data: {finished: false}, errors: []))
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).never
+
+          assert_equal :superseded, RunImport.call(import: import).data[:outcome]
+          assert_equal "resolving", import.reload.status
+        end
+
+        test "a run whose import was taken away while it wrote does not finish it or send the email" do
+          import = slow_import(1)
+          WriteLibrary.stubs(:call).with { take_away(import) }
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).never
+
+          assert_no_enqueued_emails do
+            assert_equal :superseded, RunImport.call(import: import).data[:outcome]
+          end
+          assert_equal ["writing", nil], import.reload.slice(:status, :finished_at).values
+        end
+
+        test "a run whose import was taken away and then fails counts no failure and queues no retry" do
+          import = slow_import(1)
+          ResolveImport.stubs(:call).with { take_away(import) }.raises(RuntimeError, "boom")
+          ::Books::Goodreads::RunImportJob.expects(:perform_in).never
+
+          assert_no_enqueued_emails { RunImport.call(import: import) }
+          assert_equal ["resolving", 0, nil], import.reload.slice(:status, :run_failures, :error).values
+        end
+
+        test "a run that waits in verifying queues its match retry with the number it holds" do
+          freeze_time
+          import = quiet_year_import
+          number = number_of(import)
+          ::Books::Goodreads::RunImportJob.expects(:perform_in).with(600, import.id, number + 1).once
+
+          RunImport.call(import: import, finder: down_finder("The Quiet Year"))
         end
       end
     end

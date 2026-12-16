@@ -15,7 +15,9 @@ module Services
       #    took (an overlapping sweep, or a run that moved meanwhile, wins),
       #    and the fourth time in a row it fails with its email, so a file
       #    that kills its worker every time is not tried for ever. A deploy's
-      #    hand-back (RunImportJob, Sidekiq::Shutdown) is not counted.
+      #    hand-back (RunImportJob, Sidekiq::Shutdown) is not counted. Taking
+      #    the import adds one to its run_number, so the quiet run, if it wakes,
+      #    can change nothing (RunImport).
       # 2. It waits in verifying for a wake-up SettleEditionsJob never sent:
       #    RunImport.resume_waiting.
       # 3. An edition one of its pending rows waits on lost its fetch job (a
@@ -92,10 +94,10 @@ module Services
           quiet = ::Books::GoodreadsImport.member.where(status: ::Books::Goodreads::RunImportJob::HANDED_BACK)
             .where.not(review_status: :rejected)
             .where(updated_at: ...(@now - Rails.application.config.x.goodreads_imports.recover_after))
-          quiet.pluck(:id, :status, :updated_at).filter_map do |id, status, updated_at|
+          quiet.pluck(:id, :status, :updated_at, :run_number).filter_map do |id, status, updated_at, run_number|
             isolated(id) do
-              failed = RunFailure.call(import_id: id, status: status, seen_updated_at: updated_at,
-                message: "RuntimeError: the run went quiet in #{status}")
+              failed = RunFailure.call(import_id: id, status: status, run_number: run_number, takes_over: true,
+                seen_updated_at: updated_at, message: "RuntimeError: the run went quiet in #{status}")
               id if failed == :retry_queued
             end
           end
@@ -105,10 +107,12 @@ module Services
           member = ::Books::GoodreadsImport.member.where.not(review_status: :rejected)
           due_rows = ::Books::GoodreadsImportRow.awaiting_match.where(retry_at: ..@now).select(:import_id)
           lost = member.queued.where(retry_at: ..@now).or(member.queued.where(retry_at: nil, updated_at: ...(@now - QUEUED_GRACE)))
-          ids = member.verifying.where(id: due_rows).pluck(:id) + lost.pluck(:id)
-          ids.filter_map do |id|
+          due = member.verifying.where(id: due_rows).pluck(:id, :run_number) + lost.pluck(:id, :run_number)
+          # The number the import has now: the job already waiting for it keeps
+          # its place, and whichever of the two comes second claims nothing.
+          due.filter_map do |id, run_number|
             isolated(id) do
-              ::Books::Goodreads::RunImportJob.perform_async(id)
+              ::Books::Goodreads::RunImportJob.push(id, run_number: run_number)
               id
             end
           end

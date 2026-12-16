@@ -19,6 +19,7 @@ require "test_helper"
 #  reviewed_at               :datetime
 #  rows_count                :integer          default(0), not null
 #  run_failures              :integer          default(0), not null
+#  run_number                :integer          default(0), not null
 #  skipped_count             :integer          default(0), not null
 #  source                    :integer          default("member"), not null
 #  started_at                :datetime

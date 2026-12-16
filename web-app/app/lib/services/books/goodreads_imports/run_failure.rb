@@ -15,20 +15,25 @@ module Services
       # again (retryable: false), fail the import with the error and email the
       # admin.
       #
-      # Only an import still in the status the failed run held is touched (and,
-      # for the sweep, with the updated_at it was seen with): one an admin
-      # rejected or reran, or a newer run took, keeps what it was given.
+      # Only an import still in the status and run_number the failed run held is
+      # touched (and, for the sweep, with the updated_at it was seen with): one
+      # an admin rejected or reran, or a newer run took, keeps what it was
+      # given. A run reports its own failure and leaves the number as it is;
+      # the sweep takes the import from a run that went quiet (takes_over), so
+      # the number goes up and that run, if it wakes, can change nothing.
       # Returns :retry_queued, :failed, or nil when the import had moved on.
       # Postgres errors re-raise.
       class RunFailure
-        def self.call(import_id:, status:, message:, retryable: true, seen_updated_at: nil)
-          new(import_id: import_id, status: status, message: message, retryable: retryable,
-            seen_updated_at: seen_updated_at).call
+        def self.call(import_id:, status:, run_number:, message:, retryable: true, seen_updated_at: nil, takes_over: false)
+          new(import_id: import_id, status: status, run_number: run_number, message: message, retryable: retryable,
+            seen_updated_at: seen_updated_at, takes_over: takes_over).call
         end
 
-        def initialize(import_id:, status:, message:, retryable:, seen_updated_at:)
+        def initialize(import_id:, status:, run_number:, message:, retryable:, seen_updated_at:, takes_over:)
           @import_id = import_id
           @status = status
+          @run_number = run_number
+          @next_number = takes_over ? run_number + 1 : run_number
           @message = message
           @retryable = retryable
           @seen_updated_at = seen_updated_at
@@ -45,19 +50,19 @@ module Services
         private
 
         def held
-          held = ::Books::GoodreadsImport.where(id: @import_id, status: @status)
+          held = ::Books::GoodreadsImport.where(id: @import_id, status: @status, run_number: @run_number)
           @seen_updated_at ? held.where(updated_at: @seen_updated_at) : held
         end
 
         def queue_retry(failures, delay)
           now = Time.current
           queued = held.where(run_failures: failures)
-            .update_all(status: ::Books::GoodreadsImport.statuses[:queued], run_failures: failures + 1, retry_at: now + delay,
+            .update_all(status: ::Books::GoodreadsImport.statuses[:queued], run_failures: failures + 1, retry_at: now + delay, run_number: @next_number,
               error: @message, updated_at: now)
           return unless queued == 1
 
           begin
-            ::Books::Goodreads::RunImportJob.perform_in(delay, @import_id)
+            ::Books::Goodreads::RunImportJob.push(@import_id, run_number: @next_number, delay: delay)
           rescue => e
             Rails.logger.error("#{self.class.name}: could not queue the next run of Goodreads import #{@import_id}: #{e.class}: #{e.message}")
           end
@@ -68,7 +73,7 @@ module Services
           now = Time.current
           failed = held.where(run_failures: failures)
             .update_all(status: ::Books::GoodreadsImport.statuses[:failed], error: @message, retry_at: nil, finished_at: now,
-              updated_at: now)
+              run_number: @next_number, updated_at: now)
           return unless failed == 1
 
           import = ::Books::GoodreadsImport.find(@import_id)

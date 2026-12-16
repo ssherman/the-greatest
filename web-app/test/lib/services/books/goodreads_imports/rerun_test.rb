@@ -15,7 +15,7 @@ module Services
           edition = goodreads_edition(title: "Rerun Book")
           retried = @import.rows.create!(row_number: 1, goodreads_edition: edition, outcome: :failed, error: "resolution failed")
           unparsed = @import.rows.create!(row_number: 2, outcome: :failed, error: "columns do not line up")
-          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(@import.id)
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(@import.id, anything)
 
           assert Rerun.call(import: @import).success?
 

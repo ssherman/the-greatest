@@ -29,7 +29,7 @@ module Services
         test "a run quiet for longer than recover_after counts as a failed run and is queued once, after the usual delay" do
           freeze_time
           import = import_in(:resolving, updated_at: 61.minutes.ago)
-          ::Books::Goodreads::RunImportJob.expects(:perform_in).with(600, import.id).once
+          ::Books::Goodreads::RunImportJob.expects(:perform_in).with(600, import.id, anything).once
 
           RecoverImports.call
           RecoverImports.call
@@ -55,7 +55,7 @@ module Services
           import = import_in(:queued, updated_at: 1.minute.ago, retry_at: 1.minute.ago)
           import_in(:verifying, updated_at: 1.minute.ago, user: another_user("lookups"))
           RequestLookups.stubs(:call).raises(ActiveRecord::StatementInvalid, "connection lost")
-          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(import.id).once
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(import.id, anything).once
 
           assert_raises(ActiveRecord::StatementInvalid) { RecoverImports.call }
         end
@@ -100,6 +100,7 @@ module Services
         test "a run that progressed within recover_after is left alone, even past one hung AI call" do
           import = import_in(:resolving, updated_at: 59.minutes.ago)
           ::Books::Goodreads::RunImportJob.expects(:perform_async).never
+          ::Books::Goodreads::RunImportJob.expects(:perform_in).never
 
           RecoverImports.call
 
@@ -111,6 +112,7 @@ module Services
             import_in(status, updated_at: 2.hours.ago, user: another_user("recover-#{status}"))
           end
           ::Books::Goodreads::RunImportJob.expects(:perform_async).never
+          ::Books::Goodreads::RunImportJob.expects(:perform_in).never
 
           RecoverImports.call
 
@@ -121,9 +123,9 @@ module Services
           old = import_in(:queued, updated_at: 11.minutes.ago)
           fresh = import_in(:queued, updated_at: 9.minutes.ago, user: another_user("fresh-queued"))
           rejected = import_in(:queued, updated_at: 11.minutes.ago, user: another_user("rejected-queued"), review_status: :rejected)
-          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(old.id).once
-          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(fresh.id).never
-          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(rejected.id).never
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(old.id, anything).once
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(fresh.id, anything).never
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(rejected.id, anything).never
 
           RecoverImports.call
         end
@@ -134,7 +136,7 @@ module Services
           # Failed its match once; another import has since sent its edition to Goodreads, where this import cannot ask.
           edition = goodreads_edition(goodreads_book_id: 96_100_001, verification: :pending)
           row = import.rows.create!(row_number: 1, goodreads_edition: edition, retry_at: 1.minute.ago, match_failures: 1)
-          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(import.id).once
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(import.id, anything).once
 
           RecoverImports.call
 
@@ -155,7 +157,7 @@ module Services
           end
           waiting = import.rows.create!(row_number: 26, goodreads_edition: goodreads_edition(title: "Left Waiting", goodreads_book_id: 96_200_200,
             verification: :pending))
-          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(import.id).once
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(import.id, anything).once
 
           5.times { RecoverImports.call }
 
@@ -166,6 +168,7 @@ module Services
         test "a replay import is never recovered" do
           import = import_in(:resolving, updated_at: 2.hours.ago, source: :legacy_replay, legacy_import_id: 999_001)
           ::Books::Goodreads::RunImportJob.expects(:perform_async).never
+          ::Books::Goodreads::RunImportJob.expects(:perform_in).never
 
           RecoverImports.call
 
@@ -175,6 +178,7 @@ module Services
         test "a rejected import is never recovered" do
           import = import_in(:resolving, updated_at: 2.hours.ago, review_status: :rejected)
           ::Books::Goodreads::RunImportJob.expects(:perform_async).never
+          ::Books::Goodreads::RunImportJob.expects(:perform_in).never
 
           RecoverImports.call
 
@@ -183,7 +187,7 @@ module Services
 
         test "a finishing-legacy import is recovered like an upload" do
           import = import_in(:writing, updated_at: 2.hours.ago, finishes_legacy_import_id: 999_002)
-          ::Books::Goodreads::RunImportJob.expects(:perform_in).with(600, import.id).once
+          ::Books::Goodreads::RunImportJob.expects(:perform_in).with(600, import.id, anything).once
 
           RecoverImports.call
         end
@@ -319,7 +323,7 @@ module Services
           [due, not_yet, rejected].zip([1.minute.ago, 1.minute.from_now, 1.minute.ago]).each do |import, retry_at|
             import.rows.create!(row_number: 1, goodreads_edition: goodreads_edition(title: "Retry #{import.id}"), retry_at: retry_at)
           end
-          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(due.id).twice
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(due.id, anything).twice
 
           2.times { RecoverImports.call }
         end
@@ -330,10 +334,10 @@ module Services
           none = import_in(:queued, updated_at: 1.minute.ago, user: another_user("queued-plain"))
           replay = import_in(:queued, updated_at: 1.minute.ago, user: another_user("queued-replay"), retry_at: 1.minute.ago,
             source: :legacy_replay, legacy_import_id: 999_050)
-          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(due.id).twice
-          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(not_yet.id).never
-          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(none.id).never
-          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(replay.id).never
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(due.id, anything).twice
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(not_yet.id, anything).never
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(none.id, anything).never
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(replay.id, anything).never
 
           2.times { RecoverImports.call }
         end

@@ -154,7 +154,7 @@ module Admin
 
       test "rerun queues a failed import" do
         @import.update!(status: :failed)
-        ::Books::Goodreads::RunImportJob.expects(:perform_async).with(@import.id)
+        ::Books::Goodreads::RunImportJob.expects(:perform_async).with(@import.id, anything)
         sign_in_as(@admin, stub_auth: true)
 
         post rerun_admin_books_goodreads_import_path(@import)
@@ -164,7 +164,7 @@ module Admin
 
       test "rerun queues a completed import whose lookups were stopped, as forced" do
         @import.update!(status: :complete, lookups: :stopped)
-        ::Books::Goodreads::RunImportJob.expects(:perform_async).with(@import.id)
+        ::Books::Goodreads::RunImportJob.expects(:perform_async).with(@import.id, anything)
         sign_in_as(@admin, stub_auth: true)
 
         post rerun_admin_books_goodreads_import_path(@import)

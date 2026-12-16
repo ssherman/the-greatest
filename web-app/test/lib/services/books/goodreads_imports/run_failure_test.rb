@@ -16,14 +16,14 @@ module Services
         test "an import that has moved on since it was seen is left alone" do
           ::Books::Goodreads::RunImportJob.expects(:perform_in).never
 
-          assert_nil RunFailure.call(import_id: @import.id, status: :writing, message: "boom")
-          assert_nil RunFailure.call(import_id: @import.id, status: :resolving, message: "boom", seen_updated_at: 1.day.ago)
+          assert_nil RunFailure.call(import_id: @import.id, status: :writing, run_number: 0, message: "boom")
+          assert_nil RunFailure.call(import_id: @import.id, status: :resolving, run_number: 0, message: "boom", seen_updated_at: 1.day.ago)
           assert_equal ["resolving", 0], @import.reload.slice(:status, :run_failures).values
         end
 
         test "a failure that trying again cannot help fails the import at once" do
           assert_enqueued_emails 1 do
-            assert_equal :failed, RunFailure.call(import_id: @import.id, status: :resolving, message: "unreadable", retryable: false)
+            assert_equal :failed, RunFailure.call(import_id: @import.id, status: :resolving, run_number: 0, message: "unreadable", retryable: false)
           end
           assert_equal ["failed", "unreadable"], @import.reload.slice(:status, :error).values
         end

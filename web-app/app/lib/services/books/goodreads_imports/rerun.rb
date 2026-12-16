@@ -43,8 +43,10 @@ module Services
             # started_at restarts with the new run.
             @import.update!(status: :queued, error: nil, retry_at: nil, run_failures: 0, started_at: nil, finished_at: nil,
               updated_at: Time.current)
+            # A run still holding the import (a stuck one) is taken from it.
+            ::Books::GoodreadsImport.where(id: @import.id).update_all("run_number = run_number + 1")
           end
-          ::Books::Goodreads::RunImportJob.perform_async(@import.id)
+          ::Books::Goodreads::RunImportJob.push(@import.id)
           Result.new(success?: true, data: {import: @import}, errors: [])
         rescue ActiveRecord::RecordNotUnique
           refuse("The member has another import in progress.")

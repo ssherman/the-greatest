@@ -16,12 +16,15 @@ Rails.application.config.x.goodreads_imports = ActiveSupport::OrderedOptions.new
   # page and can be run again.
   stuck_after: 2.hours.to_i,
   # A run in parsing, resolving or writing whose import has not been touched
-  # for this long is handed back and queued again (RecoverImports): a crash
-  # or a lost pushed-back job stopped it. A run touches its import only
-  # between editions, and one edition can wait on a hung AI call for about
-  # 30 minutes (the OpenAI client's 600 s timeout, retried twice), so this
-  # sits well above that and below stuck_after. A slower edition would see
-  # its run taken over; the conditional phase changes then stop all but one.
+  # for this long is taken as a failed run (RecoverImports): a crash or a lost
+  # job stopped it. It counts like any failed run (run_retry_delays below, and
+  # the fourth time in a row fails the import), and taking the import adds one
+  # to its run_number, so the quiet run, if it wakes, changes nothing. A run
+  # touches its import only between editions, and one edition can wait on a
+  # hung AI call for about 30 minutes (the OpenAI client's 600 s timeout,
+  # retried twice), so this sits well above that and below stuck_after. A
+  # slower edition would see its run taken over, and it would then count a
+  # failure it did not have.
   recover_after: 60.minutes.to_i,
   # Pages one import may have in the fetch line at once, so a big import does
   # not crowd out every other member's.
