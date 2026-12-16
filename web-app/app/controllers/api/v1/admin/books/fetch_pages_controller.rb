@@ -22,6 +22,7 @@ module Api
 
           FETCH_TIMEOUT_MS = 45_000
           ALLOWED = %w[url format].freeze
+          GOODREADS_HOST = /(\A|\.)goodreads\.com\z/i
           # ServerError codes that describe the site or the browser's attempt, not the service being down.
           PAGE_FAILURE_CODES = %w[browser_error navigation_timeout].freeze
 
@@ -77,7 +78,7 @@ module Api
 
           # The Page, or nil after rendering the problem.
           def fetch(url, host, format)
-            PageFetcher::Client.new(priority: :interactive).fetch(url, timeout_ms: FETCH_TIMEOUT_MS)
+            PageFetcher::Client.new(priority: :interactive).fetch(url, timeout_ms: FETCH_TIMEOUT_MS, **wait_for(url, host))
           rescue PageFetcher::Exceptions::ClientError => e
             log(host, format, "refused", e.status_code)
             unprocessable("The page fetcher refused the URL: #{e.message}")
@@ -89,6 +90,17 @@ module Api
             unavailable(host, format, e)
           rescue PageFetcher::Exceptions::Error => e
             unavailable(host, format, e)
+          end
+
+          # Goodreads can answer first with a near-empty page (a 202) that checks the browser and then loads the
+          # real one, which streams in. Waiting for the end of the real page gets past both. A search page sends
+          # its footer before its results, so it waits for those, as the enrichment jobs do. A page with neither
+          # is still returned, after the fetch budget.
+          def wait_for(url, host)
+            return {} unless GOODREADS_HOST.match?(host)
+
+            search = Addressable::URI.parse(url).path.to_s.delete_suffix("/") == "/search"
+            {wait_for_selector: search ? Rails.application.config.x.goodreads.search_wait_for_selector : "footer"}
           end
 
           def page_failed(host, format, error)
