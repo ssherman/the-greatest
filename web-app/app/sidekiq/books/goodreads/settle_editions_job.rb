@@ -38,8 +38,8 @@ class Books::Goodreads::SettleEditionsJob
     # Before anything can resume or finish an import: a book Goodreads
     # confirms goes on its member's lists at once. No heartbeat, so this
     # cannot make a dead run look alive. If a save fails here, the sweep
-    # tries again for a verifying import, and the run's own last save takes
-    # it in any case.
+    # tries again for a verifying import; any other import is in a run that
+    # saves what is still unsaved as it goes and once more at its end.
     ::Services::Books::GoodreadsImports::SaveSettled.for_goodreads_id(goodreads_book_id)
     # A settled page frees a place in the line for each import that had asked
     # for it.

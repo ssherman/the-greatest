@@ -185,12 +185,17 @@ class Books::Goodreads::SettleEditionsJobTest < ActiveSupport::TestCase
     member = new_member("m0")
     import = import_waiting_on([settling, other], user: member)
     goodreads_page(goodreads_book_id: 90_000_001)
+    # The real resume: this import still waits on the other book, so no run is pushed for it.
+    Services::Books::GoodreadsImports::RunImport.unstub(:resume_waiting)
+    pushed = []
+    Books::Goodreads::RunImportJob.stubs(:push).with { |id, **| pushed << id }
 
     Books::Goodreads::SettleEditionsJob.new.perform(90_000_001)
 
     assert_equal [[settling.reload.book.title], "verifying", ["pending", "applied"].sort],
       [read_titles(member), import.reload.status, import.rows.pluck(:outcome).sort]
     assert other.reload.verification_pending?
+    assert_not_includes pushed, import.id
   end
 
   test "two imports waiting on one book both get it" do
@@ -274,6 +279,60 @@ class Books::Goodreads::SettleEditionsJobTest < ActiveSupport::TestCase
     Books::Goodreads::SettleEditionsJob.new.perform(90_000_001)
 
     assert_equal [[], []], [read_titles(rejected_user), read_titles(replay_user)]
+  end
+
+  test "the book is on the list before lookups are asked for and before imports are resumed" do
+    edition = waiting_edition
+    member = new_member("order")
+    import_waiting_on([edition], user: member)
+    goodreads_page(goodreads_book_id: 90_000_001)
+    seen = []
+    Services::Books::GoodreadsImports::RequestLookups.expects(:for_goodreads_id).with { seen << [:lookups, read_titles(member).size] }
+    Services::Books::GoodreadsImports::RunImport.expects(:resume_waiting).with { |**| seen << [:resume, read_titles(member).size] }
+
+    Books::Goodreads::SettleEditionsJob.new.perform(90_000_001)
+
+    assert_equal [[:lookups, 1], [:resume, 1]], seen
+  end
+
+  test "an import whose row is on another id, or already saved, is not saved by this id's page" do
+    edition = waiting_edition
+    other_member = new_member("other_id")
+    other_edition = goodreads_edition(goodreads_book_id: 90_000_005, title: "Elsewhere", signature: "elsewhere|x")
+    other_edition.update!(book: Books::Book.create!(title: "Elsewhere"), resolution: :matched, verification: :not_needed)
+    other_import = import_waiting_on([other_edition], user: other_member)
+    saved_member = new_member("saved_already")
+    saved_import = import_waiting_on([edition], user: saved_member)
+    saved_import.rows.update_all(outcome: Books::GoodreadsImportRow.outcomes.fetch(:applied))
+    goodreads_page(goodreads_book_id: 90_000_001)
+    Services::Books::GoodreadsImports::WriteLibrary.expects(:call).with { |import:, **| ![other_import.id, saved_import.id].include?(import.id) }
+      .returns(Services::Books::GoodreadsImports::WriteLibrary::Result.new(success?: true, data: {books: 0}, errors: [])).at_least_once
+
+    Books::Goodreads::SettleEditionsJob.new.perform(90_000_001)
+  end
+
+  test "an import with bad data of its own does not keep the others from their books, the lookups or the resume" do
+    edition = waiting_edition
+    bad = import_waiting_on([edition], user: new_member("bad"))
+    bad.rows.update_all(date_added: Date.new(300_000, 1, 1))
+    good_member = new_member("good")
+    import_waiting_on([edition], user: good_member)
+    goodreads_page(goodreads_book_id: 90_000_001)
+    Services::Books::GoodreadsImports::RequestLookups.expects(:for_goodreads_id).with(90_000_001)
+    Services::Books::GoodreadsImports::RunImport.expects(:resume_waiting).with(goodreads_book_id: 90_000_001)
+
+    Books::Goodreads::SettleEditionsJob.new.perform(90_000_001)
+
+    assert_equal [edition.reload.book.title], read_titles(good_member)
+  end
+
+  test "an error a retry can cure re-raises, so the job is tried again" do
+    edition = waiting_edition
+    import_waiting_on([edition], user: new_member("deadlock"))
+    goodreads_page(goodreads_book_id: 90_000_001)
+    Services::Books::GoodreadsImports::SaveSettled.stubs(:call).raises(ActiveRecord::Deadlocked, "deadlock detected")
+
+    assert_raises(ActiveRecord::Deadlocked) { Books::Goodreads::SettleEditionsJob.new.perform(90_000_001) }
   end
 
   test "resumes imports waiting on this Goodreads id" do

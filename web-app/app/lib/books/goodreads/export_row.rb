@@ -15,6 +15,7 @@ module Books
       SHELF_POSITION = /\A(?<shelf>.+?)\s*\(#(?<position>\d+)\)\z/
       YEAR = /\A-?\d{1,4}\z/
       DATE_FORMAT = "%Y/%m/%d"
+      DATE_YEARS = 1000..9999
       # Plain digits with an optional fraction. Stricter than BigDecimal(),
       # which also accepts "NaN", "Infinity", "1e2" and "1_0".
       RATING = /\A\d+(\.\d+)?\z/
@@ -187,7 +188,12 @@ module Books
         value = field(header).strip
         return nil if value.empty?
 
-        Date.strptime(value, DATE_FORMAT)
+        parsed = Date.strptime(value, DATE_FORMAT)
+        # The database cannot hold a year outside this range (a date column
+        # raises when the row is saved), so such a date is as good as unreadable.
+        raise Date::Error, "year out of range" unless DATE_YEARS.cover?(parsed.year)
+
+        parsed
       rescue Date::Error
         @notes << "unreadable #{header} dropped: #{value}"
         nil

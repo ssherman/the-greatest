@@ -95,11 +95,57 @@ module Services
           assert_equal [0, 0], [import.rows.applied.count, ::Books::UserList.where(user: member).sum { |list| list.user_list_items.count }]
         end
 
-        test "a verifying import with no settled row is not looked at" do
+        test "a verifying import with no settled row is not looked at, and neither is one waiting on an unsettled edition" do
           import_in(:verifying, updated_at: 1.minute.ago)
-          SaveSettled.expects(:call).never
+          waiting = import_in(:verifying, updated_at: 1.minute.ago, user: another_user("waiting"))
+          waiting.rows.create!(row_number: 1, goodreads_edition: goodreads_edition(verification: :pending), exclusive_shelf: "read")
+          WriteLibrary.expects(:call).never
 
           RecoverImports.call
+        end
+
+        test "an import with nothing pending left, or that is not a member's, is not saved" do
+          saved = settled_waiting_import(:verifying, user: another_user("done"))
+          saved.rows.update_all(outcome: ::Books::GoodreadsImportRow.outcomes.fetch(:applied))
+          replay = settled_waiting_import(:verifying, user: another_user("replay"))
+          replay.update_columns(source: ::Books::GoodreadsImport.sources.fetch(:legacy_replay))
+          WriteLibrary.expects(:call).never
+
+          RecoverImports.call
+        end
+
+        test "an import with bad data of its own does not keep the others from their books, nor the resumes and the clean-up" do
+          bad = settled_waiting_import(:verifying, user: another_user("bad"))
+          bad.rows.update_all(date_added: Date.new(300_000, 1, 1))
+          good_member = another_user("good")
+          good = settled_waiting_import(:verifying, user: good_member)
+          RunImport.unstub(:resume_waiting)
+          RunImport.expects(:resume_waiting)
+          DeleteCreated.expects(:call).never
+
+          RecoverImports.call
+
+          assert_equal [1, 0], [good.rows.applied.count, bad.rows.applied.count]
+        end
+
+        test "an error a retry can cure re-raises from the save step" do
+          settled_waiting_import(:verifying, user: another_user("deadlock"))
+          SaveSettled.stubs(:call).raises(ActiveRecord::Deadlocked, "deadlock detected")
+
+          assert_raises(ActiveRecord::Deadlocked) { RecoverImports.call }
+        end
+
+        test "the save comes after the lookups and before the resumes" do
+          member = another_user("order")
+          settled_waiting_import(:verifying, user: member)
+          seen = []
+          read = -> { ::Books::UserList.find_by!(user: member, list_type: :read).user_list_items.count }
+          RequestLookups.stubs(:call).with { |**| seen << [:lookups, read.call] }
+          RunImport.expects(:resume_waiting).with { |**| seen << [:resume, read.call] }
+
+          RecoverImports.call
+
+          assert_equal [[:lookups, 0], [:resume, 1]], seen
         end
 
         test "one import failing to save does not stop the next" do

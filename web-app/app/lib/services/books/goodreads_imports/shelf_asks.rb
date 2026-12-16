@@ -26,6 +26,10 @@ module Services
             names << row.exclusive_shelf if row.exclusive_shelf.present?
             row.shelves.each { |shelf| names << shelf unless DEFAULT_SHELVES.key?(shelf) }
             names.uniq.each do |name|
+              # A shelf with no name once hyphens become spaces ("-") has no
+              # list to go on, and creating one raises.
+              next if shelf_key(name).blank?
+
               ask = (asks[shelf_key(name)] ||= Ask.new(key: shelf_key(name), names: [], rows: []))
               ask.names << name unless ask.names.include?(name)
               ask.rows << row unless ask.rows.include?(row)

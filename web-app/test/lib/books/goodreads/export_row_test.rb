@@ -76,6 +76,15 @@ module Books
         assert_equal [], parsed.notes
       end
 
+      test "a date outside the years 1000 to 9999 is read as blank, with a note, since the database cannot hold it" do
+        parsed = row("Date Read" => "300000/01/01", "Date Added" => "0999/12/31")
+
+        assert_equal [nil, nil], [parsed.date_read, parsed.date_added]
+        assert_equal 2, parsed.notes.size
+        assert_equal Date.new(1000, 1, 1), row("Date Added" => "1000/01/01").date_added
+        assert_equal Date.new(9999, 12, 31), row("Date Added" => "9999/12/31").date_added
+      end
+
       test "My Rating reads whole, '.0' and fractional values as decimals; zero means unrated" do
         assert_equal BigDecimal(4), row("My Rating" => "4").rating
         assert_equal BigDecimal(4), row("My Rating" => "4.0").rating

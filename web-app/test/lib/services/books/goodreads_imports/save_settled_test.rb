@@ -130,6 +130,102 @@ module Services
           assert_equal 1, SaveSettled.call(import: @import).data[:books]
         end
 
+        test "a save whose books are all on the member's lists already, so skipped only, passes the guard" do
+          settle_rows(@import, [1, 2])
+          skip_them = ->(*) { @import.rows.pending.update_all(outcome: ::Books::GoodreadsImportRow.outcomes.fetch(:skipped)) }
+          WriteLibrary.stubs(:call).with { |import:, limit:| skip_them.call }
+            .returns(WriteLibrary::Result.new(success?: true, data: {books: 2}, errors: []),
+              WriteLibrary::Result.new(success?: true, data: {books: 0}, errors: []))
+
+          assert_equal 2, SaveSettled.call(import: @import).data[:books]
+        end
+
+        # An import of its own member with one settled book waiting to be saved,
+        # on `edition` if one is given (so several imports wait on one id).
+        def waiting_import(label, status: :verifying, edition: nil)
+          build_library(user: library_user(label), spec: [{book: "War and Peace", exclusive_shelf: "read"}]).tap do |import|
+            import.update!(status: status)
+            settle_rows(import, [1])
+            import.rows.update_all(goodreads_edition_id: edition.id) if edition
+          end
+        end
+
+        def shared_edition
+          @shared_import ||= waiting_import("shared")
+          @shared_import.rows.first.goodreads_edition
+        end
+
+        def goodreads_id_of(import)
+          import.rows.first.goodreads_edition.goodreads_book_id
+        end
+
+        def called_for(entry, *args)
+          called = []
+          SaveSettled.stubs(:call).with { |import:, **| called << import.id }.returns(nil)
+          SaveSettled.public_send(entry, *args)
+          called
+        end
+
+        test "for_goodreads_id calls each member import in progress with a pending row on a settled edition of that id, and no other" do
+          edition = shared_edition
+          wanted = [waiting_import("queued", status: :queued, edition: edition), waiting_import("resolving", status: :resolving, edition: edition),
+            waiting_import("verifying", edition: edition), waiting_import("writing", status: :writing, edition: edition)]
+          parked_edition = ::Books::GoodreadsEdition.create!(goodreads_book_id: edition.goodreads_book_id, title: "Parked", signature: "parked|x",
+            primary_author: "x", resolution: :parked)
+          wanted << waiting_import("parked", edition: parked_edition)
+          waiting_import("parsing", status: :parsing, edition: edition)
+          waiting_import("complete", status: :complete, edition: edition)
+          waiting_import("rejected", edition: edition).update!(review_status: :rejected)
+          waiting_import("replay", edition: edition).update_columns(source: ::Books::GoodreadsImport.sources.fetch(:legacy_replay))
+          waiting_import("saved", edition: edition).rows.update_all(outcome: ::Books::GoodreadsImportRow.outcomes.fetch(:applied))
+          unsettled_edition = ::Books::GoodreadsEdition.create!(goodreads_book_id: edition.goodreads_book_id, title: "Unsettled",
+            signature: "unsettled|x", primary_author: "x")
+          waiting_import("unsettled", edition: unsettled_edition)
+          elsewhere = waiting_import("elsewhere")
+
+          called = called_for(:for_goodreads_id, edition.goodreads_book_id)
+
+          assert_equal (wanted.map(&:id) << @shared_import.id).sort, called.sort
+          assert_not_includes called, elsewhere.id
+        end
+
+        test "for_verifying_imports calls only verifying member imports with a pending row on a settled edition" do
+          wanted = waiting_import("verifying")
+          waiting_import("resolving", status: :resolving)
+          waiting_import("replay").update_columns(source: ::Books::GoodreadsImport.sources.fetch(:legacy_replay))
+          waiting_import("rejected").update!(review_status: :rejected)
+          waiting_import("saved").rows.update_all(outcome: ::Books::GoodreadsImportRow.outcomes.fetch(:applied))
+          unsettled = ::Books::GoodreadsEdition.create!(goodreads_book_id: 99_000_002, title: "Unsettled", signature: "unsettled|y", primary_author: "x")
+          waiting_import("unsettled", edition: unsettled)
+
+          assert_equal [wanted.id], called_for(:for_verifying_imports)
+        end
+
+        test "an error that another try can cure re-raises from both entry points, before the next import" do
+          waiting_import("one")
+          waiting_import("two")
+          [ActiveRecord::Deadlocked, ActiveRecord::SerializationFailure, ActiveRecord::LockWaitTimeout,
+            ActiveRecord::QueryAborted, ActiveRecord::StatementTimeout, ActiveRecord::ConnectionNotEstablished].each do |error|
+            SaveSettled.stubs(:call).raises(error, "again")
+
+            assert_raises(error) { SaveSettled.for_verifying_imports }
+            assert_raises(error) { SaveSettled.for_goodreads_id(goodreads_id_of(::Books::GoodreadsImport.verifying.first)) }
+          end
+        end
+
+        test "a Postgres error from one import's own data is logged with its id and the other imports are still saved" do
+          edition = shared_edition
+          bad = waiting_import("bad", edition: edition)
+          good = waiting_import("good", edition: edition)
+          ::Books::GoodreadsImportRow.where(import_id: bad.id).update_all(date_added: Date.new(300_000, 1, 1))
+          Rails.logger.expects(:error).with(regexp_matches(/import #{bad.id} failed: ActiveRecord::StatementInvalid/)).at_least_once
+
+          SaveSettled.for_goodreads_id(goodreads_id_of(bad))
+          SaveSettled.for_verifying_imports
+
+          assert_equal [1, 0], [good.rows.applied.count, bad.rows.applied.count]
+        end
+
         test "for_goodreads_id leaves an import still parsing alone" do
           settle_rows(@import, [1])
           @import.update!(status: :parsing)

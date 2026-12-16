@@ -41,6 +41,16 @@ module Services
           assert import.rows.sole.applied?
         end
 
+        test "a file with a date far outside the years and a shelf named with hyphens only completes, the date blank and the shelf ignored" do
+          row = cached_row(@book).merge("Date Added" => "300000/01/01", "Bookshelves" => "-, --")
+          import = start(goodreads_csv(row))
+
+          assert_equal :complete, RunImport.call(import: import).data[:outcome]
+
+          saved = import.rows.sole
+          assert_equal [true, nil, []], [saved.applied?, saved.date_added, ::Books::UserList.custom.where(user: @user).to_a]
+        end
+
         test "an import handed back by a shutdown mid-resolve completes on the pushed-back run" do
           import = start(goodreads_csv(cached_row(@book)))
           ResolveImport.stubs(:call).raises(::Sidekiq::Shutdown)

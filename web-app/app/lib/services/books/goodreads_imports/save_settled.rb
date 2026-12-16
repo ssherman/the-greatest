@@ -27,12 +27,19 @@ module Services
       # for_goodreads_id is the settle job's way in (a page arrived, so the
       # books waiting on it are settled): it saves each member import that has
       # a row on that id and could use it. If that save fails for an import,
-      # the sweep tries again for a verifying one (RecoverImports), and the
-      # run's own last save takes it in any case.
+      # the sweep tries again for a verifying one (RecoverImports); any other
+      # import is in a run that saves what is still unsaved as it goes and
+      # once more at its end.
       class SaveSettled
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
 
-        POSTGRES_ERRORS = [ActiveRecord::StatementInvalid, ActiveRecord::ConnectionNotEstablished].freeze
+        # The errors another try can cure: a lost connection, a cancelled or
+        # timed-out query, a lock wait that ran out, a deadlock or a
+        # serialization failure. Any other Postgres error from a save is that
+        # import's own data (a date the database cannot hold, say), which
+        # would fail the same way every time.
+        CURABLE_ERRORS = [ActiveRecord::ConnectionNotEstablished, ActiveRecord::QueryAborted, ActiveRecord::LockWaitTimeout,
+          ActiveRecord::TransactionRollbackError].freeze
 
         def self.call(import:, heartbeat: false)
           new(import: import, heartbeat: heartbeat).call
@@ -41,38 +48,37 @@ module Services
         # Every member import in progress, not rejected, with a pending row on
         # an edition of this Goodreads id that now has a book or is parked.
         # An import still parsing is left to its run, whose first save takes
-        # its rows. One import's error is logged and never stops the others or
-        # the caller's own next step; Postgres errors re-raise. No heartbeat:
-        # the sweep reads updated_at as the sign of life of the import's run.
+        # its rows. No heartbeat: the sweep reads updated_at as the sign of
+        # life of the import's run.
         def self.for_goodreads_id(goodreads_book_id)
           editions = ::Books::GoodreadsEdition.where(goodreads_book_id: goodreads_book_id)
-          each_with_settled_row(::Books::GoodreadsImport.member.in_progress.where.not(status: :parsing), editions) do |import|
-            call(import: import)
-          end
+          save_each(::Books::GoodreadsImport.member.in_progress.where.not(status: :parsing), editions)
         end
 
         # The sweep's step: only verifying imports, and only those with a
         # settled pending row, found in one query so a sweep with nothing to
         # save does not lock every waiting import and its member.
         def self.for_verifying_imports
-          each_with_settled_row(::Books::GoodreadsImport.member.verifying, ::Books::GoodreadsEdition.all) do |import|
-            call(import: import)
-          end
+          save_each(::Books::GoodreadsImport.member.verifying, ::Books::GoodreadsEdition.all)
         end
 
-        def self.each_with_settled_row(imports, editions, &block)
+        # One import's error is logged with its id and never stops the others
+        # or the caller's own next step, since a poisoned import would
+        # otherwise stop every other import every time. Only an error another
+        # try can cure re-raises (CURABLE_ERRORS).
+        def self.save_each(imports, editions)
           parked = ::Books::GoodreadsEdition.resolutions.fetch(:parked)
           settled = editions.where.not(book_id: nil).or(editions.where(resolution: parked)).select(:id)
           rows = ::Books::GoodreadsImportRow.pending.where(goodreads_edition_id: settled).select(:import_id)
           imports.where.not(review_status: :rejected).where(id: rows).find_each do |import|
-            block.call(import)
-          rescue *POSTGRES_ERRORS
+            call(import: import)
+          rescue *CURABLE_ERRORS
             raise
           rescue => e
             Rails.logger.error("#{name}: saving the settled books of import #{import.id} failed: #{e.class}: #{e.message}")
           end
         end
-        private_class_method :each_with_settled_row
+        private_class_method :save_each
 
         def initialize(import:, heartbeat: false)
           @import = import

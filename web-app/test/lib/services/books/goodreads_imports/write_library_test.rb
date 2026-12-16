@@ -32,6 +32,14 @@ module Services
           user_list.user_list_items.reload.map { |item| [item.listable_id, item.position] }
         end
 
+        test "a shelf with no name once hyphens become spaces is ignored, the others are still written" do
+          row(@book, shelves: ["-", "--", "classics"])
+
+          assert_nothing_raised { WriteLibrary.call(import: @import) }
+
+          assert_equal ["classics"], ::Books::UserList.custom.where(user: @user).pluck(:name).map(&:downcase)
+        end
+
         test "exclusive shelves map to the default lists" do
           row(@book, exclusive_shelf: "read", date_read: Date.new(2024, 5, 3))
           row(@other, exclusive_shelf: "to-read")
