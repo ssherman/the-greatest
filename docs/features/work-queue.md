@@ -14,7 +14,7 @@ A lease lasts 30 minutes unless the queue's definition says otherwise. A row han
 
 | Rule | Method | Who uses it | A write through the API needs |
 |---|---|---|---|
-| Strict | `lease_failure` | corrections, unapproved lists | The live matching token. A missing, wrong or expired token is a conflict (409). |
+| Strict | `lease_failure` | corrections, unapproved lists, book submissions (which still use their own copy of the rules, `Services::Books::BookSubmissions::Lease`) | The live matching token. A missing, wrong or expired token is a conflict (409). |
 | Holder | `holder_failure` | match decisions | A token only while the row is held, meaning still open and under a live lease. |
 
 The holder rule is for rows that are also acted on outside a queue run: an agent undoes a wrong link on a decision it never claimed, and Shane asks an agent to fix a single row. It works like this:
@@ -66,7 +66,7 @@ A late answer therefore still counts when nobody else has taken the row. The adm
 
 **Status codes.** A decision held by someone else or already closed for the action asked is a 409, so every queue answers the same way: `review_match_decision` on a reviewed decision, `reject_match_decision_link` on one already rejected, `skip_match_decision` on one closed or already waiting. A 422 stays "refused for the reason given". `reject_match_decision_link` still works on a link that was confirmed or never flagged, because that is how an agent undoes a wrong link it meets elsewhere. Rejecting a link also rejects related decisions for the same author, which another agent may hold; that agent's next call answers 409 and it moves on.
 
-Closing a decision does not touch its lease. Held and waiting both require the decision to be open, so a lease or `needs_human_at` left on a closed row means nothing to the queue and stays as a record of what agents could not settle.
+Closing a decision does not touch its lease. Held and waiting both require the decision to be open, so a lease or `needs_human_at` left on a closed row is ignored for that row's own state and stays as a record of what agents could not settle. An unexpired lease still keeps the subject's other decisions out of the queue until it lapses (the one-author guard above counts closed rows), so closing code must not clear it.
 
 The tools, prompt and admin page are in `docs/features/mcp-server.md`, "The match decisions queue and identifiers", and `docs/features/import-finder.md`.
 
