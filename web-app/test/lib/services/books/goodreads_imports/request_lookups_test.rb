@@ -190,6 +190,78 @@ module Services
           ActiveSupport::Notifications.unsubscribe(subscriber)
         end
 
+        # Runs the block once, right after the first query whose SQL contains
+        # the fragment: the moment another transaction could change the
+        # editions. Returns the subscriber (to unsubscribe) and a fired? check.
+        def after_query(fragment, &change)
+          fired = false
+          subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+            next if fired || !payload[:sql].include?(fragment)
+
+            fired = true
+            change.call
+          end
+          [subscriber, -> { fired }]
+        end
+
+        CANDIDATES = "MIN(books_goodreads_editions.id)"
+        IN_LINE = 'MIN("books_goodreads_editions"."lookup_requested_at")'
+
+        test "an edition settled between choosing and locking is neither requested nor returned" do
+          edition = waiting_editions(1).first
+          ::Books::Goodreads::FetchPageJob.expects(:request).never
+          subscriber, fired = after_query(CANDIDATES) { edition.update_columns(verification: ::Books::GoodreadsEdition.verifications[:verified]) }
+
+          assert_empty RequestLookups.call(import: @import).data[:requested]
+          assert fired.call
+        ensure
+          ActiveSupport::Notifications.unsubscribe(subscriber)
+        end
+
+        test "an edition told to wait between choosing and locking keeps its wait and is not requested" do
+          edition = waiting_editions(1).first
+          wait = 1.hour.from_now
+          ::Books::Goodreads::FetchPageJob.expects(:request).never
+          subscriber, fired = after_query(CANDIDATES) { edition.update_columns(lookup_after: wait) }
+
+          assert_empty RequestLookups.call(import: @import).data[:requested]
+          assert fired.call
+          assert_equal [nil, wait], [edition.reload.lookup_requested_at, edition.lookup_after]
+        ensure
+          ActiveSupport::Notifications.unsubscribe(subscriber)
+        end
+
+        test "an id in line that is put back between choosing and locking does not stamp this import's sibling" do
+          first = waiting_editions(1).first
+          first.update!(lookup_requested_at: 1.hour.ago)
+          second = sibling_of(first, import: @import)
+          ::Books::Goodreads::FetchPageJob.expects(:request).never
+          subscriber, fired = after_query(IN_LINE) { first.update_columns(lookup_requested_at: nil, lookup_after: 1.hour.from_now) }
+
+          assert_empty RequestLookups.call(import: @import).data[:requested]
+          assert fired.call
+          assert_nil second.reload.lookup_requested_at
+        ensure
+          ActiveSupport::Notifications.unsubscribe(subscriber)
+        end
+
+        test "takes its edition locks in a single statement" do
+          first = waiting_editions(1).first
+          first.update!(lookup_requested_at: 1.hour.ago)
+          sibling_of(first, import: @import)
+          waiting_editions(3)
+          locks = []
+          subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+            locks << payload[:sql] if payload[:sql].include?("FOR UPDATE") && payload[:sql].include?("books_goodreads_editions")
+          end
+
+          RequestLookups.call(import: @import)
+
+          assert_equal 1, locks.size
+        ensure
+          ActiveSupport::Notifications.unsubscribe(subscriber)
+        end
+
         test "only editions still waiting are asked for" do
           verified = waiting_editions(1).first
           verified.update!(verification: :verified)
