@@ -30,8 +30,8 @@ module Services
       # Each run holds a run_number. A job carries the number the import had
       # when it was pushed (RunImportJob); a claim from queued or verifying
       # needs the import still to have that number and adds one, and every later
-      # change the run makes is conditional on the new number as well as the
-      # phase. So of several jobs for one import only one claims, and a run
+      # change of the import's status the run makes is conditional on the new
+      # number as well as the phase. So of several jobs for one import only one claims, and a run
       # whose import was taken away (Rerun, the sweep's recovery of a quiet
       # run, both of which add one) cannot move the import on, queue a run or
       # send the email when it wakes. It may still finish the edition it was
