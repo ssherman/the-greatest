@@ -168,6 +168,20 @@ module Services
       assert_includes rule, "There is no undo"
     end
 
+    test "every tool the split rule names exists in the admin catalogue" do
+      rule = AgentPrompts.render_partial("split_author_rule")
+      tools = ::Mcp::Catalog.for(document: :admin, domain: :books).operations.map(&:tool_name)
+      named = rule.scan(/\b[a-z]+(?:_[a-z0-9]+)+\b/).uniq & tools
+
+      %w[search_admin_authors get_admin_author search_admin_books reject_match_decision_link list_match_decisions
+        find_by_identifier create_admin_author add_book_author remove_book_author update_author
+        remove_author_identifier dismiss_duplicate_candidate].each do |tool|
+        assert_includes rule, tool
+        assert_includes tools, tool
+      end
+      assert_includes named, "dismiss_duplicate_candidate"
+    end
+
     test "each prompt says what to do with a book it cannot place" do
       decisions = AgentPrompts.call(domain: :books, queue: :match_decisions)
       duplicates = AgentPrompts.call(domain: :books, queue: :duplicates)
