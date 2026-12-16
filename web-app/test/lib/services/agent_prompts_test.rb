@@ -164,8 +164,36 @@ module Services
       rule = AgentPrompts.render_partial("split_author_rule").strip
 
       assert_operator rule.index("reject_match_decision_link"), :<, rule.index("create_admin_author")
+      assert_operator rule.index("  3. "), :<, rule.index("  4. ")
+      assert_operator rule.index("reject_match_decision_link"), :<, rule.index("  4. ")
       assert_includes rule, "book_count"
       assert_includes rule, "There is no undo"
+    end
+
+    test "the split rule finds a link decision by the author's id and ends the split on a held decision" do
+      rule = AgentPrompts.render_partial("split_author_rule")
+
+      assert_includes rule, "subject_id = the author's id, entity wikidata-link or viaf-link, and reviewed=all"
+      assert_includes rule, "Send your lease_token only if you claimed that decision."
+      assert_includes rule, "If another agent holds the decision, stop here and change nothing: this split is not yours to make."
+      assert_includes rule, "(list_duplicate_candidates), dismiss the pair as namesakes with dismiss_duplicate_candidate."
+    end
+
+    test "both prompts say what to do when the split rule says stop" do
+      decisions = AgentPrompts.call(domain: :books, queue: :match_decisions)
+      duplicates = AgentPrompts.call(domain: :books, queue: :duplicates)
+
+      assert_includes decisions, "or the split rule tells you to stop, change nothing and skip, saying which books or which decision stood in the way."
+      assert_includes duplicates, "If the split rule tells you to stop, change nothing and dismiss the pair as different people, with a note saying the split is still to do."
+      assert_includes duplicates, "For every author you split, list the moves as in step 7 of the split rule."
+    end
+
+    test "match decisions says flagged for review and scopes its 409 to the three decision tools" do
+      prompt = AgentPrompts.call(domain: :books, queue: :match_decisions)
+
+      assert_includes prompt, "flagged for review"
+      assert_not_includes prompt, "flagged for a person"
+      assert_includes prompt, "A 409 from one of the three decision tools means"
     end
 
     test "every tool the split rule names exists in the admin catalogue" do
@@ -175,7 +203,7 @@ module Services
 
       %w[search_admin_authors get_admin_author search_admin_books reject_match_decision_link list_match_decisions
         find_by_identifier create_admin_author add_book_author remove_book_author update_author
-        remove_author_identifier dismiss_duplicate_candidate].each do |tool|
+        remove_author_identifier dismiss_duplicate_candidate list_duplicate_candidates].each do |tool|
         assert_includes rule, tool
         assert_includes tools, tool
       end
