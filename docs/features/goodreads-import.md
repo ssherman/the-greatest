@@ -311,9 +311,12 @@ queues `Books::Goodreads::RunImportJob`.
   4. The stop rule runs for each running import, then its next lookups are asked for (`RequestLookups`): editions
      left unasked because the gate was closed or a shutdown came between resolving an edition and judging the file.
      A stopped import has its waiting rows set aside here.
-  5. `verifying` imports that wait on nothing are resumed (`RunImport.resume_waiting`), for a wake-up that was lost.
-     This comes after step 4, so an import whose last waiting row was just set aside resumes in the same sweep.
-  6. For 24 hours after a rejection, what the import created that is still provisional and unused is deleted
+  5. Each `verifying` import with a settled book nobody saved has it saved to the lists (`SaveSettled`), for a settle
+     job whose save failed. No heartbeat, so a save here never hides a dead run.
+  6. `verifying` imports that wait on nothing are resumed (`RunImport.resume_waiting`), for a wake-up that was lost.
+     This comes after steps 4 and 5, so an import whose last waiting row was just set aside resumes in the same sweep,
+     and a finished import finds its books saved.
+  7. For 24 hours after a rejection, what the import created that is still provisional and unused is deleted
      again (`DeleteCreated`), as `Revert` does.
 
   One import's error is logged and does not stop the others. A Postgres error re-raises and stops the sweep, which
@@ -387,14 +390,15 @@ A list is left alone when the member rearranged it. `WriteLibrary` records each 
 time the import writes to it (`list_orders`). Where it was false then, the list was rearranged only if it is true now.
 Moving an item sets the flag; removing a book and putting it back with Undo does not, because the item keeps its
 place. Where the flag was already true, or nothing was recorded, the item ids decide: while nobody touched the list,
-every item older than ours comes before all the others. A list the member had ordered by hand before the import is
-left as it is. `list_orders` is cleared when the import is done.
+every item older than ours comes before all the others. A list the member had ordered by hand before the import is put in shelf order
+too, if the ids show nobody touched it since. It is left alone only when the ids show it was rearranged since, or when a
+book on it was removed and restored (the restored item has a new id). `list_orders` is cleared when the import is done.
 
 **Lock order.** Every save takes the import's row lock (`FOR NO KEY UPDATE`), then the user's row lock, never a
-book. `Revert` takes them in the same order. `FinishLibrary` does too, and none of them touches `updated_at`.
+book. `Revert` takes them in the same order. `FinishLibrary` does too. The saves and `FinishLibrary` never touch `updated_at`; `Revert` does.
 
 **Bad data in one import.** Saving a batch can fail on the import's own data. `RunImport` takes the retries it always
-had, and the run fails after the fourth. The settle job and the sweep log the error with the import's id and carry on
+had, and the import fails at the fourth failed run in a row. The settle job and the sweep log the error with the import's id and carry on
 with the others, so one import's data never stops another. Only an error another try can cure re-raises there: a lost
 connection, a cancelled or timed-out query, a lock wait that ran out, a deadlock or a serialization failure. The
 file's own oddities no longer fail a save:
@@ -402,8 +406,8 @@ file's own oddities no longer fail a save:
 - a shelf whose name is empty once hyphens become spaces (`-`) is ignored and gets no list;
 - a shelf position of more than nine digits is dropped.
 
-Accepted limit: a merge of two books that commits during a save is not guarded against. The next batch reads the
-merged book's rows together.
+Accepted limit: a merge of two books that commits during a save is not guarded against, and it can leave that book
+off the member's list.
 
 **Admin: Books → Goodreads Imports.**
 - The index filters by source (member by default), status and review status. It marks as stuck an import in progress
@@ -448,6 +452,8 @@ merged book's rows together.
     a record in use). A lookup or a run that was creating a book at that moment can commit it after `Revert` looked,
     so the recovery sweep deletes again for 24 hours. Lookups, rows and counters stay as a record.
   - An approved import is rejected the same way, but its books are no longer provisional, so they stay.
+  - A failed import may hold part of the member's library, and a later upload skips what it already saved, so do not
+    reject a failed import just to tidy up. Its lists stay in the order the books were matched until it is rerun.
 - Per record: promote, or delete while provisional (`DeleteProvisional`). It acts only on records the import created.
 - Replay imports are listed but never approved, rejected or rerun here. A legacy import that failed or never
   finished is finished as a member import (below, "Finishing legacy imports"), and that one is approved here like an

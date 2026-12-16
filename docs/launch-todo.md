@@ -501,10 +501,13 @@ In order. Each step says whether it is safe now or what it waits for.
     The import also saves books to the lists in batches while it runs, not once at the end (`Member import`). Nothing to
     run by hand: an import running during the deploy carries on. Its earlier state lacks the new columns' data
     (`shelf_lists`, `list_orders`, `ordered_item_id`), and the final save and ordering handle that.
-    **If this release is rolled back:** the previous `RunImportJob` takes one argument and its sweep ignores
+    **If the release that made imports wait for Goodreads is rolled back:** the previous `RunImportJob` takes one argument and its sweep ignores
     `queued` imports, so every import that was `queued` at the time (a new upload, or one handed back between runs) needs
     `Books::Goodreads::RunImportJob.perform_async(id)` once, from a console. Rows left `unchecked` read as "Already on your
     lists" in the previous release.
+    **If the release that saves in batches is rolled back:** leave the new columns (`shelf_lists`, `list_orders`,
+    `ordered_item_id`) in place. Imports that were half saved finish under the old code, and their lists may stay in the
+    order the books were matched.
 
 39. **Match decisions: re-run the failed VIAF lookups, then work the agent queue. Shane runs with `!`.** Waits for
     the match decisions queue change to deploy (its migrations add columns and an index and run with the deploy). First
