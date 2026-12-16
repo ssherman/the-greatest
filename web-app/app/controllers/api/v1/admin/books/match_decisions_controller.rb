@@ -7,6 +7,8 @@ module Api
         # GET /api/v1/admin/match_decisions      -- the review queue; entity, outcome, confidence,
         #                                           decided_by, reviewed and verify filters
         # GET /api/v1/admin/match_decisions/:id  -- one decision with its query snapshot and candidates
+        # POST /api/v1/admin/match_decisions/claims          -- {limit, entity}: lease a batch of decisions to settle
+        # POST /api/v1/admin/match_decisions/:id/skip        -- {reason, lease_token}: hand it to a person
         # POST /api/v1/admin/match_decisions/:id/review      -- mark reviewed, with an optional verdict and note
         # POST /api/v1/admin/match_decisions/:id/reject_link -- reject a Wikidata/VIAF link: PERMANENTLY removes
         #                                                      the identifier, reverts what it wrote, re-runs enrichment
@@ -18,11 +20,13 @@ module Api
           include ::Api::V1::Admin::StrictIds
 
           require_scopes index: "books:admin:read", show: "books:admin:read",
-            review: "books:admin:write", reject_link: "books:admin:merge"
+            review: "books:admin:write", reject_link: "books:admin:merge",
+            claim: "books:admin:write", skip: "books:admin:write"
 
           Filter = ::Services::MatchDecisions::Filter
           NOTE_LIMIT = 1000
           VERDICTS = ::MatchDecision.verdicts.keys.freeze
+          LEASE_TOKEN_LIMIT = 100
 
           def index
             filters = {
@@ -49,21 +53,58 @@ module Api
             render json: {data: MatchDecisionResource.new(decision, summaries: summaries, detail: true).to_h}
           end
 
-          def review
-            verdict = enum_param!(:verdict, VERDICTS)
-            note = text_param!(:note, required: false, max_length: NOTE_LIMIT)
+          def claim
+            entity = enum_param!(:entity, entities.keys)
+            limit = claim_limit
+            user = current_principal.user
+            return unless may_change_books?(user)
+
+            result = ::Services::MatchDecisions::Queue.claim(user: user, domain: :books, limit: limit, entity: entity)
+            return render_failure(result) unless result.success?
+
+            data = result.data
+            ::ActiveRecord::Associations::Preloader.new(records: data[:items], associations: [:record, :subject, :reviewed_by]).call
+            Rails.logger.info("event=api_admin_match_decision_claim claimed=#{data[:items].size} user_id=#{user.id} token_id=#{current_principal.token.id}")
+            render json: {
+              data: data[:items].map { |decision| MatchDecisionResource.new(decision).to_h },
+              meta: {lease_token: data[:lease_token], lease_expires_at: data[:lease_expires_at], remaining: data[:remaining]}
+            }
+          end
+
+          def skip
+            lease_token = lease_token_param
+            reason = params[:reason]
+            raise ::Api::Page::InvalidParameter, "reason must be a string" unless reason.is_a?(String)
+
             decision = find_decision
             return if performed?
 
             user = current_principal.user
-            unless ::Books::BookPolicy.new(user, ::Books::Book.new).update?
-              return render_problem(::Api::Problem.new(:forbidden, detail: "Your account may not change books"))
-            end
+            return unless may_change_books?(user)
+
+            result = ::Services::MatchDecisions::Skip.call(decision: decision, user: user, reason: reason,
+              lease_token: lease_token, via: "api")
+            return render_failure(result) unless result.success?
+
+            Rails.logger.info("event=api_admin_match_decision_skip decision_id=#{decision.id} user_id=#{user.id} token_id=#{current_principal.token.id}")
+            render_detail(decision)
+          end
+
+          def review
+            verdict = enum_param!(:verdict, VERDICTS)
+            note = text_param!(:note, required: false, max_length: NOTE_LIMIT)
+            lease_token = lease_token_param
+            decision = find_decision
+            return if performed?
+
+            user = current_principal.user
+            return unless may_change_books?(user)
+
             # Checked under the row lock the reject service also takes, so a reject
             # committing meanwhile cannot be overwritten by this verdict.
             refusal = ::ActiveRecord::Base.transaction do
               decision.lock!
-              if (found = review_refusal(decision, verdict))
+              if (found = review_refusal(decision, verdict, lease_token))
                 found
               else
                 decision.update!(verdict: verdict) if verdict
@@ -71,13 +112,14 @@ module Api
                 nil
               end
             end
-            return render_problem(::Api::Problem.new(:unprocessable, detail: refusal)) if refusal
+            return render_failure(refusal) if refusal
 
             render_detail(decision)
           end
 
           def reject_link
             note = text_param!(:note, required: false, max_length: NOTE_LIMIT)
+            lease_token = lease_token_param
             decision = find_decision
             return if performed?
 
@@ -90,6 +132,13 @@ module Api
             entry = ::DataImporters::FinderRegistry.entry(decision.finder)
             unless entry&.rejectable?
               return render_problem(::Api::Problem.new(:unprocessable, detail: "Only a Wikidata or VIAF link decision can be rejected."))
+            end
+
+            if decision.verdict_rejected?
+              return render_problem(::Api::Problem.new(:conflict, detail: "Match decision #{decision.id} is already rejected."))
+            end
+            if (failed = ::Services::WorkQueue::Lease.holder_failure(decision, lease_token, "api", held: decision.held?))
+              return render_failure(failed)
             end
 
             result = entry.reject_service_class.call(decision: decision, user: user)
@@ -114,12 +163,45 @@ module Api
 
           def link_finder?(decision) = ::DataImporters::FinderRegistry.entry(decision.finder)&.rejectable?
 
-          def review_refusal(decision, verdict)
+          # nil, or a failed Result: :conflict (a 409) for a decision already reviewed or held by
+          # another agent, :invalid (a 422) for a verdict that review may not give.
+          def review_refusal(decision, verdict, lease_token)
             if decision.reviewed_at.present?
-              "Match decision #{decision.id} is already reviewed."
+              ::Services::WorkQueue::Lease.failure(:conflict, "Match decision #{decision.id} is already reviewed.")
+            elsif (failed = ::Services::WorkQueue::Lease.holder_failure(decision, lease_token, "api", held: decision.held?))
+              failed
             elsif verdict == "rejected" && decision.matched? && link_finder?(decision)
-              "A matched Wikidata or VIAF link cannot be rejected by review: it leaves the identifier and what it wrote in place. Use reject_match_decision_link, which removes them."
+              ::Services::WorkQueue::Lease.failure(:invalid, "A matched Wikidata or VIAF link cannot be rejected by review: it leaves the identifier and what it wrote in place. Use reject_match_decision_link, which removes them.")
             end
+          end
+
+          def lease_token_param = text_param!(:lease_token, required: false, max_length: LEASE_TOKEN_LIMIT)
+
+          # Absent or null is the default; anything but an integer in range is a 400.
+          def claim_limit
+            limit = params[:limit]
+            return ::Services::WorkQueue::Claim::DEFAULT_LIMIT if limit.nil?
+
+            max = ::Services::WorkQueue::Claim::MAX_LIMIT
+            unless limit.is_a?(Integer) && (1..max).cover?(limit)
+              raise ::Api::Page::InvalidParameter, "limit must be an integer from 1 to #{max}"
+            end
+
+            limit
+          end
+
+          # False after rendering the 403.
+          def may_change_books?(user)
+            return true if ::Books::BookPolicy.new(user, ::Books::Book.new).update?
+
+            render_problem(::Api::Problem.new(:forbidden, detail: "Your account may not change books"))
+            false
+          end
+
+          def render_failure(result)
+            error = result.errors.first
+            code = (error[:code] == :conflict) ? :conflict : :unprocessable
+            render_problem(::Api::Problem.new(code, detail: error[:detail]))
           end
 
           def render_detail(decision)

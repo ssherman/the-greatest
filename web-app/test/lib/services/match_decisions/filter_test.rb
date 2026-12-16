@@ -22,6 +22,16 @@ module Services
         assert_includes ids({reviewed: "all", verify: "include"}), match_decisions(:war_and_peace_sweep).id
       end
 
+      test "a decision waiting for a person leaves the pending view and has its own" do
+        waiting = match_decisions(:low_confidence_book_match)
+        waiting.update!(needs_human_at: Time.current, needs_human_reason: "Cannot tell")
+
+        assert_not_includes ids({}), waiting.id
+        assert_equal [waiting.id], ids({reviewed: "needs_human"})
+        assert_includes ids({reviewed: "all"}), waiting.id
+        assert_not_includes ids({reviewed: "reviewed"}), waiting.id
+      end
+
       test "an entity of another domain matches nothing and an unknown one is ignored" do
         assert_empty ids({entity: "album"})
         assert_equal ids({}), ids({entity: "cheese"})

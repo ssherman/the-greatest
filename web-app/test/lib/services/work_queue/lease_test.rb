@@ -21,6 +21,42 @@ module Services
         assert_nil Lease.lease_failure(Row.new("a", 10.minutes.from_now), "a", "api")
       end
 
+      test "holder_failure follows the rule for rows that are also written outside a run" do
+        live = 10.minutes.from_now
+        # via, row token, token sent, held, expected conflict
+        [
+          ["admin_ui", "a", nil, true, false],
+          ["api", "a", "a", true, false],
+          ["api", "a", "a", false, false],
+          ["api", "a", "b", true, true],
+          ["api", "a", "b", false, true],
+          ["api", nil, "b", false, true],
+          ["api", "a", nil, true, true],
+          ["api", "a", nil, false, false]
+        ].each do |via, row_token, sent, held, conflict|
+          result = Lease.holder_failure(Row.new(row_token, live), sent, via, held: held)
+          if conflict
+            assert_equal :conflict, result.errors.first[:code], [via, row_token, sent, held].inspect
+          else
+            assert_nil result, [via, row_token, sent, held].inspect
+          end
+        end
+      end
+
+      test "holder_failure tells the agent what to do, and which of the two it is" do
+        row = Row.new("a", Time.utc(2026, 12, 16, 10))
+        mismatch = Lease.holder_failure(row, "b", "api", held: true).errors.first[:detail]
+        held = Lease.holder_failure(row, nil, "api", held: true).errors.first[:detail]
+
+        assert_includes mismatch, "no longer yours: drop it and move on"
+        assert_includes mismatch, "send no lease_token"
+        assert_includes held, "another worker holds this item until 2026-12-16T10:00:00Z: drop it and move on"
+      end
+
+      test "holder_failure rejects an unknown via" do
+        assert_raises(ArgumentError) { Lease.holder_failure(Row.new(nil, nil), nil, "cli", held: false) }
+      end
+
       test "guard with api excludes a row whose token changed" do
         ::Books::BookSubmission.delete_all
         row = ::Books::BookSubmission.create!(
