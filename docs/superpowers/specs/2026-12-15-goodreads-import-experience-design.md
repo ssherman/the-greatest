@@ -1,6 +1,6 @@
 # Goodreads import: the reader's experience
 
-Status: written 2026-12-15, waiting for Shane's approval.
+Status: approved by Shane 2026-12-15. The joke-file rule was tightened while planning (see "A joke file").
 
 Items marked **(call)** were decided by Claude while writing this and have not been discussed with Shane.
 
@@ -34,7 +34,7 @@ Shane's goals, in his words:
 - 782 imports with rows: the median is 267 books, 111 are over 1,000, 9 are over 5,000, the largest is 32,373.
 - Already matched editions (about 191,000 of them) resolve almost instantly. New ones took about 11 seconds each in the
   test (46 editions), one at a time. 1,000 new editions is about 3 hours.
-- Goodreads lookups start at least 15 seconds apart, at most 1,400 a day for everyone, and only for books we do not have.
+- Goodreads lookups start at least 15 seconds apart, at most 2,900 a day for everyone (1,400 until 2026-12-15), and only for books we do not have.
 - 2,419 of 511,593 old rows could not be read at all (blank, or columns scrambled). 2,120 of those are in four files.
 
 ## Non-goals
@@ -208,7 +208,10 @@ For member imports, the outcome of a lookup becomes:
 
 - An import has at most 50 lookups in the shared line at a time. The next ones are asked for as those settle, so several
   imports take turns. **(call on the number)**
-- If at least 20 of an import's first 25 answered lookups find no matching page, the import stops looking books up. The
+- Once an import has 25 answered lookups, it stops looking books up when at least 80% of them found no matching page
+  **and** there are more of those than books matched in our catalogue. The second half protects a real library whose
+  only leftovers are a few dead Goodreads pages. It is checked after every answer, so putting some real books first
+  does not get a joke file through. The
   books that matched are still saved, and the rest are set aside for this import. It then finishes as usual: the reader
   gets the normal summary and email. The admin email says lookups were stopped. For such an import Rerun is allowed
   after it finished: it puts the rows set aside this way back to waiting, looks them up without this rule, and runs the
