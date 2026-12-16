@@ -27,6 +27,12 @@ module Services
           stub("page_fetcher").tap { |client| client.stubs(:fetch).raises(error) }
         end
 
+        def legacy_page
+          ::Books::GoodreadsPage.create!(goodreads_book_id: 26067585, source: :legacy, outcome: :found,
+            fetched_at: Time.utc(2025, 1, 1), title: "Legacy Title", isbn13: "9780000000002",
+            authors: [{"name" => "Scott Snyder", "role" => nil, "primary" => false}, {"name" => "Invented Author", "role" => nil, "primary" => false}])
+        end
+
         test "a found page is stored with its facts and its gzipped HTML on the private service" do
           html = page_html("batman_writers_26067585.html.gz")
           client = mock("page_fetcher")
@@ -96,6 +102,44 @@ module Services
           assert_match %r{\Ahttps://.+/books/}, page.cover_url
           assert_includes page.genres, "Satire"
           assert_predicate page.description, :present?
+        end
+
+        test "a page copied from the old site is replaced by what Goodreads says, title and authors included" do
+          legacy = legacy_page
+          html = page_html("batman_writers_26067585.html.gz")
+
+          result = FetchPage.call(goodreads_book_id: 26067585, client: client_returning(fetched(html)))
+
+          page = legacy.reload
+          assert_equal [:found, "fetched", "found", "Batman, Volume 8: Superheavy", "9781401259693"],
+            [result.data[:outcome], page.source, page.outcome, page.title, page.isbn13]
+          assert_equal({"name" => "Scott Snyder", "role" => "Writer", "primary" => true}, page.authors.first)
+          assert_not_includes page.contributors.map(&:name), "Invented Author"
+          assert_equal html, Zlib.gunzip(page.html.download).force_encoding(Encoding::UTF_8)
+        end
+
+        test "a page copied from the old site becomes not found when Goodreads does not know the id" do
+          legacy = legacy_page
+
+          result = FetchPage.call(goodreads_book_id: 26067585, client: client_returning(fetched(page_html("not_found_99999999999.html.gz"))))
+
+          page = legacy.reload
+          assert_equal [:not_found, "fetched", "not_found", []], [result.data[:outcome], page.source, page.outcome, page.authors]
+          assert_nil page.title
+        end
+
+        test "a blocked or unparseable fetch leaves a page copied from the old site alone but reports the verdict" do
+          legacy = legacy_page
+          cases = {blocked: fetched(page_html("synthetic_challenge.html"), status: 403),
+                   unparseable: fetched("<html><head><title>War and Peace by Leo Tolstoy | Goodreads</title></head><body>nothing</body></html>")}
+
+          cases.each do |outcome, response|
+            result = FetchPage.call(goodreads_book_id: 26067585, client: client_returning(response))
+
+            legacy.reload
+            assert_equal [outcome, "legacy", "found", "Legacy Title", false],
+              [result.data[:outcome], legacy.source, legacy.outcome, legacy.title, legacy.html.attached?]
+          end
         end
 
         test "refresh fills the enrichment columns and HTML of a found legacy row and keeps what the import verified" do

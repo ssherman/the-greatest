@@ -66,6 +66,14 @@ class Books::FetchSubmissionGoodreadsPageJobTest < ActiveSupport::TestCase
     perform
   end
 
+  test "a page copied from the old site is no answer: Goodreads is asked" do
+    goodreads_page(goodreads_book_id: 5107, source: :legacy)
+    FETCH.expects(:call).with(goodreads_book_id: 5107).once.returns(fetched(:found))
+    Books::ProcessBookSubmissionJob.expects(:perform_async).once.with(@submission.id)
+
+    perform
+  end
+
   test "a submission that no longer needs the page is left alone" do
     FETCH.expects(:call).never
     Books::ProcessBookSubmissionJob.expects(:perform_async).never

@@ -43,6 +43,16 @@ module Books
         [books_goodreads_pages(:war_and_peace_page), books_goodreads_pages(:invented_page), blocked, unparseable].map(&:conclusive?)
     end
 
+    test "an answer Goodreads gave us settles a book; a page copied from the old site does not, nor does a failed fetch" do
+      copied = GoodreadsPage.create!(goodreads_book_id: 1, source: :legacy, outcome: :found, fetched_at: Time.current)
+      blocked = GoodreadsPage.create!(goodreads_book_id: 2, outcome: :blocked, fetched_at: Time.current)
+      unparseable = GoodreadsPage.create!(goodreads_book_id: 3, outcome: :unparseable, fetched_at: Time.current)
+      answers = [books_goodreads_pages(:war_and_peace_page), books_goodreads_pages(:invented_page)]
+
+      assert_equal answers.sort_by(&:id), GoodreadsPage.authoritative.order(:id).to_a
+      assert_equal [true, true, false, false, false], [*answers, copied, blocked, unparseable].map(&:authoritative?)
+    end
+
     test "one page per Goodreads id" do
       duplicate = GoodreadsPage.new(goodreads_book_id: 656, outcome: :found, fetched_at: Time.current)
 

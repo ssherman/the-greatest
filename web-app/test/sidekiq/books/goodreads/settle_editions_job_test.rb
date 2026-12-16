@@ -55,6 +55,17 @@ class Books::Goodreads::SettleEditionsJobTest < ActiveSupport::TestCase
     assert_equal [true, true], [hostile.reload.parked?, hostile.verification_mismatch?]
   end
 
+  test "a page copied from the old site settles nothing: the edition keeps waiting and no book is created" do
+    edition = waiting_edition
+    goodreads_page(goodreads_book_id: 90_000_001, source: :legacy)
+
+    assert_no_difference(["Books::Book.count", "Books::Author.count"]) do
+      Books::Goodreads::SettleEditionsJob.new.perform(90_000_001)
+    end
+
+    assert_equal [true, nil], [edition.reload.verification_pending?, edition.resolution]
+  end
+
   test "an edition that fails records why on its waiting rows, and the rest still settle" do
     first = waiting_edition
     second = waiting_edition(title: "The Loud Year", signature: Books::Goodreads::ExportRow.signature("The Loud Year", "Anna Brenner"))

@@ -96,7 +96,7 @@ module Services
         end
 
         def from_goodreads
-          page = ::Books::GoodreadsPage.conclusive.find_by(goodreads_book_id: submission.goodreads_book_id)
+          page = ::Books::GoodreadsPage.authoritative.find_by(goodreads_book_id: submission.goodreads_book_id)
           if page.nil?
             entries << {"source" => "goodreads", "outcome" => "needs_page"}
             return outcome(:needs_goodreads_page)

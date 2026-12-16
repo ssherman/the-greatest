@@ -6,7 +6,7 @@
 # only caller of FetchPage besides Books::Goodreads::FetchPageJob.
 #
 # It first checks the submission still needs the page: open, no book yet, and
-# no conclusive page cached. A job takes exactly one gate turn per fetch, a
+# no page of it fetched already. A job takes exactly one gate turn per fetch, a
 # priority one (a reader passes the backlog), and reschedules itself for a
 # wait, a refusal or a block instead of sleeping. Waiting for the gate does not
 # use up the submission's retry window (RetrySchedule.wait_until). A page
@@ -98,7 +98,7 @@ class Books::FetchSubmissionGoodreadsPageJob
   end
 
   def page_cached?(submission)
-    ::Books::GoodreadsPage.conclusive.exists?(goodreads_book_id: submission.goodreads_book_id)
+    ::Books::GoodreadsPage.authoritative.exists?(goodreads_book_id: submission.goodreads_book_id)
   end
 
   def process_later(submission)

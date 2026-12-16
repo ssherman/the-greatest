@@ -69,6 +69,16 @@ module Services
           end
         end
 
+        test "nothing found with only a page copied from the old site: nothing is created and the edition waits for Goodreads" do
+          edition = goodreads_edition
+          goodreads_page(goodreads_book_id: edition.goodreads_book_id, source: :legacy)
+
+          assert_no_difference(["::Books::Book.count", "::Books::Author.count"]) do
+            assert_equal :pending, ResolveEdition.call(edition: edition, import: @import).data[:outcome]
+          end
+          assert_predicate edition.reload, :verification_pending?
+        end
+
         test "a waiting edition is not resolved again" do
           edition = goodreads_edition(verification: :pending)
           finder = mock("finder")
