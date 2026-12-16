@@ -102,13 +102,20 @@ module Services
 
         private
 
+        # A queued import whose retry time is still ahead is not claimed: a
+        # spare job (a duplicate, the sweep's) must not spend the retries of a
+        # failed run in seconds. The phase claimed is the one this run holds,
+        # which fail! conditions on.
         def claim(from:, to:)
           now = Time.current
-          ::Books::GoodreadsImport.where(id: @import.id, status: from)
-            .update_all([
-              "status = ?, started_at = COALESCE(started_at, ?), retry_at = NULL, updated_at = ?",
-              ::Books::GoodreadsImport.statuses[to], now, now
-            ]) == 1
+          claimable = ::Books::GoodreadsImport.where(id: @import.id, status: from)
+          claimable = claimable.where("retry_at IS NULL OR retry_at <= ?", now) if from == :queued
+          claimed = claimable.update_all([
+            "status = ?, started_at = COALESCE(started_at, ?), retry_at = NULL, updated_at = ?",
+            ::Books::GoodreadsImport.statuses[to], now, now
+          ]) == 1
+          @phase = to if claimed
+          claimed
         end
 
         def parse
@@ -199,12 +206,15 @@ module Services
           Rails.logger.error("#{self.class.name}: auto-approval of Goodreads import #{@import.id} failed: #{e.class}: #{e.message}")
         end
 
-        # Only an import still in progress is touched: one an admin already
-        # rejected or reran keeps the state it was given. Returns the run's
+        # Only an import still in the phase this run holds is touched: one an
+        # admin rejected or reran, or a newer run took over, keeps the state it
+        # was given. Returns the run's
         # outcome: :retry_queued, or :failed once the import is failed.
         def fail!(error)
           Rails.logger.error("#{self.class.name}: Goodreads import #{@import.id} failed: #{error.class}: #{error.message}")
-          failures = ::Books::GoodreadsImport.where(id: @import.id, status: ::Books::GoodreadsImport::IN_PROGRESS).pick(:run_failures)
+          return :failed if @phase.nil?
+
+          failures = ::Books::GoodreadsImport.where(id: @import.id, status: @phase).pick(:run_failures)
           return :failed if failures.nil?
 
           delay = Rails.application.config.x.goodreads_imports.run_retry_delays[failures] unless error.is_a?(Unreadable)
@@ -215,7 +225,7 @@ module Services
 
         def queue_retry(error, failures, delay)
           now = Time.current
-          queued = ::Books::GoodreadsImport.where(id: @import.id, status: ::Books::GoodreadsImport::IN_PROGRESS, run_failures: failures)
+          queued = ::Books::GoodreadsImport.where(id: @import.id, status: @phase, run_failures: failures)
             .update_all(status: ::Books::GoodreadsImport.statuses[:queued], run_failures: failures + 1, retry_at: now + delay,
               error: "#{error.class}: #{error.message}", updated_at: now)
           return :failed unless queued == 1
@@ -226,7 +236,7 @@ module Services
 
         def give_up(error, failures)
           now = Time.current
-          failed = ::Books::GoodreadsImport.where(id: @import.id, status: ::Books::GoodreadsImport::IN_PROGRESS, run_failures: failures)
+          failed = ::Books::GoodreadsImport.where(id: @import.id, status: @phase, run_failures: failures)
             .update_all(status: ::Books::GoodreadsImport.statuses[:failed], error: "#{error.class}: #{error.message}",
               retry_at: nil, finished_at: now, updated_at: now)
           return :failed unless failed == 1

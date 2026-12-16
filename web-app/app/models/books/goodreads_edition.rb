@@ -67,6 +67,11 @@ module Books
     # resolution, so a deletion sticks.
     scope :awaiting_goodreads, -> { verification_pending.or(created.verification_unverified.where.not(book_id: nil)) }
 
+    # No book and not parked: the matcher has no answer for it, whatever it
+    # once resolved to (a deleted book keeps resolved_at). The one definition
+    # of "needs matching", shared by ResolveImport and the rows' retry scope.
+    scope :unsettled, -> { where(book_id: nil).where("resolution IS DISTINCT FROM ?", resolutions[:parked]) }
+
     # Past the longest legitimate wait for a page: a full day's fetch line
     # (daily_fetch_cap turns, fetch_interval apart) plus this margin. Sooner,
     # a second fetch would be queued for editions still waiting their turn.

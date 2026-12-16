@@ -240,14 +240,15 @@ module Services
         test "a failed match counts only this import's rows, and only the pending ones" do
           freeze_time
           parse(QUIET_YEAR)
+          mine = quiet_row
           other = ::Books::GoodreadsImport.create!(user: users(:regular_user), status: :verifying)
-          bystander = other.rows.create!(row_number: 1, goodreads_edition: quiet_row.goodreads_edition)
-          aside = @import.rows.create!(row_number: 2, goodreads_edition: quiet_row.goodreads_edition, outcome: :unchecked)
+          bystander = other.rows.create!(row_number: 1, goodreads_edition: mine.goodreads_edition)
+          aside = @import.rows.create!(row_number: 2, goodreads_edition: mine.goodreads_edition, outcome: :unchecked)
 
           ResolveImport.call(import: @import, finder: down_finder("The Quiet Year"))
 
           assert_equal [0, nil, 0], [bystander.reload.match_failures, bystander.retry_at, aside.reload.match_failures]
-          assert_equal 1, quiet_row.match_failures
+          assert_equal 1, mine.reload.match_failures
         end
 
         test "a settled edition and one waiting for Goodreads are not resolved again" do
@@ -302,6 +303,18 @@ module Services
           StopLookups.stubs(:call).raises(ActiveRecord::StatementInvalid, "connection lost")
 
           assert_raises(ActiveRecord::StatementInvalid) { ResolveImport.call(import: @import) }
+        end
+
+        test "a book that is gone and whose match then fails is tried again, not left for the writer" do
+          freeze_time
+          parse(QUIET_YEAR)
+          ResolveImport.call(import: @import)
+          @import.editions.sole.book.destroy!
+
+          ResolveImport.call(import: @import, finder: down_finder("The Quiet Year"))
+
+          assert_equal [1, 10.minutes.from_now], [quiet_row.match_failures, quiet_row.retry_at]
+          assert_equal [quiet_row], @import.rows.awaiting_match.to_a
         end
 
         test "a created book later merged into another counts as matched, not created" do

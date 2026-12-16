@@ -472,6 +472,33 @@ module Services
 
           assert_equal ["complete", 0], import.reload.slice(:status, :run_failures).values
         end
+
+        test "spare jobs at the moment of a failure claim nothing, and the run happens once its time has come" do
+          freeze_time
+          import = start(goodreads_csv(cached_row(@book)))
+          ResolveImport.stubs(:call).raises(RuntimeError, "boom")
+          ::Books::Goodreads::RunImportJob.stubs(:perform_in)
+          assert_equal :retry_queued, RunImport.call(import: import).data[:outcome]
+
+          3.times { assert_equal :not_claimed, RunImport.call(import: import).data[:outcome] }
+          assert_equal ["queued", 1], import.reload.slice(:status, :run_failures).values
+
+          ResolveImport.unstub(:call)
+          travel 10.minutes
+          assert_equal :complete, RunImport.call(import: import).data[:outcome]
+        end
+
+        test "a run that was taken over and then fails changes nothing and sends nothing" do
+          import = start(goodreads_csv(cached_row(@book)))
+          # A newer run holds the import in writing while this one fails in resolving.
+          ResolveImport.stubs(:call).with { |**| import.class.where(id: import.id).update_all(status: import.class.statuses[:writing]) }
+            .raises(RuntimeError, "boom")
+          ::Books::Goodreads::RunImportJob.expects(:perform_in).never
+
+          assert_no_enqueued_emails { RunImport.call(import: import) }
+
+          assert_equal ["writing", 0, nil], import.reload.slice(:status, :run_failures, :retry_at).values
+        end
       end
     end
   end

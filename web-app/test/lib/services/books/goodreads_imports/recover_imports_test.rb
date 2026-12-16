@@ -81,15 +81,61 @@ module Services
           assert_equal "resolving", import.reload.status
         end
 
-        test "only parsing, resolving and writing are recovered; queued, verifying and finished imports are not" do
-          imports = %i[queued verifying complete failed].map do |status|
+        test "only parsing, resolving and writing are handed back; verifying and finished imports are left alone" do
+          imports = %i[verifying complete failed].map do |status|
             import_in(status, updated_at: 2.hours.ago, user: another_user("recover-#{status}"))
           end
           ::Books::Goodreads::RunImportJob.expects(:perform_async).never
 
           RecoverImports.call
 
-          assert_equal %w[queued verifying complete failed], imports.map { |import| import.reload.status }
+          assert_equal %w[verifying complete failed], imports.map { |import| import.reload.status }
+        end
+
+        test "a queued import with no retry time is run once it has sat untouched for 10 minutes, and not before" do
+          old = import_in(:queued, updated_at: 11.minutes.ago)
+          fresh = import_in(:queued, updated_at: 9.minutes.ago, user: another_user("fresh-queued"))
+          rejected = import_in(:queued, updated_at: 11.minutes.ago, user: another_user("rejected-queued"), review_status: :rejected)
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(old.id).once
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(fresh.id).never
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(rejected.id).never
+
+          RecoverImports.call
+        end
+
+        test "a stopped import's waiting row is set aside by the sweep and the import is then resumed to complete" do
+          RunImport.unstub(:resume_waiting)
+          import = import_in(:verifying, updated_at: 1.minute.ago, lookups: :stopped)
+          # Failed its match once; another import has since sent its edition to Goodreads, where this import cannot ask.
+          edition = goodreads_edition(goodreads_book_id: 96_100_001, verification: :pending)
+          row = import.rows.create!(row_number: 1, goodreads_edition: edition, retry_at: 1.minute.ago, match_failures: 1)
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(import.id).once
+
+          RecoverImports.call
+
+          assert_equal "unchecked", row.reload.outcome
+          assert_equal :complete, RunImport.call(import: import).data[:outcome]
+        end
+
+        test "an import that was never judged, because a shutdown came before the stop rule, is stopped by the sweep and completes" do
+          RunImport.unstub(:resume_waiting)
+          import = import_in(:verifying, updated_at: 1.minute.ago)
+          20.times do |index|
+            import.rows.create!(row_number: index + 1, goodreads_edition: goodreads_edition(title: "Parked #{index}", goodreads_book_id: 96_200_000 + index,
+              resolution: :parked, verification: :not_found, resolved_at: Time.current))
+          end
+          5.times do |index|
+            import.rows.create!(row_number: 21 + index, goodreads_edition: goodreads_edition(title: "Verified #{index}", goodreads_book_id: 96_200_100 + index,
+              book: books_books(:war_and_peace), resolution: :created, verification: :verified, resolved_at: Time.current))
+          end
+          waiting = import.rows.create!(row_number: 26, goodreads_edition: goodreads_edition(title: "Left Waiting", goodreads_book_id: 96_200_200,
+            verification: :pending))
+          ::Books::Goodreads::RunImportJob.expects(:perform_async).with(import.id).once
+
+          5.times { RecoverImports.call }
+
+          assert_equal ["stopped", "unchecked"], [import.reload.lookups, waiting.reload.outcome]
+          assert_equal :complete, RunImport.call(import: import).data[:outcome]
         end
 
         test "a replay import is never recovered" do

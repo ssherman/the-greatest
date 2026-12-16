@@ -79,9 +79,7 @@ module Services
         # page, has nothing for the matcher to do.
         def resolvable_edition_ids
           due = @import.rows.pending.where.not(goodreads_edition_id: nil).where("retry_at IS NULL OR retry_at <= ?", Time.current)
-          ::Books::GoodreadsEdition.where(id: due.select(:goodreads_edition_id)).where.not(verification: :pending)
-            .where("resolved_at IS NULL OR (book_id IS NULL AND resolution IS DISTINCT FROM ?)", ::Books::GoodreadsEdition.resolutions[:parked])
-            .pluck(:id)
+          ::Books::GoodreadsEdition.where(id: due.select(:goodreads_edition_id)).unsettled.where.not(verification: :pending).pluck(:id)
         end
 
         def resolve(edition)

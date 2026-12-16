@@ -65,11 +65,12 @@ module Books
     # Rows whose edition waits for its Goodreads page.
     scope :awaiting_goodreads, -> { pending.joins(:goodreads_edition).merge(GoodreadsEdition.verification_pending) }
 
-    # Rows set to try matching again later: the edition is unresolved and not
-    # waiting for a page. Nothing sets retry_at yet.
+    # Rows waiting for a match retry (ResolveImport sets retry_at after a
+    # failed match): the edition has no book, is not parked and is not waiting
+    # for a page.
     scope :awaiting_match, -> {
       pending.where.not(retry_at: nil).joins(:goodreads_edition)
-        .merge(GoodreadsEdition.where(resolved_at: nil).where.not(verification: :pending))
+        .merge(GoodreadsEdition.unsettled.where.not(verification: :pending))
     }
 
     validates :row_number, presence: true, uniqueness: {scope: :import_id}

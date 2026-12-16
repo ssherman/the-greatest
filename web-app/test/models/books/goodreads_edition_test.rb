@@ -90,6 +90,16 @@ module Books
       assert_equal [waiting, unverified].sort_by(&:id), GoodreadsEdition.awaiting_goodreads.order(:id).to_a
     end
 
+    test "unsettled: no book and not parked, however resolved it once was" do
+      make = ->(id, **attrs) { GoodreadsEdition.create!(goodreads_book_id: id, signature: "s#{id}", title: "T", primary_author: "X", **attrs) }
+      fresh = make.call(1)
+      lost_book = make.call(2, resolved_at: Time.current, resolution: :created)
+      matched = make.call(3, resolved_at: Time.current, resolution: :matched, book: books_books(:war_and_peace))
+      parked = make.call(4, resolved_at: Time.current, resolution: :parked)
+
+      assert_equal [fresh, lost_book], GoodreadsEdition.unsettled.where(id: [fresh, lost_book, matched, parked]).order(:id).to_a
+    end
+
     test "waiting_too_long: pending past a full day's fetch line plus the margin" do
       late = GoodreadsEdition.create!(goodreads_book_id: 1, signature: "a", title: "A", primary_author: "X", verification: :pending)
       recent = GoodreadsEdition.create!(goodreads_book_id: 2, signature: "b", title: "B", primary_author: "X", verification: :pending)

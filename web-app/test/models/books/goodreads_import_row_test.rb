@@ -112,8 +112,18 @@ module Books
       row = import.rows.create!(row_number: 1, goodreads_edition: edition.call(1), retry_at: later)
       import.rows.create!(row_number: 2, goodreads_edition: edition.call(2))
       import.rows.create!(row_number: 3, goodreads_edition: edition.call(3), retry_at: later, outcome: :applied)
-      import.rows.create!(row_number: 4, goodreads_edition: edition.call(4, resolved_at: Time.current), retry_at: later)
+      import.rows.create!(row_number: 4, goodreads_edition: edition.call(4, resolved_at: Time.current, resolution: :matched, book: books_books(:war_and_peace)), retry_at: later)
       import.rows.create!(row_number: 5, goodreads_edition: edition.call(5, verification: :pending), retry_at: later)
+      import.rows.create!(row_number: 6, goodreads_edition: edition.call(6, resolved_at: Time.current, resolution: :parked), retry_at: later)
+
+      assert_equal [row], GoodreadsImportRow.awaiting_match.to_a
+    end
+
+    test "awaiting_match includes a row whose edition lost its book, which is resolved again" do
+      import = GoodreadsImport.create!(user: users(:editor_user), status: :verifying)
+      edition = GoodreadsEdition.create!(goodreads_book_id: 7, signature: "s7", title: "T", primary_author: "X",
+        resolved_at: Time.current, resolution: :created, book: nil)
+      row = import.rows.create!(row_number: 1, goodreads_edition: edition, retry_at: 1.hour.from_now)
 
       assert_equal [row], GoodreadsImportRow.awaiting_match.to_a
     end

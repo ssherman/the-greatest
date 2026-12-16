@@ -53,13 +53,21 @@ module Services
           editions = ::Books::GoodreadsEdition.where(goodreads_book_id: goodreads_book_id).select(:id)
           ::Books::GoodreadsImport.in_progress
             .where(id: ::Books::GoodreadsImportRow.where(goodreads_edition_id: editions).select(:import_id)).find_each do |import|
-            StopLookups.call(import: import)
-            call(import: import)
+            stop_then_ask(import: import)
           rescue *POSTGRES_ERRORS
             raise
           rescue => e
             Rails.logger.error("#{name}: asking for Goodreads lookups for import #{import.id} failed: #{e.class}: #{e.message}")
           end
+        end
+
+        # The stop rule, then this import's next lookups: the pair every
+        # caller outside a resolving run uses (a settled page, the sweep), so
+        # an import that should have stopped never goes on asking, and one
+        # stopped here has its waiting rows set aside before it asks.
+        def self.stop_then_ask(import:)
+          StopLookups.call(import: import)
+          call(import: import)
         end
 
         def initialize(import:, gate:)

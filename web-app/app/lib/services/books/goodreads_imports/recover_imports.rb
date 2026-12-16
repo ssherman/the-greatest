@@ -22,14 +22,18 @@ module Services
       #    the step below, so it can never wait for ever. An import that set
       #    the row aside, or was rejected or stopped, no longer waits.
       # 4. Editions wait unasked because the line was closed (blocked, or the
-      #    day's cap spent) when they were last tried: RequestLookups asks for
-      #    them once it reopens.
-      # 5. A retry was scheduled and its delayed job was lost (Redis lost its
-      #    scheduled jobs): a verifying import with a book whose match retry
-      #    is due, and a queued import whose own retry_at has passed (a failed
-      #    run, or one handed back by a deploy), get a run queued. Every sweep
-      #    queues another until one claims the import (claiming clears
-      #    retry_at, and only one run claims), so a duplicate does no harm.
+      #    day's cap spent) when they were last tried, or an import never got
+      #    to the stop rule (a shutdown between resolving an edition and
+      #    judging the file): the stop rule runs and then RequestLookups asks
+      #    for what is left, as after every settled page. A stopped import has
+      #    its waiting rows set aside here, and is resumed in the same sweep.
+      # 5. A run was scheduled and its job was lost (Redis lost its scheduled
+      #    jobs, or a new upload's job never ran): a verifying import with a
+      #    book whose match retry is due, and a queued import whose retry_at
+      #    has passed or, with none, that nothing has touched for
+      #    QUEUED_GRACE, get a run queued. Every sweep queues another until
+      #    one claims the import; a spare job claims nothing before retry_at
+      #    (RunImport), so it cannot spend the retries early.
       #
       # One import's error in any step is logged and never stops the others;
       # Postgres errors re-raise.
@@ -42,6 +46,8 @@ module Services
       class RecoverImports
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
 
+        # A queued import nothing has touched for this long has lost its job.
+        QUEUED_GRACE = 10.minutes
         POSTGRES_ERRORS = [ActiveRecord::StatementInvalid, ActiveRecord::ConnectionNotEstablished].freeze
 
         def self.call(now: Time.current)
@@ -54,10 +60,12 @@ module Services
 
         def call
           requeued = requeue_quiet_runs
+          fetches = request_lost_pages
+          # Before the resumes: an import this sets the last waiting row aside
+          # on is resumed in this same sweep.
+          request_lookups
           RunImport.resume_waiting
           retried = queue_due_retries
-          fetches = request_lost_pages
-          request_lookups
           Result.new(success?: true, data: {requeued: requeued, retried: retried, fetches: fetches}, errors: [])
         end
 
@@ -93,7 +101,8 @@ module Services
         def queue_due_retries
           member = ::Books::GoodreadsImport.member.where.not(review_status: :rejected)
           due_rows = ::Books::GoodreadsImportRow.awaiting_match.where(retry_at: ..@now).select(:import_id)
-          ids = member.verifying.where(id: due_rows).pluck(:id) + member.queued.where(retry_at: ..@now).pluck(:id)
+          lost = member.queued.where(retry_at: ..@now).or(member.queued.where(retry_at: nil, updated_at: ...(@now - QUEUED_GRACE)))
+          ids = member.verifying.where(id: due_rows).pluck(:id) + lost.pluck(:id)
           ids.filter_map do |id|
             isolated(id) do
               ::Books::Goodreads::RunImportJob.perform_async(id)
@@ -104,7 +113,7 @@ module Services
 
         def request_lookups
           ::Books::GoodreadsImport.member.in_progress.find_each do |import|
-            isolated(import.id) { RequestLookups.call(import: import) }
+            isolated(import.id) { RequestLookups.stop_then_ask(import: import) }
           end
         end
 
