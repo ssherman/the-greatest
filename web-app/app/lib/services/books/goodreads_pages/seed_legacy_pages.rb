@@ -6,12 +6,12 @@ module Services
       # Loads the legacy app's scraped Goodreads rows into the page cache
       # (Goodreads import spec §6, "Legacy seed"): about 12k page lookups and
       # 27k search results, all as found pages with source: legacy and no
-      # HTML. Their facts about the id are trusted; their legacy link to a
-      # Book is not carried over.
+      # HTML. Their legacy link to a Book is not carried over.
       #
       # Every name is role-less: the legacy writers merged translators,
-      # illustrators and an export row's own author into one array, so any of
-      # them backs an edition, and only the one that agreed becomes an author.
+      # illustrators and an export row's own author into one array. That is why
+      # a legacy row is evidence only and never settles an edition or gives a
+      # new book its authors (GoodreadsPage.authoritative).
       #
       # Idempotent: an id already cached, fetched or seeded, is never
       # overwritten. Rows with no usable id, title or author are skipped.

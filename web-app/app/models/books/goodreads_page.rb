@@ -33,8 +33,14 @@ module Books
   # One Goodreads book page by Goodreads id: the verification cache every
   # import shares (Goodreads import spec §3, §6). One fetch per id: a found or
   # not-found page is the answer from then on. A blocked or unparseable page
-  # is kept, with its HTML, for a later look, and is fetched again. Legacy
-  # rows (source: legacy) carry the legacy app's scraped facts and no HTML.
+  # is kept, with its HTML, for a later look, and is fetched again.
+  #
+  # Legacy rows (source: legacy) carry the legacy app's scraped facts and no
+  # HTML. They are evidence about a book, not Goodreads' answer: their names
+  # include ones the legacy app took from members' exports. So only an
+  # authoritative page, one we fetched, ever decides whether a book is created
+  # or what its authors are; a legacy row is fetched again for that, and
+  # replaced (FetchPage).
   #
   # The HTML is gzipped on the private_imports service, so a parser fix can
   # re-read it without fetching again. It is never served.
@@ -45,12 +51,17 @@ module Books
     has_one_attached :html, service: :private_imports
 
     scope :conclusive, -> { where(outcome: [:found, :not_found]) }
+    scope :authoritative, -> { fetched.conclusive }
 
     validates :goodreads_book_id, presence: true, uniqueness: true
     validates :fetched_at, presence: true
 
     def conclusive?
       outcome_found? || outcome_not_found?
+    end
+
+    def authoritative?
+      fetched? && conclusive?
     end
 
     # authors: [{"name", "role", "primary"}]. role nil is unknown: legacy

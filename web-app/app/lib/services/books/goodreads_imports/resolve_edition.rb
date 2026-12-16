@@ -13,7 +13,7 @@ module Services
       #    the series and other credited names as AI context.
       # 3. Outcome: a match links (the finder flags medium, low and fallback
       #    decisions). No match goes to Goodreads verification (spec §6): with
-      #    the edition's page already cached, SettleEdition creates or parks
+      #    the edition's page already fetched, SettleEdition creates or parks
       #    at once; otherwise the edition waits (verification: pending). It asks
       #    Goodreads for nothing itself: RequestLookups gives each import its
       #    turns in the shared line. An AI "none of these" goes the same way and is
@@ -68,7 +68,7 @@ module Services
             raise MatchingFailed, "matching failed for Goodreads edition #{@edition.id}: #{match.reason}"
           end
 
-          page = ::Books::GoodreadsPage.conclusive.find_by(goodreads_book_id: @edition.goodreads_book_id)
+          page = ::Books::GoodreadsPage.authoritative.find_by(goodreads_book_id: @edition.goodreads_book_id)
           if page
             return SettleEdition.call(edition: @edition, page: page, match: match, import: @import, importer: @importer).data[:outcome]
           end

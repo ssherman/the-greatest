@@ -1,9 +1,10 @@
 # frozen_string_literal: true
 
 # Settles every edition of one Goodreads id that a page could settle, against
-# the cached page (Goodreads import spec §6). Kept off the fetch capsule, so
-# creating books never holds up the next fetch. Without a page nothing is
-# settled: an edition never gets a book from the file alone.
+# the page we fetched for it (Goodreads import spec §6), never a legacy row.
+# Kept off the fetch capsule, so creating books never holds up the next fetch.
+# Without a page nothing is settled: an edition never gets a book from the
+# file alone.
 #
 # One failing edition never stops the rest: its waiting rows carry the error,
 # and the edition counts a failed day (NoUsableAnswer): it is asked for again
@@ -17,7 +18,7 @@ class Books::Goodreads::SettleEditionsJob
   POSTGRES_ERRORS = [ActiveRecord::StatementInvalid, ActiveRecord::ConnectionNotEstablished].freeze
 
   def perform(goodreads_book_id)
-    page = ::Books::GoodreadsPage.conclusive.find_by(goodreads_book_id: goodreads_book_id)
+    page = ::Books::GoodreadsPage.authoritative.find_by(goodreads_book_id: goodreads_book_id)
     ::Books::GoodreadsEdition.awaiting_goodreads.where(goodreads_book_id: goodreads_book_id).order(:id).each do |edition|
       ::Services::Books::GoodreadsImports::SettleEdition.call(edition: edition, page: page)
       # A run that failed before left its error on the rows; settled, it no
