@@ -50,6 +50,12 @@ module Services
         relation.where(lease_token: token.to_s).where("lease_expires_at > ?", Time.current)
       end
 
+      # Rows with no lease, or one that has run out.
+      def unleased(relation)
+        table = relation.klass.quoted_table_name
+        relation.where("#{table}.lease_expires_at IS NULL OR #{table}.lease_expires_at <= ?", Time.current)
+      end
+
       # The columns that clear a lease when a row is closed.
       def released = {lease_token: nil, lease_expires_at: nil}
 

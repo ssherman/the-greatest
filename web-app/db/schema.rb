@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_16_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_16_194646) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -1362,7 +1362,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_16_120000) do
     t.datetime "updated_at", null: false
     t.integer "verdict"
     t.integer "reviewed_via"
+    t.string "lease_token"
+    t.datetime "lease_expires_at"
+    t.bigint "claimed_by_id"
+    t.integer "claims", default: 0, null: false
+    t.datetime "needs_human_at"
+    t.text "needs_human_reason"
     t.index ["ai_chat_id"], name: "index_match_decisions_on_ai_chat_id"
+    t.index ["claimed_by_id"], name: "index_match_decisions_on_claimed_by_id"
     t.index ["created_at"], name: "index_match_decisions_on_created_at"
     t.index ["finder"], name: "index_match_decisions_on_finder"
     t.index ["needs_review", "reviewed_at"], name: "index_match_decisions_on_needs_review_and_reviewed_at"
@@ -2158,6 +2165,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_16_120000) do
   add_foreign_key "lists", "users", column: "claimed_by_id"
   add_foreign_key "lists", "users", column: "submitted_by_id"
   add_foreign_key "match_decisions", "ai_chats", on_delete: :nullify
+  add_foreign_key "match_decisions", "users", column: "claimed_by_id", on_delete: :nullify
   add_foreign_key "match_decisions", "users", column: "reviewed_by_id", on_delete: :nullify
   add_foreign_key "memberships", "users"
   add_foreign_key "memberships", "users", column: "granted_by_id"

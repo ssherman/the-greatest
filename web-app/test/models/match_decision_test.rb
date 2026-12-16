@@ -4,34 +4,41 @@ require "test_helper"
 #
 # Table name: match_decisions
 #
-#  id             :bigint           not null, primary key
-#  candidates     :jsonb            not null
-#  confidence     :integer          not null
-#  decided_by     :integer          not null
-#  finder         :string           not null
-#  needs_review   :boolean          default(FALSE), not null
-#  outcome        :integer          not null
-#  query          :jsonb            not null
-#  reason         :text
-#  record_type    :string
-#  review_note    :text
-#  reviewed_at    :datetime
-#  reviewed_via   :integer
-#  selected_index :integer
-#  sources_failed :string           default([]), not null, is an Array
-#  subject_type   :string
-#  verdict        :integer
-#  verify         :boolean          default(FALSE), not null
-#  created_at     :datetime         not null
-#  updated_at     :datetime         not null
-#  ai_chat_id     :bigint
-#  record_id      :bigint
-#  reviewed_by_id :bigint
-#  subject_id     :bigint
+#  id                 :bigint           not null, primary key
+#  candidates         :jsonb            not null
+#  claims             :integer          default(0), not null
+#  confidence         :integer          not null
+#  decided_by         :integer          not null
+#  finder             :string           not null
+#  lease_expires_at   :datetime
+#  lease_token        :string
+#  needs_human_at     :datetime
+#  needs_human_reason :text
+#  needs_review       :boolean          default(FALSE), not null
+#  outcome            :integer          not null
+#  query              :jsonb            not null
+#  reason             :text
+#  record_type        :string
+#  review_note        :text
+#  reviewed_at        :datetime
+#  reviewed_via       :integer
+#  selected_index     :integer
+#  sources_failed     :string           default([]), not null, is an Array
+#  subject_type       :string
+#  verdict            :integer
+#  verify             :boolean          default(FALSE), not null
+#  created_at         :datetime         not null
+#  updated_at         :datetime         not null
+#  ai_chat_id         :bigint
+#  claimed_by_id      :bigint
+#  record_id          :bigint
+#  reviewed_by_id     :bigint
+#  subject_id         :bigint
 #
 # Indexes
 #
 #  index_match_decisions_on_ai_chat_id                    (ai_chat_id)
+#  index_match_decisions_on_claimed_by_id                 (claimed_by_id)
 #  index_match_decisions_on_created_at                    (created_at)
 #  index_match_decisions_on_finder                        (finder)
 #  index_match_decisions_on_needs_review_and_reviewed_at  (needs_review,reviewed_at)
@@ -42,6 +49,7 @@ require "test_helper"
 # Foreign Keys
 #
 #  fk_rails_...  (ai_chat_id => ai_chats.id) ON DELETE => nullify
+#  fk_rails_...  (claimed_by_id => users.id) ON DELETE => nullify
 #  fk_rails_...  (reviewed_by_id => users.id) ON DELETE => nullify
 #
 class MatchDecisionTest < ActiveSupport::TestCase
@@ -158,5 +166,28 @@ class MatchDecisionTest < ActiveSupport::TestCase
     decision.update!(verdict: :rejected)
     assert decision.reload.verdict_rejected?
     assert_includes MatchDecision.verdict_rejected, decision
+  end
+  test "held? is true only for an open decision under a live lease" do
+    open = MatchDecision.create!(finder: "X", outcome: :matched, confidence: :high, decided_by: :ai,
+      needs_review: true, lease_expires_at: 1.hour.from_now)
+    assert_predicate open, :held?
+
+    open.update!(lease_expires_at: 1.minute.ago)
+    assert_not_predicate open, :held?
+
+    open.update!(lease_expires_at: 1.hour.from_now)
+    open.review!(by: users(:admin_user))
+    assert_not_predicate open, :held?
+  end
+
+  test "needs_person? needs an open decision with needs_human_at set" do
+    decision = MatchDecision.create!(finder: "X", outcome: :matched, confidence: :high, decided_by: :ai,
+      needs_review: true, needs_human_at: Time.current)
+    assert_predicate decision, :needs_person?
+    assert_includes MatchDecision.needing_a_person, decision
+
+    decision.review!(by: users(:admin_user))
+    assert_not_predicate decision, :needs_person?
+    assert_not_includes MatchDecision.needing_a_person, decision
   end
 end
