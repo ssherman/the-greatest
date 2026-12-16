@@ -138,7 +138,9 @@ claiming also stops retrying them. A new filter value shows them, and each row t
 
 **Tools.** `claim_match_decisions` (`limit` 1 to 25, default 10; optional `entity`, the same values as
 the list tool, to work one kind) and `skip_match_decision` (`reason`). `review_match_decision` and
-`reject_match_decision_link` take the optional `lease_token`. A claim lasts one hour instead of 30
+`reject_match_decision_link` take the optional `lease_token`. `list_match_decisions` takes a `subject_id`, so an
+agent splitting an author can find that author's link decisions (added 2026-12-16 after the final
+review: nothing else could find them). A claim lasts one hour instead of 30
 minutes, because splitting an author takes much longer than confirming a link.
 
 Rejecting a link also rejects related decisions for the same author, which another agent may hold. That
