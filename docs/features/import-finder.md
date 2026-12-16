@@ -194,9 +194,9 @@ never superseded. See `docs/features/books-author-enrichment.md`. An entry namin
 both author link entries do, `Services::Books::Authors::RejectExternalLink` -- gets Reject link
 on its decisions.
 
-**Match decisions** opens on decisions needing review and not yet reviewed, with `verify: true`
-rows hidden -- the sweep writes one per ranked book. Filters: entity, outcome, confidence,
-decided by, review state (`pending` / `reviewed` / `all`), verify runs (`hide` / `include`);
+**Match decisions** opens on decisions needing review and not yet reviewed and not waiting for a
+person, with `verify: true` rows hidden -- the sweep writes one per ranked book. Filters: entity, outcome, confidence,
+decided by, review state (`pending`, shown as "Needs review"; `needs_human`, shown as "Needs a person" with its count; `reviewed`; `all`), verify runs (`hide` / `include`);
 `?page=N` pagination like every admin index. The entity filter resolves against the whole
 registry rather than the current domain, so a valid label from another domain (say `entity=album`
 on the books host) yields an empty page, while an unknown value is ignored. The show page lists
@@ -216,6 +216,22 @@ subject is a record of the finder's model (a sweep decision re-resolves that boo
 rest), else the created record of an unmatched import (or it would match itself), else nothing.
 A re-check's own row is written with `verify: true`, so it appears in the queue only under
 `verify=include`; the admin is redirected to it, and the original stays in the queue until reviewed.
+
+**Needs a person.** An agent that cannot settle a decision skips it with a reason, and one that
+three agents let lapse is given up on (see "Match decisions: the third queue" in
+`docs/features/work-queue.md`). Either way it stays open and moves from "Needs review" to the
+"Needs a person" filter, which only the books page has, because music and games have no agent
+queue. In that view each row shows the agent's reason; the decision's own page shows a "Needs a
+person" notice with the reason and, for a writer, a **Return to queue** button. Return to queue
+clears the claim count so agents are handed the decision again, and keeps the reason, so the next
+agent reads what was already tried. A decision an agent holds right now says so, with the lease's
+end. Review, Re-check, Merge and Reject link all still work on a waiting decision.
+
+The agent queue hands out less than "Needs review" lists. It leaves out Wikidata and VIAF decisions
+whose AI call failed (decided by fallback), which research cannot settle: the author's link step has
+to run again, which `bin/rails books:authors:clear_decision_queue` does. It also leaves out decisions
+to create a new record whose record does not exist yet, until the record appears. Both still show on
+the page.
 
 **Duplicates** opens on pending pairs, newest first, 100 to a page, each record summarized live
 through `FinderBase#summarize_all` (title, creators, year, ranked position, list count,
@@ -267,7 +283,7 @@ The API path is `/api/v1/admin/duplicate_candidates` (list, show, `merge`, `dism
 
 `match_decisions.reviewed_via` (`admin_ui` or `api`) records the surface that reviewed a decision, next to `reviewed_by_id`. `MatchDecision#review!` reads `Current.acting_via`, so the decisions a reject cascades to are stamped the same way. The page's "Reviewed via" filter (All / Admin page / API) applies to reviewed decisions only.
 
-The API path is `/api/v1/admin/match_decisions` (list, show, `review`, `reject_link`), exposed as MCP tools; the page and the API share `Services::MatchDecisions::Filter`. The page also has a Copy prompt button. A confident AI "none of these" on a book is not flagged. `bin/rails books:match_decisions:unflag_confident_creates` (dry run; `APPLY=1` writes) clears the flag on pending high-confidence AI "none of these" book-finder decisions already in the queue, without marking them reviewed. See "The match decisions queue and identifiers" in `docs/features/mcp-server.md`.
+The API path is `/api/v1/admin/match_decisions` (list, show, `claim`, `skip`, `review`, `reject_link`), exposed as MCP tools; the page and the API share `Services::MatchDecisions::Filter`. The page also has a Copy prompt button. A confident AI "none of these" on a book is not flagged. `bin/rails books:match_decisions:unflag_confident_creates` (dry run; `APPLY=1` writes) clears the flag on pending high-confidence AI "none of these" book-finder decisions already in the queue, without marking them reviewed. See "The match decisions queue and identifiers" in `docs/features/mcp-server.md`.
 
 ## The duplicate sweep
 

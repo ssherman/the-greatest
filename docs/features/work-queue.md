@@ -1,14 +1,30 @@
 # Work queue core
 
-The shared claim-and-lease engine that hands an agent a batch of rows, under one lease token, from any table a queue describes. It names no model, domain or status; a queue plugs in through a definition. Code: `web-app/app/lib/services/work_queue/`. Spec: `docs/superpowers/specs/2026-12-05-corrections-agent-queue-design.md`.
+The shared claim-and-lease engine that hands an agent a batch of rows, under one lease token, from any table a queue describes. It names no model, domain or status; a queue plugs in through a definition. Code: `web-app/app/lib/services/work_queue/`. Specs: `docs/superpowers/specs/2026-12-05-corrections-agent-queue-design.md` and `docs/superpowers/specs/2026-12-16-agent-queues-shared-core-design.md`.
 
 ## The pieces
 
 - `Services::WorkQueue::Definition`: what a queue says about itself (below).
 - `Services::WorkQueue::Claim`: leases up to `limit` (1 to 25, default 10) rows with `FOR UPDATE SKIP LOCKED`, so two agents never share a row. It tops a batch up over up to 3 passes when rows are given up on or closed by the queue.
-- `Services::WorkQueue::Lease`: the lease rules. Writes with `via: "api"` need the live matching token (else conflict, 409) and a valid note (else invalid, 422). The admin page (`via: "admin_ui"`) needs neither, so an admin can act on a row an agent holds.
+- `Services::WorkQueue::Lease`: the lease rules, in two forms (below). Writes with `via: "api"` follow a token rule and need a valid note (else invalid, 422). The admin page (`via: "admin_ui"`) needs neither, so an admin can act on a row an agent holds. It also holds `unleased`, the "no live lease" condition the claim and the queues share.
 
-A lease lasts 30 minutes. A row handed out 3 times without an answer is given up on.
+A lease lasts 30 minutes unless the queue's definition says otherwise. A row handed out 3 times without an answer is given up on.
+
+## Two token rules
+
+| Rule | Method | Who uses it | A write through the API needs |
+|---|---|---|---|
+| Strict | `lease_failure` | corrections, unapproved lists | The live matching token. A missing, wrong or expired token is a conflict (409). |
+| Holder | `holder_failure` | match decisions | A token only while the row is held, meaning still open and under a live lease. |
+
+The holder rule is for rows that are also acted on outside a queue run: an agent undoes a wrong link on a decision it never claimed, and Shane asks an agent to fix a single row. It works like this:
+
+| The row, when an API write arrives | Token needed |
+|---|---|
+| Held: open, with a lease that has not run out | Yes, the matching one; otherwise 409 |
+| Not held: never claimed, the lease has run out, or the row is closed | No. But a token that is sent must match, so a row someone else has since claimed is a 409 |
+
+A late answer therefore still counts when nobody else has taken the row. The admin page never needs a token under either rule. The queue's tools take `lease_token` as an optional field, which also keeps a prompt pasted before the queue existed working.
 
 ## The definition's fields
 
@@ -31,6 +47,35 @@ A lease lasts 30 minutes. A row handed out 3 times without an answer is given up
 
 `Services::Lists::Intake::Queue` puts unapproved books lists on the same core: `claimable` is `Books::List` rows that are `unapproved`, not waiting on `activate_after_audit` and with no `needs_human_at`; `lease_duration` is `ListAudit::LEASE` (3 hours); a claim takes 1 to 3 lists (default 1), or one named list through `list_id`, which is an admin saying "do this one" and so refuses a list another agent holds; `give_up` sets `needs_human_at`. `Queue.return_to_queue(list)` clears `needs_human_at` and the claim count. Tools, outcomes and pages: `docs/features/list-audits.md`, "The unapproved lists intake queue".
 
+## Match decisions: the third queue
+
+`Services::MatchDecisions::Queue` puts books match decisions on the core, with the holder rule. A claim takes 1 to 25 decisions (default 10), or only one kind when `entity` names it, and lasts one hour (`Queue::LEASE`), because splitting a mixed author takes much longer than confirming a link. Order is oldest first. `give_up` moves a decision to "needs a person" with the reason `abandoned by agents`.
+
+`claimable` is the decisions the admin page lists as "Needs review" (flagged, not reviewed, `verify` false, one of the domain's finders), minus:
+
+- decisions that already need a person;
+- Wikidata and VIAF decisions decided by fallback, which means the AI call failed. Research cannot settle them, because the author's link step has to run again (`books:authors:clear_decision_queue`);
+- decisions to create a new record whose record does not exist yet, such as a Goodreads edition still waiting for its page. They become claimable once the record appears;
+- a decision whose subject has any other decision with an unexpired lease, open or closed. One author is never worked by two agents. Closed rows count, because rejecting a link closes that decision and re-runs the author's link step seconds later, which can flag a new decision while the first agent is still moving books. A batch may hold both decisions of one author, since that is one agent.
+
+`Queue.waiting(domain)` is what a claim would hand out right now, and `Queue.needing_a_person(domain)` is the open decisions agents gave up on or skipped.
+
+**Skip.** `Services::MatchDecisions::Skip` keeps the decision open, sets `needs_human_at` and `needs_human_reason` (1 to 1,000 characters) and clears the lease. A decision that is closed or already waiting for a person is a 409. The reason has its own column so it survives a return to the queue and tells the next agent what was already tried. A review note never overwrites it.
+
+**Return to queue.** `Queue.return_to_queue(decision)` clears `needs_human_at` and the claim count and keeps the reason. It is the admin page's button; it returns false unless the decision is still waiting for a person.
+
+**Status codes.** A decision held by someone else or already closed for the action asked is a 409, so every queue answers the same way: `review_match_decision` on a reviewed decision, `reject_match_decision_link` on one already rejected, `skip_match_decision` on one closed or already waiting. A 422 stays "refused for the reason given". `reject_match_decision_link` still works on a link that was confirmed or never flagged, because that is how an agent undoes a wrong link it meets elsewhere. Rejecting a link also rejects related decisions for the same author, which another agent may hold; that agent's next call answers 409 and it moves on.
+
+Closing a decision does not touch its lease. Held and waiting both require the decision to be open, so a lease or `needs_human_at` left on a closed row means nothing to the queue and stays as a record of what agents could not settle.
+
+The tools, prompt and admin page are in `docs/features/mcp-server.md`, "The match decisions queue and identifiers", and `docs/features/import-finder.md`.
+
+## Queues that stay off the core
+
+- **List audits** (`docs/features/list-audits.md`) have their own claiming, built on the audit history, which is already safe for parallel agents.
+- **Goodreads repair verdicts** (match, author and row-move reviews) stay as they are: nothing was waiting in them, and only the old-site Goodreads repair adds rows.
+- **Series cleanup** is a prompt to browse series and has no per-row queue to claim from.
+
 ## Later moves
 
-The enrichment queue (`docs/features/enrichment-queue.md`) and book submissions (`docs/features/mcp-server.md`) keep their own claim code for now. Each moves onto this core in a later change, supplying a definition and keeping its own API.
+Duplicate pairs, the enrichment queue (`docs/features/enrichment-queue.md`) and book submissions (`docs/features/mcp-server.md`) keep their own claim code for now. Each moves onto this core in a later change, supplying a definition and keeping its own API. Duplicates gets the holder rule and a "Needs a person" tab like match decisions; enrichment and submissions change nothing an agent would notice.
