@@ -100,27 +100,44 @@ module Books
       assert_equal [fresh, lost_book], GoodreadsEdition.unsettled.where(id: [fresh, lost_book, matched, parked]).order(:id).to_a
     end
 
-    test "waiting_too_long: pending past a full day's fetch line plus the margin" do
+    test "waiting_too_long: pending past a day, a full day's fetch line and the margin" do
       late = GoodreadsEdition.create!(goodreads_book_id: 1, signature: "a", title: "A", primary_author: "X", verification: :pending)
       recent = GoodreadsEdition.create!(goodreads_book_id: 2, signature: "b", title: "B", primary_author: "X", verification: :pending)
       settled = GoodreadsEdition.create!(goodreads_book_id: 3, signature: "c", title: "C", primary_author: "X")
-      late.update_column(:lookup_requested_at, 14.hours.ago)
-      # A full day's line is 3,000 turns 15 s apart (12.5 h): eight hours is a turn not yet come.
-      recent.update_column(:lookup_requested_at, 8.hours.ago)
-      settled.update_column(:lookup_requested_at, 14.hours.ago)
+      late.update_column(:lookup_requested_at, 38.hours.ago)
+      # A full day's line is 3,000 turns 15 s apart (12.5 h), and a line filled at noon
+      # runs past midnight into the next day's turns: thirty hours is a turn not yet come.
+      recent.update_column(:lookup_requested_at, 30.hours.ago)
+      settled.update_column(:lookup_requested_at, 38.hours.ago)
 
       assert_equal [late], GoodreadsEdition.waiting_too_long.to_a
     end
 
     test "waiting_too_long counts from when the page was asked for, and ignores editions not asked for" do
       late = GoodreadsEdition.create!(goodreads_book_id: 1, signature: "a", title: "A", primary_author: "X",
-        verification: :pending, lookup_requested_at: 14.hours.ago)
+        verification: :pending, lookup_requested_at: 38.hours.ago)
       GoodreadsEdition.create!(goodreads_book_id: 2, signature: "b", title: "B", primary_author: "X",
-        verification: :pending, lookup_requested_at: 8.hours.ago)
+        verification: :pending, lookup_requested_at: 30.hours.ago)
       GoodreadsEdition.create!(goodreads_book_id: 3, signature: "c", title: "C", primary_author: "X",
         verification: :pending).update_column(:updated_at, 3.days.ago)
 
       assert_equal [late], GoodreadsEdition.waiting_too_long.to_a
+    end
+
+    test "restart_wait puts the waiting editions of an id at the back of the line, asked for now" do
+      freeze_time
+      first = GoodreadsEdition.create!(goodreads_book_id: 7, signature: "a", title: "A", primary_author: "X",
+        verification: :pending, lookup_requested_at: 20.hours.ago)
+      unasked = GoodreadsEdition.create!(goodreads_book_id: 7, signature: "b", title: "B", primary_author: "X", verification: :pending)
+      other_id = GoodreadsEdition.create!(goodreads_book_id: 8, signature: "c", title: "C", primary_author: "X",
+        verification: :pending, lookup_requested_at: 20.hours.ago)
+      settled = GoodreadsEdition.create!(goodreads_book_id: 7, signature: "d", title: "D", primary_author: "X",
+        lookup_requested_at: 20.hours.ago)
+
+      GoodreadsEdition.restart_wait(7)
+
+      assert_equal [Time.current, nil, 20.hours.ago, 20.hours.ago],
+        [first, unasked, other_id, settled].map { |edition| edition.reload.lookup_requested_at }
     end
 
     test "postpone_lookup takes the waiting editions of an id out of the line until the time, counting nothing" do

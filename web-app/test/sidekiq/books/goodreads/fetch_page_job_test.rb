@@ -218,6 +218,16 @@ class Books::Goodreads::FetchPageJobTest < ActiveSupport::TestCase
     assert_equal [1, nil], [@row.reload.lookup_failures, @edition.reload.lookup_requested_at]
   end
 
+  test "a try with no answer goes to the back of the line, and its wait starts again" do
+    @edition.update!(lookup_requested_at: 20.hours.ago)
+    FETCH.stubs(:call).returns(fetched(:unavailable))
+    Books::Goodreads::FetchPageJob.expects(:perform_async).with(@id, false, 2)
+
+    Books::Goodreads::FetchPageJob.new.perform(@id, true, 1)
+
+    assert_equal Time.current, @edition.reload.lookup_requested_at
+  end
+
   test "giving up on an id lets every import with a row on it ask for its next lookups" do
     FETCH.stubs(:call).returns(fetched(:unparseable))
     Services::Books::GoodreadsImports::RequestLookups.expects(:for_goodreads_id).with(@id)

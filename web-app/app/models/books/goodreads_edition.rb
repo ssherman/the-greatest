@@ -72,19 +72,34 @@ module Books
     # of "needs matching", shared by ResolveImport and the rows' retry scope.
     scope :unsettled, -> { where(book_id: nil).where("resolution IS DISTINCT FROM ?", resolutions[:parked]) }
 
-    # Past the longest legitimate wait for a page: a full day's fetch line
-    # (daily_fetch_cap turns, fetch_interval apart) plus this margin. Sooner,
-    # a second fetch would be queued for editions still waiting their turn.
+    # Past the longest legitimate wait for a page: the rest of a day (a line
+    # filled at noon runs past midnight, and the turns after it count against
+    # the next day's cap), then a full day's line (daily_fetch_cap turns,
+    # fetch_interval apart: 3,000 x 15 s = 12.5 hours), plus this margin.
+    # Sooner, a second fetch would be queued for editions still waiting their
+    # turn.
     WAIT_MARGIN = 1.hour
 
     # Waiting on a page for longer than any turn in the line takes: its fetch
     # job was lost (a crash, a Redis flush). Counted from when the page was
-    # asked for, not from the row's last touch: an edition nobody has asked
-    # for yet is not late.
+    # asked for, or last sent back through the line (restart_wait), not from
+    # the row's last touch: an edition nobody has asked for yet is not late.
     scope :waiting_too_long, -> {
       config = Rails.application.config.x.goodreads
-      verification_pending.where(lookup_requested_at: ...((config.daily_fetch_cap * config.fetch_interval).seconds + WAIT_MARGIN).ago)
+      limit = 1.day + (config.daily_fetch_cap * config.fetch_interval).seconds + WAIT_MARGIN
+      verification_pending.where(lookup_requested_at: ...limit.ago)
     }
+
+    # A try that got no answer goes to the back of the line, and its wait
+    # starts again from now: the original request time would count the earlier
+    # turns of the line as time lost. Only editions already in the line; locked
+    # in id order, like every write to several editions.
+    def self.restart_wait(goodreads_book_id)
+      transaction do
+        ids = verification_pending.where(goodreads_book_id: goodreads_book_id).where.not(lookup_requested_at: nil).order(:id).lock.pluck(:id)
+        where(id: ids).update_all(lookup_requested_at: Time.current, updated_at: Time.current)
+      end
+    end
 
     # Takes the waiting editions of an id out of the lookup line until the
     # given time, counting nothing against them: Goodreads cannot be asked

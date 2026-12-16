@@ -269,9 +269,9 @@ module Services
           recent = goodreads_edition(goodreads_book_id: 96_000_002, verification: :pending)
           orphan = goodreads_edition(goodreads_book_id: 96_000_003, verification: :pending)
           [late, recent].each_with_index { |edition, i| import.rows.create!(row_number: i + 1, goodreads_edition: edition) }
-          late.update_column(:lookup_requested_at, 14.hours.ago)
+          late.update_column(:lookup_requested_at, 38.hours.ago)
           recent.update_column(:lookup_requested_at, 8.hours.ago)
-          orphan.update_column(:lookup_requested_at, 14.hours.ago)
+          orphan.update_column(:lookup_requested_at, 38.hours.ago)
           ::Books::Goodreads::FetchPageJob.expects(:request).with([96_000_001])
 
           assert_equal [96_000_001], RecoverImports.call.data[:fetches]
@@ -281,7 +281,7 @@ module Services
           import = import_in(:verifying, updated_at: 1.minute.ago)
           late = goodreads_edition(goodreads_book_id: 96_000_005, verification: :pending)
           import.rows.create!(row_number: 1, goodreads_edition: late)
-          late.update_column(:lookup_requested_at, 14.hours.ago)
+          late.update_column(:lookup_requested_at, 38.hours.ago)
           requested = []
           ::Books::Goodreads::FetchPageJob.stubs(:request).with { |ids| requested << ids }
 
@@ -298,7 +298,7 @@ module Services
           [[set_aside, {outcome: :unchecked}], [rejected, {}], [stopped, {}]].each_with_index do |(import, attributes), index|
             edition = goodreads_edition(goodreads_book_id: 96_000_010 + index, verification: :pending)
             import.rows.create!(row_number: 1, goodreads_edition: edition, **attributes)
-            edition.update_column(:lookup_requested_at, 14.hours.ago)
+            edition.update_column(:lookup_requested_at, 38.hours.ago)
           end
           ::Books::Goodreads::FetchPageJob.expects(:request).never
 
@@ -312,7 +312,7 @@ module Services
           told_to_wait = goodreads_edition(goodreads_book_id: 96_000_020, title: "Sibling", signature: "sibling|anna brenner", verification: :pending)
           late_row = import.rows.create!(row_number: 1, goodreads_edition: late)
           import.rows.create!(row_number: 2, goodreads_edition: told_to_wait)
-          late.update_column(:lookup_requested_at, 14.hours.ago)
+          late.update_column(:lookup_requested_at, 38.hours.ago)
           told_to_wait.update_columns(lookup_after: 1.day.from_now)
 
           RecoverImports.call
@@ -327,7 +327,7 @@ module Services
           import = import_in(:verifying, updated_at: 1.minute.ago)
           late = goodreads_edition(goodreads_book_id: 96_000_021, verification: :pending)
           row = import.rows.create!(row_number: 1, goodreads_edition: late)
-          late.update_column(:lookup_requested_at, 14.hours.ago)
+          late.update_column(:lookup_requested_at, 38.hours.ago)
           ::Books::Goodreads::FetchPageJob.expects(:request).with([96_000_021]).once
 
           RecoverImports.call
@@ -340,11 +340,11 @@ module Services
           import = import_in(:verifying, updated_at: 1.minute.ago)
           late = goodreads_edition(goodreads_book_id: 96_000_022, verification: :pending)
           row = import.rows.create!(row_number: 1, goodreads_edition: late)
-          late.update_column(:lookup_requested_at, 14.hours.ago)
+          late.update_column(:lookup_requested_at, 38.hours.ago)
 
           3.times do
             RecoverImports.call
-            late.update_column(:lookup_requested_at, 14.hours.ago) if late.reload.verification_pending? && late.lookup_requested_at
+            late.update_column(:lookup_requested_at, 38.hours.ago) if late.reload.verification_pending? && late.lookup_requested_at
           end
 
           assert_equal ["unchecked", 3], [row.reload.outcome, row.lookup_failures]
@@ -411,7 +411,7 @@ module Services
           import = import_in(:complete, updated_at: 1.minute.ago)
           edition = goodreads_edition(goodreads_book_id: 96_000_004, verification: :pending)
           import.rows.create!(row_number: 1, goodreads_edition: edition)
-          edition.update_column(:lookup_requested_at, 14.hours.ago)
+          edition.update_column(:lookup_requested_at, 38.hours.ago)
           ::Books::Goodreads::FetchPageJob.expects(:request).never
 
           RecoverImports.call

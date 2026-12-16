@@ -15,7 +15,8 @@
 #   hour for the fetcher) and count nothing, however long it lasts. The next
 #   sweep asks for them again, and no job spins meanwhile.
 # - No answer at all (Goodreads' 503 page, a timeout) is tried again through
-#   the line, up to fetch_attempts; an unrecognizable page leaves the gate
+#   the line, up to fetch_attempts, and its wait for the line starts again
+#   (GoodreadsEdition.restart_wait); an unrecognizable page leaves the gate
 #   open. Either, with no answer left, counts one failed day for the editions
 #   (NoUsableAnswer), which gives a row up after a few.
 class Books::Goodreads::FetchPageJob
@@ -57,6 +58,7 @@ class Books::Goodreads::FetchPageJob
     when :fetcher_down then ::Books::GoodreadsEdition.postpone_lookup(goodreads_book_id, FETCHER_DOWN_WAIT.from_now)
     when :unavailable
       if attempt < Rails.application.config.x.goodreads.fetch_attempts
+        ::Books::GoodreadsEdition.restart_wait(goodreads_book_id)
         self.class.perform_async(goodreads_book_id, false, attempt + 1)
       else
         give_up(goodreads_book_id)
