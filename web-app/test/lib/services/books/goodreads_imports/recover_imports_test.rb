@@ -97,9 +97,9 @@ module Services
           recent = goodreads_edition(goodreads_book_id: 96_000_002, verification: :pending)
           orphan = goodreads_edition(goodreads_book_id: 96_000_003, verification: :pending)
           [late, recent].each_with_index { |edition, i| import.rows.create!(row_number: i + 1, goodreads_edition: edition) }
-          late.update_column(:updated_at, 8.hours.ago)
-          recent.update_column(:updated_at, 2.hours.ago)
-          orphan.update_column(:updated_at, 8.hours.ago)
+          late.update_column(:updated_at, 14.hours.ago)
+          recent.update_column(:updated_at, 8.hours.ago)
+          orphan.update_column(:updated_at, 14.hours.ago)
           ::Books::Goodreads::FetchPageJob.expects(:request).with([96_000_001])
 
           assert_equal [96_000_001], RecoverImports.call.data[:fetches]
@@ -109,7 +109,7 @@ module Services
           import = import_in(:verifying, updated_at: 1.minute.ago)
           late = goodreads_edition(goodreads_book_id: 96_000_005, verification: :pending)
           import.rows.create!(row_number: 1, goodreads_edition: late)
-          late.update_column(:updated_at, 8.hours.ago)
+          late.update_column(:updated_at, 14.hours.ago)
           requested = []
           ::Books::Goodreads::FetchPageJob.stubs(:request).with { |ids| requested << ids }
 
@@ -123,7 +123,7 @@ module Services
           import = import_in(:complete, updated_at: 1.minute.ago)
           edition = goodreads_edition(goodreads_book_id: 96_000_004, verification: :pending)
           import.rows.create!(row_number: 1, goodreads_edition: edition)
-          edition.update_column(:updated_at, 8.hours.ago)
+          edition.update_column(:updated_at, 14.hours.ago)
           ::Books::Goodreads::FetchPageJob.expects(:request).never
 
           RecoverImports.call

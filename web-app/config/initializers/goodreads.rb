@@ -36,7 +36,9 @@ Rails.application.config.x.goodreads = ActiveSupport::OrderedOptions.new.merge(
   fetch_interval: GoodreadsEnv.integer("GOODREADS_FETCH_INTERVAL", 15),
   # Fetches reserved per UTC day, and the most fetches that may actually start
   # in one UTC day. GOODREADS_DAILY_FETCH_CAP overrides it. 0 stops fetching.
-  daily_fetch_cap: GoodreadsEnv.integer("GOODREADS_DAILY_FETCH_CAP", 1_500),
+  # Raised from 1,500 on 2026-12-15: 4,015 job fetches in four days, none blocked,
+  # and 3.2% Goodreads 503s that were no more common in busy hours.
+  daily_fetch_cap: GoodreadsEnv.integer("GOODREADS_DAILY_FETCH_CAP", 3_000),
   # Part of daily_fetch_cap kept for priority turns (a reader adding one book),
   # both in reservations and in actual starts: ordinary turns stop that many
   # starts short of the cap until priority turns have used the slice. GOODREADS_PRIORITY_RESERVED overrides it.

@@ -25,7 +25,7 @@ module Services
         test "an open gate shows the day's reservations against the cap" do
           3.times { @gate.reserve }
 
-          assert_match(/Fetch gate: open\n  2026-11-10: 3 of 1500 fetches reserved/, report)
+          assert_match(/Fetch gate: open\n  2026-11-10: 3 of 3000 fetches reserved/, report)
         end
 
         test "a blocked gate says until when" do

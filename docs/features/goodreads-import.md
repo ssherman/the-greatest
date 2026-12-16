@@ -59,7 +59,7 @@ The `goodreads` step of `books.book_enrichment` (see [Enrichment workflows](./en
 reuses this machinery for new books:
 
 - **One gate turn for every fetch.** The import's `FetchPageJob` and the enrichment step both take a turn
-  through `Books::Goodreads::GateTurn`, so the 15 s spacing, the 1,500-per-UTC-day cap and the 6 h block
+  through `Books::Goodreads::GateTurn`, so the 15 s spacing, the 3,000-per-UTC-day cap and the 6 h block
   cooldown are one budget. The one exception is the priority lane for a reader adding a book
   (below). Books a user's import creates usually cost the
   enrichment step no fetch, because they arrive with a Goodreads id and a cached page.
@@ -143,7 +143,7 @@ for it. Matched editions never touch Goodreads.
 - **Fetching.** `FetchPageJob` runs on the `goodreads_fetch` capsule, one at a time, through
   `PageFetcher::Client` with `wait_for_selector: "h1"`. `Books::Goodreads::FetchGate` (Redis)
   hands out start times at least `fetch_interval` apart (15 s) and caps a UTC day at
-  `daily_fetch_cap` (1,500), each fetch counted against the day it starts on, so a line that runs
+  `daily_fetch_cap` (3,000), each fetch counted against the day it starts on, so a line that runs
   past midnight fills the next day's cap. A job waits for its turn by rescheduling itself, and a turn that came
   due late (after a deploy or a slow fetch) still waits out `fetch_interval` since the last fetch
   actually began. A page with no title or no contributors is unparseable, never found. A 401/403/429, any
@@ -153,7 +153,7 @@ for it. Matched editions never touch Goodreads.
   and timeouts are retried through the line up to `fetch_attempts` (3). Settings:
   `config/initializers/goodreads.rb`.
 - **The priority lane (user-added books).** Ordinary turns use `daily_fetch_cap - priority_reserved`
-  (1,400 of 1,500 by default). A reader adding a book has its own slice, `priority_reserved`
+  (2,900 of 3,000 by default). A reader adding a book has its own slice, `priority_reserved`
   (`GOODREADS_PRIORITY_RESERVED`, default 100) a day, and falls back to the ordinary line when the slice is
   spent. Actual starts are capped per UTC day as well as reservations, and ordinary turns are held back by the
   part of the slice priority has not used. A priority turn is protected for 90 seconds (ordinary turns step
@@ -183,7 +183,7 @@ for it. Matched editions never touch Goodreads.
   - **No page** (fetcher down, blocked, cap spent): the book is created unverified.
 - **Sweep.** `bin/rails "books:goodreads:verify_unverified[limit]"` queues a check for every
   provisional book created unverified, and for editions stuck waiting longer than a full day's
-  fetch line (cap × interval, about 6.25 h) plus an hour. An edition whose created book was since
+  fetch line (cap × interval, about 12.5 h) plus an hour. An edition whose created book was since
   deleted is left alone: the next resolution sends it back to the finder. A later
   `not_found` or `mismatch` is recorded on the edition and shown on the import's admin page
   (Created tab, verification column). The book is not touched.

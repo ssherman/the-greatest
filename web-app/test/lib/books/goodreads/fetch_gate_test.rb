@@ -69,7 +69,7 @@ module Books
       test "the defaults are the spec's" do
         config = Rails.application.config.x.goodreads
 
-        assert_equal [15, 1_500, 21_600, 3, "h1", 30_000], [config.fetch_interval, config.daily_fetch_cap,
+        assert_equal [15, 3_000, 21_600, 3, "h1", 30_000], [config.fetch_interval, config.daily_fetch_cap,
           config.block_cooldown, config.fetch_attempts, config.wait_for_selector, config.fetch_timeout_ms]
       end
 

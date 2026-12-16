@@ -48,7 +48,7 @@ the 2026-11-26 evidence because nothing has touched them since. DONE means the e
 | Category cleanup | DONE (11-26) | 64,296 decisions applied. |
 | WorldCat genre data | PARTIAL | Genre cleanup and aliases done. The backfill has not run: no category link has source `worldcat` (section 4, step 9). |
 | Alternate titles cleanup | DONE 2026-10-25, repeating step running | The last review decision is from 2026-12-05; 446 alternate titles are not yet judged. Weekly in section 3, step 8. |
-| Goodreads rebuild | DONE 2026-11-01 (11-26) | 39,148 of 39,152 approved fixes and 194 of 207 approved book merges applied. The fixed books enrich under `GOODREADS_DAILY_FETCH_CAP` (unset, default 1,500). |
+| Goodreads rebuild | DONE 2026-11-01 (11-26) | 39,148 of 39,152 approved fixes and 194 of 207 approved book merges applied. The fixed books enrich under `GOODREADS_DAILY_FETCH_CAP` (unset, default 3,000). |
 | MCP sign-in (OAuth) | DONE | Admin sign-in works (9 OAuth connections); the sign-in check passed (Shane, 2026-12-06). |
 | Origins and categories (enrichment) | PARTIAL | Judge on, research to the agent queues. The book facts, author facts, origin and categories queues are empty (0 pending). The fact check queue has 1,243 pending (section 4, step 10.7). The paced backfill has not started (no workflow run with `backfill`). |
 | Local Wikidata | DONE (11-26) | Service live; the ranked-author enrichment ran 2026-11-10 to 11-12. The re-check after refresh is an after-launch step. |
@@ -213,7 +213,7 @@ In order. Each step says whether it is safe now or what it waits for.
   within its budget decides without Open Library, so its results get worse, not just slower.
 - **The Wikimedia pace** (one request a second): `books:authors:enrich`,
   `books:authors:clear_decision_queue` and `books:categorize:backfill`. Two at once halves each.
-- **Goodreads fetches** (`GOODREADS_DAILY_FETCH_CAP`, default 1,500 a day): the enrichment of the
+- **Goodreads fetches** (`GOODREADS_DAILY_FETCH_CAP`, default 3,000 a day): the enrichment of the
   rebuild's fixed books (300 in flight on 2026-11-26), the re-import's new books once their enrichment is
   on, readers' Goodreads links (100 a day reserved), and the cover sweep (its own 1,000 a day,
   `BOOKS_COVER_SWEEP_GOODREADS_DAILY`, counted inside this cap).
@@ -367,7 +367,8 @@ In order. Each step says whether it is safe now or what it waits for.
     signal scores (an 18,534-book shelf takes 1.1 s in the neighbour SQL) and profile the 140-215 ms
     it adds on the 20-99 and 100+ segments. The collaborative list still ignores the quality prior.
     Details: `docs/features/recommendations.md`, "Known gaps".
-18. **Goodreads fetch cap (optional).** Read `bin/rails books:goodreads_rebuild:fixes_report`'s
+18. **Goodreads fetch cap (optional).** The default went from 1,500 to 3,000 on 2026-12-15, after the fetcher log
+    showed no blocks. To go higher, after a clean week: read `bin/rails books:goodreads_rebuild:fixes_report`'s
     enrichment section. If nothing failed and the gate never blocked, raise `GOODREADS_DAILY_FETCH_CAP`
     (SOPS, merge). Above 5,760 a day, lower `GOODREADS_FETCH_INTERVAL` too.
 19. **Amazon enrichment of ranked books (decide).** `bin/rails books:amazon_enrich_ranked`. Waits for

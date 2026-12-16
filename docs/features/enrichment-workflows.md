@@ -238,7 +238,7 @@ attempts included, is terminal and so frees them, so a Goodreads outage never ho
 - **One fetch per execution, one gate turn per fetch.** Every fetch takes a turn at the shared
   `Books::Goodreads::FetchGate` through `GateTurn`. A turn that is not due yet ends the execution with
   a wait whose result holds the step's progress (`result["progress"]`), so the step never sleeps on the
-  capsule. A cold match costs two turns (search, page), 15 s apart. The daily cap (1,500) and the block
+  capsule. A cold match costs two turns (search, page), 15 s apart. The daily cap (3,000) and the block
   cooldown are the gate's: a refusal waits until tomorrow or the cooldown's end. The Goodreads import
   draws on the same budget, first come, first served, except for the priority lane: a run with the
   option `lane: "priority"` (see "Options") takes its turns from the reader's slice of the cap
