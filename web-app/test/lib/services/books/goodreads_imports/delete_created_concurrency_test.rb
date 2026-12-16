@@ -59,27 +59,25 @@ module Services
           ActiveRecord::Base.connection.execute("SET lock_timeout = '4s'")
         end
 
+        # Every step runs even if an earlier one fails: a thread that raised
+        # re-raises from join, and the rows it leaves behind would break every
+        # later test in this database (the import records have no fixture
+        # file to clear them).
         teardown do
           # Whatever a failed test left paused finishes first, so nothing
           # commits after the cleanup below.
           @paused.each do |thread, release|
             release << true
             waiting { thread.join(10) }
+          rescue
+            nil
           end
-          ActiveRecord::Base.connection.execute("RESET lock_timeout")
-          book_ids = ::Books::Book.where("title LIKE ?", "#{TITLE}%").pluck(:id)
-          author_ids = ::Books::Author.where(name: AUTHOR).pluck(:id)
-          edition_ids = ::Books::GoodreadsEdition.where("title LIKE ?", "#{TITLE}%").pluck(:id)
-          ::Books::GoodreadsImportRecord.where(import_id: @import.id).delete_all
-          ::Books::GoodreadsImportRow.where(import_id: @import.id).delete_all
-          ::Books::GoodreadsEdition.where(id: edition_ids).delete_all
-          ::MatchDecision.where(subject_type: "Books::GoodreadsEdition", subject_id: edition_ids).delete_all
-          ::Books::BookAuthor.where(book_id: book_ids).delete_all
-          ::SearchIndexRequest.where(parent_type: "Books::Book", parent_id: book_ids).delete_all
-          ::SearchIndexRequest.where(parent_type: "Books::Author", parent_id: author_ids).delete_all
-          ::Books::Book.where(id: book_ids).delete_all
-          ::Books::Author.where(id: author_ids).delete_all
-          ::Books::GoodreadsImport.where(id: @import.id).delete_all
+        ensure
+          begin
+            ActiveRecord::Base.connection.execute("RESET lock_timeout")
+          ensure
+            cleanup
+          end
         end
 
         test "a rejection does not wait for a create that holds the author, and the sweep removes the book that create commits" do
@@ -144,6 +142,31 @@ module Services
 
         private
 
+        def cleanup
+          book_ids = ::Books::Book.where("title LIKE ?", "#{TITLE}%").pluck(:id)
+          author_ids = ::Books::Author.where(name: AUTHOR).pluck(:id)
+          edition_ids = ::Books::GoodreadsEdition.where("title LIKE ?", "#{TITLE}%").pluck(:id)
+          steps = [
+            -> { ::Books::GoodreadsImportRecord.where(import_id: @import.id).delete_all },
+            -> { ::Books::GoodreadsImportRow.where(import_id: @import.id).delete_all },
+            -> { ::Books::GoodreadsEdition.where(id: edition_ids).delete_all },
+            -> { ::MatchDecision.where(subject_type: "Books::GoodreadsEdition", subject_id: edition_ids).delete_all },
+            -> { ::Books::BookAuthor.where(book_id: book_ids).delete_all },
+            -> { ::SearchIndexRequest.where(parent_type: "Books::Book", parent_id: book_ids).delete_all },
+            -> { ::SearchIndexRequest.where(parent_type: "Books::Author", parent_id: author_ids).delete_all },
+            -> { ::Books::Book.where(id: book_ids).delete_all },
+            -> { ::Books::Author.where(id: author_ids).delete_all },
+            -> { ::Books::GoodreadsImport.where(id: @import.id).delete_all }
+          ]
+          errors = steps.filter_map do |step|
+            step.call
+            nil
+          rescue => e
+            e
+          end
+          raise errors.first if errors.any?
+        end
+
         # Runs the block in its own connection and transaction, then holds the
         # transaction open until the returned queue is released.
         def hold
@@ -159,8 +182,8 @@ module Services
             end
           end
           thread.report_on_exception = false
-          assert waiting { ready.pop(timeout: 10) }, "the holder never got its lock"
           @paused << [thread, release]
+          assert waiting { ready.pop(timeout: 10) }, "the holder never got its lock"
           [thread, release]
         end
 
