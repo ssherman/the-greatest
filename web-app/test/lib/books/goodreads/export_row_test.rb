@@ -76,7 +76,21 @@ module Books
         assert_equal [], parsed.notes
       end
 
-      test "a date outside the years 1000 to 9999 is read as blank, with a note, since the database cannot hold it" do
+      test "a shelf position of more than nine digits is dropped, the others on the row are kept" do
+        parsed = row("Bookshelves" => "favorites, sci-fi, classics",
+          "Bookshelves with positions" => "favorites (##{"9" * 10}), sci-fi (#12), classics (##{"9" * 9})")
+
+        assert_equal({"sci-fi" => 12, "classics" => 999_999_999}, parsed.shelf_positions)
+        assert_equal ["favorites", "sci-fi", "classics"], parsed.shelves
+      end
+
+      test "a shelf position of 140,000 digits does not fail the row" do
+        parsed = row("Bookshelves" => "favorites", "Bookshelves with positions" => "favorites (##{"1" * 140_000})")
+
+        assert_equal({}, parsed.shelf_positions)
+      end
+
+      test "a date outside the years 1000 to 9999 is read as blank, with a note: a year before 1000 is a typo, a huge one cannot be stored" do
         parsed = row("Date Read" => "300000/01/01", "Date Added" => "0999/12/31")
 
         assert_equal [nil, nil], [parsed.date_read, parsed.date_added]

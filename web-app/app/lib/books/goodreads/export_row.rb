@@ -12,7 +12,10 @@ module Books
       # Goodreads appends "(Series Name, #N)" to the title of every book in a
       # series. It is evidence, so it is kept, but it is not the title.
       SERIES_SUFFIX = /\A(?<title>.+?)\s*\((?<series>[^()#]+?),?\s*#(?<number>[^()]+)\)\s*\z/
-      SHELF_POSITION = /\A(?<shelf>.+?)\s*\(#(?<position>\d+)\)\z/
+      # At most nine digits: a position is a place on a shelf, and a longer
+      # run of digits (one file had about 140,000) is no position and would
+      # fail the whole import when it is stored in an integer column.
+      SHELF_POSITION = /\A(?<shelf>.+?)\s*\(#(?<position>\d{1,9})\)\z/
       YEAR = /\A-?\d{1,4}\z/
       DATE_FORMAT = "%Y/%m/%d"
       DATE_YEARS = 1000..9999
@@ -189,8 +192,10 @@ module Books
         return nil if value.empty?
 
         parsed = Date.strptime(value, DATE_FORMAT)
-        # The database cannot hold a year outside this range (a date column
-        # raises when the row is saved), so such a date is as good as unreadable.
+        # A year below 1000 is a typo (nobody read or shelved a book then; the
+        # database would hold it), and a huge one cannot be stored: a date
+        # becomes a timestamp when it is saved, and that raises past year
+        # 294,276. Either is as good as unreadable.
         raise Date::Error, "year out of range" unless DATE_YEARS.cover?(parsed.year)
 
         parsed
