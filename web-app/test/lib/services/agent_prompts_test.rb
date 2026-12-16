@@ -194,6 +194,7 @@ module Services
       assert_includes prompt, "flagged for review"
       assert_not_includes prompt, "flagged for a person"
       assert_includes prompt, "A 409 from one of the three decision tools means"
+      assert_includes prompt, "do not retry it. There is one exception: while splitting a record, a 409 saying the link is already rejected means carry on (step 3 of the split rule)."
     end
 
     test "every tool the split rule names exists in the admin catalogue" do

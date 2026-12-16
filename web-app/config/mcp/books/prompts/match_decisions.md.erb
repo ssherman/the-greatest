@@ -9,7 +9,7 @@ The loop:
 3. Send meta.lease_token as `lease_token` with review_match_decision, reject_match_decision_link and skip_match_decision, and with no other tool. On a decision you did not claim, such as a new author's link you check after a split, send no lease_token.
 4. Claim again. The queue is finished only when the claim's `data` is empty and meta.remaining is 0. If `data` is empty but meta.remaining is above 0, claim again.
 
-Leases: decisions you do not finish go back to the queue when the hour lapses, and after three lapses a decision goes to a person and is never handed out again. So decide as you go. A 409 from one of the three decision tools means the decision is not yours to settle (another agent holds it, your lease_token does not match, or it was already reviewed or rejected): drop it and move on, and do not retry it. A 404 means it is gone: move on. A 422 means a value or note was refused for the reason in the detail: fix the cause if you can, otherwise skip it.
+Leases: decisions you do not finish go back to the queue when the hour lapses, and after three lapses a decision goes to a person and is never handed out again. So decide as you go. A 409 from one of the three decision tools means the decision is not yours to settle (another agent holds it, your lease_token does not match, or it was already reviewed or rejected): drop it and move on, and do not retry it. There is one exception: while splitting a record, a 409 saying the link is already rejected means carry on (step 3 of the split rule). A 404 means it is gone: move on. A 422 means a value or note was refused for the reason in the detail: fix the cause if you can, otherwise skip it.
 
 Deciding a row. What to do depends on the kind:
 
