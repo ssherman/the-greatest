@@ -135,10 +135,36 @@ module Services
         end
       end
 
+      test "claim_columns are written on the rows handed out, before keep is asked" do
+        exhausted = reviewable_submission(created_at: 2.days.ago)
+        exhausted.update_columns(claims: 3)
+        row = reviewable_submission(created_at: 1.day.ago)
+        seen = []
+        definition = queue
+        definition.claim_columns = {review_status: :approved}
+        definition.keep = ->(claimed) { seen << claimed.review_status }
+
+        result = Claim.call(queue: definition, user: @admin)
+
+        assert_equal ["approved"], seen
+        assert_equal [[row.id, "approved", 1]], result.data[:items].map { |item| [item.id, item.review_status, item.claims] }
+        assert_equal "needs_human", exhausted.reload.review_status
+      end
+
+      test "the pick locks only its own table and skips locked rows" do
+        reviewable_submission
+        queries = []
+        subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") { |*, payload| queries << payload[:sql] }
+        claim
+        assert queries.any? { |sql| sql.include?('FOR UPDATE OF "books_book_submissions" SKIP LOCKED') }
+      ensure
+        ActiveSupport::Notifications.unsubscribe(subscriber)
+      end
+
       test "the definition defaults" do
         definition = Definition.new(model: ::Books::BookSubmission)
 
-        assert_equal [:claims, 3, 30.minutes], [definition.counter, definition.max_claims, definition.lease_duration]
+        assert_equal [:claims, 3, 30.minutes, {}], [definition.counter, definition.max_claims, definition.lease_duration, definition.claim_columns]
       end
     end
   end

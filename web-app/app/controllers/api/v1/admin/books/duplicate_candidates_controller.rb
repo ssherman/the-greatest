@@ -119,7 +119,7 @@ module Api
             source = kind[:model].find_by(id: source_id)
             if target.nil? || source.nil?
               return render_problem(::Api::Problem.new(:unprocessable,
-                detail: "One record of this pair no longer exists, so there is nothing to merge. Dismiss the pair or list the queue again."))
+                detail: "One record of this pair no longer exists, so there is nothing to merge. Dismiss the pair."))
             end
 
             body = perform_merge(source:, target:, dry_run:, model_class: kind[:model], policy_class: kind[:policy],

@@ -34,7 +34,7 @@ module Api
             return unless may_change_books?
 
             result = Claim.call(kind: type.kind, limit: claim_limit, user: acting_user)
-            return render_problem(::Api::Problem.new(:unprocessable, detail: result.errors.to_sentence)) unless result.success?
+            return render_problem(::Api::Problem.new(:unprocessable, detail: result.errors.map { |error| error[:detail] }.to_sentence)) unless result.success?
 
             data = result.data
             log_enrichment("claim", "type=#{type.slug} claimed=#{data[:items].size}")
@@ -56,10 +56,10 @@ module Api
             body = request.raw_post.blank? ? {} : json_body
             invalid!("The body must be a JSON object.") if body.nil?
             limit = body["limit"]
-            return Claim::DEFAULT_LIMIT if limit.nil?
+            return ::Services::WorkQueue::Claim::DEFAULT_LIMIT if limit.nil?
 
-            unless limit.is_a?(Integer) && (1..Claim::MAX_LIMIT).cover?(limit)
-              invalid!("limit must be an integer from 1 to #{Claim::MAX_LIMIT}")
+            unless limit.is_a?(Integer) && (1..::Services::WorkQueue::Claim::MAX_LIMIT).cover?(limit)
+              invalid!("limit must be an integer from 1 to #{::Services::WorkQueue::Claim::MAX_LIMIT}")
             end
             limit
           end

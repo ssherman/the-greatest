@@ -102,6 +102,14 @@ module Api
             assert row.reload.pending?
           end
 
+          test "a claim the service refuses is a 422 with its message" do
+            queue_row
+            ::Services::EnrichmentQueue::Claim.stubs(:call).returns(::Services::WorkQueue::Lease.failure(:invalid, "no claim today"))
+            claim
+            assert_response :unprocessable_entity
+            assert_equal "no claim today", json["detail"]
+          end
+
           test "a null limit is the default" do
             queue_row
             claim(params: {limit: nil})
