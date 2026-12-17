@@ -305,12 +305,12 @@ module Api
             assert_equal ["post_commit_error"], json[:warnings].map { |w| w[:code] }
           end
 
-          test "merge of a pair that is not pending is a 422 and deletes nothing" do
+          test "merge of a pair that is not pending is a 409 and deletes nothing" do
             pair = book_pair
             pair.update!(status: :not_duplicate)
 
             merge_pair(pair, {target_id: @war.id, source_id: @crime.id})
-            assert_api_response_conform(status: 422, api: :admin)
+            assert_api_response_conform(status: 409, api: :admin)
 
             assert ::Books::Book.exists?(@crime.id)
             assert ::Books::Book.exists?(@war.id)
@@ -529,9 +529,9 @@ module Api
             assert pair.reload.not_duplicate?
           end
 
-          test "dismiss of a pair that is not pending is a 422 and changes nothing" do
+          test "dismiss of a pair that is not pending is a 409 and changes nothing" do
             dismiss_pair(@dismissed, {note: "again"})
-            assert_api_response_conform(status: 422, api: :admin)
+            assert_api_response_conform(status: 409, api: :admin)
 
             assert_equal "Different books.", @dismissed.reload.resolution_note
           end
@@ -563,6 +563,256 @@ module Api
             dismiss_pair(@pending, {note: {a: 1}})
             assert_api_response_conform(status: 400, api: :admin)
             assert @pending.reload.pending?
+          end
+
+          # --- claim, skip and the lease on writes -------------------------------
+
+          def claim(body = {}, token: ApiTokenSecrets::ADMIN)
+            post "/api/v1/admin/duplicate_candidates/claims", params: body, as: :json, headers: bearer(token)
+          end
+
+          def skip_pair(id, body = {}, token: ApiTokenSecrets::ADMIN)
+            post "/api/v1/admin/duplicate_candidates/#{id}/skip", params: body, as: :json, headers: bearer(token)
+          end
+
+          def hold(pair, token: "tok", until_time: 10.minutes.from_now)
+            pair.update!(lease_token: token, lease_expires_at: until_time)
+            pair
+          end
+
+          def ids = json[:data].map { |row| row[:id] }
+
+          def count_queries
+            count = 0
+            counter = ->(*, payload) { count += 1 unless %w[SCHEMA TRANSACTION].include?(payload[:name]) || payload[:cached] }
+            ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { yield }
+            count
+          end
+
+          test "claim leases pairs, renders them like the list, and a second claim gets nothing" do
+            claim
+            assert_api_response_conform(status: 200, api: :admin)
+
+            assert_equal [@pending.id], ids
+            assert_equal [:lease_expires_at, :lease_token, :remaining], json[:meta].keys.sort
+            assert_equal json[:meta][:lease_token], @pending.reload.lease_token
+            assert_equal 2, json[:data].first[:records].size
+            assert_equal [nil, nil], json[:data].first.values_at(:needs_human_at, :needs_human_reason)
+
+            claim
+            assert_api_response_conform(status: 200, api: :admin)
+            assert_empty json[:data]
+            assert_nil json[:meta][:lease_token]
+            assert_equal 0, json[:meta][:remaining]
+          end
+
+          test "claim takes an item_type" do
+            author = author_pair
+
+            claim({item_type: "author"})
+            assert_api_response_conform(status: 200, api: :admin)
+
+            assert_equal [author.id], ids
+            assert_nil @pending.reload.lease_token
+          end
+
+          test "claim leaves out pairs waiting for a person and pairs the re-import is emptying" do
+            @pending.update!(needs_human_at: Time.current, needs_human_reason: "unsure")
+            rebuilt = pair_of("Books::Book", books_books(:war_and_peace), books_books(:crime_and_punishment))
+            mix!(books_books(:war_and_peace))
+
+            claim
+            assert_empty json[:data]
+            assert_equal 0, json[:meta][:remaining]
+            assert_nil rebuilt.reload.lease_token
+          end
+
+          test "claim refuses a bad limit and an unknown item_type with a 400" do
+            [{limit: 0}, {limit: 26}, {limit: "5"}, {item_type: "album"}].each do |body|
+              claim(body)
+              assert_api_response_conform(status: 400, api: :admin)
+            end
+            assert_nil @pending.reload.lease_token
+          end
+
+          test "claim needs the write scope and a books write role" do
+            claim({}, token: ApiTokenSecrets::ADMIN_READ)
+            assert_api_response_conform(status: 403, api: :admin)
+
+            ::Books::BookPolicy.any_instance.stubs(:update?).returns(false)
+            claim
+            assert_api_response_conform(status: 403, api: :admin)
+            assert_nil @pending.reload.lease_token
+          end
+
+          test "claim costs the same queries for 2 pairs as for 8" do
+            DuplicateCandidate.update_all(needs_human_at: Time.current)
+            books = ::Books::Book.order(:id).to_a
+            taken = DuplicateCandidate.where(item_type: "Books::Book").pluck(:item_a_id, :item_b_id)
+            books.combination(2).reject { |a, b| taken.include?([a.id, b.id].minmax) }.first(8).each { |a, b| pair_of("Books::Book", a, b) }
+
+            claim({limit: 1}) # the first claim loads what later ones reuse
+            DuplicateCandidate.update_all(lease_token: nil, lease_expires_at: nil)
+            few = count_queries { claim({limit: 2}) }
+            assert_equal 2, ids.size
+            DuplicateCandidate.update_all(lease_token: nil, lease_expires_at: nil)
+            many = count_queries { claim({limit: 8}) }
+            assert_equal 8, ids.size
+
+            assert_equal few, many
+          end
+
+          test "skip hands the pair to a person, who finds it under needs_human and not in the default list" do
+            hold(@pending)
+            skip_pair(@pending.id, {reason: "Two editions or two books?", lease_token: "tok"})
+            assert_api_response_conform(status: 200, api: :admin)
+
+            assert_equal "Two editions or two books?", json[:data][:needs_human_reason]
+            assert_nil @pending.reload.lease_token
+            assert @pending.pending?
+
+            list({status: "needs_human"})
+            assert_api_response_conform(status: 200, api: :admin)
+            assert_equal [@pending.id], ids
+            assert_equal "Two editions or two books?", json[:data].first[:needs_human_reason]
+            assert_not_nil json[:data].first[:needs_human_at]
+
+            list
+            assert_not_includes ids, @pending.id
+          end
+
+          test "needs_human also lists a pair naming a book the re-import is emptying, and hides none" do
+            @pending.update!(needs_human_at: Time.current, needs_human_reason: "unsure")
+            mix!(::Books::Book.find(@pending.item_a_id))
+
+            list({status: "needs_human"})
+            assert_api_response_conform(status: 200, api: :admin)
+
+            assert_equal [@pending.id], ids
+            assert_equal 0, json[:meta][:hidden_being_rebuilt]
+          end
+
+          test "skip refuses what the service refuses" do
+            skip_pair(@pending.id, {reason: " "})
+            assert_api_response_conform(status: 422, api: :admin)
+
+            skip_pair(@pending.id, {reason: 5})
+            assert_api_response_conform(status: 400, api: :admin)
+
+            skip_pair(@pending.id, {})
+            assert_api_response_conform(status: 400, api: :admin)
+
+            skip_pair(@pending.id, {reason: "x", lease_token: 5})
+            assert_api_response_conform(status: 400, api: :admin)
+
+            skip_pair(@dismissed.id, {reason: "x"})
+            assert_api_response_conform(status: 409, api: :admin)
+
+            hold(@pending)
+            skip_pair(@pending.id, {reason: "x", lease_token: "other"})
+            assert_api_response_conform(status: 409, api: :admin)
+            assert_nil @pending.reload.needs_human_at
+          end
+
+          test "skip of an unknown pair or another domain's pair is a 404" do
+            skip_pair(999_999_999, {reason: "x"})
+            assert_api_response_conform(status: 404, api: :admin)
+
+            skip_pair(duplicate_candidates(:resident_evil_4_pair).id, {reason: "x"})
+            assert_api_response_conform(status: 404, api: :admin)
+          end
+
+          test "skip needs the write scope and write access to the pair's record type" do
+            skip_pair(@pending.id, {reason: "x"}, token: ApiTokenSecrets::ADMIN_READ)
+            assert_api_response_conform(status: 403, api: :admin)
+
+            ::Books::BookPolicy.any_instance.stubs(:update?).returns(false)
+            skip_pair(@pending.id, {reason: "x"})
+            assert_api_response_conform(status: 403, api: :admin)
+            assert_nil @pending.reload.needs_human_at
+          end
+
+          # A pair another agent holds: the write changes nothing, with a stale token and with none.
+          test "merge on a pair another agent holds is a 409 and deletes nothing, dry run included" do
+            pair = hold(book_pair)
+
+            [{lease_token: "stale"}, {}, {lease_token: "stale", dry_run: true}, {dry_run: true}].each do |extra|
+              merge_pair(pair, {target_id: @war.id, source_id: @crime.id}.merge(extra))
+              assert_api_response_conform(status: 409, api: :admin)
+              assert ::Books::Book.exists?(@war.id)
+              assert ::Books::Book.exists?(@crime.id)
+              assert pair.reload.pending?
+            end
+          end
+
+          test "dismiss on a pair another agent holds is a 409 and changes nothing" do
+            hold(@pending)
+
+            [{lease_token: "stale"}, {}].each do |extra|
+              dismiss_pair(@pending, extra)
+              assert_api_response_conform(status: 409, api: :admin)
+              assert @pending.reload.pending?
+            end
+          end
+
+          test "merge and dismiss with the right token work" do
+            pair = hold(book_pair)
+            merge_pair(pair, {target_id: @war.id, source_id: @crime.id, lease_token: "tok"})
+            assert_api_response_conform(status: 200, api: :admin)
+            assert pair.reload.merged?
+
+            hold(@pending)
+            dismiss_pair(@pending, {lease_token: "tok"})
+            assert_api_response_conform(status: 200, api: :admin)
+            assert @pending.reload.not_duplicate?
+          end
+
+          test "merge and dismiss on a pair nobody holds need no token" do
+            pair = book_pair
+            merge_pair(pair, {target_id: @war.id, source_id: @crime.id})
+            assert_api_response_conform(status: 200, api: :admin)
+
+            dismiss_pair(@pending)
+            assert_api_response_conform(status: 200, api: :admin)
+          end
+
+          test "a token that is sent must match even when nobody holds the pair" do
+            pair = book_pair
+            merge_pair(pair, {target_id: @war.id, source_id: @crime.id, lease_token: "invented"})
+            assert_api_response_conform(status: 409, api: :admin)
+            assert ::Books::Book.exists?(@crime.id)
+          end
+
+          test "a lapsed token nobody replaced still works" do
+            hold(@pending, until_time: 1.minute.ago)
+
+            dismiss_pair(@pending, {lease_token: "tok"})
+            assert_api_response_conform(status: 200, api: :admin)
+            assert @pending.reload.not_duplicate?
+          end
+
+          test "ids that are not the pair's are still a 422, also on a held pair with the right token" do
+            pair = hold(book_pair)
+
+            merge_pair(pair, {target_id: @war.id, source_id: books_books(:cannery_row).id, lease_token: "tok"})
+            assert_api_response_conform(status: 422, api: :admin)
+            dismiss_pair(pair, {record_ids: [@war.id, books_books(:cannery_row).id], lease_token: "tok"})
+            assert_api_response_conform(status: 422, api: :admin)
+            assert pair.reload.pending?
+            assert ::Books::Book.exists?(@crime.id)
+          end
+
+          test "the closed state is judged before the lease and the ids" do
+            hold(@dismissed, token: "other")
+
+            dismiss_pair(@dismissed, {lease_token: "stale", record_ids: [1, 2]})
+            assert_api_response_conform(status: 409, api: :admin)
+            assert_match(/already dismissed/, json[:detail])
+
+            merged = book_pair
+            merged.update!(status: :merged)
+            merge_pair(merged, {target_id: @war.id, source_id: @crime.id})
+            assert_match(/already merged/, json[:detail])
           end
 
           test "the list breaks created_at ties newest id first" do

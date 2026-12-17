@@ -18,6 +18,7 @@ module Api
         # reference in this namespace.
         class MatchDecisionsController < BaseController
           include ::Api::V1::Admin::StrictIds
+          include LeasedQueue
 
           require_scopes index: "books:admin:read", show: "books:admin:read",
             review: "books:admin:write", reject_link: "books:admin:merge",
@@ -26,7 +27,6 @@ module Api
           Filter = ::Services::MatchDecisions::Filter
           NOTE_LIMIT = 1000
           VERDICTS = ::MatchDecision.verdicts.keys.freeze
-          LEASE_TOKEN_LIMIT = 100
 
           def index
             filters = {
@@ -74,8 +74,7 @@ module Api
 
           def skip
             lease_token = lease_token_param
-            reason = params[:reason]
-            raise ::Api::Page::InvalidParameter, "reason must be a string" unless reason.is_a?(String)
+            reason = skip_reason_param
 
             decision = find_decision
             return if performed?
@@ -195,33 +194,12 @@ module Api
             parse_id(params[:subject_id].to_s) || raise(::Api::Page::InvalidParameter, "subject_id must be a positive integer")
           end
 
-          def lease_token_param = text_param!(:lease_token, required: false, max_length: LEASE_TOKEN_LIMIT)
-
-          # Absent or null is the default; anything but an integer in range is a 400.
-          def claim_limit
-            limit = params[:limit]
-            return ::Services::WorkQueue::Claim::DEFAULT_LIMIT if limit.nil?
-
-            max = ::Services::WorkQueue::Claim::MAX_LIMIT
-            unless limit.is_a?(Integer) && (1..max).cover?(limit)
-              raise ::Api::Page::InvalidParameter, "limit must be an integer from 1 to #{max}"
-            end
-
-            limit
-          end
-
           # False after rendering the 403.
           def may_change_books?(user)
             return true if ::Books::BookPolicy.new(user, ::Books::Book.new).update?
 
             render_problem(::Api::Problem.new(:forbidden, detail: "Your account may not change books"))
             false
-          end
-
-          def render_failure(result)
-            error = result.errors.first
-            code = (error[:code] == :conflict) ? :conflict : :unprocessable
-            render_problem(::Api::Problem.new(code, detail: error[:detail]))
           end
 
           def render_detail(decision)

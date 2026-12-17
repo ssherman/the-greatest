@@ -784,7 +784,9 @@ Rails.application.routes.draw do
             patch "authors/:id", to: "authors#update", constraints: {id: /\d+/}
             delete "authors/:id", to: "authors#destroy", constraints: {id: /\d+/}
             get "duplicate_candidates", to: "duplicate_candidates#index"
+            post "duplicate_candidates/claims", to: "duplicate_candidates#claim"
             get "duplicate_candidates/:id", to: "duplicate_candidates#show", constraints: {id: /\d+/}
+            post "duplicate_candidates/:id/skip", to: "duplicate_candidates#skip", constraints: {id: /\d+/}
             post "duplicate_candidates/:id/merge", to: "duplicate_candidates#merge", constraints: {id: /\d+/}
             post "duplicate_candidates/:id/dismiss", to: "duplicate_candidates#dismiss", constraints: {id: /\d+/}
             get "match_decisions", to: "match_decisions#index"

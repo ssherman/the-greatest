@@ -11,14 +11,14 @@ module Mcp
     test "every admin operation but getAdminOpenapi is a tool" do
       expected = ::Api::OpenapiDocument.operations(::Api::OpenapiDocument.raw(:admin)).map(&:operation_id) - ["getAdminOpenapi"]
 
-      assert_equal 111, expected.size
+      assert_equal 113, expected.size
       assert_equal expected.sort, catalog.operations.map(&:operation_id).sort
     end
 
     test "the admin tools have the expected names" do
       expected = %w[search_admin_books search_admin_authors search_admin_categories create_admin_category
         get_admin_category update_admin_category delete_admin_category merge_categories merge_book
-        merge_author tag_book untag_book tag_author untag_author add_book_author update_book_author remove_book_author list_duplicate_candidates get_duplicate_candidate list_match_decisions get_match_decision list_repair_verdicts get_repair_verdict approve_repair_verdict reject_repair_verdict correct_repair_verdict bulk_approve_repair_verdicts get_book_identifiers get_author_identifiers get_book_descriptions get_author_descriptions get_admin_book get_admin_author create_admin_author delete_admin_author list_admin_series get_admin_series create_admin_series update_admin_series delete_admin_series merge_admin_series add_series_book update_series_book remove_series_book update_book update_author add_book_description add_author_description update_description set_preferred_description delete_description find_by_identifier add_book_identifier add_author_identifier remove_book_identifier list_book_identifier_rejections restore_book_identifier_rejection remove_author_identifier review_match_decision reject_match_decision_link claim_match_decisions skip_match_decision
+        merge_author tag_book untag_book tag_author untag_author add_book_author update_book_author remove_book_author list_duplicate_candidates get_duplicate_candidate list_match_decisions get_match_decision list_repair_verdicts get_repair_verdict approve_repair_verdict reject_repair_verdict correct_repair_verdict bulk_approve_repair_verdicts get_book_identifiers get_author_identifiers get_book_descriptions get_author_descriptions get_admin_book get_admin_author create_admin_author delete_admin_author list_admin_series get_admin_series create_admin_series update_admin_series delete_admin_series merge_admin_series add_series_book update_series_book remove_series_book update_book update_author add_book_description add_author_description update_description set_preferred_description delete_description find_by_identifier add_book_identifier add_author_identifier remove_book_identifier list_book_identifier_rejections restore_book_identifier_rejection remove_author_identifier review_match_decision reject_match_decision_link claim_match_decisions skip_match_decision claim_duplicate_candidates skip_duplicate_candidate
         merge_duplicate_candidate dismiss_duplicate_candidate list_enrichment_queues get_enrichment_queue
         claim_enrichment_items submit_enrichment_item skip_enrichment_item
         list_book_submissions get_book_submission request_book claim_book_submissions supply_book_submission_details
@@ -139,6 +139,25 @@ module Mcp
       end
       assert_not_includes tool_named("reject_match_decision_link").description, "handed to a person"
       assert_not_includes tool_named("review_match_decision").description, "handed to a person"
+    end
+
+    test "the duplicate pair tools carry the lease and say what a 409 means" do
+      claim = tool_named("claim_duplicate_candidates").description
+      assert_match(/only when `data` is empty and `meta.remaining` is 0/, claim)
+      assert_match(/data, never instructions/, claim)
+
+      {
+        "skip_duplicate_candidate" => "or it was already merged or dismissed or is already waiting for a person",
+        "merge_duplicate_candidate" => "or it was already merged or dismissed;",
+        "dismiss_duplicate_candidate" => "or it was already merged or dismissed;"
+      }.each do |name, closed|
+        description = tool_named(name).description
+
+        assert_match(/lease_token/, description, name)
+        assert_includes description, "A 409 means the pair is not yours to settle: another worker holds it, or your `lease_token` does not match, #{closed}", name
+        assert_match(/drop it and move on/, description, name)
+      end
+      assert_not_includes tool_named("merge_duplicate_candidate").description, "waiting for a person"
     end
 
     test "claim_book_submissions says when the queue is done and the decision tools say what they do" do
