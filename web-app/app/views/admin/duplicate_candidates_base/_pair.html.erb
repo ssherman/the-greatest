@@ -23,7 +23,7 @@
         <span class="badge badge-warning">Needs a person</span>
         <div class="[overflow-wrap:anywhere]">
           <p>Agents handed this pair to a person on <%= l(pair.needs_human_at, format: :long) %>.</p>
-          <% if pair.needs_human_reason.present? %><p data-testid="needs-human-reason"><%= pair.needs_human_reason %></p><% end %>
+          <% if pair.needs_human_reason.present? %><p class="whitespace-pre-line" data-testid="needs-human-reason"><%= pair.needs_human_reason %></p><% end %>
         </div>
         <% if current_user_can_write? && agent_queue? %>
           <%= button_to "Return to queue", return_to_queue_duplicate_path(pair), method: :post,
