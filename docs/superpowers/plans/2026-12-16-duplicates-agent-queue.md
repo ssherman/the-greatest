@@ -185,6 +185,8 @@ In `_split_author_rule.md.erb`, verbatim:
 - Step 6, replace "Find its Wikidata decision as in step 3, undo it with reject_match_decision_link, and fix" with: "Find its Wikidata decision with list_match_decisions (subject_id = the new author's id, entity wikidata-link, reviewed=all), undo it with reject_match_decision_link, and fix". After that sentence add: "If another agent holds that decision, leave it to them: the books stay where you moved them."
 - Step 7, after the example add: "List merged copies and removed translators there too."
 
+Amended 2026-12-17 after the task's review: the wording of steps 3, 5 and 6 and of the translator rule below was tightened (which copy survives a merge, what is not the same work, the year check, a person with no record yet). The prompt files hold the final text.
+
 - [ ] **Step 3: The translator rule**
 
 `_translator_rule.md.erb`, verbatim, rendered as a bullet among both prompts' house rules, replacing match decisions' "A translator is not an author ..." bullet and following duplicates' "Translations of the same work are one book ..." bullet:
