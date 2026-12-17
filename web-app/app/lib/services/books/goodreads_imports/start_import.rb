@@ -9,13 +9,14 @@ module Services
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
         IN_PROGRESS = "You already have an import running. You can upload another when it finishes."
 
-        def self.call(user:, upload:)
-          new(user: user, upload: upload).call
+        def self.call(user:, upload:, email_when_done: false)
+          new(user: user, upload: upload, email_when_done: email_when_done).call
         end
 
-        def initialize(user:, upload:)
+        def initialize(user:, upload:, email_when_done: false)
           @user = user
           @upload = upload
+          @email_when_done = email_when_done
         end
 
         def call
@@ -23,7 +24,8 @@ module Services
           return Result.new(success?: false, data: {}, errors: validated.errors) unless validated.success?
 
           import = ActiveRecord::Base.transaction do
-            @user.goodreads_imports.create!(source: :member, status: :queued).tap do |created|
+            @user.goodreads_imports.create!(source: :member, status: :queued, total_rows: validated.data[:rows].size,
+              email_when_done: @email_when_done && @user.email.present?).tap do |created|
               created.file.attach(io: StringIO.new(validated.data[:bytes]), filename: validated.data[:filename],
                 content_type: "text/csv", identify: false)
             end

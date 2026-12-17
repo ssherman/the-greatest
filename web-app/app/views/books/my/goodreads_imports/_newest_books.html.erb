@@ -1,0 +1,6 @@
+<%# locals: (books:) -%>
+<div class="<%= Books::CardComponent::GRID_CONTAINER_CLASS %>">
+  <% books.each_with_index do |book, index| %>
+    <%= render Books::CardComponent.new(book: book, index: index) %>
+  <% end %>
+</div>

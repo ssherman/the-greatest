@@ -6,6 +6,8 @@
 #  ai_calls_count            :integer          default(0), not null
 #  created_count             :integer          default(0), not null
 #  editions_count            :integer          default(0), not null
+#  email_when_done           :boolean          default(FALSE), not null
+#  emailed_at                :datetime
 #  error                     :text
 #  finished_at               :datetime
 #  flagged_count             :integer          default(0), not null
@@ -24,6 +26,7 @@
 #  source                    :integer          default("member"), not null
 #  started_at                :datetime
 #  status                    :integer          default("queued"), not null
+#  total_rows                :integer
 #  created_at                :datetime         not null
 #  updated_at                :datetime         not null
 #  finishes_legacy_import_id :integer
@@ -78,6 +81,27 @@ module Books
 
     def in_progress?
       IN_PROGRESS.include?(status)
+    end
+
+    # The rows in the uploaded file. rows_count is set only once they are all
+    # parsed; an import from before total_rows was kept has just that.
+    def total
+      total_rows || rows_count
+    end
+
+    # What the member is told, whatever the run is doing underneath.
+    def reader_status
+      return :removed if review_rejected?
+      return :importing if in_progress?
+
+      failed? ? :stopped : :finished
+    end
+
+    # Whether the member can still ask for the email about this import: they
+    # uploaded it (nobody asked for a finished legacy import), it has not gone
+    # out, and they have an address.
+    def reader_email_offered?
+      finishes_legacy_import_id.nil? && emailed_at.nil? && user.email.present?
     end
 
     # A finished member upload still waiting for an admin's approval.

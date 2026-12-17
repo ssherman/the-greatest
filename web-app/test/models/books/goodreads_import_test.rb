@@ -8,6 +8,8 @@ require "test_helper"
 #  ai_calls_count            :integer          default(0), not null
 #  created_count             :integer          default(0), not null
 #  editions_count            :integer          default(0), not null
+#  email_when_done           :boolean          default(FALSE), not null
+#  emailed_at                :datetime
 #  error                     :text
 #  finished_at               :datetime
 #  flagged_count             :integer          default(0), not null
@@ -26,6 +28,7 @@ require "test_helper"
 #  source                    :integer          default("member"), not null
 #  started_at                :datetime
 #  status                    :integer          default("queued"), not null
+#  total_rows                :integer
 #  created_at                :datetime         not null
 #  updated_at                :datetime         not null
 #  finishes_legacy_import_id :integer
@@ -203,6 +206,21 @@ module Books
       assert_not import.approvable?
       import.update!(review_status: :rejected)
       assert_not import.approvable?
+    end
+
+    test "reader_status is what the member is told, whatever the run is doing" do
+      user = User.create!(email: "reader-status@example.com", role: :user, email_verified: false)
+      import = user.goodreads_imports.create!(status: :queued)
+      told = Books::GoodreadsImport.statuses.keys.to_h { |status| [status, import.tap { |i| i.status = status }.reader_status] }
+
+      assert_equal Books::GoodreadsImport::IN_PROGRESS.to_h { |status| [status, :importing] }.merge("complete" => :finished, "failed" => :stopped), told
+      import.review_status = :rejected
+      assert_equal :removed, import.reader_status
+    end
+
+    test "total is the uploaded file's row count, or the parsed one for an older import" do
+      assert_equal [484, 12, 0], [GoodreadsImport.new(total_rows: 484, rows_count: 10), GoodreadsImport.new(rows_count: 12),
+        GoodreadsImport.new].map(&:total)
     end
 
     test "approvable? is false while the import is still in progress" do

@@ -27,6 +27,16 @@ module Services
           end
           assert_equal ["failed", "unreadable"], @import.reload.slice(:status, :error).values
         end
+
+        test "a member who asked is told only when the import has stopped for good" do
+          @import.update!(email_when_done: true)
+          assert_no_enqueued_emails { RunFailure.call(import_id: @import.id, status: :resolving, run_number: 0, message: "boom") }
+
+          @import.reload.update!(status: :resolving, run_failures: 3)
+          assert_enqueued_email_with(GoodreadsImportMailer, :stopped, args: [@import]) do
+            RunFailure.call(import_id: @import.id, status: :resolving, run_number: 0, message: "boom")
+          end
+        end
       end
     end
   end

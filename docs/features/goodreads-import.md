@@ -269,8 +269,29 @@ Spec §7, §10, §11. A signed-in user (any account, not only paying members) up
 - an upload while the user has an import in progress (also a database index);
 - a fourth member import in 24 hours.
 
-Settings are in `config/initializers/goodreads_imports.rb`. `StartImport` stores the file on `private_imports` and
-queues `Books::Goodreads::RunImportJob`.
+Settings are in `config/initializers/goodreads_imports.rb`. `StartImport` stores the file on `private_imports`, the
+file's row count (`total_rows`) and whether the member wants an email (`email_when_done`), and queues
+`Books::Goodreads::RunImportJob`.
+
+**The pages.** The member never sees a status word or a counter of matches, and is never asked to check a match.
+- **Upload** (`/my/goodreads-import`): how to export, the file, the email box (left out for an account with no
+  address) and earlier imports, each as Importing, Finished, Stopped or Removed (`GoodreadsImport#reader_status`).
+- **Importing** (`/my/goodreads-import/:id` while it runs): a progress bar, the 12 books saved last and the email box.
+  `books--goodreads-import-progress` asks `/progress` every 5 seconds while the tab is visible and writes the answer
+  into the page; new covers come along only when there are any. It stops when the member is signed out or the import is
+  gone. `ImportProgress` counts rows of the file, not books: the row count is known at the upload and every row ends
+  with an answer, so the bar always reaches 100%. When only Goodreads' pages are missing, the text says how many.
+- **Finished** (same address): the page turns into it by itself. `ImportSummary` works it out from the import's rows,
+  so older imports have it too. A book counts once, also when it was on the member's lists already. Ratings and reviews
+  are the file's. Lists are the ones its shelves lead to; `shelf_lists` says which of them the import made. Deleting a
+  book later changes none of this, and a deleted list is left out. Rows nothing came of are listed with a plain reason
+  (first 100). The books are in the file's order, 100 a page.
+- A failed import says it stopped and shows the same summary of what it did add. A rejected one says only that an admin
+  removed the books.
+
+**The member's email** (`GoodreadsImportMailer`, sent by `EmailReader`): one per import, when it completes or fails for
+good, if the box is ticked. `emailed_at` is set first, so a rerun never sends a second. Imports made by
+`FinishLegacyImports` never send one. An error here touches neither the import nor the admin's email.
 
 **The run** (`Services::Books::GoodreadsImports::RunImport`) goes parse → resolve → verify → write → complete.
 - Every phase can run again. The run claims the import with a conditional `UPDATE` from `queued` or `verifying`, so
@@ -463,7 +484,8 @@ Provisional books show normally to their importer and are hidden from everyone e
 §9, `Books::UserList.catalog_items`).
 
 E2E: `e2e/tests/books/account/goodreads-import.spec.ts` and `e2e/tests/books/admin/goodreads-imports.spec.ts`, with
-`e2e:goodreads_import_seed` / `e2e:goodreads_import_cleanup`.
+`e2e:goodreads_import_seed` / `e2e:goodreads_import_cleanup`. `e2e:goodreads_import_running_seed` makes a running import no
+worker touches, and `e2e:goodreads_import_step` moves it a row at a time (`[all]` finishes it).
 
 ### Legacy seed
 

@@ -26,6 +26,28 @@ module Services
           assert_equal @bytes.b, import.file.download
         end
 
+        test "the file's row count is known before any job runs" do
+          ::Books::Goodreads::RunImportJob.stubs(:perform_async)
+          bytes = goodreads_csv({"Book Id" => "656", "Title" => "War and Peace", "Author" => "Leo Tolstoy"},
+            {"Book Id" => "657", "Title" => "Anna Karenina", "Author" => "Leo Tolstoy"})
+
+          import = StartImport.call(user: @user, upload: upload(bytes)).data[:import]
+
+          assert_equal [2, 2, 0], [import.total_rows, import.total, import.rows_count]
+        end
+
+        test "the email is kept only when asked for, and only for a member who has an address" do
+          ::Books::Goodreads::RunImportJob.stubs(:perform_async)
+          asked = StartImport.call(user: @user, upload: upload(@bytes), email_when_done: true).data[:import]
+          asked.update!(status: :complete)
+          not_asked = StartImport.call(user: @user, upload: upload(@bytes)).data[:import]
+          @user.stubs(:email).returns(nil)
+          not_asked.update!(status: :complete)
+          no_address = StartImport.call(user: @user, upload: upload(@bytes), email_when_done: true).data[:import]
+
+          assert_equal [true, false, false], [asked, not_asked, no_address].map { |import| import.reload.email_when_done }
+        end
+
         test "a refused upload makes no import and queues nothing" do
           ::Books::Goodreads::RunImportJob.expects(:perform_async).never
 

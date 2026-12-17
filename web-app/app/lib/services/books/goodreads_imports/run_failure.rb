@@ -77,6 +77,7 @@ module Services
           return unless failed == 1
 
           import = ::Books::GoodreadsImport.find(@import_id)
+          EmailReader.call(import: import)
           AdminMailer.goodreads_import_finished(import).deliver_later if import.member?
           :failed
         end

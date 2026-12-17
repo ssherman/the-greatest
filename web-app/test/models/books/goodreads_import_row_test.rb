@@ -64,28 +64,6 @@ module Books
       assert_respond_to GoodreadsImportRow.new, :replay_agrees?
     end
 
-    test "member_status reads the row's outcome, its book and its decision" do
-      import = books_goodreads_imports(:regular_user_import)
-      edition = books_goodreads_editions(:war_and_peace_edition)
-      row = import.rows.create!(row_number: 50, goodreads_edition: edition, outcome: :applied)
-
-      edition.update!(book: books_books(:war_and_peace), match_decision: nil)
-      assert_equal :matched, row.reload.member_status
-
-      edition.book.update_column(:provisional, true)
-      assert_equal :new_pending_review, row.reload.member_status
-      edition.book.update_column(:provisional, false)
-
-      decision = ::MatchDecision.create!(finder: "DataImporters::Books::Book::Finder", subject: edition, outcome: :matched,
-        confidence: :medium, decided_by: :ai, needs_review: true)
-      edition.update!(match_decision: decision)
-      assert_equal :flagged, row.reload.member_status
-
-      assert_equal [:not_found, :skipped, :failed, :working],
-        %i[parked skipped failed pending].map { |outcome| row.tap { |r| r.outcome = outcome }.member_status }
-      assert(GoodreadsImportRow::MEMBER_STATUS_LABELS.keys.to_set >= %i[working matched new_pending_review flagged not_found skipped failed].to_set)
-    end
-
     test "a fractional rating is valid, zero means unrated, above five is not" do
       import = ::Books::GoodreadsImport.create!(user: users(:editor_user), status: :parsing)
       assert import.rows.new(row_number: 1, rating: "3.75").valid?
@@ -136,13 +114,6 @@ module Books
       row = import.rows.create!(row_number: 1, goodreads_edition: edition, retry_at: 1.hour.from_now)
 
       assert_equal [row], GoodreadsImportRow.awaiting_match.to_a
-    end
-
-    test "an unchecked row tells the member Goodreads could not be reached" do
-      row = GoodreadsImportRow.new(outcome: :unchecked)
-
-      assert_equal :unchecked, row.member_status
-      assert_equal "Couldn't check with Goodreads", GoodreadsImportRow::MEMBER_STATUS_LABELS.fetch(:unchecked)
     end
   end
 end

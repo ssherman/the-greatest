@@ -1,0 +1,40 @@
+<%# locals: (import:, progress:, books:) -%>
+<%= render PageComponent.new(
+      shape: :wide,
+      data: {
+        controller: "books--goodreads-import-progress",
+        books__goodreads_import_progress_url_value: progress_books_my_goodreads_import_path(import),
+        books__goodreads_import_progress_books_key_value: books.map(&:id).join(",")
+      }
+    ) do %>
+  <%= render PageHeaderComponent.new(title: "Importing your Goodreads library") %>
+
+  <%= render PanelComponent.new(tag: :div) do %>
+    <div class="flex flex-wrap items-baseline justify-between gap-x-4">
+      <p class="text-xl font-semibold grow-0" data-testid="import-count" data-books--goodreads-import-progress-target="count">
+        <%= number_with_delimiter(progress.done) %> of <%= number_with_delimiter(progress.total) %> books
+      </p>
+      <p class="text-base-content/70 grow-0" data-books--goodreads-import-progress-target="percent"><%= progress.percent %>%</p>
+    </div>
+    <progress class="progress progress-primary w-full h-4" value="<%= progress.percent %>" max="100" aria-label="Import progress"
+              data-testid="import-bar" data-books--goodreads-import-progress-target="bar"></progress>
+    <p data-books--goodreads-import-progress-target="note"><%= progress.note %></p>
+
+    <% if import.reader_email_offered? %>
+      <div>
+        <label class="flex items-start gap-2">
+          <%= check_box_tag :email_when_done, "1", import.email_when_done, id: nil, class: "checkbox",
+                data: {action: "books--goodreads-import-progress#saveEmail", save_url: books_my_goodreads_import_path(import)} %>
+          <span class="min-w-0 [overflow-wrap:anywhere]">Email me at <%= current_user.email %> when it's done</span>
+        </label>
+        <p role="alert" class="text-error" hidden data-books--goodreads-import-progress-target="emailError">That didn't save. Try again.</p>
+      </div>
+    <% end %>
+    <p role="status" class="sr-only" data-books--goodreads-import-progress-target="status"></p>
+  <% end %>
+
+  <section class="space-y-4" aria-labelledby="just-added" data-books--goodreads-import-progress-target="section" <%= "hidden" if books.empty? %>>
+    <h2 id="just-added" class="text-2xl font-bold">Just added</h2>
+    <div data-books--goodreads-import-progress-target="books"><%= render "newest_books", books: books %></div>
+  </section>
+<% end %>

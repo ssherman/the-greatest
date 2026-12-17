@@ -357,6 +357,27 @@ module Services
           assert_equal ["complete", "pending"], [import.reload.status, import.review_status]
         end
 
+        test "a member who asked is emailed once their import is done, and not again when it is run again" do
+          import = start(goodreads_csv(cached_row(@book)))
+          import.update!(email_when_done: true)
+
+          assert_enqueued_email_with(GoodreadsImportMailer, :finished, args: [import]) { RunImport.call(import: import) }
+
+          import.reload.update!(status: :queued)
+          assert_enqueued_emails(1) { RunImport.call(import: import) } # the admin's
+          assert_equal "complete", import.reload.status
+        end
+
+        test "an error while emailing the member changes nothing else" do
+          import = start(goodreads_csv(cached_row(@book)))
+          import.update!(email_when_done: true)
+          GoodreadsImportMailer.stubs(:finished).raises(Redis::CannotConnectError, "mail queue down")
+
+          assert_enqueued_email_with(AdminMailer, :goodreads_import_finished, args: [import]) { RunImport.call(import: import) }
+
+          assert_equal ["complete", "approved"], [import.reload.status, import.review_status]
+        end
+
         test "an error while telling the admin does not keep the finished import from being approved" do
           import = start(goodreads_csv(cached_row(@book)))
           AdminMailer.stubs(:goodreads_import_finished).raises(Redis::CannotConnectError, "mail queue down")
