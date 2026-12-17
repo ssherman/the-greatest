@@ -45,6 +45,7 @@ the 2026-11-26 evidence because nothing has touched them since. DONE means the e
 | Verification pass | PARTIAL | 21,240 rows. Ranked pre-import books, the trusted post-import books, second chance and keep-bigger are done. A run on 2026-11-29 (run `cda894f5`) checked 180 books (159 pre-import, 21 post-import); there is no record that its report was read (section 4, step 8). |
 | Duplicate queue | ONGOING | 4 pending, 4,177 merged, 957 not duplicates. |
 | Match decision queue cleanup | DONE 2026-12-05 | `books:authors:clear_decision_queue` applied (section 4, step 29). |
+| Match decisions agent queue | FIRST RUN DONE 2026-12-16 | 50 decisions, 29 author records split (section 4, step 39). |
 | Category cleanup | DONE (11-26) | 64,296 decisions applied. |
 | WorldCat genre data | PARTIAL | Genre cleanup and aliases done. The backfill has not run: no category link has source `worldcat` (section 4, step 9). |
 | Alternate titles cleanup | DONE 2026-10-25, repeating step running | The last review decision is from 2026-12-05; 446 alternate titles are not yet judged. Weekly in section 3, step 8. |
@@ -342,7 +343,9 @@ In order. Each step says whether it is safe now or what it waits for.
        lists were re-audited on 2026-12-01. List 32 (Pulitzer Biography): its last audit (2026-12-02)
        predates the award-panel rule, so it still counts five jurors plus the latest Board (20); counting
        the Board only should bring it to about 14 or 15.
-13. **Duplicates.** Safe now; ongoing. Work the pending pairs in the admin Duplicates queue. A merge is
+13. **Duplicates.** Safe now; ongoing. Open `/admin/duplicate_candidates` on the books host, click **Copy prompt**
+    and paste it into an agent: it claims pairs and merges or dismisses each one itself. Pairs it could not settle
+    wait under the **Needs a person** tab, with its reason; **Return to queue** hands one back. A merge is
     recorded as a redirect, so the sync never brings the merged book back.
 14. **User-added books checks.** Safe now. Details: `docs/features/user-added-books.md`.
     1. **Amazon's `get_items` response. Shane runs with `!`.** In a shell inside the worker container
@@ -503,13 +506,12 @@ In order. Each step says whether it is safe now or what it waits for.
     `Books::Goodreads::RunImportJob.perform_async(id)` once, from a console. Rows left `unchecked` read as "Already on your
     lists" in the previous release.
 
-39. **Match decisions: re-run the failed VIAF lookups, then work the agent queue. Shane runs with `!`.** Waits for
-    the match decisions queue change to deploy (its migrations add columns and an index and run with the deploy). First
-    `bin/rails books:authors:clear_decision_queue` (a dry run), then the same with `APPLY=1`, which re-runs the 16
-    failed VIAF lookups (the dry run also prints the Wikidata re-runs and the no-match rows it would unflag, not only those 16); the agent queue leaves those decisions out until that has run. Then click **Copy prompt**
-    on `/admin/match_decisions` and paste it into an agent. About 25 of the decisions left from 2026-12-15 should end
-    in an author split and about eight in "Needs a person". Read the notes on the first few splits before letting a
-    long run go: there is no undo, and each note lists the books moved and the author ids they moved between.
+39. **Match decisions: work the agent queue.** First run done 2026-12-16; see section 6. Click **Copy prompt**
+    on `/admin/match_decisions` and paste it into an agent for each further run. Read the notes on the first few
+    splits before letting a long run go: there is no undo, and each note lists the books moved and the author ids
+    they moved between. The clean-up command (`books:authors:clear_decision_queue`) does not need to be run for
+    this: the 16 failed VIAF lookups were queued by the 2026-12-05 clean-up (step 29) and wait their turn in the
+    VIAF line until about 2027-03-22, and the agent queue leaves those decisions out meanwhile.
     Details: `docs/features/work-queue.md`, "Match decisions: the third queue".
 
 ## 5. Cutover, hostname switch, after launch
@@ -796,6 +798,11 @@ Finished one-off steps, with what someone needs to run them again. Newest areas 
   authors whose latest decision is a still-pending AI fallback (Wikidata re-runs on the Wikimedia pace).
   Safe to repeat. `bin/rails workflows:stuck` does not list author runs waiting on an OpenAI rate limit;
   watch the count of waiting author steps instead.
+- **Match decisions agent queue, first run** (section 4, step 39), 2026-12-16. 50 decisions: 39 links
+  confirmed, 10 rejected, 1 handed to a person. 29 author records split and 36 book credits moved, all 36
+  checked against production. The 16 failed VIAF lookups need no new clean-up run: the 2026-12-05 clean-up
+  queued them and they wait in the VIAF line until about 2027-03-22. Further runs: Copy prompt on
+  `/admin/match_decisions`. Details: `docs/features/work-queue.md`.
 - **List audit rule changes** (section 4, step 12, old sub-steps 1-7). Penalty 50 (value 5 and its public
   description on the books primary configuration; 11 of its 12 lists re-audited 2026-12-01), the crowd
   voter-penalty waiver (12 and 18 free above 1,000 voters), the single-voter location waiver (8 free at
