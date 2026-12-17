@@ -76,6 +76,15 @@ class BooksAuthorDuplicatesRakeTest < ActiveSupport::TestCase
       end
     end
 
+    test "queues nothing and says so while the failure brake is on" do
+      Services::Books::AuthorDuplicates::FailureBrake.stubs(:on?).returns(true)
+      Services::Books::AuthorDuplicates::DueAuthors.expects(:ids).never
+      Sidekiq::Testing.fake! do
+        assert_output(/paused/) { @check.invoke("2") }
+        assert_empty Books::AuthorDuplicates::CheckAuthorJob.jobs
+      end
+    end
+
     test "a slug enqueues that author whether due or not" do
       author = ::Books::Author.create!(name: "Jane Quill")
       Services::Books::AuthorDuplicates::DueAuthors.expects(:ids).never

@@ -31,10 +31,9 @@ module Services
           rows = ::ApplicationRecord.connection.select_rows(<<~SQL.squish)
             WITH held AS MATERIALIZED (
               SELECT i.identifiable_id AS book_id,
-                CASE WHEN i.value ~ '^\s*[0-9]{1,18}\s*$' THEN btrim(i.value, E' \t\r\n\f\v')::bigint END AS goodreads_id
+                CASE WHEN i.value ~ '^[[:space:]]*[0-9]{1,18}[[:space:]]*$' THEN regexp_replace(i.value, '[[:space:]]', '', 'g')::bigint END AS goodreads_id
               FROM identifiers i
-              JOIN books_books b ON b.id = i.identifiable_id AND NOT b.provisional
-                AND b.id NOT IN (#{Services::DuplicateCandidates::BeingRebuilt.book_ids_relation.to_sql})
+              JOIN books_books b ON b.id = i.identifiable_id AND #{Snapshot.counted_books_sql}
               WHERE i.identifiable_type = 'Books::Book' AND i.identifier_type = #{::Identifier.identifier_types.fetch("books_work_goodreads_id")}
             ), works AS MATERIALIZED (
               SELECT DISTINCT h.book_id, COALESCE(p.best_book_id, h.goodreads_id) AS work_id
@@ -50,7 +49,7 @@ module Services
           SQL
           rows.reject { |_, _, title_a, subtitle_a, title_b, subtitle_b|
             ::DataImporters::Books::Book::DerivativeWork.differ?([title_a, subtitle_a].compact_blank.join(": "), [title_b, subtitle_b].compact_blank.join(": "))
-          }.map { |a, b,| [a, b] }
+          }.map { |row| row.first(2) }
         end
 
         # [[book_id, goodreads_id]] for the ids that are whole numbers.

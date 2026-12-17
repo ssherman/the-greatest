@@ -36,6 +36,18 @@ module Services
           refute due?(one)
         end
 
+        test "a being-rebuilt verdict with no book id does not hide every book" do
+          jane = author("Jane Quill")
+          book_for(jane, "One")
+          book_for(jane, "Two")
+          verdict = ::Books::RepairVerdict.new(kind: :reimport_mixed, subject_key: "reimport:mixed:none", payload: {"title" => "x"}, decided_by: :rule, status: :approved)
+          verdict.save!(validate: false)
+          verdict.update_columns(payload: {"title" => "x"})
+          assert_equal 1, Services::DuplicateCandidates::BeingRebuilt.book_ids_relation.to_a.size
+
+          assert due?(jane)
+        end
+
         test "two records of one name with one book each are both due" do
           a = author("Jane Quill")
           b = author("Jane Quill")

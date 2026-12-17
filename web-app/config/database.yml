@@ -19,7 +19,7 @@ default: &default
   # https://guides.rubyonrails.org/configuring.html#database-pooling
   # Enough connections for Puma's threads, and for Sidekiq's: SIDEKIQ_CONCURRENCY plus the
   # seven one-thread capsules and the four-thread author_duplicates one (config/initializers/sidekiq.rb)
-  # and a little spare.
+  # and no spare: the sum is the thread count exactly.
   pool: <%= [ENV.fetch("RAILS_MAX_THREADS") { 50 }.to_i, ENV.fetch("SIDEKIQ_CONCURRENCY", 0).to_i + 11].max %>
   host: localhost
   port: 6543

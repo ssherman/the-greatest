@@ -6,7 +6,7 @@
 # re-checks a music decision by id.
 #
 # Defaults are the queue's: decisions needing review and not yet reviewed,
-# with verify runs hidden -- the duplicate sweep writes one verify: true row
+# with verify runs hidden -- the retired duplicate sweep wrote one verify: true row
 # per ranked book, which would bury the imports this page exists for.
 class Admin::MatchDecisionsBaseController < Admin::BaseController
   include Admin::DomainScopedAuth
@@ -173,7 +173,7 @@ class Admin::MatchDecisionsBaseController < Admin::BaseController
   end
 
   # What the re-run must not consider. A decision made for a record of this
-  # finder's own type (the sweep's subject) re-resolves that record against
+  # finder's own type (the retired sweep's subject) re-resolves that record against
   # the rest of the catalog, so the record is excluded. An unmatched import
   # created its record from this very query, so that record is excluded or
   # the re-check would match itself. A matched import excludes nothing: the

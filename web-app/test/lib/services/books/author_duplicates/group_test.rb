@@ -72,6 +72,15 @@ module Services
           assert_equal [jane], Group.call(author: jane)
         end
 
+        test "a provisional namesake is not in the group, and does not keep the author due" do
+          jane = author("Jane Quill")
+          draft = author("Jane Quill")
+          draft.update_columns(provisional: true)
+
+          assert_equal [jane], Group.call(author: jane)
+          assert_equal [draft.id], Snapshot.call([jane.id])[jane.id].author_ids
+        end
+
         test "a common name is capped at 30, keeping the records with the most books" do
           first = author("Jane Quill")
           others = Array.new(34) { author("Jane Quill") }

@@ -46,6 +46,11 @@ namespace :books do
 
     desc "Queue duplicate checks: a count of the best due authors, or one author by slug. Works with the schedule off"
     task :check, [:target] => :environment do |_, args|
+      if Services::Books::AuthorDuplicates::FailureBrake.on?
+        puts "checks are paused: #{Services::Books::AuthorDuplicates::FailureBrake.recent_failures} failed in the last hour (look at the newest failed AI chats). Nothing queued"
+        next
+      end
+
       target = args[:target].to_s
       usage = "usage: books:author_duplicates:check[<count>|<author slug>]"
       ids = if target.match?(/\A\d+\z/) && target.to_i.positive?

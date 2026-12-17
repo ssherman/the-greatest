@@ -6,7 +6,7 @@ module Services
       # The author records that may be the same person as `author`: those sharing one of its name
       # keys, or a Latin spelling of it (the stored latin_key of either side; store it on the
       # author's check row first). Snapshot decides who shares a name and which pairs were dismissed;
-      # this drops placeholders and places and keeps at most MAX, those with the most books.
+      # this drops provisional authors (a revert may delete one), placeholders and places and keeps at most MAX, those with the most books.
       # Changes nothing.
       class Group
         MAX = 30
@@ -23,7 +23,7 @@ module Services
           ids = Snapshot.call([@author.id])[@author.id].author_ids - [@author.id]
           return [preloaded(@author)] if ids.empty?
 
-          others = ::Books::Author.where(id: ids).includes(:identifiers).to_a
+          others = ::Books::Author.catalog.where(id: ids).includes(:identifiers).to_a
             .select { |other| Services::Books::Authors::AuthorKind.kind(other) == :person }
           [preloaded(@author), *busiest(others)]
         end

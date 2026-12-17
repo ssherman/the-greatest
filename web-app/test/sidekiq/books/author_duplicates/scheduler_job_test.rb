@@ -18,6 +18,16 @@ class Books::AuthorDuplicates::SchedulerJobTest < ActiveSupport::TestCase
     Sidekiq::Testing.fake! { Books::AuthorDuplicates::SchedulerJob.new.perform }
   end
 
+  test "queues nothing while the failure brake is on" do
+    Services::Books::AuthorDuplicates::FailureBrake.stubs(:on?).returns(true)
+    Services::Books::AuthorDuplicates::DueAuthors.expects(:ids).never
+    Sidekiq::Testing.fake! do
+      Books::AuthorDuplicates::CheckAuthorJob.jobs.clear
+      Books::AuthorDuplicates::SchedulerJob.new.perform
+      assert_empty Books::AuthorDuplicates::CheckAuthorJob.jobs
+    end
+  end
+
   test "does nothing at or above low water" do
     Sidekiq::Queue.stubs(:new).with("author_duplicates").returns(stub(size: @settings.low_water))
     Services::Books::AuthorDuplicates::DueAuthors.expects(:ids).never

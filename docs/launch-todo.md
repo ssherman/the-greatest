@@ -525,15 +525,18 @@ In order. Each step says whether it is safe now or what it waits for.
     (step 13). It also raises author records that look like one person. It merges nothing. Details:
     `docs/features/import-finder.md`, "Author duplicate checks".
     1. `bin/rails "books:author_duplicates:check[100]"` checks the 100 best authors that are due (about 12 seconds of
-       AI time each). Then `bin/rails "books:author_duplicates:check[virginia-woolf]"` checks one author by slug.
+       AI time each). Check Virginia Woolf by slug (`check[virginia-woolf]`) only if she was not among the 100.
     2. Read the pairs raised, in Admin, Duplicates. If more than a quarter look wrong, stop and fix the prompt
        before going on.
     3. Set `BOOKS_AUTHOR_DUPLICATE_CHECKS_ENABLED=1` and restart. The scheduler then queues the due authors, best
        ranked first, every five minutes, and runs through every author. There is no limit on how many pairs wait in
        the queue.
     4. `bin/rails books:author_duplicates:status` prints authors checked, authors due, and the pairs raised by state.
-       Run it for the total.
-    5. Step 13's Copy prompt, whenever wanted: during the sweep or after.
+       Run it for the total. A line `checks failing in the last hour: N (paused: 20 or more)` means the checks stopped
+       themselves because so many failed: look at the newest failed AI chats, usually the key, the quota or the model.
+       They start again by themselves once fewer fail.
+    5. To turn it off, unset `BOOKS_AUTHOR_DUPLICATE_CHECKS_ENABLED` and restart.
+    6. Step 13's Copy prompt, whenever wanted: during the sweep or after.
 
 ## 5. Cutover, hostname switch, after launch
 

@@ -23,14 +23,19 @@ module Services
               AND d.item_a_id = LEAST(x.author_id, y.author_id) AND d.item_b_id = GREATEST(x.author_id, y.author_id))
         SQL
 
+        # Books that count, as a condition on a books_books row aliased b: not provisional and not being
+        # rebuilt. The subquery leaves out NULL ids, because one NULL makes NOT IN match no book at all.
+        def self.counted_books_sql
+          "NOT b.provisional AND b.id NOT IN (SELECT r.id FROM (#{Services::DuplicateCandidates::BeingRebuilt.book_ids_relation.to_sql}) r(id) WHERE r.id IS NOT NULL)"
+        end
+
         # The authors' books that count: not provisional, not being rebuilt, one row per form of each.
         # `author_filter` is a SQL condition on ba.author_id, or nil for every author.
         def self.held_sql(author_filter = nil)
           <<~SQL.squish
             SELECT ba.author_id, count(DISTINCT b.id) AS books, array_agg(DISTINCT #{BOOK_KEY_SQL}) AS book_keys
             FROM books_book_authors ba
-            JOIN books_books b ON b.id = ba.book_id AND NOT b.provisional
-              AND b.id NOT IN (#{Services::DuplicateCandidates::BeingRebuilt.book_ids_relation.to_sql})
+            JOIN books_books b ON b.id = ba.book_id AND #{counted_books_sql}
             CROSS JOIN LATERAL (SELECT b.title AS form UNION ALL SELECT b.subtitle UNION ALL SELECT unnest(b.alternate_titles)) f
             WHERE f.form <> '' #{"AND #{author_filter}" if author_filter}
             GROUP BY ba.author_id

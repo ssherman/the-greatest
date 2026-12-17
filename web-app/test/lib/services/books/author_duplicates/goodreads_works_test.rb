@@ -123,6 +123,18 @@ module Services
           assert_empty pairs
         end
 
+        test "a being-rebuilt verdict with no book id does not hide every book" do
+          a = authored("Dune", "9001", ::Books::Author.create!(name: "Frank Herbert"))
+          b = authored("Dune", "9002", ::Books::Author.create!(name: "F. Herbert"))
+          page(9001, 46132)
+          page(9002, 46132)
+          verdict = ::Books::RepairVerdict.new(kind: :reimport_mixed, subject_key: "reimport:mixed:none", payload: {"title" => "x"}, decided_by: :rule, status: :approved)
+          verdict.save!(validate: false)
+          verdict.update_columns(payload: {"title" => "x"})
+
+          assert_equal [[a.id, b.id].sort], pairs.map(&:sort)
+        end
+
         test "a value that is not a number never reaches the cast" do
           authored("One", "not-a-number", ::Books::Author.create!(name: "A"))
           authored("Two", "9002", ::Books::Author.create!(name: "B"))
@@ -137,14 +149,15 @@ module Services
           c = authored("Gamma", "46132", ::Books::Author.create!(name: "C Three"))
           d = authored("Delta", "7001", ::Books::Author.create!(name: "D Four"))
           authored("Eps", "7002", ::Books::Author.create!(name: "E Five"))
+          tabbed = authored("Zeta", "\t9001\n", ::Books::Author.create!(name: "Z Six"))
           page(9001, 46132)
           page(9002, 46132)
           page(7001, nil)
           page(7002, nil)
-          ids = [a, b, c, d].map(&:id)
+          ids = [a, b, c, d, tabbed].map(&:id)
 
           expected = GoodreadsWorks.by_work(ids).values.flat_map { |work| work.combination(2).map(&:sort) }.sort
-          assert_equal 3, expected.size
+          assert_equal 6, expected.size
           assert_equal expected, pairs.map(&:sort).sort
         end
 

@@ -45,8 +45,20 @@ class Books::AuthorDuplicates::CheckAuthorJobTest < ActiveSupport::TestCase
     assert_equal "AI said no", error.message
   end
 
-  test "runs on the author_duplicates queue with five retries" do
+  test "does not check while the failure brake is on, and leaves the row alone" do
+    author = author_with_books
+    check = ::Books::AuthorDuplicateCheck.create!(author: author, checked_at: 1.day.ago)
+    before = check.reload.attributes
+    Services::Books::AuthorDuplicates::FailureBrake.stubs(:on?).returns(true)
+    Services::Books::AuthorDuplicates::CheckAuthor.expects(:call).never
+
+    Books::AuthorDuplicates::CheckAuthorJob.new.perform(author.id, Time.current.to_f)
+
+    assert_equal before, check.reload.attributes
+  end
+
+  test "runs on the author_duplicates queue with two retries" do
     options = Books::AuthorDuplicates::CheckAuthorJob.get_sidekiq_options
-    assert_equal ["author_duplicates", 5], [options["queue"].to_s, options["retry"]]
+    assert_equal ["author_duplicates", 2], [options["queue"].to_s, options["retry"]]
   end
 end

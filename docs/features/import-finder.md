@@ -195,7 +195,7 @@ both author link entries do, `Services::Books::Authors::RejectExternalLink` -- g
 on its decisions.
 
 **Match decisions** opens on decisions needing review and not yet reviewed and not waiting for a
-person, with `verify: true` rows hidden -- the sweep writes one per ranked book. Filters: entity, outcome, confidence,
+person, with `verify: true` rows hidden -- the retired sweep wrote one per ranked book. Filters: entity, outcome, confidence,
 decided by, review state (`pending`, shown as "Needs review"; `needs_human`, shown as "Needs a person" with its count; `reviewed`; `all`), verify runs (`hide` / `include`);
 `?page=N` pagination like every admin index. The entity filter resolves against the whole
 registry rather than the current domain, so a valid label from another domain (say `entity=album`
@@ -212,7 +212,7 @@ candidate N is a local record of the same model; **Reject link**, for a matched 
 link decision, to users who can delete in the domain (the merge action's gate), asking for
 confirmation; it undoes what the link wrote and runs the author's steps again (see
 `docs/features/books-author-enrichment.md`). Re-check excludes the decision's subject when the
-subject is a record of the finder's model (a sweep decision re-resolves that book against the
+subject is a record of the finder's model (a decision of the retired sweep re-resolved that book against the
 rest), else the created record of an unmatched import (or it would match itself), else nothing.
 A re-check's own row is written with `verify: true`, so it appears in the queue only under
 `verify=include`; the admin is redirected to it, and the original stays in the queue until reviewed.
@@ -280,7 +280,7 @@ replace would not). Both rake
 tasks share one marker, `IMPORT_FINDER_MARKER = "E2E import finder audit seed"` in
 `lib/tasks/e2e.rake`; cleanup deletes only rows whose `match_decisions.reason` or
 `duplicate_candidates.evidence->>'reason'` equals that marker, so a run never touches decisions
-or pairs the sweep or a real reviewer produced.
+or pairs the retired sweep or a real reviewer produced.
 
 ### Who resolved a pair, and through what
 
@@ -297,9 +297,8 @@ The API path is `/api/v1/admin/match_decisions` (list, show, `claim`, `skip`, `r
 ## Author duplicate checks
 
 An AI compares each author's whole book list and raises the books that look like one work as pairs
-on the duplicate queue. It replaces the old sweep, which searched by title and covered only the top
-100 books. The check merges nothing and edits nothing: it only raises pairs, and an agent or a
-person works them from `/admin/duplicate_candidates`. A later pull request will add a check before
+on the duplicate queue. It replaces the old sweep, which covered only the top 100 books. The check merges nothing and
+edits nothing: it only raises pairs, and an agent or a person works them from `/admin/duplicate_candidates`. A later pull request will add a check before
 an import creates a book; it is not built yet.
 
 **What a check does** (`Services::Books::AuthorDuplicates::CheckAuthor`, run by
@@ -308,7 +307,7 @@ an import creates a book; it is not built yet.
 1. A name with no Latin letter gets a Latin spelling from the AI (`LatinNameTask`), kept on the
    author's `books_author_duplicate_checks` row as `latin_key`.
 2. `Group` finds the other author records that may be the same person: those sharing a name key
-   or the Latin key (at most 30, the ones with the most books), skipping places, placeholders and
+   or the Latin key (at most 30 records including the author itself, the ones with the most books), skipping places, placeholders and
    pairs already dismissed. If there are any, the AI (`GroupSameAuthorsTask`) says which are the
    same person, and the author records it is sure of are raised as `Books::Author` pairs.
 3. `BookList` gathers every catalog book those records hold (none being rebuilt), ranked ones
@@ -323,7 +322,7 @@ an import creates a book; it is not built yet.
    reopens a merged or dismissed pair. The AI's reason, its confidence and the hint kinds go in
    the pair's `evidence`.
 
-A failed AI call leaves the author due and raises in the job, so Sidekiq retries it (5 times). A
+A failed AI call leaves the author due and raises in the job, so Sidekiq retries it (twice; the scheduler tries again after 6 hours). A
 check takes about 12 seconds of AI time on the test cases.
 
 **When an author is due** (`DueAuthors`). A never-checked author is due when it holds at least
@@ -335,6 +334,10 @@ An author whose last attempt did not finish is held back for 6 hours. The due qu
 3.5 seconds on production (24,611 due authors on 2026-12-16); keep its shape (see the comment in
 the file). Best first: ranked authors by rank, then authors with a ranked book, then the most
 books.
+
+**Failure brake** (`FailureBrake`). When 20 or more checks were attempted in the last hour and did
+not finish, the scheduler queues nothing, queued jobs skip their author (it stays due) and the rake
+`check` command queues nothing. `status` prints the count as `checks failing in the last hour`.
 
 **Goodreads works.** `GoodreadsWorksJob` runs daily (06:40) and raises books Goodreads files as
 one work under different authors, as `medium` pairs decided by a rule, not the AI. The query takes
@@ -350,11 +353,12 @@ setting off:
 - `bin/rails "books:author_duplicates:check[<count>]"` queues the best `<count>` due authors;
   `check[<author slug>]` queues one author.
 - `bin/rails books:author_duplicates:status` prints authors checked, authors due, and the pairs
-  raised, by state, with the share of resolved pairs that were dismissed.
+  raised, by state, with the share of resolved pairs that were dismissed (pairs a rule raised from
+  Goodreads data get their own line), and the checks failing in the last hour.
 - `bin/rails books:author_duplicates:evaluate` scores the check against the saved cases with real
   AI calls (`SET=sample` or `SET=dismissed` for one set). It is a tool for tuning the prompt.
 
-`match_decisions` rows with `verify: true` written by the old sweep are history and stay; the
+`match_decisions` rows with `verify: true` written by the retired sweep are history and stay; the
 audit page hides them by default. Rollout steps: `docs/launch-todo.md`, section 4, step 40.
 
 Stored names still matter to the importer: its exact source compares a normalized query against
@@ -362,18 +366,6 @@ the stored value, so a row not yet normalized is invisible to it. Run
 `bin/rails books:normalize_names:apply` (see "Stored-name normalization" below) before relying on
 that source. The checks do not wait for it: they compare author name keys, which are computed with
 the same normalizer, and normalized title forms.
-
-After deploying the redesign, run `ANALYZE` on the seven tables carrying `lower()` expression
-indexes (`books_books`, `books_authors`, `music_albums`, `music_artists`, `music_songs`,
-`games_games`, `games_companies`) -- they have no statistics until the first analyze, and
-without them the planner can pick a full scan over the expression index regardless of the
-query shape below. Confirm with `EXPLAIN` that the exact source's query uses
-`index_books_books_on_lower_title`:
-
-```ruby
-sql = Books::Book.where("LOWER(books_books.title) = ?", "war and peace").distinct.select(:id).to_sql
-ActiveRecord::Base.connection.execute("EXPLAIN (ANALYZE, BUFFERS) #{sql}").each { |r| puts r["QUERY PLAN"] }
-```
 
 ## Stored-name normalization
 
@@ -394,6 +386,18 @@ handful of rows whose only change is a quote fold (for example the `U+00B4` rows
 only defect was a curly quote lands there too), because the report classifies each row as
 NFKC-or-not and `QuoteNormalizer` folds these before the NFKC step runs. See
 `docs/data-quality/books-normalizer-effect.md` for the measured counts.
+
+After deploying the redesign, run `ANALYZE` on the seven tables carrying `lower()` expression
+indexes (`books_books`, `books_authors`, `music_albums`, `music_artists`, `music_songs`,
+`games_games`, `games_companies`) -- they have no statistics until the first analyze, and
+without them the planner can pick a full scan over the expression index regardless of the
+query shape below. Confirm with `EXPLAIN` that the exact source's query uses
+`index_books_books_on_lower_title`:
+
+```ruby
+sql = Books::Book.where("LOWER(books_books.title) = ?", "war and peace").distinct.select(:id).to_sql
+ActiveRecord::Base.connection.execute("EXPLAIN (ANALYZE, BUFFERS) #{sql}").each { |r| puts r["QUERY PLAN"] }
+```
 
 ## Adding a domain
 
