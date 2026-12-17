@@ -33,9 +33,9 @@ class DatabaseConfigTest < ActiveSupport::TestCase
     assert production_config({}).dig("primary", "sslmode").blank?
   end
 
-  test "the pool covers the Sidekiq threads plus the single-lane capsules, on both databases" do
+  test "the pool covers the Sidekiq threads plus the capsules, on both databases" do
     c = production_config("RAILS_MAX_THREADS" => "5", "SIDEKIQ_CONCURRENCY" => "25")
-    assert_equal [30, 30], [c.dig("primary", "pool"), c.dig("legacy_books", "pool")]
+    assert_equal [36, 36], [c.dig("primary", "pool"), c.dig("legacy_books", "pool")]
   end
 
   test "the pool keeps RAILS_MAX_THREADS when it is the larger" do

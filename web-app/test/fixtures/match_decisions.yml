@@ -69,8 +69,8 @@ low_confidence_book_match:
   ai_chat: general_chat
   needs_review: true
 
-# A sweep row (Services::Books::FindDuplicates): verify on, the swept book as
-# subject, nothing found. Hidden by default -- the sweep writes one per ranked book.
+# A sweep row (the retired duplicate sweep): verify on, the swept book as
+# subject, nothing found. Hidden by default -- the retired sweep wrote one per ranked book.
 war_and_peace_sweep:
   finder: DataImporters::Books::Book::Finder
   subject: war_and_peace (Books::Book)

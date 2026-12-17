@@ -37,4 +37,15 @@ class SidekiqConfigTest < ActiveSupport::TestCase
     capsule = config.capsules["publisher_fetch"]
     assert_equal [1, %w[publisher_fetch]], [capsule.concurrency, capsule.queues]
   end
+
+  test "the author_duplicates capsule is four threads on its own queue" do
+    config = Sidekiq::Config.new
+    Sidekiq.stubs(:configure_server).yields(config)
+    Sidekiq.stubs(:configure_client)
+    Sidekiq::Cron::Job.stubs(:load_from_hash)
+    load Rails.root.join("config/initializers/sidekiq.rb")
+
+    capsule = config.capsules["author_duplicates"]
+    assert_equal [4, %w[author_duplicates]], [capsule.concurrency, capsule.queues]
+  end
 end

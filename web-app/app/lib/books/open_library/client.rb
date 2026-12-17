@@ -119,7 +119,7 @@ module Books
 
       # The service runs a fixed number of resolves at once and answers the
       # rest with an immediate 503 busy. Waiting that out here keeps a second
-      # caller (another import, the duplicate sweep) from failing the source,
+      # caller (another import, an admin re-check) from failing the source,
       # which the finder would record as a flagged row nothing retries. The
       # whole wait, attempts included, stays inside config.resolve_timeout;
       # each attempt gets whatever is left of it. The Retry-After wait is

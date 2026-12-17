@@ -43,7 +43,7 @@ the 2026-11-26 evidence because nothing has touched them since. DONE means the e
 | Identifier provenance (`identifiers:mark_legacy`) | DONE (11-26) | 0 books identifiers without a source. |
 | Stored-name normalization | DONE (11-26) | The read-only report finds 0 books and 0 authors to change. |
 | Verification pass | PARTIAL | 21,240 rows. Ranked pre-import books, the trusted post-import books, second chance and keep-bigger are done. A run on 2026-11-29 (run `cda894f5`) checked 180 books (159 pre-import, 21 post-import); there is no record that its report was read (section 4, step 8). |
-| Duplicate queue | ONGOING | 4 pending, 4,177 merged, 957 not duplicates. |
+| Duplicate queue | ONGOING | 4 pending, 4,177 merged, 957 not duplicates (counted 2026-12-09). The author duplicate checks (section 4, step 40) are built and not run. |
 | Match decision queue cleanup | DONE 2026-12-05 | `books:authors:clear_decision_queue` applied (section 4, step 29). |
 | Match decisions agent queue | FIRST RUN DONE 2026-12-16 | 50 decisions, 29 author records split (section 4, step 39). |
 | Category cleanup | DONE (11-26) | 64,296 decisions applied. |
@@ -346,7 +346,7 @@ In order. Each step says whether it is safe now or what it waits for.
 13. **Duplicates.** Ongoing; waits for the duplicates queue change to deploy, since the claim loop and the tab exist only after it. Open `/admin/duplicate_candidates` on the books host, click **Copy prompt**
     and paste it into an agent: it claims pairs and merges or dismisses each one itself. Pairs it could not settle
     wait under the **Needs a person** tab, with its reason; **Return to queue** hands one back. A merge is
-    recorded as a redirect, so the sync never brings the merged book back.
+    recorded as a redirect, so the sync never brings the merged book back. Step 40 fills this queue.
 14. **User-added books checks.** Safe now. Details: `docs/features/user-added-books.md`.
     1. **Amazon's `get_items` response. Shane runs with `!`.** In a shell inside the worker container
        (not a console; `ASIN=x docker compose exec ...` does not pass the variable in):
@@ -522,6 +522,24 @@ In order. Each step says whether it is safe now or what it waits for.
     VIAF line until about 2027-03-22, and the agent queue leaves those decisions out meanwhile.
     Details: `docs/features/work-queue.md`, "Match decisions: the third queue".
 
+40. **Author duplicate checks. Shane runs with `!`, then sets a variable.** Safe now, after the deploy. An AI reads
+    each author's whole book list and raises the books that look like one work as pairs on the duplicates queue
+    (step 13). It also raises author records that look like one person. It merges nothing. Details:
+    `docs/features/import-finder.md`, "Author duplicate checks".
+    1. `bin/rails "books:author_duplicates:check[100]"` checks the 100 best authors that are due (about 20 to 30
+       seconds of AI time each, four at once). Check Virginia Woolf by slug (`check[virginia-woolf]`) only if she was not among the 100.
+    2. Read the pairs raised, in Admin, Duplicates. If more than a quarter look wrong, stop and fix the prompt
+       before going on.
+    3. Set `BOOKS_AUTHOR_DUPLICATE_CHECKS_ENABLED=1` and restart. The scheduler then queues the due authors, best
+       ranked first, every five minutes, and runs through every author, which should take one to two days. There is no limit on how many pairs wait in
+       the queue.
+    4. `bin/rails books:author_duplicates:status` prints authors checked, authors due, and the pairs raised by state.
+       Run it for the total. A line `checks failing in the last hour: N (paused: 20 or more)` means the checks stopped
+       themselves because so many failed: look at the newest failed AI chats, usually the key, the quota or the model.
+       They start again by themselves once fewer fail.
+    5. To turn it off, unset `BOOKS_AUTHOR_DUPLICATE_CHECKS_ENABLED` and restart. Checks already queued (up to about 400) still run.
+    6. Step 13's Copy prompt, whenever wanted: during the sweep or after.
+
 ## 5. Cutover, hostname switch, after launch
 
 ### 5.1 Cutover day
@@ -694,8 +712,9 @@ Finished one-off steps, with what someone needs to run them again. Newest areas 
   `books:verify[all,post_import,trusted]`, the unsure second chance (2026-10-26: unsure 4,011 to 2,482),
   and keep-the-bigger-work (2026-10-27, 278 books). 21,241 rows by 2026-10-29 (21,240 on 2026-12-09, after a 2026-11-29 run; section 4, step 8). To undo a route
   or one book (`books:verify_revert_route`, `books:verify_revert`): `docs/features/book-verification.md`.
-- **Duplicate sweep** (`books:find_duplicates`). 3,533 pairs merged, 786 marked not duplicates. The
-  queue keeps filling from other sources (section 4, step 13).
+- **The old duplicate sweep.** It covered only the top 100 books and is replaced by the author duplicate checks
+  (section 4, step 40). The queue's counts are in the status table (section 2); it keeps filling from other
+  sources (section 4, step 13).
 - **Goodreads replay** (the old section 5, step 5). Loaded, resolved and applied in October. The
   rebuild and the re-import replaced it: its 2,691 relink and 2,091 strip proposals were retired
   unapplied, and its proposal steps (`fix_slugs`, `resolve`, `duplicates`, `junk`) are not run again.
