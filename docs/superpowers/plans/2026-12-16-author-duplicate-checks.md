@@ -67,11 +67,11 @@
 - Test: `test/lib/services/books/author_duplicates/snapshot_test.rb`, `due_authors_test.rb`, `test/models/books/author_duplicate_check_test.rb`
 
 **Interfaces:**
-- Produces table `books_author_duplicate_checks`: `author_id` bigint not null, unique, FK `on_delete: :cascade`; `latin_key` string; `seen_book_keys` bigint array, default `[]`, not null; `seen_author_ids` bigint array, default `[]`, not null; `books_count` integer default 0 not null; `pairs_raised` integer default 0 not null; `low_confidence` jsonb default `[]` not null; `ai_chat_id` bigint FK `on_delete: :nullify`; `checked_at` datetime, null until a check has finished.
+- Produces table `books_author_duplicate_checks`: `author_id` bigint not null, unique, FK `on_delete: :cascade`; `latin_key` string; `seen_book_keys` bigint array, default `[]`, not null; `seen_author_ids` bigint array, default `[]`, not null; `books_count` integer default 0 not null; `pairs_raised` integer default 0 not null; `low_confidence` jsonb default `[]` not null; `ai_chat_id` bigint FK `on_delete: :nullify`; `checked_at` datetime, null until a check has finished; `attempted_at` datetime, set while a check is running or has failed, null after it succeeds; `latin_asked_at` datetime, when the Latin spelling was asked for.
 - Produces `Books::Author has_one :duplicate_check, class_name: "Books::AuthorDuplicateCheck", dependent: :delete`.
 - Produces `DuplicateCandidate.sources["author_check"] == 7`.
 - Produces `AuthorDuplicates::Snapshot.call(author_ids) -> {author_id => Seen}` where `Seen = Data.define(:book_keys, :author_ids)`, with an entry for every id asked for (empty arrays when there is nothing).
-- Produces `AuthorDuplicates::DueAuthors.ids(limit:) -> [Integer]` and `.count -> Integer`.
+- Produces `AuthorDuplicates::DueAuthors.ids(limit:) -> [Integer]` and `.count -> Integer`. `DueAuthors::RETRY_AFTER = 6.hours`: `.ids` leaves out an author whose `attempted_at` is more recent than that, so one that keeps failing is not queued, and paid for, every five minutes. `.count` includes them.
 
 - [ ] **Step 1: Generate and write the migration, then migrate**
 
@@ -95,6 +95,7 @@ Run: `bin/rails db:migrate` and `RAILS_ENV=test bin/rails db:migrate`. Expected:
 - `a provisional book does not; promoting it does`.
 - `ranked authors by rank first, then authors with a ranked book, then most books`.
 - `limit and count`.
+- `an author attempted an hour ago and not finished is counted but not handed out; one attempted 7 hours ago is`.
 
 Run: `bin/rails test test/lib/services/books/author_duplicates`. Expected: FAIL, uninitialized constants.
 
@@ -270,13 +271,14 @@ Rule: walk the group in preference order; each member after the first is paired 
 
 `check_author_test.rb`, with fake tasks:
 - `raises the pairs and records what it saw`: the row's `seen_book_keys` and `seen_author_ids` equal `Snapshot`'s, `checked_at` is set, `books_count`, `pairs_raised`, `low_confidence` and the chat are stored, and the author is no longer in `DueAuthors.ids(limit: 1000)`.
-- `a placeholder author makes no AI call and stops being due`. The same for fewer than two books.
+- `a placeholder author makes no AI call and stops being due`. The same for a lone author record with fewer than two books.
 - `two records the AI calls one person`: an author pair is raised, both records' books go to the books task, and both rows are marked seen.
 - `medium counts as the same person; low does not`: with low, no author pair and only this author's books.
 - `another confirmed record stays due when it shares a name with someone this check did not ask about`.
-- `a name in another alphabet is asked for once`: `latin_key` is saved as `PersonNameKey.call(answer)`, and a second check with a row present does not ask again, even when the first answer was nil.
+- `a name in another alphabet is asked for once`: `latin_key` is saved as `PersonNameKey.call(answer)`, `latin_asked_at` is set, and a second check does not ask again, even when the first answer was nil. When the Latin call itself fails, `latin_asked_at` stays nil.
 - `a common name over the cap does not stay due`: 40 sharers, all in `seen_author_ids`.
-- `a failed AI call raises no book pairs and leaves the author due`, once for each of the three tasks.
+- `a failed AI call raises no book pairs and leaves the author due`, once for each of the three tasks: `attempted_at` is set, `checked_at` is not, and `DueAuthors.count` still includes the author.
+- `a check that succeeds clears attempted_at`.
 - `a book added during the AI call leaves the author due`: the fake books task creates the book inside `call`.
 - `a book shared by two authors gives one pair after both are checked`.
 
@@ -288,12 +290,14 @@ Rule: walk the group in preference order; each member after the first is paired 
 - [ ] **Step 2: Run them.** Expected: FAIL, uninitialized constants.
 
 - [ ] **Step 3: Implement.** Order inside `CheckAuthor`, which the tests depend on:
-  1. Not a person (`AuthorKind.kind`): save the row, stop.
-  2. Name has no Latin letter and there is no row yet: ask, then save the row with `latin_key` (or nil) and `checked_at` nil. The snapshot in the next step needs the key in place.
+  1. Set `attempted_at` (creating the row if needed). Not a person (`AuthorKind.kind`): save the row as checked, stop.
+  2. Name has no Latin letter and `latin_asked_at` is nil: ask, then save `latin_key` (or nil) and `latin_asked_at`. The snapshot in the next step needs the key in place.
   3. Build the `Group`, then take the `Snapshot` of every record in it. **Before** any list is read: what arrives later must count as unseen.
   4. More than one record: ask `GroupSameAuthorsTask`, raise author pairs for high and medium groups, and keep the members of the group holding this author.
   5. `BookList`, `Hints`, `CompareBooks`, then `RaisePairs`.
-  6. Save this author's row from the snapshot. Save another confirmed member's row only when its snapshot `author_ids` are all in the group asked about, and its name has a Latin letter or it already has a row.
+  6. Save this author's row from the snapshot. Save another confirmed member's row only when its snapshot `author_ids` are all in the group asked about, and its name has a Latin letter or its `latin_asked_at` is set. Saving as checked sets `checked_at` and clears `attempted_at`.
+
+  A group of one with fewer than two books stops after step 3. A group of several records is asked about even when they share a single book: the author pair is worth raising by itself.
 
 - [ ] **Step 4: Run** `bin/rails test test/lib/services/books/author_duplicates test/sidekiq/books/author_duplicates`. Expected: PASS.
 
@@ -375,7 +379,7 @@ Rule: walk the group in preference order; each member after the first is paired 
 
 - [ ] **Step 2: Replace "The duplicate sweep" in `import-finder.md`** with "Author duplicate checks": what a check does, when an author is due, what is raised, the settings and commands, and that old `verify: true` sweep decisions are history. Keep the advice there about normalizing stored names. Update the manifest summary.
 
-- [ ] **Step 3: Fix `launch-todo.md`.** The section 6 line becomes: the old sweep covered only the top 100 books and is replaced. Add to section 4, after the last step number in use, the rollout, each step marked for Shane to run with `!`:
+- [ ] **Step 3: Fix `launch-todo.md`.** The section 6 line becomes: the old sweep covered only the top 100 books and is replaced (say so without naming the deleted command, or the grep in step 1 fails). Add to section 4, after the last step number in use, the rollout, each step marked for Shane to run with `!`:
   1. `books:author_duplicates:check[100]`, then `check[virginia-woolf]`.
   2. Read the pairs raised. If more than a quarter look wrong, stop and fix the prompt.
   3. Set `BOOKS_AUTHOR_DUPLICATE_CHECKS_ENABLED=1` and let it run through every author.
