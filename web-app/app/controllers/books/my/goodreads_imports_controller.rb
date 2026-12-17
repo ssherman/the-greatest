@@ -18,7 +18,9 @@ class Books::My::GoodreadsImportsController < ApplicationController
   end
 
   def create
-    result = Services::Books::GoodreadsImports::StartImport.call(user: current_user, upload: params.dig(:goodreads_import, :file))
+    @email_when_done = params.dig(:goodreads_import, :email_when_done) == "1"
+    result = Services::Books::GoodreadsImports::StartImport.call(user: current_user, upload: params.dig(:goodreads_import, :file),
+      email_when_done: @email_when_done)
     if result.success?
       redirect_to books_my_goodreads_import_path(result.data[:import]), status: :see_other
     else

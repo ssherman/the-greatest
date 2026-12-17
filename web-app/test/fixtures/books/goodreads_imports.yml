@@ -6,6 +6,8 @@
 #  ai_calls_count            :integer          default(0), not null
 #  created_count             :integer          default(0), not null
 #  editions_count            :integer          default(0), not null
+#  email_when_done           :boolean          default(FALSE), not null
+#  emailed_at                :datetime
 #  error                     :text
 #  finished_at               :datetime
 #  flagged_count             :integer          default(0), not null
@@ -24,6 +26,7 @@
 #  source                    :integer          default("member"), not null
 #  started_at                :datetime
 #  status                    :integer          default("queued"), not null
+#  total_rows                :integer
 #  created_at                :datetime         not null
 #  updated_at                :datetime         not null
 #  finishes_legacy_import_id :integer

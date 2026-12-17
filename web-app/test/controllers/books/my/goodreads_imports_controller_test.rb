@@ -48,6 +48,33 @@ class Books::My::GoodreadsImportsControllerTest < ActionDispatch::IntegrationTes
     assert_redirected_to books_my_goodreads_import_path(@user.goodreads_imports.order(:id).last)
   end
 
+  test "create keeps the email box as it was left" do
+    ::Books::Goodreads::RunImportJob.stubs(:perform_async)
+    sign_in_as(@user, stub_auth: true)
+
+    post books_my_goodreads_imports_path, params: {goodreads_import: {file: upload, email_when_done: "1"}}
+    ticked = @user.goodreads_imports.order(:id).last
+    ticked.update!(status: :complete)
+    post books_my_goodreads_imports_path, params: {goodreads_import: {file: upload, email_when_done: "0"}}
+
+    assert_equal [true, false], [ticked.email_when_done, @user.goodreads_imports.order(:id).last.email_when_done]
+  end
+
+  test "the upload page works while an import runs, and for a member with no email" do
+    sign_in_as(@user, stub_auth: true)
+    @import.update!(status: :resolving, total_rows: 3)
+    get books_my_goodreads_imports_path
+    assert_response :success
+    assert_select "input[type=file]", 0
+
+    @import.update!(status: :complete)
+    User.any_instance.stubs(:email).returns(nil)
+    get books_my_goodreads_imports_path
+    assert_response :success
+    assert_select "input[type=file]", 1
+    assert_select "input[type=checkbox][name='goodreads_import[email_when_done]']", 0
+  end
+
   test "a refused upload re-renders the page as unprocessable" do
     sign_in_as(@user, stub_auth: true)
 
