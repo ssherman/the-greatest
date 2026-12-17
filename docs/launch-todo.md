@@ -343,7 +343,7 @@ In order. Each step says whether it is safe now or what it waits for.
        lists were re-audited on 2026-12-01. List 32 (Pulitzer Biography): its last audit (2026-12-02)
        predates the award-panel rule, so it still counts five jurors plus the latest Board (20); counting
        the Board only should bring it to about 14 or 15.
-13. **Duplicates.** Safe now; ongoing. Open `/admin/duplicate_candidates` on the books host, click **Copy prompt**
+13. **Duplicates.** Ongoing; waits for the duplicates queue change to deploy, since the claim loop and the tab exist only after it. Open `/admin/duplicate_candidates` on the books host, click **Copy prompt**
     and paste it into an agent: it claims pairs and merges or dismisses each one itself. Pairs it could not settle
     wait under the **Needs a person** tab, with its reason; **Return to queue** hands one back. A merge is
     recorded as a redirect, so the sync never brings the merged book back.
