@@ -34,7 +34,16 @@ module Services
           assert_equal({46132 => [a.id, b.id]}, GoodreadsWorks.by_work([a.id, b.id]).transform_values(&:sort))
         end
 
-        test "a page without a best book gives nothing" do
+        test "a book whose page names no best book still belongs to the work of its own id" do
+          a = book("One", "9001")
+          b = book("Two", "46132")
+          page(9001, 46132)
+          page(46132, nil)
+
+          assert_equal({46132 => [a.id, b.id]}, GoodreadsWorks.by_work([a.id, b.id]).transform_values(&:sort))
+        end
+
+        test "pages without a best book and different ids give nothing" do
           a = book("One", "9001")
           b = book("Two", "9002")
           page(9001, nil)

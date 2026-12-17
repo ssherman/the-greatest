@@ -3,9 +3,10 @@
 module Services
   module Books
     module AuthorDuplicates
-      # Which books Goodreads treats as one work. A page's best_book_id names the work its edition
-      # belongs to; a book holding that id itself belongs to it too. Only works of two books or more
-      # are returned.
+      # Which books Goodreads treats as one work. A book's work is its page's best_book_id, or its own
+      # Goodreads id when there is no page or the page names no best book (it then names no other
+      # work). So a book holding another page's best_book_id joins that work. Only works of two books
+      # or more are returned.
       module GoodreadsWorks
         module_function
 
@@ -17,14 +18,7 @@ module Services
           pages = ::Books::GoodreadsPage.where(goodreads_book_id: held.map(&:last).uniq).pluck(:goodreads_book_id, :best_book_id).to_h
 
           works = Hash.new { |hash, key| hash[key] = Set.new }
-          held.each do |book_id, goodreads_id|
-            if pages.key?(goodreads_id)
-              best = pages[goodreads_id]
-              works[best] << book_id if best
-            else
-              works[goodreads_id] << book_id
-            end
-          end
+          held.each { |book_id, goodreads_id| works[pages[goodreads_id] || goodreads_id] << book_id }
           works.select { |_, ids| ids.size > 1 }.transform_values { |ids| ids.to_a.sort }
         end
 

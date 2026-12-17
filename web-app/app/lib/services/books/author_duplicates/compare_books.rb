@@ -39,7 +39,7 @@ module Services
           sure, unsure = answers.partition { |group| group[:confidence] != "low" }
           Result.new(success?: true, errors: [], data: {
             groups: merge(sure.map { |g| {ids: ids_of(g), confidence: g[:confidence], reason: g[:reason]} }),
-            low: unsure.map { |g| {ids: ids_of(g), reason: g[:reason]} },
+            low: unsure.map { |g| {ids: ids_of(g).sort, reason: g[:reason]} }.uniq { |g| g[:ids] },
             ai_chat: chat
           })
         end
@@ -73,23 +73,32 @@ module Services
           @hint_lines ||= begin
             positions = @entries.each_with_index.to_h { |entry, index| [entry.id, index + 1] }
             @hints.members.flat_map do |kind|
-              @hints.public_send(kind).map { |ids| "#{HINT_LABELS.fetch(kind.to_s)}: #{ids.filter_map { |id| positions[id] }.sort.join(", ")}" }
+              @hints.public_send(kind).filter_map do |ids|
+                numbers = ids.filter_map { |id| positions[id] }.sort
+                "#{HINT_LABELS.fetch(kind.to_s)}: #{numbers.join(", ")}" if numbers.size > 1
+              end
             end
           end
         end
 
-        # Groups sharing a book become one, at the lowest confidence of them, with the first reason.
+        # Groups sharing a book become one, at the lowest confidence of them, with the reason of the
+        # one reported first. Output keeps the order of first appearance.
         def merge(groups)
           merged = []
           groups.each do |group|
-            overlapping, rest = merged.partition { |m| (m[:ids] & group[:ids]).any? }
+            overlapping = merged.select { |m| (m[:ids] & group[:ids]).any? }
             combined = overlapping.reduce(group) do |a, b|
-              {ids: a[:ids] | b[:ids], confidence: lower(a[:confidence], b[:confidence]), reason: b[:reason]}
+              {ids: a[:ids] | b[:ids], confidence: lower(a[:confidence], b[:confidence]), reason: a[:reason]}
             end
-            combined = combined.merge(reason: (overlapping.first || group)[:reason], ids: combined[:ids].sort)
-            merged = rest + [combined]
+            first = overlapping.first
+            if first
+              merged[merged.index(first)] = combined.merge(reason: first[:reason])
+              merged -= overlapping.drop(1)
+            else
+              merged << combined
+            end
           end
-          merged
+          merged.map { |m| m.merge(ids: m[:ids].sort) }
         end
 
         def lower(a, b) = CONFIDENCE_ORDER[[CONFIDENCE_ORDER.index(a), CONFIDENCE_ORDER.index(b)].min]

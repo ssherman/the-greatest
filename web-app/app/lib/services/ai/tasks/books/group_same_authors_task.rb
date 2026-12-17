@@ -8,7 +8,7 @@ module Services
         # group can be one person entered many times, several different people,
         # or a mix. Each line comes from AuthorProfile#line, plus identifiers.
         class GroupSameAuthorsTask < BaseTask
-          VALID_CONFIDENCE = %w[high medium low].freeze
+          include GroupedAnswer
 
           attr_reader :author_lines
 
@@ -61,33 +61,7 @@ module Services
 
           def process_and_persist(provider_response)
             data = provider_response[:parsed]
-            groups = Array(data[:groups])
-            invalid = groups.map { |group| value(group, :confidence) }.reject { |confidence| VALID_CONFIDENCE.include?(confidence) }
-            return failure("Unexpected confidence value: #{invalid.first.inspect}") if invalid.any?
-
-            Services::Ai::Result.new(success: true, data: {groups: clean(groups), reasoning: data[:reasoning].to_s}, ai_chat: chat)
-          end
-
-          # Members in range, each in at most one group (the first that names
-          # it), groups of two or more.
-          def clean(groups)
-            taken = Set.new
-            groups.filter_map do |group|
-              members = Array(value(group, :members)).select { |m| m.is_a?(Integer) && m.between?(1, author_lines.size) }
-                .uniq.sort.reject { |m| taken.include?(m) }
-              next if members.size < 2
-
-              taken.merge(members)
-              {members: members, confidence: value(group, :confidence)}
-            end
-          end
-
-          def value(group, key)
-            group.respond_to?(key) ? group.public_send(key) : (group[key] || group[key.to_s])
-          end
-
-          def failure(message)
-            Services::Ai::Result.new(success: false, error: message, ai_chat: chat)
+            grouped_result(Array(data[:groups]), author_lines.size, extra: {reasoning: data[:reasoning].to_s})
           end
 
           class Group < OpenAI::BaseModel

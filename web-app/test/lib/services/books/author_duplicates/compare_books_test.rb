@@ -119,6 +119,42 @@ module Services
           assert_equal [{ids: [1001, 1002, 1150], confidence: "medium", reason: "first"}], compare(250).data[:groups]
         end
 
+        test "the merged reason is the first reported, whatever the merge history, in order of first appearance" do
+          FakeTask.answers = [{groups: [
+            {members: [1, 2], confidence: "high", reason: "a"}, {members: [5, 6], confidence: "high", reason: "b"},
+            {members: [2, 9], confidence: "high", reason: "c"}, {members: [6, 9], confidence: "high", reason: "d"}
+          ]}]
+
+          result = compare(10)
+
+          assert_equal [{ids: [1001, 1002, 1005, 1006, 1009], confidence: "high", reason: "a"}], result.data[:groups]
+        end
+
+        test "a separate group keeps its place when later groups merge into an earlier one" do
+          FakeTask.answers = [{groups: [
+            {members: [1, 2], confidence: "high", reason: "a"}, {members: [5, 6], confidence: "high", reason: "b"},
+            {members: [2, 3], confidence: "high", reason: "c"}
+          ]}]
+
+          assert_equal %w[a b], compare(10).data[:groups].map { |g| g[:reason] }
+        end
+
+        test "a low group reported by two calls is returned once" do
+          FakeTask.answers = [
+            {groups: [{members: [50, 150], confidence: "low", reason: "guess"}]},
+            {groups: [{members: [150, 50], confidence: "low", reason: "guess again"}]},
+            {groups: []}
+          ]
+
+          assert_equal [{ids: [1050, 1150], reason: "guess"}], compare(250).data[:low]
+        end
+
+        test "a hint with fewer than two books in the list gives no line" do
+          compare(5, hints: hints(isbn: [[1001, 9999]], title: [[1002, 1003]]))
+
+          assert_equal ["Same title: 2, 3"], FakeTask.calls.first[:hint_lines]
+        end
+
         test "groups that do not overlap stay apart" do
           FakeTask.answers = [{groups: [{members: [1, 2], confidence: "high", reason: "a"}, {members: [3, 4], confidence: "medium", reason: "b"}]}]
 
