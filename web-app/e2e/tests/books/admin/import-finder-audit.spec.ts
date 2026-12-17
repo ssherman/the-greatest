@@ -82,6 +82,23 @@ test.describe("Books admin — import finder audit", () => {
     await expect(row).toBeVisible();
   });
 
+  test("a pair an agent handed over shows its reason under Needs a person and goes back to the queue", async ({ page }) => {
+    rails("e2e:import_finder_seed E2E_PAIR_NEEDS_HUMAN=1");
+    const pair = page.locator(`[data-testid="pair-row"][data-pair-id="${pairId}"]`);
+
+    await page.goto("/admin/duplicate_candidates");
+    await expect(pair).toHaveCount(0);
+    await page.getByTestId("status-tab-needs_human").click();
+    await expect(pair.getByTestId("needs-human-reason")).toContainText("E2E: the merge keeps being refused");
+
+    await pair.getByTestId("return-to-queue").click();
+    await expect(page.getByRole("alert")).toContainText("Pair returned to the queue.");
+    await expect(pair).toHaveCount(0);
+
+    await page.getByTestId("status-tab-pending").click();
+    await expect(pair).toBeVisible();
+  });
+
   test("the duplicates queue lists the seeded pair, stops a merge at the confirm gate, and dismisses it", async ({ page }) => {
     const pair = page.locator(`[data-testid="pair-row"][data-pair-id="${pairId}"]`);
 

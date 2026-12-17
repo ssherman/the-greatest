@@ -4,40 +4,52 @@
 # Admin::Books::DuplicateCandidatesController); every query is scoped to the
 # models DataImporters::FinderRegistry registers for that domain.
 #
-# Both writes, dismissal and merge, redirect back to the exact index URL the
+# Both writes, dismissal and merge, and Return to queue redirect back to the exact index URL the
 # form was posted from (return_to). Turbo treats a redirect to the current
 # URL as a page refresh, which the index morphs with the scroll position
 # kept, so working through the queue never loses the admin's place. A merge
 # runs the domain's own merge action behind the same delete gate as the
 # record pages' execute_action; the merger's
 # Services::DuplicateCandidates::RecordMerge hook marks the pair merged.
+#
+# Only books has an agent queue (a Copy prompt, and so @agent_prompt). There the
+# page adds a "Needs a person" tab for the pairs agents handed over, and Return
+# to queue; music and games keep the three statuses.
 class Admin::DuplicateCandidatesBaseController < Admin::BaseController
   include Admin::DomainScopedAuth
 
-  before_action :set_pair, only: [:dismiss, :merge]
-  before_action :require_domain_write!, only: [:dismiss, :merge]
+  before_action :set_pair, only: [:dismiss, :merge, :return_to_queue]
+  before_action :require_domain_write!, only: [:dismiss, :merge, :return_to_queue]
 
   STATUSES = ::DuplicateCandidate.statuses.keys.freeze
+  # Pending pairs the agents gave up on or skipped. Not a stored status: it is the pending pairs with needs_human_at.
+  NEEDS_HUMAN = "needs_human"
+  RESOLVED = STATUSES - ["pending"]
   VIAS = ::DuplicateCandidate.resolved_via.keys.freeze
   PER_PAGE = 100
 
   helper_method :duplicates_index_path, :dismiss_duplicate_path, :merge_duplicate_path, :decision_path_for,
-    :entry_for_pair, :record_for, :summary_for
+    :entry_for_pair, :record_for, :summary_for,
+    :return_to_queue_duplicate_path, :agent_queue?, :tab_statuses
 
   def index
-    @status = STATUSES.include?(params[:status]) ? params[:status] : "pending"
+    @agent_prompt = agent_prompt
+    @status = status_param
     # Pending pairs naming a book the Goodreads re-import is emptying cannot be judged yet: hidden unless asked for
-    # (Services::DuplicateCandidates::BeingRebuilt), and left out of the pending count.
-    @hidden_rebuilding = ::Services::DuplicateCandidates::BeingRebuilt.only(domain_scope.pending).count
+    # (Services::DuplicateCandidates::BeingRebuilt), and left out of the pending count. A pair waiting for a person
+    # shows under that tab whatever else is true of it, so neither the list nor these counts include it.
+    open_pending = domain_scope.pending.where(needs_human_at: nil)
+    @hidden_rebuilding = ::Services::DuplicateCandidates::BeingRebuilt.only(open_pending).count
     @show_rebuilding = params[:rebuilding] == "1"
     @counts = domain_scope.group(:status).count
-    @counts["pending"] = @counts["pending"].to_i - @hidden_rebuilding
-    # The via filter narrows resolved tabs only; pending pairs have no resolver.
-    @via = params[:via] if VIAS.include?(params[:via]) && @status != "pending"
-    pairs = domain_scope.where(status: @status).includes(:match_decision, :resolved_by).newest_first
+    @counts[NEEDS_HUMAN] = agent_queue? ? waiting_for_a_person.count : 0
+    @counts["pending"] = @counts["pending"].to_i - @counts[NEEDS_HUMAN] - @hidden_rebuilding
+    pairs = pairs_for(@status).includes(:match_decision, :resolved_by, :claimed_by).newest_first
     if @status == "pending"
       pairs = @show_rebuilding ? ::Services::DuplicateCandidates::BeingRebuilt.only(pairs) : ::Services::DuplicateCandidates::BeingRebuilt.exclude(pairs)
     end
+    # The via filter narrows resolved tabs only; pending pairs have no resolver.
+    @via = params[:via] if VIAS.include?(params[:via]) && RESOLVED.include?(@status)
     pairs = pairs.where(resolved_via: @via) if @via
     @pagy, @pairs = pagy(pairs, limit: PER_PAGE)
 
@@ -62,6 +74,15 @@ class Admin::DuplicateCandidatesBaseController < Admin::BaseController
       resolved_via: :admin_ui,
       resolution_note: params[:resolution_note].presence)
     back_to_index(notice: "Marked as not a duplicate.")
+  end
+
+  # An admin puts a pair the agents handed to a person back in their queue. Only the books routes define it.
+  def return_to_queue
+    if ::Services::DuplicateCandidates::Queue.return_to_queue(@pair)
+      back_to_index(notice: "Pair returned to the queue.")
+    else
+      back_to_index(alert: "This pair is not waiting for a person.")
+    end
   end
 
   def merge
@@ -131,6 +152,33 @@ class Admin::DuplicateCandidatesBaseController < Admin::BaseController
     Services::AgentPrompts.call(domain: domain, queue: :duplicates)
   end
 
+  # The tab strip, in order. "Needs a person" only where the domain has an agent queue.
+  def tab_statuses
+    return STATUSES unless agent_queue?
+
+    STATUSES.flat_map { |status| (status == "pending") ? [status, NEEDS_HUMAN] : [status] }
+  end
+
+  def agent_queue? = @agent_prompt.present?
+
+  # An unknown status, and needs_human where there is no agent queue, fall back to pending.
+  def status_param
+    allowed = agent_queue? ? STATUSES + [NEEDS_HUMAN] : STATUSES
+    allowed.include?(params[:status]) ? params[:status] : "pending"
+  end
+
+  def waiting_for_a_person
+    ::Services::DuplicateCandidates::Queue.needing_a_person(domain)
+  end
+
+  def pairs_for(status)
+    case status
+    when NEEDS_HUMAN then waiting_for_a_person
+    when "pending" then domain_scope.pending.where(needs_human_at: nil)
+    else domain_scope.where(status: status)
+    end
+  end
+
   def set_pair
     @pair = domain_scope.find(params[:id])
   end
@@ -180,6 +228,10 @@ class Admin::DuplicateCandidatesBaseController < Admin::BaseController
 
   def merge_duplicate_path(pair)
     public_send(:"merge_#{route_prefix}duplicate_candidate_path", pair)
+  end
+
+  def return_to_queue_duplicate_path(pair)
+    public_send(:"return_to_queue_#{route_prefix}duplicate_candidate_path", pair)
   end
 
   def decision_path_for(decision)

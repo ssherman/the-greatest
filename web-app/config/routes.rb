@@ -1073,6 +1073,7 @@ Rails.application.routes.draw do
         member do
           post :dismiss
           post :merge
+          post :return_to_queue
         end
       end
       # The Goodreads replay's findings (Goodreads import spec §12.7).

@@ -17,10 +17,10 @@
   </div>
 
   <div role="tablist" class="tabs tabs-border">
-    <% Admin::DuplicateCandidatesBaseController::STATUSES.each do |status| %>
+    <% tab_statuses.each do |status| %>
       <%= link_to duplicates_index_path(status: status), role: "tab",
             class: "tab #{"tab-active" if @status == status}", data: {testid: "status-tab-#{status}"} do %>
-        <%= status.humanize %>
+        <%= (status == Admin::DuplicateCandidatesBaseController::NEEDS_HUMAN) ? "Needs a person" : status.humanize %>
         <span class="badge badge-sm ml-2" data-testid="status-count-<%= status %>"><%= @counts[status].to_i %></span>
       <% end %>
     <% end %>
@@ -38,7 +38,7 @@
     </div>
   <% end %>
 
-  <% if @status != "pending" %>
+  <% if Admin::DuplicateCandidatesBaseController::RESOLVED.include?(@status) %>
     <div class="join" data-testid="via-filter">
       <% [["All", nil], ["Admin page", "admin_ui"], ["API", "api"]].each do |label, via| %>
         <%= link_to label, duplicates_index_path(status: @status, via: via),
@@ -52,7 +52,7 @@
       <%= render partial: "admin/duplicate_candidates_base/pair", collection: @pairs, as: :pair %>
     </div>
   <% else %>
-    <p class="text-center text-base-content/70 py-8">No <%= @status.humanize.downcase %> pairs.</p>
+    <p class="text-center text-base-content/70 py-8">No <%= (@status == Admin::DuplicateCandidatesBaseController::NEEDS_HUMAN) ? "pairs waiting for a person" : "#{@status.humanize.downcase} pairs" %>.</p>
   <% end %>
 
   <% if @pagy.pages > 1 %>
