@@ -7,7 +7,7 @@ module Services
     # decisions an agent may be handed, in what order, and what giving up on
     # one means.
     class Queue
-      ABANDONED = "abandoned by agents"
+      ABANDONED = WorkQueue::Handover::ABANDONED
       LEASE = 1.hour
 
       # Decisions an agent can settle: flagged, not a verify run, not waiting
@@ -49,17 +49,7 @@ module Services
           claimable: -> { claimable(domain) },
           order: [:created_at, :id],
           lease_duration: LEASE,
-          # The token stays: a third holder may still be finishing a long split,
-          # and its matching late token must still be able to record the result.
-          # An earlier reason is kept, with this one on a new line after it.
-          give_up: ->(ids) {
-            now = Time.current
-            ::MatchDecision.where(id: ids).update_all([<<~SQL.squish, ABANDONED, ABANDONED, now, now])
-              needs_human_reason = CASE WHEN needs_human_reason IS NULL OR needs_human_reason = '' THEN ?
-                ELSE needs_human_reason || E'\\n' || ? END,
-              needs_human_at = ?, lease_expires_at = NULL, updated_at = ?
-            SQL
-          }
+          give_up: ->(ids) { WorkQueue::Handover.give_up(::MatchDecision, ids) }
         )
       end
 
@@ -75,12 +65,7 @@ module Services
 
       # Back to the agents, keeping the reason. False unless the decision is
       # still waiting for a person.
-      def self.return_to_queue(decision)
-        returned = ::MatchDecision.needing_a_person.where(id: decision.id)
-          .update_all(needs_human_at: nil, claims: 0, updated_at: Time.current) == 1
-        decision.reload if returned
-        returned
-      end
+      def self.return_to_queue(decision) = WorkQueue::Handover.return_to_queue(decision)
     end
   end
 end

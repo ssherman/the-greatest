@@ -220,6 +220,22 @@ being refused, say).
 **The admin page** gets a "Needs a person" tab beside Pending, with the reason on each pair and
 **Return to queue**. Music and games do not get the tab.
 
+**Added 2026-12-16, after the first match decisions run** (approved by Shane the same day). That run split
+29 author records and moved 36 book credits, all correct. It showed four gaps:
+
+- *Notes on a rejected link.* The link is rejected before the new author exists, so the note cannot give an
+  author id. It names the person and their Wikidata id instead.
+- *A second copy.* Moving a book can put it beside another copy of itself under the right author. After a
+  move the agent looks for one and merges it when it is the same work.
+- *Translators credited as authors.* `book_authors` knows only author and editor. The agent removes a
+  translator's author credit, only when the real author is credited on the book, and notes it as
+  "translator: author N, book M". A later task fills `books_credits`, which has a translator role and no rows.
+- *Two unclear steps in the split rule.* Which link decision to reject when an author has several, and what
+  to do when another agent holds the new author's decision after the books have moved.
+
+Skip, giving up and return to queue are one piece of shared code used by match decisions and duplicates,
+not a copy in each.
+
 ### 3. Enrichment
 
 `Services::EnrichmentQueue::Claim` becomes a definition handed to the shared claim: rows of one kind
@@ -263,9 +279,9 @@ keeps the strict token rule. Tools, responses and prompts do not change, apart f
 
 ## Rollout
 
-1. After the match decisions deploy, run `bin/rails books:authors:clear_decision_queue` once, a dry run
-   and then with `APPLY=1`. It re-runs the 16 failed VIAF lookups. Nothing re-runs them by itself, but
-   no new failures have been recorded since 2026-12-04, so it does not need a schedule.
+1. ~~After the match decisions deploy, run `bin/rails books:authors:clear_decision_queue`.~~ Wrong, found
+   2026-12-16: the 16 failed VIAF lookups were already queued by the 2026-12-05 clean-up and wait their
+   turn in the VIAF line, around 2027-03-22. There is nothing to run.
 2. Copy the new prompt and run it. The decisions left from 2026-12-15 are handed out once more. Expect
    about 25 to end in a split and the rest, around eight, to land in "Needs a person".
 3. Read the notes on the first few splits before letting a long run go.

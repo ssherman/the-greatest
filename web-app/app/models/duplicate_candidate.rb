@@ -2,24 +2,31 @@
 #
 # Table name: duplicate_candidates
 #
-#  id                :bigint           not null, primary key
-#  evidence          :jsonb            not null
-#  item_type         :string           not null
-#  occurrences       :integer          default(1), not null
-#  resolution_note   :text
-#  resolved_at       :datetime
-#  resolved_via      :integer
-#  source            :integer          not null
-#  status            :integer          default("pending"), not null
-#  created_at        :datetime         not null
-#  updated_at        :datetime         not null
-#  item_a_id         :bigint           not null
-#  item_b_id         :bigint           not null
-#  match_decision_id :bigint
-#  resolved_by_id    :bigint
+#  id                 :bigint           not null, primary key
+#  claims             :integer          default(0), not null
+#  evidence           :jsonb            not null
+#  item_type          :string           not null
+#  lease_expires_at   :datetime
+#  lease_token        :string
+#  needs_human_at     :datetime
+#  needs_human_reason :text
+#  occurrences        :integer          default(1), not null
+#  resolution_note    :text
+#  resolved_at        :datetime
+#  resolved_via       :integer
+#  source             :integer          not null
+#  status             :integer          default("pending"), not null
+#  created_at         :datetime         not null
+#  updated_at         :datetime         not null
+#  claimed_by_id      :bigint
+#  item_a_id          :bigint           not null
+#  item_b_id          :bigint           not null
+#  match_decision_id  :bigint
+#  resolved_by_id     :bigint
 #
 # Indexes
 #
+#  index_duplicate_candidates_on_claimed_by_id          (claimed_by_id)
 #  index_duplicate_candidates_on_match_decision_id      (match_decision_id)
 #  index_duplicate_candidates_on_pair                   (item_type,item_a_id,item_b_id) UNIQUE
 #  index_duplicate_candidates_on_resolved_by_id         (resolved_by_id)
@@ -28,10 +35,13 @@
 #
 # Foreign Keys
 #
+#  fk_rails_...  (claimed_by_id => users.id) ON DELETE => nullify
 #  fk_rails_...  (match_decision_id => match_decisions.id) ON DELETE => nullify
 #  fk_rails_...  (resolved_by_id => users.id) ON DELETE => nullify
 #
 class DuplicateCandidate < ApplicationRecord
+  include AgentQueued
+
   # Associations
   belongs_to :match_decision, optional: true
   belongs_to :resolved_by, class_name: "User", optional: true
@@ -51,6 +61,8 @@ class DuplicateCandidate < ApplicationRecord
   # Scopes
   scope :for_type, ->(item_type) { where(item_type: item_type) }
   scope :newest_first, -> { order(created_at: :desc) }
+  # What an agent could still act on (AgentQueued).
+  scope :queue_open, -> { pending }
 
   def self.not_duplicate?(item_type:, ids:)
     a, b = ids.map(&:to_i).minmax
@@ -61,6 +73,8 @@ class DuplicateCandidate < ApplicationRecord
   def source_label
     (source == "ol_backfill") ? "OL backfill" : source.humanize
   end
+
+  def queue_open? = pending?
 
   private
 

@@ -35,6 +35,8 @@ module Api
               created_at: @pair.created_at,
               resolution: resolution,
               being_rebuilt: @pair.item_type == "Books::Book" && [@pair.item_a_id, @pair.item_b_id].any? { |id| @being_rebuilt.include?(id) },
+              needs_human_at: @pair.needs_human_at,
+              needs_human_reason: @pair.needs_human_reason,
               records: [@pair.item_a_id, @pair.item_b_id].map { |id| record_hash(id) }
             }.tap { |hash| hash[:match_decision] = match_decision if @detail }
           end

@@ -316,6 +316,16 @@ class UserTest < ActiveSupport::TestCase
     assert_predicate decision, :persisted?
   end
 
+  test "destroying a user keeps the duplicate pairs they claimed" do
+    user = users(:admin_user)
+    pair = DuplicateCandidate.create!(item_type: "Books::Book", item_a_id: 1, item_b_id: 2, source: :ai, claimed_by: user)
+
+    user.destroy!
+
+    assert_nil pair.reload.claimed_by_id
+    assert_predicate pair, :persisted?
+  end
+
   test "destroying a user keeps the corrections they claimed" do
     user = users(:admin_user)
     correction = corrections(:war_and_peace_pending)

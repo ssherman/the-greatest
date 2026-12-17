@@ -137,7 +137,7 @@ today, a book the Goodreads re-import is emptying (an approved, current, unappli
 verdict). Such a record holds readers of several books, so "is it the same as X?" has no answer yet. The admin
 page hides them from the pending tab and count, with a notice and a "Show them" link (`rebuilding=1`); the admin
 API's list hides them unless `include_rebuilding=true` and counts them in `meta.hidden_being_rebuilt`; each pair
-carries `being_rebuilt`; and the agent prompt's counts leave them out. When the re-import deletes the book, its
+carries `being_rebuilt`; and a claim and the agent prompt's counts leave them out. When the re-import deletes the book, its
 pending pairs are closed as `not_duplicate` with a note saying why. A mixed book the re-import keeps stops being
 one, and its pairs return to the queue.
 
@@ -237,7 +237,16 @@ the page.
 through `FinderBase#summarize_all` (title, creators, year, ranked position, list count,
 identifiers; the ranked positions and list counts are one query each for the whole page) with
 the evidence reason, source, occurrence count and a link to the raising decision. Tabs for
-merged and dismissed pairs. Actions for writers: **Not a duplicate** with a note (the pair
+merged and dismissed pairs. On books there is also a **Needs a person** tab between Pending and
+Merged, with its own count: the pending pairs agents handed over, by skipping them or by letting
+three leases lapse (see "Duplicate pairs: the fourth queue" in `docs/features/work-queue.md`).
+Those pairs are left out of the Pending tab and its count. Each shows a notice with the date and
+the agent's reason, and a writer gets **Return to queue**, which puts the pair back in the
+agents' queue, keeping the reason for the next agent. A pair an agent holds right now shows a
+notice with the time its lease runs out and who claimed it. Music and games have no agent queue,
+so they keep the three status tabs and no Return to queue. A merge elsewhere that re-points a
+pending pair onto the surviving record puts it back in the queue: it clears the hand-over, the
+reason and the claim count, because the pair asks a different question now. Actions for writers: **Not a duplicate** with a note (the pair
 becomes `not_duplicate`, which `Flag` never reopens and the rules never merge); **Merge A into
 B** and **Merge B into A**. A record that no longer exists shows as missing and the pair offers
 dismissal only.
@@ -261,8 +270,8 @@ Reading needs domain access; review, re-check, dismiss and merge need write acce
 (`require_domain_write!`); the merge forms render only for users with delete permission, which
 is what a merge requires (`authorize :destroy?`).
 
-E2E: `e2e/tests/books/admin/import-finder-audit.spec.ts` seeds one decision and one pair with
-`bin/rails e2e:import_finder_seed` (idempotent; `E2E_BOOK_A` / `E2E_BOOK_B` override the
+E2E: `e2e/tests/books/admin/import-finder-audit.spec.ts` (which also checks the Needs a person tab, its notice and Return to queue) seeds one decision and one pair with
+`bin/rails e2e:import_finder_seed` (idempotent; `E2E_PAIR_NEEDS_HUMAN=1` seeds the pair as one agents handed to a person; `E2E_BOOK_A` / `E2E_BOOK_B` override the
 default `nightmare-abbey` + `war-and-peace`), drives filters, review, both merge forms to the
 confirm gate, and dismissal, then runs `e2e:import_finder_cleanup`. It never merges, so the
 in-place return is checked on dismissal, which shares merge's redirect: the URL keeps its query
@@ -277,7 +286,7 @@ or pairs the sweep or a real reviewer produced.
 
 `duplicate_candidates.resolved_via` (`admin_ui` or `api`) records the surface that resolved a pair, next to `resolved_by`, `resolved_at` and `resolution_note`. `Admin::BaseController` and `Api::V1::Admin::Books::BaseController` set `Current.acting_user` and `Current.acting_via`; `Services::DuplicateCandidates::RecordMerge` reads them when the merger marks the pair, so a merge stamps the pair the same way whichever surface ran it. Dismissals from the page set `resolved_via: admin_ui`.
 
-The API path is `/api/v1/admin/duplicate_candidates` (list, show, `merge`, `dismiss`), exposed as MCP tools. `merge` takes `target_id` and `source_id` and `dismiss` takes `record_ids`; both must be exactly the pair's two ids or they answer 422 (a merge elsewhere re-keys pending pairs in place, the same reason the page's merge form posts both ids). See "The duplicate queue" in `docs/features/mcp-server.md`. The page and the API share `Services::DuplicateCandidates::PairRecords` to load each pair's records and summaries. On the resolved tabs the page takes a `via` filter (`admin_ui` or `api`, links All / Admin page / API); it has no effect on Pending.
+The API path is `/api/v1/admin/duplicate_candidates` (list, show, `merge`, `dismiss`), exposed as MCP tools. `merge` takes `target_id` and `source_id` and `dismiss` takes `record_ids`; both must be exactly the pair's two ids or they answer 422 (a merge elsewhere re-keys pending pairs in place, the same reason the page's merge form posts both ids). A pair that is already merged or dismissed is a 409, and so is one another agent holds, or one whose `lease_token` does not match. The API also has `claim` and `skip` for the agent queue (`POST /api/v1/admin/duplicate_candidates/claims` and `.../:id/skip`), and the list takes `status=needs_human`. The page also has a Copy prompt button. See "The duplicate queue" in `docs/features/mcp-server.md`. The page and the API share `Services::DuplicateCandidates::PairRecords` to load each pair's records and summaries. On the resolved tabs the page takes a `via` filter (`admin_ui` or `api`, links All / Admin page / API); it has no effect on Pending.
 
 ### Who reviewed a decision, and through what
 

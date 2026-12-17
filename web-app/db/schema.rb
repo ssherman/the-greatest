@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_16_194646) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_17_004007) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -985,6 +985,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_16_194646) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.integer "resolved_via"
+    t.string "lease_token"
+    t.datetime "lease_expires_at"
+    t.integer "claims", default: 0, null: false
+    t.datetime "needs_human_at"
+    t.text "needs_human_reason"
+    t.bigint "claimed_by_id"
+    t.index ["claimed_by_id"], name: "index_duplicate_candidates_on_claimed_by_id"
     t.index ["item_type", "item_a_id", "item_b_id"], name: "index_duplicate_candidates_on_pair", unique: true
     t.index ["item_type", "item_b_id"], name: "index_duplicate_candidates_on_type_and_b"
     t.index ["match_decision_id"], name: "index_duplicate_candidates_on_match_decision_id"
@@ -2142,6 +2149,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_16_194646) do
   add_foreign_key "domain_roles", "users"
   add_foreign_key "donations", "users"
   add_foreign_key "duplicate_candidates", "match_decisions", on_delete: :nullify
+  add_foreign_key "duplicate_candidates", "users", column: "claimed_by_id", on_delete: :nullify
   add_foreign_key "duplicate_candidates", "users", column: "resolved_by_id", on_delete: :nullify
   add_foreign_key "enrichment_requests", "enrichments", on_delete: :nullify
   add_foreign_key "enrichment_requests", "users", column: "claimed_by_id", on_delete: :nullify

@@ -158,6 +158,166 @@ module Admin
         assert_redirected_to admin_books_duplicate_candidates_path(status: "pending", page: 1)
       end
 
+      # ---- needs a person, and return to queue -------------------------------------
+
+      def hand_to_a_person(pair, reason: "Agents could not tell these apart.")
+        pair.update!(needs_human_at: 2.days.ago, needs_human_reason: reason)
+        pair
+      end
+
+      def tab_ids
+        css_select("[data-testid^=status-tab-]").map { |tab| tab["data-testid"].delete_prefix("status-tab-") }
+      end
+
+      test "status=needs_human lists only waiting pairs, and the default tab and its count leave them out" do
+        hand_to_a_person(@pending)
+        sign_in_as(@admin, stub_auth: true)
+
+        get admin_books_duplicate_candidates_path(status: "needs_human")
+        assert_equal [@pending.id], pair_ids
+        assert_select "[data-testid=status-count-needs_human]", text: "1"
+
+        get admin_books_duplicate_candidates_path
+        assert_empty pair_ids
+        assert_select "[data-testid=status-count-pending]", text: "0"
+      end
+
+      test "the Needs a person tab sits right after Pending" do
+        sign_in_as(@admin, stub_auth: true)
+        get admin_books_duplicate_candidates_path
+
+        assert_equal %w[pending needs_human merged not_duplicate], tab_ids
+      end
+
+      test "a pair both waiting and being rebuilt shows under Needs a person only and is not in the hidden count" do
+        hand_to_a_person(@pending)
+        ::Books::RepairVerdict.create!(kind: :reimport_mixed, subject_key: "reimport:mixed:#{@pending.item_a_id}",
+          payload: {"book_id" => @pending.item_a_id}, decided_by: :rule, status: :approved)
+        sign_in_as(@admin, stub_auth: true)
+
+        get admin_books_duplicate_candidates_path(status: "needs_human")
+        assert_equal [@pending.id], pair_ids
+
+        get admin_books_duplicate_candidates_path
+        assert_empty pair_ids
+        assert_select "[data-testid=being-rebuilt-notice]", count: 0
+        assert_select "[data-testid=status-count-pending]", text: "0"
+
+        get admin_books_duplicate_candidates_path(rebuilding: "1")
+        assert_empty pair_ids
+      end
+
+      test "a waiting pair shows its reason as text, with merge and dismiss still offered and Return to queue for writers" do
+        markup = "<script>alert(1)</script>"
+        hand_to_a_person(@pending, reason: markup)
+        sign_in_as(@admin, stub_auth: true)
+
+        get admin_books_duplicate_candidates_path(status: "needs_human")
+        assert_response :success
+        assert_not_includes response.body, markup
+        assert_includes response.body, ERB::Util.html_escape(markup)
+        assert_select "[data-testid=needs-human-reason]", count: 1
+        assert_select "form[data-testid=dismiss-form]", count: 1
+        assert_select "form[data-testid=merge-form]", count: 2
+        assert_select "form[data-testid=return-to-queue-form][action=?]", return_to_queue_admin_books_duplicate_candidate_path(@pending)
+
+        sign_in_as(@viewer, stub_auth: true)
+        get admin_books_duplicate_candidates_path(status: "needs_human")
+        assert_select "[data-testid=needs-human-reason]", count: 1
+        assert_select "[data-testid=return-to-queue]", count: 0
+      end
+
+      test "a pair an agent holds renders with and without a claimer" do
+        @pending.update!(lease_expires_at: 1.hour.from_now, claimed_by: @admin)
+        sign_in_as(@admin, stub_auth: true)
+
+        get admin_books_duplicate_candidates_path
+        assert_response :success
+        assert_select "[data-testid=agent-holding]", text: /#{Regexp.escape(@admin.email)}/
+
+        @pending.update!(claimed_by: nil)
+        get admin_books_duplicate_candidates_path
+        assert_response :success
+        assert_select "[data-testid=agent-holding]", count: 1
+        assert_select "[data-testid=agent-holding]", text: /#{Regexp.escape(@admin.email)}/, count: 0
+      end
+
+      test "an ordinary pending pair has no waiting or holding notice" do
+        sign_in_as(@admin, stub_auth: true)
+        get admin_books_duplicate_candidates_path
+
+        assert_select "[data-testid=agent-holding]", count: 0
+        assert_select "[data-testid=needs-human-reason]", count: 0
+        assert_select "[data-testid=return-to-queue]", count: 0
+      end
+
+      test "return_to_queue puts a waiting pair back and returns to the URL the form named" do
+        hand_to_a_person(@pending)
+        sign_in_as(@admin, stub_auth: true)
+
+        post return_to_queue_admin_books_duplicate_candidate_path(@pending),
+          params: {return_to: admin_books_duplicate_candidates_path(status: "needs_human", page: 1)}
+
+        assert_redirected_to admin_books_duplicate_candidates_path(status: "needs_human", page: 1)
+        assert_nil @pending.reload.needs_human_at
+        assert flash[:alert].blank?
+      end
+
+      test "return_to_queue ignores a return_to that is not this index" do
+        hand_to_a_person(@pending)
+        sign_in_as(@admin, stub_auth: true)
+
+        post return_to_queue_admin_books_duplicate_candidate_path(@pending), params: {return_to: "https://evil.example/admin/duplicate_candidates"}
+
+        assert_redirected_to admin_books_duplicate_candidates_path
+      end
+
+      test "return_to_queue on a pair that is not waiting alerts and changes nothing" do
+        sign_in_as(@admin, stub_auth: true)
+
+        assert_no_changes -> { @pending.reload.attributes } do
+          post return_to_queue_admin_books_duplicate_candidate_path(@pending), params: {return_to: admin_books_duplicate_candidates_path}
+        end
+
+        assert_redirected_to admin_books_duplicate_candidates_path
+        assert flash[:alert].present?
+      end
+
+      test "a books viewer cannot return a pair to the queue" do
+        hand_to_a_person(@pending)
+        sign_in_as(@viewer, stub_auth: true)
+
+        post return_to_queue_admin_books_duplicate_candidate_path(@pending)
+
+        assert_redirected_to books_root_path
+        assert_not_nil @pending.reload.needs_human_at
+      end
+
+      test "return_to_queue of another domain's pair 404s" do
+        sign_in_as(@admin, stub_auth: true)
+        post return_to_queue_admin_books_duplicate_candidate_path(@games_pair)
+        assert_response :not_found
+      end
+
+      test "index loads the claimers of held pairs in one query, not one per pair" do
+        sign_in_as(@admin, stub_auth: true)
+        user_queries = lambda do
+          count = 0
+          counter = ->(*, payload) { count += 1 if payload[:sql].include?('FROM "users"') }
+          ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { get admin_books_duplicate_candidates_path }
+          count
+        end
+        baseline = user_queries.call
+
+        now = Time.current
+        DuplicateCandidate.insert_all((1..5).map { |i|
+          {item_type: "Books::Book", item_a_id: 900_000_000 + i, item_b_id: 950_000_000 + i, source: 4, status: 0, evidence: {},
+           lease_expires_at: 1.hour.from_now, claimed_by_id: @admin.id, created_at: now, updated_at: now}
+        })
+
+        assert_operator user_queries.call, :<=, baseline + 1
+      end
+
       # ---- merge ----------------------------------------------------------------
 
       def post_merge(pair, source:, target:, confirm: "1", return_to: admin_books_duplicate_candidates_path(page: 1))

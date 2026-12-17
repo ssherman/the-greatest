@@ -178,7 +178,8 @@ module Services
 
       ERB.new(file.read).result_with_hash(
         {mcp_url: self.class.mcp_url, page_rule: self.class.page_rule,
-         split_rule: self.class.render_partial("split_author_rule").strip}.merge(counts)
+         split_rule: self.class.render_partial("split_author_rule").strip,
+         translator_rule: self.class.render_partial("translator_rule").strip}.merge(counts)
       )
     end
 
@@ -233,12 +234,13 @@ module Services
       }
     end
 
-    # What the queue shows: pairs naming a book the Goodreads re-import is emptying are hidden there, so not counted.
+    # What a claim would hand out now, by record type, so the prompt counts the same
+    # pairs the agent is given; the pairs waiting for a person are counted apart.
     def duplicate_counts
-      models = ::DataImporters::FinderRegistry.for_domain(@domain).map(&:model)
-      pending = ::Services::DuplicateCandidates::BeingRebuilt.exclude(::DuplicateCandidate.pending.where(item_type: models))
-        .group(:item_type).count
-      DUPLICATE_TYPES.transform_values { |type| pending[type].to_i }
+      waiting = ::Services::DuplicateCandidates::Queue.waiting(@domain).group(:item_type).count
+      DUPLICATE_TYPES.transform_values { |type| waiting[type].to_i }.merge(
+        needs_human: ::Services::DuplicateCandidates::Queue.needing_a_person(@domain).count
+      )
     end
 
     # What a claim would hand out now, grouped by finder and outcome in one query, so

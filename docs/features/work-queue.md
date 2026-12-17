@@ -7,6 +7,8 @@ The shared claim-and-lease engine that hands an agent a batch of rows, under one
 - `Services::WorkQueue::Definition`: what a queue says about itself (below).
 - `Services::WorkQueue::Claim`: leases up to `limit` (1 to 25, default 10) rows with `FOR UPDATE SKIP LOCKED`, so two agents never share a row. It tops a batch up over up to 3 passes when rows are given up on or closed by the queue.
 - `Services::WorkQueue::Lease`: the lease rules, in two forms (below). Writes with `via: "api"` follow a token rule and need a valid note (else invalid, 422). The admin page (`via: "admin_ui"`) needs neither, so an admin can act on a row an agent holds. It also holds `unleased`, the "no live lease" condition the claim and the queues share.
+- `Services::WorkQueue::Handover`: the "needs a person" life cycle that match decisions and duplicates use; corrections and unapproved lists keep their own. `skip` hands a row to a person, `give_up` marks rows the agents abandoned, `return_to_queue` is the admin button. Duplicates have a Needs a person tab and match decisions a Needs a person filter. Each queue's own `Queue.return_to_queue` is a one-line call to it.
+- `AgentQueued` (`app/models/concerns/agent_queued.rb`): the model side, included by `MatchDecision` and `DuplicateCandidate`. It adds `claimed_by`, the `needing_a_person` scope and the `held?` and `needs_person?` methods. The model defines `queue_open` (a scope) and `queue_open?`: the rows an agent could still act on.
 
 A lease lasts 30 minutes unless the queue's definition says otherwise. A row handed out 3 times without an answer is given up on.
 
@@ -15,7 +17,7 @@ A lease lasts 30 minutes unless the queue's definition says otherwise. A row han
 | Rule | Method | Who uses it | A write through the API needs |
 |---|---|---|---|
 | Strict | `lease_failure` | corrections, unapproved lists, book submissions (which still use their own copy of the rules, `Services::Books::BookSubmissions::Lease`) | The live matching token. A missing, wrong or expired token is a conflict (409). |
-| Holder | `holder_failure` | match decisions | A token only while the row is held, meaning still open and under a live lease. |
+| Holder | `holder_failure` | match decisions, duplicate pairs | A token only while the row is held, meaning still open and under a live lease. |
 
 The holder rule is for rows that are also acted on outside a queue run: an agent undoes a wrong link on a decision it never claimed, and an admin asks an agent to fix a single row. It works like this:
 
@@ -59,7 +61,7 @@ A late answer therefore still counts when nobody else has taken the row. The adm
 
 `Queue.waiting(domain)` is what a claim would hand out right now, and `Queue.needing_a_person(domain)` is the open decisions agents gave up on or skipped.
 
-**Skip.** `Services::MatchDecisions::Skip` keeps the decision open, sets `needs_human_at` and `needs_human_reason` (1 to 1,000 characters) and clears the lease. A decision that is closed or already waiting for a person is a 409. The reason has its own column so it survives a return to the queue and tells the next agent what was already tried. A review note never overwrites it.
+**Skip.** `Services::WorkQueue::Handover.skip` keeps the decision open, sets `needs_human_at` and `needs_human_reason` (1 to 1,000 characters) and clears the lease. A decision that is closed or already waiting for a person is a 409. The reason has its own column so it survives a return to the queue and tells the next agent what was already tried. A review note never overwrites it.
 
 **Return to queue.** `Queue.return_to_queue(decision)` clears `needs_human_at` and the claim count and keeps the reason. It is the admin page's button; it returns false unless the decision is still waiting for a person.
 
@@ -69,6 +71,20 @@ Closing a decision does not touch its lease. Held and waiting both require the d
 
 The tools, prompt and admin page are in `docs/features/mcp-server.md`, "The match decisions queue and identifiers", and `docs/features/import-finder.md`.
 
+## Duplicate pairs: the fourth queue
+
+`Services::DuplicateCandidates::Queue` puts pending books duplicate pairs on the core, with the holder rule. Music and games have no agent queue: their pairs are only worked on the admin page. A claim takes 1 to 25 pairs (default 10), or only one kind when `item_type` is `Books::Book` or `Books::Author`, and lasts one hour (`Queue::LEASE`). Order is oldest first, then by id. `give_up` is `Handover.give_up`: a pair handed out 3 times without an answer goes to "needs a person" with the reason `abandoned by agents`, keeping its token as match decisions do.
+
+`claimable` is the domain's pending pairs with no `needs_human_at`, minus the pairs that name a book the Goodreads re-import is about to empty and delete (`Services::DuplicateCandidates::BeingRebuilt`, see `docs/features/import-finder.md`). There is no per-subject guard like the one for match decisions: two agents can hold two different pairs that name the same record, and the second merge or dismiss then finds its pair changed (below). `Queue.waiting(domain)` is what a claim would hand out right now, and `Queue.needing_a_person(domain)` is the pending pairs agents gave up on or skipped.
+
+**Writes.** Merge and dismiss through the API check, in this order: the pair is still pending (else 409, "already merged" or "already dismissed": drop it and move on), the holder rule (409), then that the record ids sent are exactly the pair's (else 422, "this pair changed"). Skip is `Handover.skip`. A pair is held while it is pending and its lease has not run out. A pair nobody holds needs no token, which is how an agent dismisses a namesake pair it never claimed after a split. Merge checks without a row lock, because the mergers refuse to run inside a transaction; dismiss locks the pair.
+
+**A merge elsewhere.** `RecordMerge` moves a pending pair onto the surviving record in place, keeping the pair's id. It also clears `needs_human_at`, the reason and the claim count, because the pair asks a different question afterwards, and keeps the lease so an agent holding the pair can still answer it. If the moved pair would equal an existing one, it is deleted instead.
+
+**Shared controller code.** The books API controllers for duplicate pairs and match decisions share `Api::V1::Admin::Books::LeasedQueue`: the `lease_token` parameter (up to 100 characters), the claim `limit` (an integer from 1 to 25, else 400), the skip `reason`, and `render_failure`, which turns a `:conflict` result into 409 and any other failure into 422.
+
+The tools, prompt and admin page are in `docs/features/mcp-server.md`, "The duplicate queue", and `docs/features/import-finder.md`.
+
 ## Queues that stay off the core
 
 - **List audits** (`docs/features/list-audits.md`) have their own claiming, built on the audit history, which is already safe for parallel agents.
@@ -77,4 +93,4 @@ The tools, prompt and admin page are in `docs/features/mcp-server.md`, "The matc
 
 ## Later moves
 
-Duplicate pairs, the enrichment queue (`docs/features/enrichment-queue.md`) and book submissions (`docs/features/mcp-server.md`) keep their own claim code for now. Each moves onto this core in a later change, supplying a definition and keeping its own API. Duplicates is planned to get the holder rule and a "Needs a person" tab like match decisions; enrichment and submissions change nothing an agent would notice.
+The enrichment queue (`docs/features/enrichment-queue.md`) and book submissions (`docs/features/mcp-server.md`) keep their own claim code for now. Each moves onto this core in a later change, supplying a definition and keeping its own API; neither changes anything an agent would notice.

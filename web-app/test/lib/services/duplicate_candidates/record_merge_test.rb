@@ -87,6 +87,31 @@ module Services
         assert row.not_duplicate?
         assert_equal [@a.id, @c.id].minmax, [row.item_a_id, row.item_b_id]
       end
+
+      test "a waiting pair re-pointed by a merge goes back to a fresh question" do
+        Flag.call(item_type: @type, ids: [@a.id, @b.id], source: :ai)
+        other = Flag.call(item_type: @type, ids: [@a.id, @c.id], source: :ai).data
+        other.update_columns(needs_human_at: Time.current, needs_human_reason: "disputed", claims: 3)
+
+        RecordMerge.call(item_type: @type, source_id: @a.id, target_id: @b.id)
+
+        other.reload
+        assert_nil other.needs_human_at
+        assert_nil other.needs_human_reason
+        assert_equal 0, other.claims
+      end
+
+      test "a held pair re-pointed by a merge keeps its lease" do
+        Flag.call(item_type: @type, ids: [@a.id, @b.id], source: :ai)
+        other = Flag.call(item_type: @type, ids: [@a.id, @c.id], source: :ai).data
+        expires = 1.hour.from_now.change(usec: 0)
+        other.update_columns(lease_token: "tok", lease_expires_at: expires, claimed_by_id: users(:admin_user).id)
+
+        RecordMerge.call(item_type: @type, source_id: @a.id, target_id: @b.id)
+
+        other.reload
+        assert_equal ["tok", expires, users(:admin_user).id], [other.lease_token, other.lease_expires_at, other.claimed_by_id]
+      end
     end
   end
 end
