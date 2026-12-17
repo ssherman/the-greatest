@@ -18,6 +18,6 @@ class Books::GoodreadsImports::ListCardComponent < ViewComponent::Base
 
   def books_line
     books = helpers.pluralize(helpers.number_with_delimiter(count.books), "book")
-    count.added.positive? && count.added < count.books ? "#{books}, #{helpers.number_with_delimiter(count.added)} new" : books
+    (count.added.positive? && count.added < count.books) ? "#{books}, #{helpers.number_with_delimiter(count.added)} new" : books
   end
 end

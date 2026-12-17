@@ -1,0 +1,8 @@
+Your Goodreads import is done.
+<% if @summary.books_count.positive? %>
+<%= pluralize(number_with_delimiter(@summary.books_count), "book") %> from your file <%= (@summary.books_count == 1) ? "is" : "are" %> in your library now, with <%= pluralize(number_with_delimiter(@summary.ratings_count), "rating") %> and <%= pluralize(number_with_delimiter(@summary.reviews_count), "review") %>.
+<% end %><% if @summary.missing_count.positive? %>
+We couldn't add <%= pluralize(number_with_delimiter(@summary.missing_count), "book") %>. The page below says which, and why.
+<% end %>
+See your library:
+<%= @url %>
