@@ -51,4 +51,58 @@ class BooksAuthorDuplicatesRakeTest < ActiveSupport::TestCase
     ENV["SET"] = "nope"
     assert_output(nil, /SET must be/) { assert_raises(SystemExit) { @task.invoke } }
   end
+
+  class CommandsTest < ActiveSupport::TestCase
+    setup do
+      unless Rake::Task.task_defined?("books:author_duplicates:check")
+        Rake::Task.define_task(:environment) {} unless Rake::Task.task_defined?(:environment)
+        silence_warnings { load Rails.root.join("lib/tasks/books/author_duplicates.rake").to_s }
+      end
+      @check = Rake::Task["books:author_duplicates:check"]
+      @check.reenable
+      @settings = Rails.configuration.x.author_duplicates
+      @original = @settings.enabled
+      @settings.enabled = false
+      Books::AuthorDuplicates::CheckAuthorJob.jobs.clear
+    end
+
+    teardown { @settings.enabled = @original }
+
+    test "a count enqueues that many due authors, with the setting off" do
+      Services::Books::AuthorDuplicates::DueAuthors.expects(:ids).with(limit: 2).returns([7, 8])
+      Sidekiq::Testing.fake! do
+        assert_output(/enqueued 2/) { @check.invoke("2") }
+        assert_equal [7, 8], Books::AuthorDuplicates::CheckAuthorJob.jobs.map { |j| j["args"].first }
+      end
+    end
+
+    test "a slug enqueues that author whether due or not" do
+      author = ::Books::Author.create!(name: "Jane Quill")
+      Services::Books::AuthorDuplicates::DueAuthors.expects(:ids).never
+      Sidekiq::Testing.fake! do
+        assert_output(/enqueued/) { @check.invoke(author.slug) }
+        assert_equal [author.id], Books::AuthorDuplicates::CheckAuthorJob.jobs.map { |j| j["args"].first }
+      end
+    end
+
+    test "anything else aborts with usage and enqueues nothing" do
+      Sidekiq::Testing.fake! do
+        assert_output(nil, /usage: books:author_duplicates:check/) do
+          assert_raises(SystemExit) { @check.invoke("no-such-author-anywhere") }
+        end
+        assert_empty Books::AuthorDuplicates::CheckAuthorJob.jobs
+      end
+    end
+
+    test "no argument aborts with usage" do
+      assert_output(nil, /usage/) { assert_raises(SystemExit) { @check.invoke } }
+    end
+
+    test "status prints the report" do
+      Services::Books::AuthorDuplicates::Status.expects(:call).returns("report")
+      status = Rake::Task["books:author_duplicates:status"]
+      status.reenable
+      assert_output(/report/) { status.invoke }
+    end
+  end
 end

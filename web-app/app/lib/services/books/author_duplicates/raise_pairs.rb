@@ -10,13 +10,15 @@ module Services
       class RaisePairs
         # `groups` are {ids:, confidence:, reason:}; `hints` (book groups only) adds the evidence kinds
         # that hold both records.
-        def self.call(item_type:, groups:, hints: nil)
-          new(item_type, hints).call(groups)
+        # `decided_by` is "ai" unless a rule raised them.
+        def self.call(item_type:, groups:, hints: nil, decided_by: "ai")
+          new(item_type, hints, decided_by).call(groups)
         end
 
-        def initialize(item_type, hints)
+        def initialize(item_type, hints, decided_by)
           @item_type = item_type
           @hints = hints
+          @decided_by = decided_by
         end
 
         def call(groups)
@@ -38,7 +40,7 @@ module Services
           low, high = [a, b].minmax
           existed = ::DuplicateCandidate.exists?(item_type: @item_type, item_a_id: low, item_b_id: high)
           result = Services::DuplicateCandidates::Flag.call(item_type: @item_type, ids: [a, b], source: :author_check, evidence: {
-            reason: group[:reason], confidence: group[:confidence], decided_by: "ai", hints: @hints ? @hints.between(low, high) : []
+            reason: group[:reason], confidence: group[:confidence], decided_by: @decided_by, hints: @hints ? @hints.between(low, high) : []
           })
           (result.success? && !existed) ? 1 : 0
         end

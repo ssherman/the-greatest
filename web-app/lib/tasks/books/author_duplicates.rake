@@ -43,5 +43,28 @@ namespace :books do
         end
       end
     end
+
+    desc "Queue duplicate checks: a count of the best due authors, or one author by slug. Works with the schedule off"
+    task :check, [:target] => :environment do |_, args|
+      target = args[:target].to_s
+      usage = "usage: books:author_duplicates:check[<count>|<author slug>]"
+      ids = if target.match?(/\A\d+\z/) && target.to_i.positive?
+        Services::Books::AuthorDuplicates::DueAuthors.ids(limit: target.to_i)
+      else
+        author = ::Books::Author.friendly.find(target) if target.present?
+        author ? [author.id] : abort(usage)
+      end
+
+      queued_at = Time.current.to_f
+      ids.each { |id| Books::AuthorDuplicates::CheckAuthorJob.perform_async(id, queued_at) }
+      puts "enqueued #{ids.size} #{"author".pluralize(ids.size)}"
+    rescue ActiveRecord::RecordNotFound
+      abort usage
+    end
+
+    desc "Authors checked and due, and the pairs this check raised by state"
+    task status: :environment do
+      puts Services::Books::AuthorDuplicates::Status.call
+    end
   end
 end

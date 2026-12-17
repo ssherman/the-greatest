@@ -60,6 +60,12 @@ Sidekiq.configure_server do |config|
     cap.queues = %w[book_covers]
   end
 
+  # Author duplicate checks: each is one AI call over an author's whole book list, so four at a time.
+  config.capsule("author_duplicates") do |cap|
+    cap.concurrency = 4
+    cap.queues = %w[author_duplicates]
+  end
+
   # Load cron jobs
   schedule_file = "config/schedule.yml"
 

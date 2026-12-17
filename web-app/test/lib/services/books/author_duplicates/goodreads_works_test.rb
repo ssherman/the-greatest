@@ -67,6 +67,87 @@ module Services
           assert_equal({}, GoodreadsWorks.by_work([a.id, b.id]))
         end
 
+        def authored(title, goodreads_id, *authors, subtitle: nil, **attrs)
+          book(title, goodreads_id).tap do |b|
+            b.update!(subtitle: subtitle, **attrs)
+            authors.each_with_index { |a, i| ::Books::BookAuthor.create!(book: b, author: a, position: i + 1) }
+          end
+        end
+
+        def pairs = GoodreadsWorks.pairs_without_shared_author
+
+        test "two books of one work with no author in common are a pair" do
+          a = authored("Dune", "9001", ::Books::Author.create!(name: "Frank Herbert"))
+          b = authored("Dune", "9002", ::Books::Author.create!(name: "F. Herbert"))
+          page(9001, 46132)
+          page(9002, 46132)
+
+          assert_equal [[a.id, b.id].sort], pairs.map(&:sort)
+        end
+
+        test "one author in common is not a pair" do
+          shared = ::Books::Author.create!(name: "Frank Herbert")
+          authored("Dune", "9001", shared)
+          authored("Dune", "9002", shared, ::Books::Author.create!(name: "Illustrator"))
+          page(9001, 46132)
+          page(9002, 46132)
+
+          assert_empty pairs
+        end
+
+        test "a pair the derivative-work rule calls different is left out" do
+          authored("Watership Down", "9001", ::Books::Author.create!(name: "Richard Adams"))
+          authored("Watership Down", "9002", ::Books::Author.create!(name: "R. Adams"), subtitle: "The Graphic Novel")
+          page(9001, 46132)
+          page(9002, 46132)
+
+          assert_empty pairs
+        end
+
+        test "provisional books are left out" do
+          authored("Dune", "9001", ::Books::Author.create!(name: "Frank Herbert"))
+          authored("Dune", "9002", ::Books::Author.create!(name: "F. Herbert"), provisional: true)
+          page(9001, 46132)
+          page(9002, 46132)
+
+          assert_empty pairs
+        end
+
+        test "books being rebuilt are left out" do
+          authored("Dune", "9001", ::Books::Author.create!(name: "Frank Herbert"))
+          b = authored("Dune", "9002", ::Books::Author.create!(name: "F. Herbert"))
+          page(9001, 46132)
+          page(9002, 46132)
+          Services::DuplicateCandidates::BeingRebuilt.stubs(:book_ids_relation).returns(::Books::Book.where(id: b.id).select(:id))
+
+          assert_empty pairs
+        end
+
+        test "a value that is not a number never reaches the cast" do
+          authored("One", "not-a-number", ::Books::Author.create!(name: "A"))
+          authored("Two", "9002", ::Books::Author.create!(name: "B"))
+          page(9002, 46132)
+
+          assert_empty pairs
+        end
+
+        test "agrees with by_work on what a work is" do
+          a = authored("Alpha", "9001", ::Books::Author.create!(name: "A One"))
+          b = authored("Beta", "9002", ::Books::Author.create!(name: "B Two"))
+          c = authored("Gamma", "46132", ::Books::Author.create!(name: "C Three"))
+          d = authored("Delta", "7001", ::Books::Author.create!(name: "D Four"))
+          authored("Eps", "7002", ::Books::Author.create!(name: "E Five"))
+          page(9001, 46132)
+          page(9002, 46132)
+          page(7001, nil)
+          page(7002, nil)
+          ids = [a, b, c, d].map(&:id)
+
+          expected = GoodreadsWorks.by_work(ids).values.flat_map { |work| work.combination(2).map(&:sort) }.sort
+          assert_equal 3, expected.size
+          assert_equal expected, pairs.map(&:sort).sort
+        end
+
         test "no ids, no work" do
           assert_equal({}, GoodreadsWorks.by_work([]))
         end

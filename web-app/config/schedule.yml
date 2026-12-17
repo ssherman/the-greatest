@@ -111,3 +111,13 @@ goodreads_import_recovery:
   class: Books::Goodreads::RecoverImportsJob
   cron: "*/10 * * * *"
   description: "Hand back member Goodreads imports a deploy or crash left stuck, and resume ones whose wake-up was lost"
+
+books_author_duplicates_scheduler:
+  class: Books::AuthorDuplicates::SchedulerJob
+  cron: "*/5 * * * *"
+  description: "Top the author duplicate check queue up with the due authors, best first. Does nothing unless BOOKS_AUTHOR_DUPLICATE_CHECKS_ENABLED is set"
+
+books_author_duplicates_goodreads_works:
+  class: Books::AuthorDuplicates::GoodreadsWorksJob
+  cron: "40 6 * * *"
+  description: "Raise books Goodreads files as one work under different authors as duplicate pairs. Does nothing unless BOOKS_AUTHOR_DUPLICATE_CHECKS_ENABLED is set"
