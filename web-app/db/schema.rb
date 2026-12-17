@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_17_004007) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_17_160223) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -126,6 +126,24 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_17_004007) do
     t.index ["author_id", "country_id"], name: "index_books_author_countries_on_author_id_and_country_id", unique: true
     t.index ["author_id"], name: "index_books_author_countries_on_author_id"
     t.index ["country_id"], name: "index_books_author_countries_on_country_id"
+  end
+
+  create_table "books_author_duplicate_checks", force: :cascade do |t|
+    t.bigint "author_id", null: false
+    t.string "latin_key"
+    t.bigint "seen_book_keys", default: [], null: false, array: true
+    t.bigint "seen_author_ids", default: [], null: false, array: true
+    t.integer "books_count", default: 0, null: false
+    t.integer "pairs_raised", default: 0, null: false
+    t.jsonb "low_confidence", default: [], null: false
+    t.bigint "ai_chat_id"
+    t.datetime "checked_at"
+    t.datetime "attempted_at"
+    t.datetime "latin_asked_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["ai_chat_id"], name: "index_books_author_duplicate_checks_on_ai_chat_id"
+    t.index ["author_id"], name: "index_books_author_duplicate_checks_on_author_id", unique: true
   end
 
   create_table "books_author_relationships", force: :cascade do |t|
@@ -2090,6 +2108,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_17_004007) do
   add_foreign_key "api_tokens", "users"
   add_foreign_key "books_author_countries", "books_authors", column: "author_id"
   add_foreign_key "books_author_countries", "books_countries", column: "country_id"
+  add_foreign_key "books_author_duplicate_checks", "ai_chats", on_delete: :nullify
+  add_foreign_key "books_author_duplicate_checks", "books_authors", column: "author_id", on_delete: :cascade
   add_foreign_key "books_author_relationships", "books_authors", column: "from_author_id"
   add_foreign_key "books_author_relationships", "books_authors", column: "to_author_id"
   add_foreign_key "books_book_authors", "books_authors", column: "author_id"
