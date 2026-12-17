@@ -121,6 +121,24 @@ module Services
         assert_raises(ArgumentError) { Claim.call(kind: "books.test_type", limit: 1) }
       end
 
+      test "a row handed out already shows this claim" do
+        data = claim(limit: 1).data
+        item = data[:items].sole
+        assert_equal ["claimed", data[:lease_token], 1], [item.status, item.lease_token, item.attempts]
+      end
+
+      test "a one-row claim whose row was abandoned hands out the next one" do
+        @rows.first.update!(status: :claimed, attempts: 3, lease_expires_at: 1.minute.ago, claimed_by: @user)
+        assert_equal [@rows.second.id], claim(limit: 1).data[:items].map(&:id)
+        assert_equal ["abandoned", 3, @user.id], [@rows.first.reload.outcome, @rows.first.attempts, @rows.first.claimed_by_id]
+      end
+
+      test "a row closed because its gap was filled keeps the claim that found out" do
+        EnrichmentQueueTestType.needed = false
+        claim(limit: 1)
+        assert_equal ["no_longer_needed", 1, @user.id], [@rows.first.reload.outcome, @rows.first.attempts, @rows.first.claimed_by_id]
+      end
+
       test "a claim with no user leaves claimed_by empty" do
         data = Claim.call(kind: "books.test_type", limit: 1, user: nil).data
         row = data[:items].sole.reload
