@@ -158,13 +158,13 @@ Run: `bin/rails test test/lib/services/books/author_duplicates test/models test/
 **Interfaces:**
 - Produces `LatinNameTask.new(author_name:, titles:, parent: nil)`; `call` returns a `Services::Ai::Result` with `data: {name: String | nil}`. The schema has `latin_name` (nullable) and `confidence`; low confidence, a blank answer, or an answer with no Latin letter gives nil. An unknown confidence is a failure.
 - Produces `AuthorLine.call(author) -> String`, the exact text `FindAuthorDuplicates#line` builds today.
-- Produces `Group.call(author:, latin_key: nil) -> [::Books::Author]`, `author` first, identifiers preloaded, at most `Group::MAX = 30`.
+- Produces `Group.call(author:) -> [::Books::Author]`, `author` first, identifiers preloaded, at most `Group::MAX = 30`.
 
 - [ ] **Step 1: Write the failing tests**
 
 `group_test.rb`:
 - `records sharing a name or alternate name join, the author first`.
-- `a latin key joins in both directions`: for `Сара Вайнман`, passing `latin_key: "sarah weinman"` returns `Sarah Weinman`; calling it for `Sarah Weinman` returns `Сара Вайнман` once her check row holds that `latin_key`.
+- `a latin key joins in both directions`: once the check row of `Сара Вайнман` holds `latin_key: "sarah weinman"`, calling it for either record returns the other.
 - `placeholders, places and dismissed pairs never join` (`Unknown`, `China`; use `AuthorKind.kind(author) != :person`).
 - `a common name is capped at 30, keeping the records with the most books`.
 
