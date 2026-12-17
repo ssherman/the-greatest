@@ -109,7 +109,7 @@ module Services
       prompt = AgentPrompts.call(domain: :books, queue: :duplicates)
       tools = ::Mcp::Catalog.for(document: :admin, domain: :books).operations.map(&:tool_name)
       fields = %w[lease_token lease_expires_at record_ids target_id source_id item_type needs_human needs_human_reason dry_run
-        subject_id first_published_year credited_as alternate_names book_count wikidata_qid pending_books]
+        subject_id first_published_year credited_as alternate_names book_count wikidata_qid]
       words = prompt.scan(/\b[a-z]+(?:_[a-z0-9]+)+\b/).uniq - fields
 
       assert_includes words, "claim_duplicate_candidates"
@@ -131,13 +131,36 @@ module Services
     test "the split rule names the person in a rejected link's note and looks for another copy after a move" do
       rule = AgentPrompts.render_partial("split_author_rule")
 
+      assert_includes rule, "for example \"book 123 to a new Brian Nelson (Q4964871)\""
       assert_includes rule, "An author can have several: reject the matched one that is not rejected yet and links the id the record holds now (get_author_identifiers shows it)."
-      assert_includes rule, "so name the person and their Wikidata id, for example \"book 123 to a new Brian Nelson (Q4964871)\""
-      assert_includes rule, "Then search the book's title with search_admin_books."
-      assert_includes rule, "merge the two with merge_book (a dry run first)"
       assert_includes rule, "Find its Wikidata decision with list_match_decisions (subject_id = the new author's id, entity wikidata-link, reviewed=all), undo it"
-      assert_includes rule, "If another agent holds that decision, leave it to them: the books stay where you moved them."
       assert_includes rule, "List merged copies and removed translators there too."
+    end
+
+    test "the duplicates prompt authorises skipping and says what a 422 for a missing record means" do
+      prompt = AgentPrompts.call(domain: :books, queue: :duplicates)
+
+      assert_includes prompt, "You are authorised to merge, dismiss and skip without asking me."
+      assert_includes prompt, "A 422 saying one record of the pair no longer exists means there is nothing left to merge: dismiss the pair."
+      assert_operator prompt.index("one record of the pair no longer exists"), :<, prompt.index("Any other 422")
+    end
+
+    test "the split rule's copy merge carries its rules, and a held decision leaves the years and names to the holder" do
+      rule = AgentPrompts.render_partial("split_author_rule")
+
+      assert_includes rule, "When the person has no record here yet, name them and their Wikidata id instead of an author id, for example"
+      assert_includes rule, "Then, for each book you moved, search its title with search_admin_books."
+      assert_includes rule, "merge the two with merge_book, a dry run first: `id` is the book that survives and `source_id` the one that is deleted."
+      assert_includes rule, "A translation or another edition is the same work. A single volume, part, issue or publisher's selection is not the same as the whole: leave those, and leave both books when you cannot show they are the same. The English edition survives; otherwise keep the one with the better title, identifiers, lists and rank."
+      assert_includes rule, "Note the survivor's first_published_year before the merge and read it again after: if the merge moved it to a wrong year, put it back with update_book."
+      assert_includes rule, "If another agent holds that decision, leave the decision and the author's years and names to them, and say so in your final report: the books stay where you moved them."
+    end
+
+    test "the translator rule says in a split to remove the credit and what to record" do
+      rule = AgentPrompts.render_partial("translator_rule")
+
+      assert_includes rule, "(add them first, with role author, if they are missing). In a split, remove a translator's credit instead of moving it."
+      assert_includes rule, "give the surviving book's id if you merged it, and the person's name if they have no author record of their own."
     end
 
     test "match decisions renders the admin MCP url and the pending counts per finder" do

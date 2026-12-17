@@ -181,6 +181,14 @@ module Mcp
       end
     end
 
+    test "the skip tool sends an agent to skip only a pair the tools will not let it act on" do
+      skip_tool = tool_named("skip_duplicate_candidate").description
+
+      assert_includes skip_tool, "Use it only when the tools will not let you act on a pair you have decided, such as a merge that keeps being refused, and say in `reason` what was refused. A pair you cannot show to be the same is dismissed, not skipped."
+      assert_not_includes skip_tool, "still cannot tell"
+      assert_includes tool_named("claim_duplicate_candidates").description, "skip_duplicate_candidate (the tools will not let you act on it)"
+    end
+
     test "claim_book_submissions says when the queue is done and the decision tools say what they do" do
       claim = tool_named("claim_book_submissions").description
       assert_match(/only when `data` is empty and `meta.remaining` is 0/, claim)
