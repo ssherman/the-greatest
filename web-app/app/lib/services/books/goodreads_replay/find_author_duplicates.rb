@@ -23,7 +23,7 @@ module Services
       class FindAuthorDuplicates
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
         KEY_SQL = "regexp_replace(lower(books_authors.name), '[^[:alnum:]]+', '', 'g')"
-        IDENTIFIER_TYPES = %w[books_author_openlibrary_id books_author_wikidata_qid books_author_viaf].freeze
+        IDENTIFIER_TYPES = ::Services::Books::AuthorDuplicates::AuthorLine::IDENTIFIER_TYPES
 
         def self.call(task_class: ::Services::Ai::Tasks::Books::GroupSameAuthorsTask)
           new(task_class: task_class).call
@@ -52,7 +52,8 @@ module Services
           return :too_large if authors.size > Rails.configuration.x.goodreads_replay.max_author_group
 
           @ai_calls += 1
-          result = @task_class.new(author_lines: authors.map { |author| ::Services::Books::AuthorDuplicates::AuthorLine.call(author) }, parent: authors.first).call
+          lines = authors.map { |author| ::Services::Books::AuthorDuplicates::AuthorLine.call(author) }
+          result = @task_class.new(author_lines: lines, parent: authors.first).call
           return :ai_failed unless result.success?
 
           result.data[:groups].each { |group| record(group.fetch(:members).map { |n| authors[n - 1] }, group.fetch(:confidence), result.ai_chat) }

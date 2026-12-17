@@ -36,16 +36,24 @@ module Services
           assert Group.call(author: jane).all? { |a| a.association(:identifiers).loaded? }
         end
 
-        test "a latin key joins in both directions" do
+        test "a stored latin key joins in both directions" do
           russian = author("Сара Вайнман")
           latin = author("Sarah Weinman")
-
-          assert_equal [russian, latin], Group.call(author: russian, latin_key: "sarah weinman")
-          assert_equal [latin], Group.call(author: latin)
-
           ::Books::AuthorDuplicateCheck.create!(author: russian, latin_key: "sarah weinman")
 
+          assert_equal [russian, latin], Group.call(author: russian)
           assert_equal [latin, russian], Group.call(author: latin)
+        end
+
+        test "a dismissed pair joined only by a latin key stays apart in both directions" do
+          russian = author("Сара Вайнман")
+          latin = author("Sarah Weinman")
+          ::Books::AuthorDuplicateCheck.create!(author: russian, latin_key: "sarah weinman")
+          ::DuplicateCandidate.create!(item_type: "Books::Author", item_a_id: [russian.id, latin.id].min, item_b_id: [russian.id, latin.id].max,
+            status: :not_duplicate, source: :author_check)
+
+          assert_equal [russian], Group.call(author: russian)
+          assert_equal [latin], Group.call(author: latin)
         end
 
         test "placeholders, places and dismissed pairs never join" do
