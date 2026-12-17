@@ -536,7 +536,7 @@ module Api
 
             skip(@reviewed.id, {reason: "x"})
             assert_api_response_conform(status: 409, api: :admin)
-            assert_equal "only an open decision can be skipped; this one is closed or already waits for a person: drop it and move on", json[:detail]
+            assert_equal "only an open item can be skipped; this one is closed or already waits for a person: drop it and move on", json[:detail]
 
             hold(@low)
             skip(@low.id, {reason: "x", lease_token: "other"})

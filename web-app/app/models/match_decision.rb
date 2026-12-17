@@ -51,12 +51,13 @@
 #  fk_rails_...  (reviewed_by_id => users.id) ON DELETE => nullify
 #
 class MatchDecision < ApplicationRecord
+  include AgentQueued
+
   # Associations
   belongs_to :record, polymorphic: true, optional: true
   belongs_to :subject, polymorphic: true, optional: true
   belongs_to :ai_chat, optional: true
   belongs_to :reviewed_by, class_name: "User", optional: true
-  belongs_to :claimed_by, class_name: "User", optional: true
   has_many :duplicate_candidates, dependent: :nullify
 
   # Enums. `unmatched` is the spec's "new": an enum value `new` would define
@@ -78,7 +79,7 @@ class MatchDecision < ApplicationRecord
 
   # Scopes
   scope :needing_review, -> { where(needs_review: true, reviewed_at: nil) }
-  scope :needing_a_person, -> { needing_review.where.not(needs_human_at: nil) }
+  scope :queue_open, -> { needing_review }
   scope :newest_first, -> { order(created_at: :desc) }
   scope :for_finder, ->(finder_class) { where(finder: finder_class.to_s) }
 
@@ -89,11 +90,7 @@ class MatchDecision < ApplicationRecord
   # Flagged for review and not yet reviewed.
   def awaiting_review? = needs_review? && reviewed_at.nil?
 
-  # An agent holds it: open, under a lease that has not run out.
-  def held? = awaiting_review? && lease_expires_at.present? && lease_expires_at > Time.current
-
-  # Agents gave up on it or skipped it, and it still waits for a person.
-  def needs_person? = awaiting_review? && needs_human_at.present?
+  def queue_open? = awaiting_review?
 
   # The candidate snapshot this decision chose (selected_index counts from
   # one), or nil.

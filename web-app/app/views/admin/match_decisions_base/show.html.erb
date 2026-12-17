@@ -11,7 +11,7 @@
       <span class="badge badge-warning">Needs a person</span>
       <div class="[overflow-wrap:anywhere]">
         <p>Agents handed this decision to a person on <%= l(@decision.needs_human_at, format: :long) %>.</p>
-        <% if @decision.needs_human_reason.present? %><p data-testid="needs-human-reason"><%= @decision.needs_human_reason %></p><% end %>
+        <% if @decision.needs_human_reason.present? %><p class="whitespace-pre-line" data-testid="needs-human-reason"><%= @decision.needs_human_reason %></p><% end %>
       </div>
       <% if current_user_can_write? %>
         <%= button_to "Return to queue", return_to_queue_decision_path(@decision), method: :post,

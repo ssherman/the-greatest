@@ -18,6 +18,25 @@
       <p class="text-sm [overflow-wrap:anywhere]"><%= pair.evidence["reason"] %></p>
     <% end %>
 
+    <% if pair.needs_person? %>
+      <div class="alert alert-warning items-start" data-testid="needs-human-badge">
+        <span class="badge badge-warning">Needs a person</span>
+        <div class="[overflow-wrap:anywhere]">
+          <p>Agents handed this pair to a person on <%= l(pair.needs_human_at, format: :long) %>.</p>
+          <% if pair.needs_human_reason.present? %><p class="whitespace-pre-line" data-testid="needs-human-reason"><%= pair.needs_human_reason %></p><% end %>
+        </div>
+        <% if current_user_can_write? && agent_queue? %>
+          <%= button_to "Return to queue", return_to_queue_duplicate_path(pair), method: :post,
+                params: {return_to: request.fullpath}, form: {data: {testid: "return-to-queue-form"}},
+                class: "btn btn-sm", data: {testid: "return-to-queue"} %>
+        <% end %>
+      </div>
+    <% elsif pair.held? %>
+      <div class="alert alert-info" data-testid="agent-holding">
+        <span class="[overflow-wrap:anywhere]">An agent is working on this until <%= pair.lease_expires_at.strftime("%Y-%m-%d %H:%M %Z") %><%= " (claimed by #{pair.claimed_by.email})" if pair.claimed_by %>.</span>
+      </div>
+    <% end %>
+
     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
       <%= render "admin/duplicate_candidates_base/side", pair: pair, record: a, id: pair.item_a_id, side: "A" %>
       <%= render "admin/duplicate_candidates_base/side", pair: pair, record: b, id: pair.item_b_id, side: "B" %>

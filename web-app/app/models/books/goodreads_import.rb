@@ -9,6 +9,7 @@
 #  error                     :text
 #  finished_at               :datetime
 #  flagged_count             :integer          default(0), not null
+#  list_orders               :jsonb            not null
 #  lookups                   :integer          default("open"), not null
 #  matched_count             :integer          default(0), not null
 #  parked_count              :integer          default(0), not null
@@ -18,6 +19,7 @@
 #  rows_count                :integer          default(0), not null
 #  run_failures              :integer          default(0), not null
 #  run_number                :integer          default(0), not null
+#  shelf_lists               :jsonb            not null
 #  skipped_count             :integer          default(0), not null
 #  source                    :integer          default("member"), not null
 #  started_at                :datetime
@@ -26,6 +28,7 @@
 #  updated_at                :datetime         not null
 #  finishes_legacy_import_id :integer
 #  legacy_import_id          :integer
+#  ordered_item_id           :bigint
 #  reviewed_by_id            :bigint
 #  user_id                   :bigint           not null
 #

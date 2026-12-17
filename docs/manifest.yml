@@ -321,8 +321,8 @@ docs:
     summary: >-
       Members importing their Goodreads library export: parsing, data model, edition resolution,
       Goodreads verification (no book without a confirmed page, lookup outcomes, turns in the fetch
-      line, the stop rule, retries), member import (five-minute runs, run_number, stuck, the recovery
-      sweep, reject), legacy seed, the legacy replay (paused; replaced by goodreads-rebuild) and
+      line, the stop rule, retries), member import (five-minute runs, run_number, saving to the lists
+      in batches and what a save does with a book already saved, stuck, the recovery sweep, reject), legacy seed, the legacy replay (paused; replaced by goodreads-rebuild) and
       truncation repair, and dry run.
     domains: [books]
     kind: feature
@@ -623,8 +623,10 @@ docs:
     summary: >-
       The shared claim-and-lease engine in Services::WorkQueue (Definition, Claim, Lease) that
       hands agents batches of rows with leases; corrections (30 minutes) is the first queue built
-      on it, unapproved books lists (3 hours, claim 1 to 3) the second and match decisions (1 hour)
-      the third. Covers its two token rules (strict and holder), which queues stay off it and why.
+      on it, unapproved books lists (3 hours, claim 1 to 3) the second, match decisions (1 hour)
+      the third and books duplicate pairs (1 hour) the fourth. Covers Handover and AgentQueued
+      (the shared "needs a person" life cycle), its two token rules (strict and holder), which
+      queues stay off it and why.
     domains: [shared]
     kind: feature
   - path: docs/features/worldcat-data-service.md

@@ -41,6 +41,16 @@ module Services
           assert import.rows.sole.applied?
         end
 
+        test "a file with a date far outside the years and a shelf named with hyphens only completes, the date blank and the shelf ignored" do
+          row = cached_row(@book).merge("Date Added" => "300000/01/01", "Bookshelves" => "-, --")
+          import = start(goodreads_csv(row))
+
+          assert_equal :complete, RunImport.call(import: import).data[:outcome]
+
+          saved = import.rows.sole
+          assert_equal [true, nil, []], [saved.applied?, saved.date_added, ::Books::UserList.custom.where(user: @user).to_a]
+        end
+
         test "an import handed back by a shutdown mid-resolve completes on the pushed-back run" do
           import = start(goodreads_csv(cached_row(@book)))
           ResolveImport.stubs(:call).raises(::Sidekiq::Shutdown)
@@ -217,12 +227,23 @@ module Services
           assert_equal :complete, RunImport.call(import: import).data[:outcome]
         end
 
+        test "a row settled before the library was finished is written by another save before the import completes" do
+          import = start(goodreads_csv(cached_row(@book)))
+          unfinished = FinishLibrary::Result.new(success?: true, data: {finished: false}, errors: [])
+          finished = FinishLibrary::Result.new(success?: true, data: {finished: true}, errors: [])
+          FinishLibrary.stubs(:call).returns(unfinished).then.returns(finished)
+          ResolveImport.stubs(:call).returns(ResolveImport::Result.new(success?: true, data: {finished: true}, errors: []))
+          SaveSettled.expects(:call).with(import: import, heartbeat: true).twice
+
+          assert_equal :complete, RunImport.call(import: import).data[:outcome]
+        end
+
         test "a run whose import was taken from it (rejected or rerun) stops without writing or overwriting" do
           import = start(goodreads_csv(cached_row(@book)))
           # An admin rejects the stuck import while this run is resolving.
           ResolveImport.stubs(:call).with { |**| import.class.where(id: import.id).update_all(status: import.class.statuses[:failed]) }
             .returns(ResolveImport::Result.new(success?: true, data: {finished: true}, errors: []))
-          WriteLibrary.expects(:call).never
+          SaveSettled.expects(:call).never
 
           assert_no_enqueued_emails do
             assert_equal :superseded, RunImport.call(import: import).data[:outcome]
@@ -774,7 +795,8 @@ module Services
 
         test "a run whose import was taken away while it wrote does not finish it or send the email" do
           import = slow_import(1)
-          WriteLibrary.stubs(:call).with { take_away(import) }
+          ResolveImport.stubs(:call).returns(ResolveImport::Result.new(success?: true, data: {finished: true}, errors: []))
+          SaveSettled.stubs(:call).with { take_away(import) }
           ::Books::Goodreads::RunImportJob.expects(:perform_async).never
 
           assert_no_enqueued_emails do
@@ -799,6 +821,50 @@ module Services
           ::Books::Goodreads::RunImportJob.expects(:perform_in).with(600, import.id, number + 1).once
 
           RunImport.call(import: import, finder: down_finder("The Quiet Year"))
+        end
+
+        test "an import that goes to verifying has its matched books on the lists while it waits" do
+          goodreads_edition(title: "Waiting Book", primary_author: "Anna Brenner", goodreads_book_id: 88_000_040, verification: :pending)
+          import = start(goodreads_csv(cached_row(@book), {"Book Id" => "88000040", "Title" => "Waiting Book", "Author" => "Anna Brenner",
+            "Exclusive Shelf" => "to-read"}))
+
+          assert_equal :verifying, RunImport.call(import: import).data[:outcome]
+
+          assert_equal [@book.id], ::Books::UserList.find_by!(user: @user, list_type: :read).user_list_items.pluck(:listable_id)
+          assert_equal ["applied", "pending"], import.rows.order(:row_number).map(&:outcome)
+        end
+
+        test "an error while saving takes the run's retry, and the retry completes with the library of a clean run" do
+          freeze_time
+          import = start(goodreads_csv(cached_row(@book)))
+          ::Books::Goodreads::RunImportJob.stubs(:perform_in)
+          WriteLibrary.stubs(:call).raises(RuntimeError, "save broke")
+
+          assert_equal :retry_queued, RunImport.call(import: import).data[:outcome]
+          assert_equal ["queued", 1, "RuntimeError: save broke"], import.reload.slice(:status, :run_failures, :error).values
+
+          WriteLibrary.unstub(:call)
+          travel_to import.retry_at
+          assert_equal :complete, RunImport.call(import: import).data[:outcome]
+
+          assert_equal [@book.id], ::Books::UserList.find_by!(user: @user, list_type: :read).user_list_items.pluck(:listable_id)
+          assert import.rows.sole.reload.applied?
+        end
+
+        test "a library that is never finished fails the run after the bounded rounds and queues its retry" do
+          freeze_time
+          import = start(goodreads_csv(cached_row(@book)))
+          ResolveImport.stubs(:call).returns(ResolveImport::Result.new(success?: true, data: {finished: true}, errors: []))
+          ::Books::Goodreads::RunImportJob.expects(:perform_in).with(600, import.id, anything).once
+          SaveSettled.expects(:call).times(RunImport::SAVE_ROUNDS)
+            .returns(SaveSettled::Result.new(success?: true, data: {books: 0}, errors: []))
+          FinishLibrary.expects(:call).times(RunImport::SAVE_ROUNDS)
+            .returns(FinishLibrary::Result.new(success?: true, data: {finished: false}, errors: []))
+
+          assert_equal :retry_queued, RunImport.call(import: import).data[:outcome]
+
+          assert_equal ["queued", 1], import.reload.slice(:status, :run_failures).values
+          assert_match(/not finished after #{RunImport::SAVE_ROUNDS} saves/o, import.error)
         end
       end
     end

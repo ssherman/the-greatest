@@ -22,7 +22,7 @@ Rails.application.config.x.goodreads_imports = ActiveSupport::OrderedOptions.new
   # the fourth time in a row fails the import), and taking the import adds one
   # to its run_number, so the quiet run, if it wakes, cannot move the import on,
   # queue a run or send the email (it may still finish the edition it was on). A run
-  # touches its import only between editions, and one edition can wait on a
+  # touches its import only between editions and between save batches, and one edition can wait on a
   # hung AI call for about 30 minutes (the OpenAI client's 600 s timeout,
   # retried twice), so this sits well above that and below stuck_after. A
   # slower edition would see its run taken over, and it would then count a
@@ -48,5 +48,14 @@ Rails.application.config.x.goodreads_imports = ActiveSupport::OrderedOptions.new
   # already: the matches of a real library may come after its dead pages.
   stop_after_tried: 200,
   # How long one run works before handing the import back to the queue.
-  run_slice: 5.minutes.to_i
+  run_slice: 5.minutes.to_i,
+  # A resolving import saves the books it has settled into the member's
+  # library once this many editions have been settled since the last save...
+  save_after_editions: 25,
+  # ...or once this long has passed since the last save, whichever comes
+  # first, so a slow import still shows its library filling in.
+  save_after: 10.seconds.to_i,
+  # The most books one save writes, so no save holds the member's lock for
+  # long and a restart loses little.
+  save_books: 100
 )
