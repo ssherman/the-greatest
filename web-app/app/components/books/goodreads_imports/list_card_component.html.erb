@@ -1,0 +1,14 @@
+<%= link_to helpers.my_list_path(list), class: "card bg-base-100 shadow hover:shadow-lg transition-shadow" do %>
+  <div class="card-body flex-row items-center gap-4 p-4">
+    <% if icon_name %>
+      <div class="text-primary shrink-0"><%= helpers.icon(icon_name, library: "lucide", class: "size-6") %></div>
+    <% end %>
+    <div class="flex-1 min-w-0">
+      <h3 class="card-title text-base [overflow-wrap:anywhere]"><%= list.name %></h3>
+      <p class="text-sm text-base-content/70"><%= books_line %></p>
+    </div>
+    <% if count.new %>
+      <span class="badge badge-ghost badge-sm shrink-0">New list</span>
+    <% end %>
+  </div>
+<% end %>

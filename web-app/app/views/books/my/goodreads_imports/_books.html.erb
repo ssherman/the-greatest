@@ -1,0 +1,12 @@
+<%# locals: (books:, pagy:) -%>
+<section class="space-y-4" aria-labelledby="your-books">
+  <h2 id="your-books" class="text-2xl font-bold">Your books</h2>
+  <div class="<%= Books::CardComponent::GRID_CONTAINER_CLASS %>">
+    <% books.each_with_index do |book, index| %>
+      <%= render Books::CardComponent.new(book: book, index: index) %>
+    <% end %>
+  </div>
+  <% if pagy.pages > 1 %>
+    <div class="flex justify-center"><%== pagy.series_nav %></div>
+  <% end %>
+</section>
