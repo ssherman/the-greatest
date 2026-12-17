@@ -624,7 +624,7 @@ docs:
       The shared claim-and-lease engine in Services::WorkQueue (Definition, Claim, Lease) that
       hands agents batches of rows with leases; corrections (30 minutes) is the first queue built
       on it, unapproved books lists (3 hours, claim 1 to 3) the second, match decisions (1 hour)
-      the third and books duplicate pairs (1 hour) the fourth. Covers Handover and AgentQueued
+      the third, books duplicate pairs (1 hour) the fourth and enrichment the fifth. Covers Handover and AgentQueued
       (the shared "needs a person" life cycle), its two token rules (strict and holder), which
       queues stay off it and why.
     domains: [shared]

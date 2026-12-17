@@ -4,7 +4,7 @@ module Services
   module Books
     module BookSubmissions
       # Hands an agent a batch of submissions to review under one lease token,
-      # modelled on Services::EnrichmentQueue::Claim: each pass picks its rows
+      # modelled on Services::WorkQueue::Claim: each pass picks its rows
       # FOR UPDATE SKIP LOCKED, oldest first, and marks them claimed in the same
       # transaction, so a concurrent claim skips them instead of waiting for them
       # or taking the same ones.
