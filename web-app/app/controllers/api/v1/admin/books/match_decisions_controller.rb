@@ -83,7 +83,7 @@ module Api
             user = current_principal.user
             return unless may_change_books?(user)
 
-            result = ::Services::MatchDecisions::Skip.call(decision: decision, user: user, reason: reason,
+            result = ::Services::WorkQueue::Handover.skip(row: decision, reason: reason,
               lease_token: lease_token, via: "api")
             return render_failure(result) unless result.success?
 

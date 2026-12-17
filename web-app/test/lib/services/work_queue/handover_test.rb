@@ -1,16 +1,15 @@
 require "test_helper"
 
 module Services
-  module MatchDecisions
-    class SkipTest < ActiveSupport::TestCase
+  module WorkQueue
+    class HandoverTest < ActiveSupport::TestCase
       setup do
         @decision = match_decisions(:low_confidence_book_match)
-        @user = users(:admin_user)
         @decision.update!(lease_token: "tok", lease_expires_at: 10.minutes.from_now, claims: 1)
       end
 
-      def skip(decision = @decision, **options)
-        Skip.call(decision: decision, user: @user, reason: "Cannot tell", lease_token: "tok", **options)
+      def skip(row = @decision, **options)
+        Handover.skip(row: row, reason: "Cannot tell", lease_token: "tok", **options)
       end
 
       test "hands the decision to a person, keeping it open and clearing the lease" do
@@ -87,6 +86,58 @@ module Services
         assert_equal :conflict, skip(lease_token: "stale", reason: " ").errors.first[:code]
         reviewed = match_decisions(:reviewed_book_match)
         assert_equal :conflict, skip(reviewed, reason: " ").errors.first[:code]
+      end
+
+      test "give_up marks rows as waiting for a person, keeps the token and clears the lease" do
+        other = match_decisions(:reviewed_book_match)
+        other.update_columns(needs_review: true, reviewed_at: nil)
+
+        Handover.give_up(::MatchDecision, [@decision.id, other.id])
+
+        [@decision, other].each do |row|
+          row.reload
+          assert row.needs_human_at.present?
+          assert_equal Handover::ABANDONED, row.needs_human_reason
+          assert_nil row.lease_expires_at
+        end
+        assert_equal "tok", @decision.lease_token
+      end
+
+      test "give_up puts its reason on a new line after an earlier one" do
+        @decision.update!(needs_human_reason: "first")
+
+        Handover.give_up(::MatchDecision, [@decision.id])
+
+        assert_equal "first\n#{Handover::ABANDONED}", @decision.reload.needs_human_reason
+      end
+
+      test "give_up treats an empty earlier reason as none" do
+        @decision.update!(needs_human_reason: "")
+
+        Handover.give_up(::MatchDecision, [@decision.id])
+
+        assert_equal Handover::ABANDONED, @decision.reload.needs_human_reason
+      end
+
+      test "return_to_queue reopens a waiting row, keeps the reason and reloads it" do
+        @decision.update!(needs_human_at: 1.hour.ago, needs_human_reason: "tried", claims: 3)
+
+        assert Handover.return_to_queue(@decision)
+        assert_nil @decision.needs_human_at
+        assert_equal 0, @decision.claims
+        assert_equal "tried", @decision.needs_human_reason
+      end
+
+      test "return_to_queue is false for a row not waiting for a person" do
+        assert_not Handover.return_to_queue(@decision)
+      end
+
+      test "return_to_queue is false for a closed row" do
+        reviewed = match_decisions(:reviewed_book_match)
+        reviewed.update_columns(needs_human_at: 1.hour.ago)
+
+        assert_not Handover.return_to_queue(reviewed)
+        assert reviewed.reload.needs_human_at.present?
       end
     end
   end
