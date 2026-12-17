@@ -323,7 +323,7 @@ an import creates a book; it is not built yet.
    the pair's `evidence`.
 
 A failed AI call leaves the author due and raises in the job, so Sidekiq retries it (twice; the scheduler tries again after 6 hours). A
-check takes about 12 seconds of AI time on the test cases.
+check takes about 26 seconds of AI time on average on the test cases.
 
 **When an author is due** (`DueAuthors`). A never-checked author is due when it holds at least
 two books, counting the books of records sharing its name, or when its name has no Latin letter.

@@ -11,6 +11,14 @@ domains: [books, music, games, shared]
 kinds: [feature, data-service, infrastructure, external-api, testing, data-quality, guide]
 
 docs:
+  - path: docs/data-quality/author-duplicate-checks.md
+    title: "Author duplicate checks: how well the AI finds duplicates"
+    summary: >-
+      Scores of the author duplicate check against known answers: 31 of 35 hand-marked pairs found, 21 of 85
+      dismissed pairs raised again (the target was under 9), why most of those cannot be told apart from
+      titles, and the saved cases (author-duplicate-cases-2026-12-16.jsonl.gz) for scoring a changed prompt.
+    domains: [books]
+    kind: data-quality
   - path: docs/data-quality/books-author-disagreements.md
     title: "Books: author disagreements against Open Library"
     summary: >-
