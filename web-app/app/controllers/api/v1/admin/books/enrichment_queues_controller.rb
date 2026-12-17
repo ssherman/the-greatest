@@ -16,7 +16,6 @@ module Api
 
           Registry = ::Services::EnrichmentQueue::Registry
           Claim = ::Services::EnrichmentQueue::Claim
-          Limits = ::Services::WorkQueue::Claim
 
           def index
             render json: {data: Registry.for_domain(DOMAIN).map { |type| EnrichmentQueueResource.new(type).to_h }}
@@ -57,10 +56,10 @@ module Api
             body = request.raw_post.blank? ? {} : json_body
             invalid!("The body must be a JSON object.") if body.nil?
             limit = body["limit"]
-            return Limits::DEFAULT_LIMIT if limit.nil?
+            return ::Services::WorkQueue::Claim::DEFAULT_LIMIT if limit.nil?
 
-            unless limit.is_a?(Integer) && (1..Limits::MAX_LIMIT).cover?(limit)
-              invalid!("limit must be an integer from 1 to #{Limits::MAX_LIMIT}")
+            unless limit.is_a?(Integer) && (1..::Services::WorkQueue::Claim::MAX_LIMIT).cover?(limit)
+              invalid!("limit must be an integer from 1 to #{::Services::WorkQueue::Claim::MAX_LIMIT}")
             end
             limit
           end
