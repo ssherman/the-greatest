@@ -5,9 +5,9 @@ module Services
     module BookSubmissions
       # Hands an agent a batch of submissions to review under one lease token,
       # modelled on Services::WorkQueue::Claim: each pass picks its rows
-      # FOR UPDATE SKIP LOCKED, oldest first, and marks them claimed in the same
-      # transaction, so a concurrent claim skips them instead of waiting for them
-      # or taking the same ones.
+      # FOR UPDATE SKIP LOCKED and marks them claimed in the same transaction, so
+      # a concurrent claim skips them instead of waiting for them or taking the
+      # same ones. Unlike the shared claim, this one takes the oldest first.
       #
       # The rows are those `claimable` selects: a pending review, or a request
       # with no book (needs_details, failed), with no live lease. A row flagged

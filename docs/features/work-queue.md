@@ -94,7 +94,7 @@ The tools, prompt and admin page are in `docs/features/mcp-server.md`, "The dupl
 
 A row given up on is closed as `skipped` / `abandoned`, a row whose record is gone is deleted, and a row whose gap was filled meanwhile is closed as `done` / `no_longer_needed`. Giving up closes the row, so this queue has no "needs a person" and does not use `Handover`.
 
-Submit and Skip use neither token rule. They check that the row's status is `claimed` and its token matches, not that the lease is still live. A late answer therefore counts as long as nobody has re-claimed the row, and a repeated submit with the same token is a success. The strict rule would turn a late answer away, and neither rule knows the `submitted` status, which is what makes a repeated submit safe. Details: `docs/features/enrichment-queue.md`.
+Submit and Skip use neither token rule. They check that the row's status is `claimed` and its token matches, not that the lease is still live. A late answer therefore counts as long as nobody has re-claimed the row, and a repeated submit with the same token is a success while the row is still `submitted`. Once the apply job has closed the row its token is gone and the repeat is a 409. The strict rule would turn a late answer away, and neither rule knows the `submitted` status, which is what makes the repeat safe. Details: `docs/features/enrichment-queue.md`.
 
 ## Queues that stay off the core
 

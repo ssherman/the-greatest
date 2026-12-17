@@ -140,6 +140,16 @@ module Services
         assert_equal ["no_longer_needed", 1, @user.id], [@rows.first.reload.outcome, @rows.first.attempts, @rows.first.claimed_by_id]
       end
 
+      test "an error from still_needed? reaches the caller and rolls the claim back" do
+        EnrichmentQueueTestType.stubs(:still_needed?).raises(RuntimeError, "boom")
+        assert_raises(RuntimeError) { claim(limit: 1) }
+        row = @rows.first.reload
+        assert_equal ["pending", 0], [row.status, row.attempts]
+        assert_nil row.lease_token
+        assert_nil row.lease_expires_at
+        assert_nil row.claimed_by_id
+      end
+
       test "a claim with no user leaves claimed_by empty" do
         data = Claim.call(kind: "books.test_type", limit: 1, user: nil).data
         row = data[:items].sole.reload
