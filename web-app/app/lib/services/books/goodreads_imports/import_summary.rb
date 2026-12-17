@@ -50,13 +50,12 @@ module Services
 
         # The lists that still exist, biggest first.
         def lists
-          @lists ||= shelf_counts.filter_map { |(default, key), books|
-            list = list_for(default, key)
-            ListCount.new(list: list, books: books, added: added.fetch(list.id, 0), new: new_list?(default, key)) if list
-          }.group_by(&:list).map { |list, counts|
-            # Two shelves lead to one list when the member renamed one.
-            books = counts.sum(&:books)
-            ListCount.new(list: list, books: books, added: already_count.zero? ? books : counts.first.added, new: counts.any?(&:new))
+          @lists ||= shelf_counts.keys.group_by { |default, key| list_for(default, key) }.except(nil).map { |list, shelves|
+            # Two shelves lead to one list when the member renamed one; a book
+            # on both is still one book.
+            books = shelves.one? ? shelf_counts.fetch(shelves.first) : books_on(shelves)
+            ListCount.new(list: list, books: books, added: already_count.zero? ? books : added.fetch(list.id, 0),
+              new: shelves.any? { |default, key| new_list?(default, key) })
           }.sort_by { |count| [-count.books, count.list.name] }
         end
 
@@ -101,32 +100,39 @@ module Services
           end
         end
 
-        # {[default shelf?, shelf key] => books}, by the rules of ShelfAsks: the
+        # {[default shelf?, shelf key] => books}
+        def shelf_counts
+          @shelf_counts ||= connection.select_rows("SELECT default_shelf, key, COUNT(DISTINCT book_id) FROM (#{asked_sql}) asks GROUP BY 1, 2")
+            .to_h { |default, key, books| [[default, key], books] }
+        end
+
+        def books_on(shelves)
+          pairs = shelves.map { |default, key| "(#{connection.quote(default)}, #{connection.quote(key)})" }.join(", ")
+          connection.select_value("SELECT COUNT(DISTINCT book_id) FROM (#{asked_sql}) asks WHERE (default_shelf, key) IN (#{pairs})")
+        end
+
+        # Every book with each shelf it is on, by the rules of ShelfAsks: the
         # three default shelves count only as the exclusive shelf, a read book
         # is not also being read, and any other shelf goes by its name with
         # hyphens as spaces.
-        def shelf_counts
-          @shelf_counts ||= begin
-            defaults = ShelfAsks::DEFAULT_SHELVES.keys.map { |shelf| connection.quote(shelf) }.join(", ")
-            rows = saved.select("books_goodreads_editions.book_id", "books_goodreads_import_rows.shelves",
-              "books_goodreads_import_rows.exclusive_shelf")
-            connection.select_rows(<<~SQL.squish).to_h { |default, key, books| [[default, key], books] }
-              WITH saved AS (#{rows.to_sql}),
-              asked AS (
-                SELECT book_id, exclusive_shelf AS shelf FROM saved WHERE exclusive_shelf <> ''
-                UNION
-                SELECT book_id, named.shelf FROM saved CROSS JOIN LATERAL UNNEST(shelves) AS named(shelf)
-                WHERE named.shelf NOT IN (#{defaults})
-              )
-              SELECT asked.shelf IN (#{defaults}) AS default_shelf,
-                CASE WHEN asked.shelf IN (#{defaults}) THEN asked.shelf ELSE #{KEY_SQL} END AS key,
-                COUNT(DISTINCT asked.book_id)
-              FROM asked
-              WHERE #{KEY_SQL} <> ''
-                AND NOT (asked.shelf = 'currently-reading' AND asked.book_id IN (SELECT book_id FROM saved WHERE exclusive_shelf = 'read'))
-              GROUP BY 1, 2
-            SQL
-          end
+        def asked_sql
+          defaults = ShelfAsks::DEFAULT_SHELVES.keys.map { |shelf| connection.quote(shelf) }.join(", ")
+          rows = saved.select("books_goodreads_editions.book_id", "books_goodreads_import_rows.shelves",
+            "books_goodreads_import_rows.exclusive_shelf")
+          <<~SQL.squish
+            WITH saved AS (#{rows.to_sql}),
+            asked AS (
+              SELECT book_id, exclusive_shelf AS shelf FROM saved WHERE exclusive_shelf <> ''
+              UNION
+              SELECT book_id, named.shelf FROM saved CROSS JOIN LATERAL UNNEST(shelves) AS named(shelf)
+              WHERE named.shelf NOT IN (#{defaults})
+            )
+            SELECT asked.book_id, asked.shelf IN (#{defaults}) AS default_shelf,
+              CASE WHEN asked.shelf IN (#{defaults}) THEN asked.shelf ELSE #{KEY_SQL} END AS key
+            FROM asked
+            WHERE #{KEY_SQL} <> ''
+              AND NOT (asked.shelf = 'currently-reading' AND asked.book_id IN (SELECT book_id FROM saved WHERE exclusive_shelf = 'read'))
+          SQL
         end
 
         def list_for(default, key)

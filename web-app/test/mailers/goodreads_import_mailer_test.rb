@@ -4,6 +4,8 @@ class GoodreadsImportMailerTest < ActionMailer::TestCase
   include GoodreadsImportHelper
 
   setup do
+    @mail_from = ENV["MAIL_FROM_ADDRESS"]
+    ENV["MAIL_FROM_ADDRESS"] = "contact@example.org" # CI has none
     @import = Books::GoodreadsImport.create!(user: users(:regular_user), status: :complete)
     {war_and_peace: {rating: 5, review_body: "Long."}, got: {rating: 4}}.each_with_index do |(book, row), index|
       edition = goodreads_edition(title: "Mail #{index}", book: books_books(book), resolution: :matched, resolved_at: Time.current)
@@ -11,6 +13,8 @@ class GoodreadsImportMailerTest < ActionMailer::TestCase
     end
     @import.rows.create!(row_number: 3, outcome: :parked, raw: {"Title" => "Nowhere"})
   end
+
+  teardown { ENV["MAIL_FROM_ADDRESS"] = @mail_from }
 
   def bodies(mail) = [mail.html_part, mail.text_part].map { |part| part.body.decoded.gsub(/<[^>]+>/, " ").squish }
 

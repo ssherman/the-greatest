@@ -87,6 +87,13 @@ module Services
           assert_equal [4, 5], [summary.books_count, summary.lists_count]
         end
 
+        test "a book on two shelves that lead to one list counts once on it" do
+          sci_fi = ::Books::UserList.find_by!(user: @user, name: "sci fi")
+          @import.update!(shelf_lists: {"sci fi" => {"id" => sci_fi.id, "created" => true}, "classics" => {"id" => sci_fi.id, "created" => false}})
+
+          assert_includes lists, ["sci fi", 2, 2, true]
+        end
+
         test "an import from before lists and totals were recorded has the same summary, without new marks" do
           before = [summary.books_count, summary.already_count, lists.map { |name, books, added, _| [name, books, added] }.sort]
           @import.update!(shelf_lists: {}, total_rows: nil)
