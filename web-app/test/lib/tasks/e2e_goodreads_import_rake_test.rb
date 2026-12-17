@@ -11,6 +11,7 @@ class E2eGoodreadsImportRakeTest < ActiveSupport::TestCase
     end
     Rake::Task["e2e:goodreads_import_seed"].reenable
     Rake::Task["e2e:goodreads_import_cleanup"].reenable
+    %w[running_seed step].each { |name| Rake::Task["e2e:goodreads_import_#{name}"].reenable }
     @user = User.create!(email: "e2e-goodreads@example.com", role: :user, email_verified: false)
     ENV["E2E_GOODREADS_EMAIL"] = @user.email
   end
@@ -59,5 +60,23 @@ class E2eGoodreadsImportRakeTest < ActiveSupport::TestCase
 
     assert_not Books::GoodreadsImport.exists?(queued.id)
     assert Books::GoodreadsImport.exists?(other.id)
+  end
+
+  test "the running import moves a row at a time, then finishes, and is cleaned up" do
+    out, = capture_io { Rake::Task["e2e:goodreads_import_running_seed"].invoke }
+    import = Books::GoodreadsImport.find(JSON.parse(out.lines.last)["import_id"])
+    done = -> { Services::Books::GoodreadsImports::ImportProgress.new(import.reload).done }
+    assert_equal [1, true], [done.call, import.in_progress?]
+
+    capture_io { Rake::Task["e2e:goodreads_import_step"].invoke }
+    assert_equal [2, true], [done.call, import.in_progress?]
+
+    Rake::Task["e2e:goodreads_import_step"].reenable
+    capture_io { Rake::Task["e2e:goodreads_import_step"].invoke("all") }
+    assert_equal [4, "complete"], [done.call, import.status]
+
+    capture_io { Rake::Task["e2e:goodreads_import_cleanup"].invoke }
+    assert_not Books::GoodreadsImport.exists?(import.id)
+    assert_not Books::Book.exists?(title: [GOODREADS_SEED_TITLE, GOODREADS_SECOND_SEED_TITLE])
   end
 end

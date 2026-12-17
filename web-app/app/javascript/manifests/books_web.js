@@ -22,6 +22,9 @@ application.register("books--dropdown-close", Books__DropdownCloseController)
 import Books__FilterController from "../controllers/books/filter_controller"
 application.register("books--filter", Books__FilterController)
 
+import Books__GoodreadsImportProgressController from "../controllers/books/goodreads_import_progress_controller"
+application.register("books--goodreads-import-progress", Books__GoodreadsImportProgressController)
+
 import Books__NavDrawerController from "../controllers/books/nav_drawer_controller"
 application.register("books--nav-drawer", Books__NavDrawerController)
 

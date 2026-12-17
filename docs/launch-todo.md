@@ -511,6 +511,8 @@ In order. Each step says whether it is safe now or what it waits for.
     **If the release that saves in batches is rolled back:** leave the new columns (`shelf_lists`, `list_orders`,
     `ordered_item_id`) in place. Imports that were half saved finish under the old code, and their lists may stay in the
     order the books were matched.
+    **The member's new pages and email:** one migration (three columns), nothing to run. Before launch, open
+    `https://www.goodreads.com/review/import` signed in to Goodreads and check that the export button is still there.
 
 39. **Match decisions: work the agent queue.** First run done 2026-12-16; see section 6. Click **Copy prompt**
     on `/admin/match_decisions` and paste it into an agent for each further run. Read the notes on the first few

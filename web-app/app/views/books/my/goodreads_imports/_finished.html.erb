@@ -1,0 +1,80 @@
+<%# locals: (import:, summary:, books:, pagy:) -%>
+<% stopped = import.reader_status == :stopped %>
+<% title = if stopped
+     "Your Goodreads import stopped"
+   else
+     summary.books_count.zero? ? "Your Goodreads import is done" : "Your Goodreads library is here"
+   end %>
+<% date = (import.finished_at || import.updated_at).strftime("%B %-d, %Y") %>
+<%= render PageComponent.new(shape: :wide) do %>
+  <%= render PageHeaderComponent.new(
+        title: title,
+        description: stopped ? "Uploaded #{import.created_at.strftime("%B %-d, %Y")}" : "Imported #{date}"
+      ) do |header| %>
+    <% if pagy.page > 1 %>
+      <% header.with_before_title do %>
+        <p><%= link_to "Back to the summary", books_my_goodreads_import_path(import), class: "link" %></p>
+      <% end %>
+    <% end %>
+  <% end %>
+
+  <% if pagy.page == 1 %>
+    <% if stopped %>
+      <div role="alert" class="alert alert-warning" data-testid="import-stopped">
+        <span>This import stopped before it finished. We've been told and will look into it. Anything already added is on your lists.</span>
+      </div>
+    <% end %>
+
+    <% if summary.books_count.positive? %>
+      <%= render PanelComponent.new(tag: :div) do %>
+        <dl class="flex flex-wrap gap-x-12 gap-y-6" data-testid="import-totals">
+          <% {"book" => summary.books_count, "rating" => summary.ratings_count, "review" => summary.reviews_count, "list" => summary.lists_count}.each do |name, count| %>
+            <% next if count.zero? %>
+            <div class="flex flex-col-reverse">
+              <dt class="text-base-content/70"><%= name.pluralize(count) %></dt>
+              <dd class="text-4xl font-bold"><%= number_with_delimiter(count) %></dd>
+            </div>
+          <% end %>
+        </dl>
+        <% if summary.already_count.positive? %>
+          <p class="text-base-content/70">
+            <%= number_with_delimiter(summary.already_count) %> of these <%= (summary.already_count == 1) ? "was" : "were" %> already on your lists.
+          </p>
+        <% end %>
+      <% end %>
+    <% end %>
+
+    <% if summary.lists.any? %>
+      <section class="space-y-4" aria-labelledby="your-lists">
+        <h2 id="your-lists" class="text-2xl font-bold">Your lists</h2>
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <% summary.lists.each do |count| %>
+            <%= render Books::GoodreadsImports::ListCardComponent.new(count: count) %>
+          <% end %>
+        </div>
+      </section>
+    <% end %>
+
+    <% if summary.missing_count.positive? %>
+      <details class="<%= PanelComponent::SURFACE_CLASSES %>" data-testid="import-missing" <%= "open" if summary.books_count.zero? %>>
+        <summary class="cursor-pointer px-6 py-4 font-semibold">
+          <%= pluralize(number_with_delimiter(summary.missing_count), "book") %> we couldn't add
+        </summary>
+        <ul class="space-y-3 px-6 pb-5">
+          <% summary.missing.each do |missing| %>
+            <li class="[overflow-wrap:anywhere]">
+              <strong><%= missing.title %></strong><%= ", #{missing.author}" if missing.author %>
+              <div class="text-sm text-base-content/70"><%= missing.reason %></div>
+            </li>
+          <% end %>
+          <% more = summary.missing_count - summary.missing.size %>
+          <% if more.positive? %>
+            <li class="text-base-content/70">and <%= pluralize(number_with_delimiter(more), "more row") %></li>
+          <% end %>
+        </ul>
+      </details>
+    <% end %>
+  <% end %>
+
+  <%= render "books", books: books, pagy: pagy if books.any? %>
+<% end %>

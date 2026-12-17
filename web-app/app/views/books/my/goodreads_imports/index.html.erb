@@ -1,78 +1,69 @@
 <% content_for :page_title, "Import from Goodreads | The Greatest Books" %>
-<% running = @imports.any?(&:in_progress?) %>
+<% running = @imports.find(&:in_progress?) %>
+<% earlier = @imports.reject(&:in_progress?) %>
 
 <%= render PageComponent.new(shape: :narrow) do %>
   <%= render PageHeaderComponent.new(
         title: "Import from Goodreads",
-        description: "Bring your Goodreads shelves, read dates, ratings and reviews here."
+        description: "Bring your books, shelves, ratings and reviews with you."
       ) %>
 
-  <%= render PanelComponent.new(title: "Get your export from Goodreads", title_id: "how-to-export",
-        aria: {labelledby: "how-to-export"}) do %>
-    <ol class="list-decimal list-inside space-y-1">
-      <li>On Goodreads, open <strong>My Books</strong>.</li>
-      <li>Under <strong>Tools</strong>, choose <strong>Import and export</strong>.</li>
-      <li>Click <strong>Export Library</strong>, wait for the link, and download the CSV file.</li>
-    </ol>
-    <p class="text-sm text-base-content/70">
-      Your shelves become lists here, and your ratings and reviews come along. Books we don't
-      have yet are added to the catalogue for you.
+  <%= render PanelComponent.new(title: "1. Download your Goodreads library", title_id: "download", aria: {labelledby: "download"}) do %>
+    <p>
+      Open the Goodreads export page, click <strong>Export Library</strong>, and save the file when the
+      link appears.
     </p>
+    <div>
+      <%= link_to "Open the Goodreads export page", "https://www.goodreads.com/review/import",
+            target: "_blank", rel: "noopener", class: "btn btn-outline" %>
+    </div>
   <% end %>
 
-  <%= render PanelComponent.new(title: "Upload", title_id: "upload", aria: {labelledby: "upload"}) do %>
-    <% if @errors.present? %>
-      <div role="alert" class="alert alert-error">
-        <span><%= @errors.to_sentence %></span>
-      </div>
-    <% end %>
-
+  <%= render PanelComponent.new(title: "2. Upload the file here", title_id: "upload", aria: {labelledby: "upload"}) do %>
     <% if running %>
-      <div role="status" class="alert alert-info alert-soft">
-        <span>An import is running. You can upload another when it finishes.</span>
-      </div>
+      <% progress = Services::Books::GoodreadsImports::ImportProgress.new(running) %>
+      <p>Your library is being imported.</p>
+      <progress class="progress progress-primary w-full" value="<%= progress.percent %>" max="100" aria-label="Import progress"></progress>
+      <div><%= link_to "See how it's going", books_my_goodreads_import_path(running), class: "btn btn-primary" %></div>
     <% else %>
-      <%= form_with url: books_my_goodreads_imports_path, scope: :goodreads_import, multipart: true,
-            class: "flex flex-wrap items-end gap-3" do |f| %>
-        <fieldset class="fieldset">
-          <legend class="fieldset-legend">Goodreads export (CSV)</legend>
-          <%= f.file_field :file, accept: ".csv,text/csv", required: true, class: "file-input",
-                aria: {label: "Goodreads export file"} %>
-        </fieldset>
-        <%= f.submit "Upload", class: "btn btn-primary" %>
+      <%= form_with url: books_my_goodreads_imports_path, scope: :goodreads_import, multipart: true, class: "space-y-4" do |f| %>
+        <div class="space-y-2">
+          <%= f.file_field :file, accept: ".csv,text/csv", required: true, class: "file-input w-full max-w-md",
+                aria: {label: "Goodreads export file", describedby: ("upload-error" if @errors.present?), invalid: (true if @errors.present?)} %>
+          <% if @errors.present? %>
+            <p id="upload-error" role="alert" class="text-error"><%= @errors.to_sentence %></p>
+          <% end %>
+        </div>
+        <p>
+          This can take a while, from a few minutes to a few days for a very big library. You don't have to
+          wait: close the page whenever you like and we'll keep going.
+        </p>
+        <% if current_user.email.present? %>
+          <label class="flex items-start gap-2">
+            <%= f.check_box :email_when_done, {checked: @email_when_done != false, class: "checkbox"} %>
+            <span class="min-w-0 [overflow-wrap:anywhere]">Email me at <%= current_user.email %> when it's done</span>
+          </label>
+        <% end %>
+        <%= f.submit "Import my books", class: "btn btn-primary" %>
       <% end %>
     <% end %>
   <% end %>
 
-  <section class="space-y-4" aria-labelledby="past-imports">
-    <h2 id="past-imports" class="text-2xl font-bold">Your imports</h2>
-
-    <% if @imports.any? %>
-      <%= render PanelComponent.new(padded: false) do %>
-        <table class="table">
-          <thead>
-            <tr><th>Started</th><th>Status</th><th>Books</th><th>Matched</th><th>New</th><th>Not found</th></tr>
-          </thead>
-          <tbody>
-            <% @imports.each do |import| %>
-              <tr>
-                <td class="whitespace-nowrap">
-                  <%= link_to import.created_at.strftime("%B %-d, %Y"), books_my_goodreads_import_path(import), class: "link" %>
-                </td>
-                <td><%= import.status.humanize %></td>
-                <td><%= import.rows_count %></td>
-                <td><%= import.matched_count %></td>
-                <td><%= import.created_count %></td>
-                <td><%= import.parked_count %></td>
-              </tr>
-            <% end %>
-          </tbody>
-        </table>
-      <% end %>
-    <% else %>
+  <% if earlier.any? %>
+    <section class="space-y-4" aria-labelledby="earlier-imports">
+      <h2 id="earlier-imports" class="text-2xl font-bold">Earlier imports</h2>
       <%= render PanelComponent.new do %>
-        <p class="text-base-content/70">You haven't imported anything yet.</p>
+        <ul class="divide-y divide-base-300">
+          <% earlier.each do |import| %>
+            <li class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3 first:pt-0 last:pb-0">
+              <%= link_to import.created_at.strftime("%B %-d, %Y"), books_my_goodreads_import_path(import), class: "link" %>
+              <span class="text-base-content/70">
+                <%= pluralize(number_with_delimiter(import.total), "book") %> · <%= import.reader_status.to_s.humanize %>
+              </span>
+            </li>
+          <% end %>
+        </ul>
       <% end %>
-    <% end %>
-  </section>
+    </section>
+  <% end %>
 <% end %>

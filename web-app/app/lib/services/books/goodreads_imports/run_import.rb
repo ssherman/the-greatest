@@ -279,6 +279,7 @@ module Services
           # email going out (a queue error, or a shutdown, after `complete`
           # is saved ends the run there, and nothing runs approval later).
           auto_approve
+          EmailReader.call(import: @import)
           notify
           done(:complete)
         end

@@ -926,6 +926,11 @@ Rails.application.routes.draw do
     post "my/goodreads-import", to: "books/my/goodreads_imports#create"
     get "my/goodreads-import/:id", to: "books/my/goodreads_imports#show", as: :books_my_goodreads_import,
       constraints: {id: /\d+/}
+    get "my/goodreads-import/:id/page/:page", to: "books/my/goodreads_imports#show", as: :books_my_goodreads_import_page,
+      constraints: {id: /\d+/, page: /\d+/}
+    patch "my/goodreads-import/:id", to: "books/my/goodreads_imports#update", constraints: {id: /\d+/}
+    get "my/goodreads-import/:id/progress", to: "books/my/goodreads_imports#progress",
+      as: :progress_books_my_goodreads_import, constraints: {id: /\d+/}
 
     get "my/lists/:list_id/book-submissions", to: "books/my/book_submissions#index",
       as: :books_my_list_book_submissions, constraints: {list_id: /\d+/}
