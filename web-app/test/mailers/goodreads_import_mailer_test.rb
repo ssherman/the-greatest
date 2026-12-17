@@ -27,6 +27,18 @@ class GoodreadsImportMailerTest < ActionMailer::TestCase
     assert_includes mail.text_part.body.decoded, "/my/goodreads-import/#{@import.id}"
   end
 
+  test "finished leaves out what there is none of, and claims nothing when nothing was added" do
+    @import.rows.update_all(review_body: nil)
+    bodies(GoodreadsImportMailer.finished(@import)).each { |body| assert_includes body, "in your library now, with 2 ratings." }
+    @import.rows.update_all(rating: nil)
+    bodies(GoodreadsImportMailer.finished(@import)).each { |body| assert_includes body, "in your library now." }
+
+    @import.rows.update_all(outcome: :parked)
+    mail = GoodreadsImportMailer.finished(@import)
+    assert_equal "Your Goodreads import is done", mail.subject
+    bodies(mail).each { |body| assert_not_includes body, "library" }
+  end
+
   test "stopped says so and links to the import" do
     mail = GoodreadsImportMailer.stopped(@import)
 

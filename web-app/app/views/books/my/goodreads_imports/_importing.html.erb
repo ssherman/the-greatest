@@ -20,7 +20,7 @@
               data-testid="import-bar" data-books--goodreads-import-progress-target="bar"></progress>
     <p data-books--goodreads-import-progress-target="note"><%= progress.note %></p>
 
-    <% if current_user.email.present? %>
+    <% if import.reader_email_offered? %>
       <div>
         <label class="flex items-start gap-2">
           <%= check_box_tag :email_when_done, "1", import.email_when_done, id: nil, class: "checkbox",

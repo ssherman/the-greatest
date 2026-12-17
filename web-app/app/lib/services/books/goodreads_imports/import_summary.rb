@@ -15,8 +15,9 @@ module Services
       # thousands of rows, with the whole file row and the review on each.
       class ImportSummary
         # One list the file's shelves lead to. books: how many of the file's
-        # books are on that shelf. added: the items this import wrote there
-        # that still exist. new: the import made the list.
+        # books are on that shelf. added: how many of them the import put there,
+        # of those still on the list; all of them when none of the file's books
+        # was on a list before. new: the import made the list.
         ListCount = Struct.new(:list, :books, :added, :new, keyword_init: true)
         # A row nothing came of, and why, in the member's words.
         Missing = Struct.new(:title, :author, :reason, keyword_init: true)
@@ -54,7 +55,8 @@ module Services
             ListCount.new(list: list, books: books, added: added.fetch(list.id, 0), new: new_list?(default, key)) if list
           }.group_by(&:list).map { |list, counts|
             # Two shelves lead to one list when the member renamed one.
-            ListCount.new(list: list, books: counts.sum(&:books), added: counts.first.added, new: counts.any?(&:new))
+            books = counts.sum(&:books)
+            ListCount.new(list: list, books: books, added: already_count.zero? ? books : counts.first.added, new: counts.any?(&:new))
           }.sort_by { |count| [-count.books, count.list.name] }
         end
 

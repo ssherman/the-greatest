@@ -1,4 +1,8 @@
 <% content_for :page_title, "Goodreads import | The Greatest Books" %>
+<%# The import's job changed the member's lists, which their browser keeps a copy
+    of. Without this the page's own request stands in for a look at the copy, and
+    the cards would say "Add to list" for books the import has just added. %>
+<% content_for :recheck_list_state, "1" %>
 
 <% case @import.reader_status %>
 <% when :importing %>

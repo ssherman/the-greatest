@@ -2,15 +2,16 @@ import { Controller } from "@hotwired/stimulus"
 
 const POLL_MS = 5000
 const ANNOUNCE_MS = 60000
-// Signed out, not the member's import, or gone: asking again changes nothing.
-const FINAL_STATUSES = [401, 403, 404]
+const LIST_STATE_MS = 30000
+// Signed out, or the import is gone: asking again changes nothing.
+const FINAL_STATUSES = [401, 404]
 
 // Connects to data-controller="books--goodreads-import-progress".
 //
 // Keeps the page of a running Goodreads import up to date: asks for the numbers
 // every few seconds while the tab is visible and writes them into the page, so
 // nothing jumps and the email box is left alone. The book covers are replaced
-// only when there are new ones. Once the import is over the page is loaded
+// only when there are new ones, and not while one of them has the focus. Once the import is over the page is loaded
 // again, and the server answers with the summary. Without JavaScript the page
 // still shows how far the import was when it was loaded.
 export default class extends Controller {
@@ -21,6 +22,8 @@ export default class extends Controller {
     this.stopped = false
     this.abortController = null
     this.announcedAt = Date.now()
+    this.listStateAt = 0
+    this.listStateStale = false
     this.onVisible = () => { if (!document.hidden) this.poll() }
     document.addEventListener("visibilitychange", this.onVisible)
     this.timer = setInterval(() => this.poll(), POLL_MS)
@@ -73,19 +76,29 @@ export default class extends Controller {
     this.percentTarget.textContent = `${percent}%`
     this.barTarget.value = percent
     this.noteTarget.textContent = note
-    if (html) {
+    if (html && !this.booksTarget.contains(document.activeElement)) {
       this.booksTarget.innerHTML = html
       this.sectionTarget.hidden = key === ""
       this.booksKeyValue = key
-      // The new cards show which lists they are on from this browser's copy of
-      // the member's lists, which the import's job could not update.
-      window.Stimulus?.getControllerForElementAndIdentifier?.(document.body, "user-list-state")?.refresh({ conditional: true })
+      this.listStateStale = true
     }
+    this.refreshListState()
     // A screen reader hears the count now and then, not every five seconds.
     if (Date.now() - this.announcedAt >= ANNOUNCE_MS) {
       this.announcedAt = Date.now()
       this.statusTarget.textContent = count
     }
+  }
+
+  // The cards show which lists their book is on from this browser's copy of the
+  // member's lists, which the import's job could not update. The whole copy is
+  // sent again, so at most every half minute while new covers keep coming.
+  refreshListState() {
+    if (!this.listStateStale || Date.now() - this.listStateAt < LIST_STATE_MS) return
+
+    this.listStateStale = false
+    this.listStateAt = Date.now()
+    window.Stimulus?.getControllerForElementAndIdentifier?.(document.body, "user-list-state")?.refresh({ conditional: true })
   }
 
   async saveEmail(event) {

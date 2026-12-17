@@ -63,7 +63,7 @@ class Books::My::GoodreadsImportsController < ApplicationController
 
   # The email box, on the progress page.
   def update
-    return head :unprocessable_entity unless @import.in_progress? && current_user.email.present?
+    return head :unprocessable_entity unless @import.in_progress? && @import.reader_email_offered?
 
     # Not update!: the recovery sweep reads updated_at as the sign of life of
     # the import's run.

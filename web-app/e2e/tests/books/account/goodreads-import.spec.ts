@@ -103,6 +103,8 @@ test.describe("Books account — Goodreads import", () => {
     rails("e2e:goodreads_import_step[all]");
     await expect(page.getByTestId("import-totals")).toBeVisible({ timeout: 15_000 });
     expect(await noSidewaysScroll(page)).toBe(true);
+    // Added by the job since this browser last asked which lists its books are on.
+    await expect(page.locator(".card", { hasText: "E2E Goodreads Import Second" }).getByRole("button")).toContainText("On 1 list");
 
     await page.goto("/my/goodreads-import");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();

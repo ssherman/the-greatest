@@ -62,6 +62,15 @@ module Services
           assert_equal 5, summary.lists_count
         end
 
+        test "with nothing there before, a book removed later does not make the rest look new" do
+          first = @user.goodreads_imports.create!(status: :complete)
+          list = ::Books::UserList.find_by!(user: @user, list_type: :want_to_read)
+          edition = goodreads_edition(title: "Removed", book: book("A Clash of Kings"), resolution: :matched, resolved_at: Time.current)
+          first.rows.create!(row_number: 1, goodreads_edition: edition, outcome: :applied, exclusive_shelf: "to-read", applied: {"list_item_ids" => [0]})
+
+          assert_equal [[list, 1, 1]], ImportSummary.new(first).lists.map { |count| [count.list, count.books, count.added] }
+        end
+
         test "a read book is not counted as being read" do
           row(10, "Cannery Row", exclusive_shelf: "read")
           WriteLibrary.call(import: @import)

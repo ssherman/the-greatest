@@ -336,6 +336,11 @@ namespace :e2e do
     puts({import_id: import.id, book_id: book.id}.to_json)
   end
 
+  def goodreads_seed_list(user)
+    Services::UserLists::EnsureDefaults.call(user: user, domain: :books, existing: Books::UserList.where(user: user).to_a)
+      .find { |list| list.is_a?(Books::UserList) && list.want_to_read? }
+  end
+
   def goodreads_seed_edition(id, title)
     author = Books::Author.find_or_create_by!(name: GOODREADS_SEED_AUTHOR) { |a| a.provisional = true }
     book = Books::Book.find_by(title: title) || Books::Book.create!(title: title, provisional: true)
@@ -355,6 +360,7 @@ namespace :e2e do
     second = goodreads_seed_edition(GOODREADS_SECOND_SEED_ID, GOODREADS_SECOND_SEED_TITLE)
     import = user.goodreads_imports.create!(status: :resolving, total_rows: 4, rows_count: 4, started_at: Time.current)
     import.rows.create!(row_number: 1, goodreads_edition: first, outcome: :applied, exclusive_shelf: "to-read", rating: 4)
+    goodreads_seed_list(user).user_list_items.find_or_create_by!(listable: first.book)
     import.rows.create!(row_number: 2, goodreads_edition: second, exclusive_shelf: "to-read")
     import.rows.create!(row_number: 3, raw: {"Title" => "E2E Nowhere", "Author" => "E2E No One"})
     import.rows.create!(row_number: 4, raw: {"Title" => "E2E Silent"})
@@ -368,6 +374,7 @@ namespace :e2e do
     rows = import.rows.pending.order(:row_number)
     ((args[:how_far] == "all") ? rows.to_a : rows.first(1)).each do |row|
       row.update!(outcome: row.goodreads_edition_id ? :applied : :parked)
+      goodreads_seed_list(import.user).user_list_items.find_or_create_by!(listable: row.goodreads_edition.book) if row.applied?
     end
     import.update!(status: :complete, finished_at: Time.current) if args[:how_far] == "all"
     puts "#{import.rows.where.not(outcome: :pending).count} of #{import.total}"

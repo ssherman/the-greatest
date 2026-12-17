@@ -97,6 +97,13 @@ module Books
       failed? ? :stopped : :finished
     end
 
+    # Whether the member can still ask for the email about this import: they
+    # uploaded it (nobody asked for a finished legacy import), it has not gone
+    # out, and they have an address.
+    def reader_email_offered?
+      finishes_legacy_import_id.nil? && emailed_at.nil? && user.email.present?
+    end
+
     # A finished member upload still waiting for an admin's approval.
     def approvable?
       member? && complete? && review_pending?

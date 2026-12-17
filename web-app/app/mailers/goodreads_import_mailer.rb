@@ -6,7 +6,9 @@
 class GoodreadsImportMailer < ApplicationMailer
   def finished(import)
     @summary = Services::Books::GoodreadsImports::ImportSummary.new(import)
-    notify(import, "Your Goodreads library is ready")
+    @with = {"rating" => @summary.ratings_count, "review" => @summary.reviews_count}.reject { |_, count| count.zero? }
+      .map { |name, count| ActionController::Base.helpers.pluralize(ActiveSupport::NumberHelper.number_to_delimited(count), name) }.to_sentence
+    notify(import, @summary.books_count.zero? ? "Your Goodreads import is done" : "Your Goodreads library is ready")
   end
 
   def stopped(import)

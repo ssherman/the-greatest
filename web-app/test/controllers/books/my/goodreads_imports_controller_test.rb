@@ -234,6 +234,25 @@ class Books::My::GoodreadsImportsControllerTest < ActionDispatch::IntegrationTes
     end
   end
 
+  test "there is no email box for an import that sent its email, or that the member did not upload" do
+    running_import
+    [{emailed_at: Time.current}, {emailed_at: nil, finishes_legacy_import_id: 8200}].each do |state|
+      @import.update!(state)
+      get books_my_goodreads_import_path(@import)
+      assert_select "main input[type=checkbox][name=email_when_done]", 0
+      patch books_my_goodreads_import_path(@import), params: {email_when_done: true}, as: :json
+      assert_response :unprocessable_entity
+    end
+  end
+
+  test "the pages of an import ask the browser to look again at which lists the books are on" do
+    finished_import([books_books(:war_and_peace)])
+    get books_my_goodreads_import_path(@import)
+
+    assert_predicate response.cookies["tg_state_mark"], :present?
+    assert_select "meta[name=tg-page-request]", 0
+  end
+
   test "the email box is refused once the import is over, or with no address" do
     sign_in_as(@user, stub_auth: true)
     patch books_my_goodreads_import_path(@import), params: {email_when_done: true}, as: :json
