@@ -53,7 +53,7 @@ module Services
         queries = []
         subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") { |*, payload| queries << payload[:sql] }
         claim
-        assert queries.any? { |sql| sql.include?("FOR UPDATE SKIP LOCKED") }
+        assert queries.any? { |sql| sql.include?('FOR UPDATE OF "enrichment_requests" SKIP LOCKED') }
       ensure
         ActiveSupport::Notifications.unsubscribe(subscriber)
       end
@@ -115,10 +115,39 @@ module Services
         result = claim(kind: "books.nope")
         assert_not result.success?
         assert result.errors.any?
+        assert_equal :invalid, result.errors.first[:code]
       end
 
       test "a claim must say who is claiming" do
         assert_raises(ArgumentError) { Claim.call(kind: "books.test_type", limit: 1) }
+      end
+
+      test "a row handed out already shows this claim" do
+        data = claim(limit: 1).data
+        item = data[:items].sole
+        assert_equal ["claimed", data[:lease_token], 1], [item.status, item.lease_token, item.attempts]
+      end
+
+      test "a one-row claim whose row was abandoned hands out the next one" do
+        @rows.first.update!(status: :claimed, attempts: 3, lease_expires_at: 1.minute.ago, claimed_by: @user)
+        assert_equal [@rows.second.id], claim(limit: 1).data[:items].map(&:id)
+        assert_equal ["abandoned", 3, @user.id], [@rows.first.reload.outcome, @rows.first.attempts, @rows.first.claimed_by_id]
+      end
+
+      test "a row closed because its gap was filled keeps the claim that found out" do
+        EnrichmentQueueTestType.needed = false
+        claim(limit: 1)
+        assert_equal ["no_longer_needed", 1, @user.id], [@rows.first.reload.outcome, @rows.first.attempts, @rows.first.claimed_by_id]
+      end
+
+      test "an error from still_needed? reaches the caller and rolls the claim back" do
+        EnrichmentQueueTestType.stubs(:still_needed?).raises(RuntimeError, "boom")
+        assert_raises(RuntimeError) { claim(limit: 1) }
+        row = @rows.first.reload
+        assert_equal ["pending", 0], [row.status, row.attempts]
+        assert_nil row.lease_token
+        assert_nil row.lease_expires_at
+        assert_nil row.claimed_by_id
       end
 
       test "a claim with no user leaves claimed_by empty" do
