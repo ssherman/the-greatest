@@ -26,7 +26,11 @@ namespace :books do
       puts "\nexpected pairs found: #{data[:found]} of #{data[:expected]}"
       puts "dismissed pairs grouped: #{data[:dismissed_grouped].size} of #{data[:dismissed]}"
       puts "extra pairs grouped: #{data[:extra].size}"
-      puts "authors whose call failed: #{data[:failed].size}#{" (#{data[:failed].join(", ")})" if data[:failed].any?}"
+      puts "authors whose call failed: #{data[:failed].size}"
+      if data[:failed].any?
+        puts "INCOMPLETE: #{data[:failed].size} #{"author".pluralize(data[:failed].size)} failed, so these scores leave their books out"
+        data[:failed].each { |failure| puts "- #{failure[:author]}: #{failure[:error]}" }
+      end
 
       {missed: "MISSED", extra: "EXTRA", dismissed_grouped: "DISMISSED BUT GROUPED"}.each do |kind, heading|
         rows = data[:details].select { |row| row[:kind] == kind }

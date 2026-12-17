@@ -14,7 +14,10 @@ module Services
       # data: expected and dismissed are counts; found counts expected pairs sharing a high or medium
       # group; missed, extra and dismissed_grouped are [low_id, high_id] lists. extra is every pair in
       # such a group, in "sample" authors, that is neither expected nor dismissed (a group of three
-      # counts each two members). details has one row per listed pair for a person to read.
+      # counts each two members). expected holds only pairs whose two ids sit in one loaded case, so a
+      # half run is not scored against the other half. dismissed counts only authors that answered,
+      # and failed lists {author:, error:} for the rest: when it is not empty the scores are incomplete.
+      # details has one row per listed pair for a person to read.
       class Evaluate
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
         Case = Data.define(:set, :author, :entries, :not_duplicates)
@@ -32,29 +35,30 @@ module Services
         end
 
         def call
+          expected = @expected.select { |pair| cases.any? { |one| pair.all? { |id| one.entries.any? { |entry| entry.id == id } } } }
           found = []
           extra = []
           dismissed = []
           dismissed_grouped = []
           failed = []
           details = []
-          expected_set = @expected.to_set
+          expected_set = expected.to_set
 
           cases.each do |one|
-            dismissed_here = one.not_duplicates.map(&:sort).uniq
-            dismissed.concat(dismissed_here)
             comparison = compare(one)
             unless comparison.success?
-              failed << one.author
+              failed << {author: one.author, error: comparison.errors.first}
               say "#{one.author}: FAILED #{comparison.errors.first}"
               next
             end
 
             titles = one.entries.to_h { |entry| [entry.id, entry.title] }
             grouped = grouped_pairs(comparison.data[:groups])
+            dismissed_here = one.not_duplicates.map(&:sort).uniq
+            dismissed.concat(dismissed_here)
 
             hit = grouped.keys.select { |pair| expected_set.include?(pair) }
-            found.concat(hit)
+            found |= hit
             bad = grouped.keys.select { |pair| dismissed_here.include?(pair) }
             dismissed_grouped.concat(bad)
             stray = (one.set == "sample") ? grouped.keys - hit - bad : []
@@ -66,7 +70,7 @@ module Services
             say "#{one.author}: #{one.entries.size} books, #{grouped.size} grouped pairs, #{hit.size} expected found, #{bad.size} dismissed grouped, #{stray.size} extra"
           end
 
-          missed = @expected - found
+          missed = expected - found
           missed.each do |pair|
             owner = cases.find { |one| one.entries.any? { |entry| entry.id == pair.first } && one.entries.any? { |entry| entry.id == pair.last } }
             titles = owner ? owner.entries.to_h { |entry| [entry.id, entry.title] } : {}
@@ -74,7 +78,7 @@ module Services
           end
 
           Result.new(success?: true, errors: [], data: {
-            expected: @expected.size, found: found.size, missed: missed.sort, extra: extra.sort,
+            expected: expected.size, found: found.size, missed: missed.sort, extra: extra.sort,
             dismissed: dismissed.size, dismissed_grouped: dismissed_grouped.sort, failed: failed, details: details
           })
         end
@@ -96,7 +100,8 @@ module Services
           Case.new(set: json["set"], author: json["author"], entries: order(entries), not_duplicates: json["not_duplicates"] || [])
         end
 
-        # Like BookList: ranked first (in the file's order, which is rank order), then by title.
+        # Like BookList: ranked first, then by title. The file keeps ranked books in ascending id order,
+        # not rank order, so the ranked ones are shown in that order.
         def order(entries)
           ranked, rest = entries.partition(&:ranked)
           ranked + rest.sort_by { |entry| [entry.title.downcase, entry.id] }

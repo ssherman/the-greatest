@@ -30,6 +30,17 @@ class BooksAuthorDuplicatesRakeTest < ActiveSupport::TestCase
     assert_match(/high: same book/, out)
   end
 
+  test "says the scores are incomplete, with the error, when an author failed" do
+    data = {expected: 0, found: 0, missed: [], extra: [], dismissed: 0, dismissed_grouped: [], details: [], failed: [{author: "Cy", error: "boom"}]}
+    Services::Books::AuthorDuplicates::Evaluate.stubs(:call)
+      .returns(Services::Books::AuthorDuplicates::Evaluate::Result.new(success?: true, data: data, errors: []))
+
+    out, = capture_io { @task.invoke }
+
+    assert_match(/INCOMPLETE: 1 author failed/, out)
+    assert_match(/Cy: boom/, out)
+  end
+
   test "SET runs half and a bad SET aborts" do
     ENV["SET"] = "sample"
     Services::Books::AuthorDuplicates::Evaluate.expects(:call).with { |args| args[:set] == "sample" }

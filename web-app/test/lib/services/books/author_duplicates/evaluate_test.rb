@@ -55,13 +55,13 @@ module Services
           }
           data = run_it.data
 
-          assert_equal 3, data[:expected]
+          assert_equal 2, data[:expected]
           assert_equal 1, data[:found]
-          assert_equal [[3, 4], [98, 99]], data[:missed]
+          assert_equal [[3, 4]], data[:missed]
           assert_equal [[4, 5]], data[:extra]
-          assert_equal 3, data[:dismissed]
+          assert_equal 2, data[:dismissed]
           assert_equal [[11, 12]], data[:dismissed_grouped]
-          assert_equal ["Cy"], data[:failed]
+          assert_equal [{author: "Cy", error: "boom"}], data[:failed]
         end
 
         test "low confidence groups count for nothing and a group of three counts each pair" do
@@ -81,10 +81,27 @@ module Services
           assert_match(/collection/, lines[3])
         end
 
+        test "a pair held by two cases is found once" do
+          Zlib::GzipWriter.open(@path, nil, nil) do |gz|
+            2.times { |n| gz.puts({set: "sample", author_id: n, author: "Twin#{n}", books: [book(1, "A"), book(2, "A")], not_duplicates: []}.to_json) }
+          end
+          FakeTask.answers = {"Twin0" => [{members: [1, 2], confidence: "high", reason: "r"}], "Twin1" => [{members: [1, 2], confidence: "high", reason: "r"}]}
+          data = Evaluate.call(path: @path, expected_pairs: [[1, 2]], task_class: FakeTask).data
+
+          assert_equal [1, 1], [data[:expected], data[:found]]
+        end
+
         test "set runs half the cases" do
           run_it(set: "dismissed")
 
           assert_equal [["Bob"], ["Cy"]], FakeTask.calls.map { |c| c[:author_names] }
+        end
+
+        test "expected pairs are limited to those inside a loaded case" do
+          data = run_it(set: "dismissed").data
+
+          assert_equal 0, data[:expected]
+          assert_empty data[:missed]
         end
 
         test "details give a reader the author, titles, reason and confidence of every listed pair" do
@@ -96,9 +113,8 @@ module Services
           grouped = details.find { |d| d[:kind] == :dismissed_grouped }
           assert_equal ["Bob", [11, 12], "close", "high"], grouped.values_at(:author, :pair, :reason, :confidence)
           missed = details.select { |d| d[:kind] == :missed }
-          assert_equal [[1, 2], [3, 4], [98, 99]], missed.map { |d| d[:pair] }.sort
+          assert_equal [[1, 2], [3, 4]], missed.map { |d| d[:pair] }.sort
           assert_equal "Ann", missed.find { |d| d[:pair] == [1, 2] }[:author]
-          assert_nil missed.find { |d| d[:pair] == [98, 99] }[:author]
           assert_nil missed.first[:reason]
         end
 
