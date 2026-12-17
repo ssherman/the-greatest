@@ -501,10 +501,16 @@ In order. Each step says whether it is safe now or what it waits for.
     rerun with every book looked up; a completed import with some `unchecked` rows has none: its reader uploads again. Books created unverified by earlier imports stay
     provisional: `bin/rails "books:goodreads:verify_unverified[limit]"` checks them and spends Goodreads fetches.
     Details: `docs/features/goodreads-import.md`, "Goodreads verification".
-    **If this release is rolled back:** the previous `RunImportJob` takes one argument and its sweep ignores
+    The import also saves books to the lists in batches while it runs, not once at the end (`Member import`). Nothing to
+    run by hand: an import running during the deploy carries on. Its earlier state lacks the new columns' data
+    (`shelf_lists`, `list_orders`, `ordered_item_id`), and the final save and ordering handle that.
+    **If the release that made imports wait for Goodreads is rolled back:** the previous `RunImportJob` takes one argument and its sweep ignores
     `queued` imports, so every import that was `queued` at the time (a new upload, or one handed back between runs) needs
     `Books::Goodreads::RunImportJob.perform_async(id)` once, from a console. Rows left `unchecked` read as "Already on your
     lists" in the previous release.
+    **If the release that saves in batches is rolled back:** leave the new columns (`shelf_lists`, `list_orders`,
+    `ordered_item_id`) in place. Imports that were half saved finish under the old code, and their lists may stay in the
+    order the books were matched.
 
 39. **Match decisions: work the agent queue.** First run done 2026-12-16; see section 6. Click **Copy prompt**
     on `/admin/match_decisions` and paste it into an agent for each further run. Read the notes on the first few

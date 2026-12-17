@@ -124,6 +124,49 @@ module Services
           assert_empty import.rows.awaiting_goodreads
         end
 
+        # Three real books (cached, matched) first in the file, then the invented
+        # ones, each on a shelf of its own.
+        def upload_with_real_books
+          real = [books_books(:war_and_peace), books_books(:crime_and_punishment), books_books(:got)].map do |book|
+            title = "Real Book #{book.id}"
+            goodreads_edition(title: title, primary_author: "Real Author", goodreads_book_id: 77_000_000 + book.id,
+              book: book, resolution: :matched, resolved_at: Time.current)
+            {"Book Id" => (77_000_000 + book.id).to_s, "Title" => title, "Author" => "Real Author", "Exclusive Shelf" => "read",
+             "Bookshelves" => "classics"}
+          end
+          jokes = Array.new(ROWS) { |index| joke_row(index).merge("Bookshelves" => "jokes") }
+          @user.goodreads_imports.create!(status: :queued).tap do |import|
+            import.file.attach(io: StringIO.new(goodreads_csv(*real, *jokes)), filename: "export.csv",
+              content_type: "text/csv", identify: false)
+          end
+        end
+
+        def titles_on(name)
+          ::Books::UserList.where(user: @user, name: name).flat_map { |list| list.user_list_items.map { |item| item.listable.title } }.sort
+        end
+
+        test "real books in a file of invented ones are on the lists before the first lookup, and nothing is created for the rest" do
+          real = ["A Game of Thrones", "Crime and Punishment", "War and Peace"]
+          at_first_fetch = nil
+          FETCH.stubs(:call).with do |goodreads_book_id:, **|
+            at_first_fetch ||= [titles_on("Books I've Read"), titles_on("classics")]
+            record_fetch(goodreads_book_id, :not_found, [])
+          end.returns(FETCH::Result.new(success?: true, data: {outcome: :not_found, page: nil}, errors: []))
+          import = upload_with_real_books
+          @before = catalogue
+
+          run_import(import)
+
+          assert_equal [real, real], at_first_fetch
+          assert import.complete?
+          assert import.lookups_stopped?
+          assert_equal @before, catalogue
+          assert_equal [], import.records.to_a
+          assert_equal [real, real], [titles_on("Books I've Read"), titles_on("classics")]
+          assert_empty ::Books::UserList.custom.where(user: @user, name: "jokes")
+          assert_equal 3, import.rows.applied.count
+        end
+
         test "when every page is not found, the import stops before every book is looked up and creates nothing" do
           goodreads_says(:not_found)
           import = upload

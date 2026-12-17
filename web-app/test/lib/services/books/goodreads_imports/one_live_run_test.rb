@@ -66,7 +66,7 @@ module Services
               short.update!(rows_count: 1)
               ResolveImport.stubs(:call).with { |import:, **| import.id == short.id }
                 .returns(ResolveImport::Result.new(success?: true, data: {finished: true}, errors: []))
-              WriteLibrary.stubs(:call)
+              SaveSettled.stubs(:call)
               Approve.stubs(:call).returns(Approve::Result.new(success?: true, data: {}, errors: []))
               done_after = slices
             end

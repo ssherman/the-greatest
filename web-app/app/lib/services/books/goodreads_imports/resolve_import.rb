@@ -28,6 +28,15 @@ module Services
       # least one and the import always moves; one that passes on the last
       # edition is finished. DryRun gives none and resolves everything.
       #
+      # The books it settles reach the member's lists as it goes (SaveSettled):
+      # before the first edition (a returning member's file may be matched
+      # already), after an edition once save_after_editions have been resolved
+      # or save_after seconds have passed since the last save, and once when
+      # the loop ends, whether it finished, its slice was over or the import
+      # was rejected (saving then refuses by itself). An error while saving is
+      # the run's, not an edition's: it leaves here, and RunImport's retries
+      # take it. Nothing saved earlier is lost.
+      #
       # Asking Goodreads to stop or to look up pages is a step on the side:
       # an error there is logged and never fails the edition or the import
       # (the recovery sweep asks again). Postgres errors re-raise.
@@ -51,6 +60,7 @@ module Services
           outcomes = Hash.new(0)
           finished = true
           editions = ::Books::GoodreadsEdition.where(id: resolvable_edition_ids).order(:id).to_a
+          save_settled
           editions.each_with_index do |edition, index|
             # An admin rejected the import while it ran: nothing more is
             # created on its behalf, and nothing is left to hand back for.
@@ -68,16 +78,42 @@ module Services
             # The recovery sweep reads updated_at as this run's heartbeat
             # (RecoverImports): a failed edition is progress too.
             @import.touch
+            @resolved_since_save += 1
+            save_settled if save_due?
             if @deadline && Time.current >= @deadline && index < editions.size - 1
               finished = false
               break
             end
           end
           recount
+          save_settled
           Result.new(success?: true, data: {import: @import, outcomes: outcomes, finished: finished}, errors: [])
         end
 
         private
+
+        # Outside the per-edition rescue in #resolve on purpose: a failed save
+        # is not a failed match. The counters are set before the error leaves
+        # (the books this run created are real, and the admin's email and
+        # pages show the counts), and an error in that does not replace the
+        # save's own.
+        def save_settled
+          SaveSettled.call(import: @import, heartbeat: true)
+          @saved_at = Time.current
+          @resolved_since_save = 0
+        rescue => e
+          begin
+            recount
+          rescue => recount_error
+            Rails.logger.error("#{self.class.name}: counting after a failed save of import #{@import.id} failed: #{recount_error.class}: #{recount_error.message}")
+          end
+          raise e
+        end
+
+        def save_due?
+          settings = Rails.application.config.x.goodreads_imports
+          @resolved_since_save >= settings.save_after_editions || Time.current - @saved_at >= settings.save_after
+        end
 
         def rejected?
           ::Books::GoodreadsImport.where(id: @import.id).review_rejected.exists?
