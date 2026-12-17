@@ -187,6 +187,7 @@ module Mcp
       assert_includes skip_tool, "Use it only when the tools will not let you act on a pair you have decided, such as a merge that keeps being refused, and say in `reason` what was refused. A pair you cannot show to be the same is dismissed, not skipped."
       assert_not_includes skip_tool, "still cannot tell"
       assert_includes tool_named("claim_duplicate_candidates").description, "skip_duplicate_candidate (the tools will not let you act on it)"
+      assert_includes tool_named("claim_duplicate_candidates").description, "dismiss_duplicate_candidate (different works, or not shown to be the same)"
     end
 
     test "claim_book_submissions says when the queue is done and the decision tools say what they do" do

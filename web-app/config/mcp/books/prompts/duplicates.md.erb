@@ -5,7 +5,7 @@ The tools: claim_duplicate_candidates, get_duplicate_candidate, merge_duplicate_
 The loop:
 
 1. Call claim_duplicate_candidates. It leases up to 25 pairs (`limit`, 10 by default) for one hour and returns meta.lease_token, meta.lease_expires_at and meta.remaining. Pass `item_type` (book or author) to work one kind.
-2. For each pair call get_duplicate_candidate with its id. When `needs_human_reason` is set, read it first: it says what an earlier agent already tried. Research it if it is unclear, then decide.
+2. For each pair call get_duplicate_candidate with its id. When `needs_human_reason` is set, read it first: it says what an earlier agent already tried. Research it if it is unclear, then decide. If a pair shows `being_rebuilt` true, leave it alone: a re-import is emptying one of its books, and the pair closes by itself.
 3. Either merge it with merge_duplicate_candidate (target_id is the record that survives and source_id the one that is deleted; pass the pair's two record ids exactly as the pair showed them; dry_run true checks the merge without changing anything) or dismiss it with dismiss_duplicate_candidate (record_ids is the pair's two ids). Send meta.lease_token as `lease_token` with merge_duplicate_candidate, dismiss_duplicate_candidate and skip_duplicate_candidate, and with no other tool. On a pair you did not claim, such as a namesake pair you dismiss after a split, send no lease_token.
 4. Claim again. The queue is finished only when the claim's `data` is empty and meta.remaining is 0. If `data` is empty but meta.remaining is above 0, claim again. With `item_type`, meta.remaining counts only that type, so an empty result then means only that type is done: claim again without it, or with the other type.
 

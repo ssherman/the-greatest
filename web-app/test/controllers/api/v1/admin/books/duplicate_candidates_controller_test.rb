@@ -188,7 +188,7 @@ module Api
           test "get on an unknown id is a 404 that says to list again" do
             fetch(0)
             assert_api_response_conform(status: 404, api: :admin)
-            assert_includes json[:detail], "List the queue again"
+            assert_includes json[:detail], "Move on."
           end
 
           test "get on another domain's pair is a 404" do
@@ -374,7 +374,7 @@ module Api
           test "merging an unknown pair is a 404 that says to list again" do
             merge_pair(nil, {target_id: books_books(:war_and_peace).id, source_id: 1}, id: 999_999_999)
             assert_api_response_conform(status: 404, api: :admin)
-            assert_includes json[:detail], "List the queue again"
+            assert_includes json[:detail], "Move on."
           end
 
           test "merging another domain's pair is a 404" do
@@ -812,7 +812,18 @@ module Api
             merged = book_pair
             merged.update!(status: :merged)
             merge_pair(merged, {target_id: @war.id, source_id: @crime.id})
+            assert_api_response_conform(status: 409, api: :admin)
             assert_match(/already merged/, json[:detail])
+            assert ::Books::Book.exists?(@war.id)
+            assert ::Books::Book.exists?(@crime.id)
+          end
+
+          test "a merge with a lapsed token nobody replaced is a 200" do
+            pair = hold(book_pair, until_time: 1.minute.ago)
+
+            merge_pair(pair, {target_id: @war.id, source_id: @crime.id, lease_token: "tok"})
+            assert_api_response_conform(status: 200, api: :admin)
+            assert pair.reload.merged?
           end
 
           test "the list breaks created_at ties newest id first" do

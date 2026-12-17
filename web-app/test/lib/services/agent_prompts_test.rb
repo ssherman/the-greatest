@@ -77,7 +77,7 @@ module Services
         "needs_human_reason", "item_type", "send no lease_token"].each do |text|
         assert_includes prompt, text
       end
-      assert_not_includes prompt, "being_rebuilt"
+      assert_includes prompt, "If a pair shows `being_rebuilt` true, leave it alone: a re-import is emptying one of its books, and the pair closes by itself."
       assert_not_includes prompt, "list the queue again"
     end
 
@@ -108,7 +108,7 @@ module Services
     test "every tool the duplicates prompt names exists in the admin catalogue" do
       prompt = AgentPrompts.call(domain: :books, queue: :duplicates)
       tools = ::Mcp::Catalog.for(document: :admin, domain: :books).operations.map(&:tool_name)
-      fields = %w[lease_token lease_expires_at record_ids target_id source_id item_type needs_human needs_human_reason dry_run
+      fields = %w[lease_token lease_expires_at record_ids target_id source_id item_type needs_human needs_human_reason being_rebuilt dry_run
         subject_id first_published_year credited_as alternate_names book_count wikidata_qid]
       words = prompt.scan(/\b[a-z]+(?:_[a-z0-9]+)+\b/).uniq - fields
 

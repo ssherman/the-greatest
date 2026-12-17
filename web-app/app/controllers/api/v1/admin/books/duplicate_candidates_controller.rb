@@ -200,7 +200,7 @@ module Api
 
           def find_pair
             domain_scope.includes(:match_decision, :resolved_by).find_by(id: params[:id]) || render_problem(
-              ::Api::Problem.new(:not_found, detail: "No pending or resolved duplicate pair #{params[:id]}; it may have been folded into another pair by a merge. List the queue again.")
+              ::Api::Problem.new(:not_found, detail: "No pending or resolved duplicate pair #{params[:id]}; it may have been folded into another pair by a merge. Move on.")
             )
           end
 

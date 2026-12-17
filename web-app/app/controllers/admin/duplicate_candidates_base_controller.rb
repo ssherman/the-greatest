@@ -4,7 +4,7 @@
 # Admin::Books::DuplicateCandidatesController); every query is scoped to the
 # models DataImporters::FinderRegistry registers for that domain.
 #
-# Both writes, dismissal and merge, and Return to queue redirect back to the exact index URL the
+# Dismissal, merge and Return to queue all redirect back to the exact index URL the
 # form was posted from (return_to). Turbo treats a redirect to the current
 # URL as a page refresh, which the index morphs with the scroll position
 # kept, so working through the queue never loses the admin's place. A merge
@@ -61,7 +61,6 @@ class Admin::DuplicateCandidatesBaseController < Admin::BaseController
     end
 
     load_pair_records(@pairs)
-    @agent_prompt = agent_prompt
   end
 
   def dismiss
