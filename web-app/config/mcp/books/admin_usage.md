@@ -22,7 +22,7 @@ In `merge_book` and `merge_author`, `id` is the book or author that survives and
 
 ## The duplicate queue
 
-`list_duplicate_candidates`, `get_duplicate_candidate`, `merge_duplicate_candidate` and `dismiss_duplicate_candidate` work through pairs our importers flagged as possible duplicates. Decide each pair yourself. `merge_duplicate_candidate` is still permanent.
+`list_duplicate_candidates`, `get_duplicate_candidate`, `merge_duplicate_candidate` and `dismiss_duplicate_candidate` work through pairs our importers flagged as possible duplicates. Work them with `claim_duplicate_candidates`: it leases up to 25 pairs (10 by default) for one hour under a `lease_token`, which you send with `merge_duplicate_candidate`, `dismiss_duplicate_candidate` and `skip_duplicate_candidate`. A pair nobody holds needs no token, but one you send must match. Decide each pair yourself. `merge_duplicate_candidate` is still permanent and takes `dry_run`. `skip_duplicate_candidate` hands a pair you cannot act on to a person, with a `reason`. A 409 means the pair is not yours to settle (another worker holds it, the token does not match, or it is already merged or dismissed, or for skip already waiting for a person): drop it and move on. After a 422 saying the records are not the pair's, get it again with `get_duplicate_candidate` and judge it afresh; after a 404 move on. The queue is done when `data` is empty and `meta.remaining` is 0, and with `item_type` that means only that type is done.
 
 ## Match decisions and identifiers
 

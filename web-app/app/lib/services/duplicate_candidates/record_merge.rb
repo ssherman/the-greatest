@@ -48,7 +48,9 @@ module Services
             if ::DuplicateCandidate.exists?(item_type: @item_type, item_a_id: new_a, item_b_id: new_b)
               row.destroy!
             else
-              row.update!(item_a_id: new_a, item_b_id: new_b)
+              # A different question now: earlier give-ups and skips no longer apply.
+              # The lease stays, so an agent holding the pair can still answer it.
+              row.update!(item_a_id: new_a, item_b_id: new_b, needs_human_at: nil, needs_human_reason: nil, claims: 0)
             end
           end
       end

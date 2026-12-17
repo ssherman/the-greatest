@@ -69,7 +69,7 @@
                 <%= audit_query_line(decision) %>
                 <% if decision.verify? %><span class="badge badge-outline badge-sm ml-1">verify</span><% end %>
                 <% if decision.needs_person? && decision.needs_human_reason.present? %>
-                  <div class="text-xs text-base-content/70 whitespace-normal [overflow-wrap:anywhere]" data-testid="needs-human-reason"><%= decision.needs_human_reason %></div>
+                  <div class="text-xs text-base-content/70 whitespace-pre-line [overflow-wrap:anywhere]" data-testid="needs-human-reason"><%= decision.needs_human_reason %></div>
                 <% end %>
               </td>
               <td><span class="badge badge-sm <%= decision.matched? ? "badge-info" : "badge-ghost" %>"><%= decision.outcome %></span></td>

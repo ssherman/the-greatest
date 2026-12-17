@@ -63,16 +63,40 @@ module Api
         ["GET", "/api/v1/admin/duplicate_candidates", "401"] => -> { get "/api/v1/admin/duplicate_candidates" },
         ["GET", "/api/v1/admin/duplicate_candidates", "403"] => -> { get "/api/v1/admin/duplicate_candidates", headers: bearer(MEMBER) },
         ["GET", "/api/v1/admin/duplicate_candidates", "429"] => -> { with_exhausted_limit { get "/api/v1/admin/duplicate_candidates", headers: bearer(READ) } },
+        ["POST", "/api/v1/admin/duplicate_candidates/claims", "200"] => -> {
+          # An author pair claimed on its own, so the book pair other entries write stays unleased.
+          authors = [books_authors(:king), books_authors(:bachman)].sort_by(&:id)
+          DuplicateCandidate.create!(item_type: "Books::Author", item_a_id: authors[0].id, item_b_id: authors[1].id, source: :human)
+          post "/api/v1/admin/duplicate_candidates/claims", params: {limit: 1, item_type: "author"}, as: :json, headers: bearer(MERGE)
+        },
+        ["POST", "/api/v1/admin/duplicate_candidates/claims", "400"] => -> { post "/api/v1/admin/duplicate_candidates/claims", params: {limit: 26}, as: :json, headers: bearer(MERGE) },
+        ["POST", "/api/v1/admin/duplicate_candidates/claims", "401"] => -> { post "/api/v1/admin/duplicate_candidates/claims", as: :json },
+        ["POST", "/api/v1/admin/duplicate_candidates/claims", "403"] => -> { post "/api/v1/admin/duplicate_candidates/claims", as: :json, headers: bearer(READ) },
+        ["POST", "/api/v1/admin/duplicate_candidates/claims", "429"] => -> { with_exhausted_limit { post "/api/v1/admin/duplicate_candidates/claims", as: :json, headers: bearer(MERGE) } },
         ["GET", "/api/v1/admin/duplicate_candidates/{id}", "200"] => -> { get "/api/v1/admin/duplicate_candidates/#{duplicate_candidates(:books_pending_pair).id}", headers: bearer(READ) },
         ["GET", "/api/v1/admin/duplicate_candidates/{id}", "401"] => -> { get "/api/v1/admin/duplicate_candidates/#{duplicate_candidates(:books_pending_pair).id}" },
         ["GET", "/api/v1/admin/duplicate_candidates/{id}", "403"] => -> { get "/api/v1/admin/duplicate_candidates/#{duplicate_candidates(:books_pending_pair).id}", headers: bearer(MEMBER) },
         ["GET", "/api/v1/admin/duplicate_candidates/{id}", "404"] => -> { get "/api/v1/admin/duplicate_candidates/999999999", headers: bearer(READ) },
         ["GET", "/api/v1/admin/duplicate_candidates/{id}", "429"] => -> { with_exhausted_limit { get "/api/v1/admin/duplicate_candidates/#{duplicate_candidates(:books_pending_pair).id}", headers: bearer(READ) } },
+        ["POST", "/api/v1/admin/duplicate_candidates/{id}/skip", "200"] => -> { post "/api/v1/admin/duplicate_candidates/#{duplicate_candidates(:books_pending_pair).id}/skip", params: {reason: "Cannot tell"}, as: :json, headers: bearer(MERGE) },
+        ["POST", "/api/v1/admin/duplicate_candidates/{id}/skip", "400"] => -> { post "/api/v1/admin/duplicate_candidates/#{duplicate_candidates(:books_pending_pair).id}/skip", params: {reason: 5}, as: :json, headers: bearer(MERGE) },
+        ["POST", "/api/v1/admin/duplicate_candidates/{id}/skip", "401"] => -> { post "/api/v1/admin/duplicate_candidates/#{duplicate_candidates(:books_pending_pair).id}/skip", as: :json },
+        ["POST", "/api/v1/admin/duplicate_candidates/{id}/skip", "403"] => -> { post "/api/v1/admin/duplicate_candidates/#{duplicate_candidates(:books_pending_pair).id}/skip", params: {reason: "x"}, as: :json, headers: bearer(READ) },
+        ["POST", "/api/v1/admin/duplicate_candidates/{id}/skip", "404"] => -> { post "/api/v1/admin/duplicate_candidates/999999999/skip", params: {reason: "Cannot tell"}, as: :json, headers: bearer(MERGE) },
+        ["POST", "/api/v1/admin/duplicate_candidates/{id}/skip", "409"] => -> { post "/api/v1/admin/duplicate_candidates/#{duplicate_candidates(:books_dismissed_pair).id}/skip", params: {reason: "Cannot tell"}, as: :json, headers: bearer(MERGE) },
+        ["POST", "/api/v1/admin/duplicate_candidates/{id}/skip", "422"] => -> {
+          # Its own pair: the 200 entry above has already handed the fixture pair to a person.
+          books = [books_books(:cannery_row), books_books(:war_and_peace)].sort_by(&:id)
+          fresh = DuplicateCandidate.create!(item_type: "Books::Book", item_a_id: books[0].id, item_b_id: books[1].id, source: :human)
+          post "/api/v1/admin/duplicate_candidates/#{fresh.id}/skip", params: {reason: " "}, as: :json, headers: bearer(MERGE)
+        },
+        ["POST", "/api/v1/admin/duplicate_candidates/{id}/skip", "429"] => -> { with_exhausted_limit { post "/api/v1/admin/duplicate_candidates/#{duplicate_candidates(:books_pending_pair).id}/skip", params: {reason: "x"}, as: :json, headers: bearer(MERGE) } },
         ["POST", "/api/v1/admin/duplicate_candidates/{id}/merge", "200"] => -> { post "/api/v1/admin/duplicate_candidates/#{duplicate_candidates(:books_pending_pair).id}/merge", params: {target_id: duplicate_candidates(:books_pending_pair).item_a_id, source_id: duplicate_candidates(:books_pending_pair).item_b_id, dry_run: true}, as: :json, headers: bearer(MERGE) },
         ["POST", "/api/v1/admin/duplicate_candidates/{id}/merge", "400"] => -> { post "/api/v1/admin/duplicate_candidates/#{duplicate_candidates(:books_pending_pair).id}/merge", params: {target_id: "abc", source_id: 1}, as: :json, headers: bearer(MERGE) },
         ["POST", "/api/v1/admin/duplicate_candidates/{id}/merge", "401"] => -> { post "/api/v1/admin/duplicate_candidates/#{duplicate_candidates(:books_pending_pair).id}/merge", params: {target_id: duplicate_candidates(:books_pending_pair).item_a_id, source_id: duplicate_candidates(:books_pending_pair).item_b_id}, as: :json },
         ["POST", "/api/v1/admin/duplicate_candidates/{id}/merge", "403"] => -> { post "/api/v1/admin/duplicate_candidates/#{duplicate_candidates(:books_pending_pair).id}/merge", params: {target_id: duplicate_candidates(:books_pending_pair).item_a_id, source_id: duplicate_candidates(:books_pending_pair).item_b_id}, as: :json, headers: bearer(READ) },
         ["POST", "/api/v1/admin/duplicate_candidates/{id}/merge", "404"] => -> { post "/api/v1/admin/duplicate_candidates/999999999/merge", params: {target_id: 1, source_id: 2}, as: :json, headers: bearer(MERGE) },
+        ["POST", "/api/v1/admin/duplicate_candidates/{id}/merge", "409"] => -> { post "/api/v1/admin/duplicate_candidates/#{duplicate_candidates(:books_dismissed_pair).id}/merge", params: {target_id: duplicate_candidates(:books_dismissed_pair).item_a_id, source_id: duplicate_candidates(:books_dismissed_pair).item_b_id}, as: :json, headers: bearer(MERGE) },
         ["POST", "/api/v1/admin/duplicate_candidates/{id}/merge", "422"] => -> { post "/api/v1/admin/duplicate_candidates/#{duplicate_candidates(:books_pending_pair).id}/merge", params: {target_id: 999_999_999, source_id: 999_999_998}, as: :json, headers: bearer(MERGE) },
         ["POST", "/api/v1/admin/duplicate_candidates/{id}/merge", "429"] => -> { with_exhausted_limit { post "/api/v1/admin/duplicate_candidates/#{duplicate_candidates(:books_pending_pair).id}/merge", params: {target_id: duplicate_candidates(:books_pending_pair).item_a_id, source_id: duplicate_candidates(:books_pending_pair).item_b_id}, as: :json, headers: bearer(MERGE) } },
         ["POST", "/api/v1/admin/duplicate_candidates/{id}/dismiss", "200"] => -> { post "/api/v1/admin/duplicate_candidates/#{duplicate_candidates(:books_pending_pair).id}/dismiss", params: {note: "Different books.", record_ids: [duplicate_candidates(:books_pending_pair).item_a_id, duplicate_candidates(:books_pending_pair).item_b_id]}, as: :json, headers: bearer(MERGE) },
@@ -80,7 +104,13 @@ module Api
         ["POST", "/api/v1/admin/duplicate_candidates/{id}/dismiss", "401"] => -> { post "/api/v1/admin/duplicate_candidates/#{duplicate_candidates(:books_pending_pair).id}/dismiss", as: :json },
         ["POST", "/api/v1/admin/duplicate_candidates/{id}/dismiss", "403"] => -> { post "/api/v1/admin/duplicate_candidates/#{duplicate_candidates(:books_pending_pair).id}/dismiss", params: {record_ids: [duplicate_candidates(:books_pending_pair).item_a_id, duplicate_candidates(:books_pending_pair).item_b_id]}, as: :json, headers: bearer(READ) },
         ["POST", "/api/v1/admin/duplicate_candidates/{id}/dismiss", "404"] => -> { post "/api/v1/admin/duplicate_candidates/999999999/dismiss", params: {record_ids: [1, 2]}, as: :json, headers: bearer(MERGE) },
-        ["POST", "/api/v1/admin/duplicate_candidates/{id}/dismiss", "422"] => -> { post "/api/v1/admin/duplicate_candidates/#{duplicate_candidates(:books_dismissed_pair).id}/dismiss", params: {record_ids: [duplicate_candidates(:books_dismissed_pair).item_a_id, duplicate_candidates(:books_dismissed_pair).item_b_id]}, as: :json, headers: bearer(MERGE) },
+        ["POST", "/api/v1/admin/duplicate_candidates/{id}/dismiss", "422"] => -> {
+          # Its own pair: the 200 entry has already dismissed the fixture pair.
+          books = [books_books(:got), books_books(:war_and_peace)].sort_by(&:id)
+          fresh = DuplicateCandidate.create!(item_type: "Books::Book", item_a_id: books[0].id, item_b_id: books[1].id, source: :human)
+          post "/api/v1/admin/duplicate_candidates/#{fresh.id}/dismiss", params: {record_ids: [1, 2]}, as: :json, headers: bearer(MERGE)
+        },
+        ["POST", "/api/v1/admin/duplicate_candidates/{id}/dismiss", "409"] => -> { post "/api/v1/admin/duplicate_candidates/#{duplicate_candidates(:books_dismissed_pair).id}/dismiss", params: {record_ids: [duplicate_candidates(:books_dismissed_pair).item_a_id, duplicate_candidates(:books_dismissed_pair).item_b_id]}, as: :json, headers: bearer(MERGE) },
         ["POST", "/api/v1/admin/duplicate_candidates/{id}/dismiss", "429"] => -> { with_exhausted_limit { post "/api/v1/admin/duplicate_candidates/#{duplicate_candidates(:books_pending_pair).id}/dismiss", params: {record_ids: [duplicate_candidates(:books_pending_pair).item_a_id, duplicate_candidates(:books_pending_pair).item_b_id]}, as: :json, headers: bearer(MERGE) } },
         ["GET", "/api/v1/admin/match_decisions", "200"] => -> { get "/api/v1/admin/match_decisions", headers: bearer(READ) },
         ["GET", "/api/v1/admin/match_decisions", "400"] => -> { get "/api/v1/admin/match_decisions?outcome=bogus", headers: bearer(READ) },

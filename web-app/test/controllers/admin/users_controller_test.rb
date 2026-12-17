@@ -135,6 +135,17 @@ class Admin::UsersControllerTest < ActionDispatch::IntegrationTest
     assert_nil decision.reload.claimed_by_id
   end
 
+  test "should destroy a user who claimed a duplicate pair" do
+    user = User.create!(email: "pair-claimer@example.com", role: :user, email_verified: false)
+    pair = DuplicateCandidate.create!(item_type: "Books::Book", item_a_id: 1, item_b_id: 2, source: :ai, claimed_by: user)
+
+    assert_difference("User.count", -1) do
+      delete admin_user_url(user)
+    end
+    assert_redirected_to admin_users_url
+    assert_nil pair.reload.claimed_by_id
+  end
+
   test "destroy purges cached public reading goals belonging to the user" do
     user_to_delete = User.create!(
       email: "reading-goal-owner-to-delete@example.com",

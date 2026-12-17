@@ -14,6 +14,15 @@ module Admin
         assert_response :success
         assert_select "[data-testid=pair-row]", count: 0
       end
+
+      test "there is no Needs a person tab or return route, and needs_human falls back to pending" do
+        get admin_duplicate_candidates_path(status: "needs_human")
+
+        assert_response :success
+        assert_select "[data-testid=status-tab-needs_human]", count: 0
+        assert_select "[data-testid^=status-tab-pending].tab-active", count: 1
+        assert_not Rails.application.routes.named_routes.key?(:return_to_queue_admin_duplicate_candidate)
+      end
     end
   end
 end

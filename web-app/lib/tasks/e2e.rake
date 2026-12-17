@@ -120,8 +120,14 @@ namespace :e2e do
 
     pair.assign_attributes(
       source: :bulk_verify, status: :pending, evidence: {"reason" => IMPORT_FINDER_MARKER}, occurrences: 1,
-      match_decision: decision, resolved_at: nil, resolved_by: nil, resolution_note: nil, created_at: Time.current
+      match_decision: decision, resolved_at: nil, resolved_by: nil, resolution_note: nil, created_at: Time.current,
+      lease_expires_at: nil, lease_token: nil, claimed_by: nil, claims: 0,
+      needs_human_at: nil, needs_human_reason: nil
     )
+    # E2E_PAIR_NEEDS_HUMAN=1 seeds the pair as one the agents handed to a person.
+    if ENV["E2E_PAIR_NEEDS_HUMAN"] == "1"
+      pair.assign_attributes(needs_human_at: Time.current, needs_human_reason: "E2E: the merge keeps being refused")
+    end
     pair.save!
 
     puts({decision_id: decision.id, pair_id: pair.id}.to_json)
