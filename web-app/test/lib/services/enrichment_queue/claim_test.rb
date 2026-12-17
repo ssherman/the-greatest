@@ -53,7 +53,7 @@ module Services
         queries = []
         subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") { |*, payload| queries << payload[:sql] }
         claim
-        assert queries.any? { |sql| sql.include?("FOR UPDATE SKIP LOCKED") }
+        assert queries.any? { |sql| sql.include?('FOR UPDATE OF "enrichment_requests" SKIP LOCKED') }
       ensure
         ActiveSupport::Notifications.unsubscribe(subscriber)
       end
@@ -115,6 +115,7 @@ module Services
         result = claim(kind: "books.nope")
         assert_not result.success?
         assert result.errors.any?
+        assert_equal :invalid, result.errors.first[:code]
       end
 
       test "a claim must say who is claiming" do

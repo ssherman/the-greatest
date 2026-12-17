@@ -31,7 +31,7 @@ module Services
         return failure("#{@kind} has no paid research path") unless type.paid_research?
 
         claimed = Claim.call(kind: @kind, limit: 1, user: nil)
-        return failure(claimed.errors.join("; ")) unless claimed.success?
+        return failure(claimed.errors.map { |error| error[:detail] }.join("; ")) unless claimed.success?
 
         request = claimed.data[:items].first
         return Result.new(success?: true, data: {request: nil}, errors: []) if request.nil?
