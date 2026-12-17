@@ -39,15 +39,17 @@ module Services
               Same work:
               - a translation, a retitled edition, another spelling or transliteration;
               - the same title with and without a descriptive subtitle;
-              - a collection the author fixed (Dubliners, Ficciones) and its translation.
+              - a collection whose contents the author fixed and published under one title (Dubliners, Ficciones) and its translation.
               Not the same work:
               - a collection, omnibus or box set and a work inside it;
-              - one volume, part or issue and another, or the whole; check the volume numbers;
-              - different selections ("Selected Stories", "Best Of") whose contents are not known to match;
+              - one volume, part or issue and another, or the whole; check the volume numbers. The translation of a first volume may carry its own title: it is still only that volume;
+              - a single story, poem or play and the collection named after it. "X", "X and Other Stories" and "X, followed by three novellas" are different books, in any language;
+              - two collections, anthologies or "complete works" that only have similar titles. "X and Other Stories" in two languages usually holds two different selections: group them only when you know the contents are the same;
               - an adaptation, graphic novel, study guide, summary or abridgement and its source;
               - a book and its sequel.
               Years and subtitles in this catalogue are sometimes wrong, so a different year alone does not make a different work, and the same year alone proves nothing.
               The hints are evidence, not proof: an ISBN is sometimes on the wrong book, and an alternate title is sometimes another book's.
+              Before you group a translated title, name the original work to yourself. If you cannot, or two originals are possible, do not guess: leave the book out, or give the group "low".
               Leave a book out of every group when it has no duplicate. Most have none.
               Give each group a confidence: "high" when you know it is the same work, "medium" when it is likely, "low" when you are guessing. Give a one-sentence reason naming the original title.
             SYSTEM
