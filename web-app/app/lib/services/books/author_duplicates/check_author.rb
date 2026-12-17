@@ -33,6 +33,7 @@ module Services
         end
 
         def call
+          @members = nil
           check = row_for(@author.id)
           check.update!(attempted_at: Time.current)
 
@@ -48,6 +49,7 @@ module Services
 
           group = Group.call(author: @author)
           seen = Snapshot.call(group.map(&:id))
+          @asked_ids = group.map(&:id)
 
           members = group
           if group.size > 1
@@ -55,6 +57,7 @@ module Services
             return failure if failure
             members = @members
           end
+          @confirmed = members
 
           entries = BookList.call(members.map(&:id))
           if entries.size >= 2
@@ -62,7 +65,7 @@ module Services
             return failure if failure
           end
 
-          save_all(check, seen, group, entries.size)
+          save_all(check, seen, entries.size) if ::Books::Author.exists?(@author.id)
           success((@asked || entries.size >= 2) ? :compared : :nothing_to_compare)
         end
 
@@ -88,8 +91,9 @@ module Services
           return failed(result.error) unless result.success?
 
           @chat = result.ai_chat
-          raised = result.data[:groups].select { |g| RAISED.include?(g[:confidence]) }
-            .map { |g| {ids: g[:members].map { |n| group[n - 1].id }, confidence: g[:confidence], reason: result.data[:reasoning]} }
+          answered = result.data[:groups].map { |g| {ids: g[:members].map { |n| group[n - 1].id }, confidence: g[:confidence], reason: result.data[:reasoning]} }
+          raised, unsure = answered.partition { |g| RAISED.include?(g[:confidence]) }
+          @low += unsure.map { |g| {item_type: "Books::Author", ids: g[:ids].sort, reason: g[:reason]} }
           @pairs += RaisePairs.call(item_type: "Books::Author", groups: raised)
           mine = raised.find { |g| g[:ids].include?(@author.id) }
           @members = mine ? group.select { |a| mine[:ids].include?(a.id) } : [@author]
@@ -102,22 +106,25 @@ module Services
           return failed(result.errors.first) unless result.success?
 
           @chat = result.data[:ai_chat]
-          @low = result.data[:low]
+          @low += result.data[:low].map { |g| {item_type: "Books::Book", ids: g[:ids], reason: g[:reason]} }
           @pairs += RaisePairs.call(item_type: "Books::Book", groups: result.data[:groups], hints: hints)
           nil
         end
 
-        def save_all(check, seen, group, books_count)
+        # This author's row, then the rows of the other records the AI confirmed as the same person
+        # (their lists were compared too), each only when nothing else about it is left unasked.
+        def save_all(check, seen, books_count)
           save_checked(check, seen[@author.id], books_count: books_count, pairs_raised: @pairs, low_confidence: @low, ai_chat: @chat)
-          asked_ids = group.map(&:id)
-          group.drop(1).each do |other|
+          asked_ids = @asked_ids
+          @confirmed.reject { |other| other.id == @author.id }.each do |other|
             snapshot = seen[other.id]
             next unless (snapshot.author_ids - asked_ids).empty?
+            next unless ::Books::Author.exists?(other.id)
 
-            other_row = row_for(other.id)
-            next unless other.name.match?(/[A-Za-z]/) || other_row.latin_asked_at
+            asked = ::Books::AuthorDuplicateCheck.where(author_id: other.id).where.not(latin_asked_at: nil).exists?
+            next unless other.name.match?(/[A-Za-z]/) || asked
 
-            save_checked(other_row, snapshot)
+            save_checked(row_for(other.id), snapshot)
           end
         end
 

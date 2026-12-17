@@ -46,6 +46,11 @@ module Services
           CheckAuthor.call(author: author, latin_task: latin_task, authors_task: authors_task, books_task: books_task)
         end
 
+        def gone(author)
+          ::Books::BookAuthor.where(author_id: author.id).delete_all
+          ::Books::Author.where(id: author.id).delete_all
+        end
+
         def row(author) = ::Books::AuthorDuplicateCheck.find_by(author_id: author.id)
 
         def due?(author) = DueAuthors.ids(limit: 100_000).include?(author.id)
@@ -63,19 +68,19 @@ module Services
           seen = Snapshot.call([jane.id])[jane.id]
           assert_equal [seen.book_keys.sort, seen.author_ids], [saved.seen_book_keys.sort, saved.seen_author_ids]
           assert_equal [2, 1, ai_chats(:general_chat)], [saved.books_count, saved.pairs_raised, saved.ai_chat]
+          assert_equal [], saved.low_confidence
           assert_not_nil saved.checked_at
           refute due?(jane)
         end
 
         test "a placeholder author makes no AI call and stops being due" do
           unknown = author("Unknown")
-          latin_task = latin
-          books_task = books
+          tasks = {latin_task: latin, authors_task: authors, books_task: books}
 
-          result = check(unknown, latin_task: latin_task, books_task: books_task)
+          result = check(unknown, **tasks)
 
           assert_equal :not_a_person, result.data[:outcome]
-          assert_empty books_task.calls
+          assert_empty tasks.values.flat_map(&:calls)
           assert_not_nil row(unknown).checked_at
           refute due?(unknown)
         end
@@ -105,6 +110,76 @@ module Services
           assert_equal 2, result.data[:pairs_raised]
           assert_not_nil row(first).checked_at
           assert_not_nil row(second).checked_at
+        end
+
+        test "a record the AI did not confirm is not marked seen and stays due" do
+          jane = author("Jane Quill", books: 2)
+          other = author("Jane Quill", books: 3)
+          books_task = books
+
+          check(jane, authors_task: authors([]), books_task: books_task)
+
+          assert_equal 2, books_task.calls.first[:book_lines].size
+          assert_nil row(other)&.checked_at
+          assert_includes DueAuthors.ids(limit: 1000), other.id
+        end
+
+        test "a record the AI is unsure about is not marked seen and stays due" do
+          jane = author("Jane Quill", books: 2)
+          other = author("Jane Quill", books: 3)
+
+          check(jane, authors_task: authors([{members: [1, 2], confidence: "low"}]))
+
+          assert_nil row(other)&.checked_at
+          assert_includes DueAuthors.ids(limit: 1000), other.id
+        end
+
+        test "two other records grouped together are raised as a pair but not marked seen" do
+          jane = author("Jane Quill", books: 3)
+          second = author("Jane Quill", books: 1)
+          third = author("Jane Quill", books: 1)
+          members = [second, third].map { |a| Services::Books::AuthorDuplicates::Group.call(author: jane).index(a) + 1 }
+
+          check(jane, authors_task: authors([{members: members, confidence: "high"}]))
+
+          assert_equal 1, author_pairs(second, third)
+          assert_nil row(second)&.checked_at
+          assert_nil row(third)&.checked_at
+          assert_not_nil row(jane).checked_at
+        end
+
+        test "a confirmed record merged away during the AI call is skipped" do
+          first = author("Jane Quill", books: 1)
+          second = author("Jane Quill", books: 1)
+          destroying = books { |_| gone(second) && ok({groups: []}) }
+
+          result = check(first, authors_task: authors([{members: [1, 2], confidence: "high"}]), books_task: destroying)
+
+          assert result.success?
+          assert_not_nil row(first).checked_at
+          assert_nil row(second)
+        end
+
+        test "the author itself destroyed during the AI call raises nothing and leaves no row" do
+          jane = author("Jane Quill", books: 2)
+          destroying = books { |_| gone(jane) && ok({groups: []}) }
+
+          assert check(jane, books_task: destroying).success?
+          assert_nil row(jane)
+        end
+
+        test "low confidence groups of books and authors are kept on the row, and raise nothing" do
+          first = author("Jane Quill", books: 2)
+          second = author("Jane Quill", books: 1)
+          unsure = books([{members: [1, 2], confidence: "low", reason: "maybe"}])
+
+          check(first, authors_task: authors([{members: [1, 2], confidence: "low"}]), books_task: unsure)
+
+          stored = row(first).low_confidence
+          assert_equal %w[Books::Author Books::Book], stored.map { |l| l["item_type"] }.sort
+          assert_equal [[first.id, second.id].sort], stored.select { |l| l["item_type"] == "Books::Author" }.map { |l| l["ids"] }
+          assert_equal 0, author_pairs(first, second)
+          assert_equal 0, DuplicateCandidate.where(item_type: "Books::Book", item_a_id: first.books.pluck(:id)).count
         end
 
         test "medium counts as the same person" do
