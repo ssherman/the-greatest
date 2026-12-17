@@ -1,6 +1,6 @@
 # Finding duplicate books author by author
 
-Date: 2026-12-16. Status: awaiting Shane's approval.
+Date: 2026-12-16. Status: approved by Shane 2026-12-16, with no limit on the queue's size.
 
 ## Intent
 
@@ -186,11 +186,12 @@ A scheduled job tops up a Sidekiq queue with due authors, off unless an environm
 the way the cover sweep and the Bookshop check do. Order: author rank, then authors with a ranked book,
 then most books.
 
-It stops adding work while more than 500 pairs wait in the queue (a config setting), so the queue stays a
-size an agent run can clear and early findings can improve the check before the long tail runs.
+There is no limit on how many pairs may wait in the queue. Shane wants it filled, to learn how many
+duplicates there are, and has agent capacity to spare. The sweep runs through every due author without
+waiting for agents to catch up.
 
 A rake task checks a given number of authors, or one named author, on demand. A read-only status task
-prints authors checked and due, pairs raised, merged and dismissed for this source, and the dismissal
+prints authors checked and due, pairs raised and still waiting, merged and dismissed for this source, and the dismissal
 rate. The status is how Shane sees whether it is working; no new admin page.
 
 `books:find_duplicates`, its job and `Services::Books::FindDuplicates` are removed. They compare by title
@@ -255,11 +256,12 @@ the pull request. The evaluation makes real AI calls, so it is a script run by h
    and gives agents the claim tools. Build on top of it.
 2. Merge the author check. Run the first 100 authors, plus Virginia Woolf if she is not among them (she is
    ranked 3rd).
-3. Shane runs the duplicates Copy prompt. Read the dismissal rate. If more than a quarter are dismissed,
-   fix the check before going on.
-4. Turn the schedule on.
-5. Merge the import check.
-6. Once ranked authors are done, take a fresh random sample the way this document did and compare it with
+3. Read the pairs those authors raised. If more than a quarter look wrong, fix the check before going on.
+   This is a read of the queue, not a wait for an agent run.
+4. Turn the schedule on and let it run through every author. The status task gives Shane the total.
+5. Shane runs the duplicates Copy prompt whenever he likes, during the sweep or after it.
+6. Merge the import check.
+7. Once ranked authors are done, take a fresh random sample the way this document did and compare it with
    7 to 8 per 100.
 
 `docs/launch-todo.md` lists the old duplicate sweep as finished. Correct that line and add these steps.
@@ -288,7 +290,7 @@ the pull request. The evaluation makes real AI calls, so it is a script run by h
 Class, table, column and setting names; how "seen" is stored; how long lists are split; exact prompt
 wording; how many checks run at once; the schedule's interval; where in the finder the new step sits.
 
-Calls made while writing, which Shane can overrule: the 500-pair brake, medium confidence going to the
+Calls made while writing, which Shane can overrule: medium confidence going to the
 queue, removing the old sweep, no new admin page, the testing targets, one extra AI call for each book an
 import is about to create, and holding a provisional book's pair until it is promoted.
 
