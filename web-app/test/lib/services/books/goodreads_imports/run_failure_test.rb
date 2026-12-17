@@ -32,7 +32,7 @@ module Services
           @import.update!(email_when_done: true)
           assert_no_enqueued_emails { RunFailure.call(import_id: @import.id, status: :resolving, run_number: 0, message: "boom") }
 
-          @import.update!(status: :resolving, run_failures: 3)
+          @import.reload.update!(status: :resolving, run_failures: 3)
           assert_enqueued_email_with(GoodreadsImportMailer, :stopped, args: [@import]) do
             RunFailure.call(import_id: @import.id, status: :resolving, run_number: 0, message: "boom")
           end

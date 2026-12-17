@@ -21,6 +21,9 @@ FACT_CHECK_BOOK_TITLE = "E2E Fact Check Book"
 GOODREADS_SEED_ID = 999_000_001
 GOODREADS_SEED_TITLE = "E2E Goodreads Import Seed"
 GOODREADS_SEED_AUTHOR = "E2E Goodreads Import Author"
+# The second book of the running import e2e:goodreads_import_running_seed makes.
+GOODREADS_SECOND_SEED_ID = 999_000_003
+GOODREADS_SECOND_SEED_TITLE = "E2E Goodreads Import Second"
 # The filename of e2e/fixtures/goodreads_export.csv, as the upload stores it.
 E2E_GOODREADS_FIXTURE = "goodreads_export.csv"
 
@@ -333,9 +336,46 @@ namespace :e2e do
     puts({import_id: import.id, book_id: book.id}.to_json)
   end
 
-  desc "Remove what e2e:goodreads_import_seed and the Goodreads import E2E upload created"
+  def goodreads_seed_edition(id, title)
+    author = Books::Author.find_or_create_by!(name: GOODREADS_SEED_AUTHOR) { |a| a.provisional = true }
+    book = Books::Book.find_by(title: title) || Books::Book.create!(title: title, provisional: true)
+    Books::BookAuthor.find_or_create_by!(book: book, author: author) { |book_author| book_author.position = 1 }
+    Books::GoodreadsEdition.find_or_create_by!(goodreads_book_id: id,
+      signature: Books::Goodreads::ExportRow.signature(title, GOODREADS_SEED_AUTHOR)) do |edition|
+      edition.assign_attributes(title: title, primary_author: GOODREADS_SEED_AUTHOR, book: book, resolution: :created,
+        verification: :verified, resolved_at: Time.current)
+    end
+  end
+
+  desc "Seed a running import of four rows, one of them done, for the Goodreads import progress page. No worker runs it; " \
+    "e2e:goodreads_import_step moves it. Prints the id as JSON"
+  task goodreads_import_running_seed: :environment do
+    user = User.find_by!(email: ENV.fetch("E2E_GOODREADS_EMAIL") { playwright_email })
+    first = goodreads_seed_edition(GOODREADS_SEED_ID, GOODREADS_SEED_TITLE)
+    second = goodreads_seed_edition(GOODREADS_SECOND_SEED_ID, GOODREADS_SECOND_SEED_TITLE)
+    import = user.goodreads_imports.create!(status: :resolving, total_rows: 4, rows_count: 4, started_at: Time.current)
+    import.rows.create!(row_number: 1, goodreads_edition: first, outcome: :applied, exclusive_shelf: "to-read", rating: 4)
+    import.rows.create!(row_number: 2, goodreads_edition: second, exclusive_shelf: "to-read")
+    import.rows.create!(row_number: 3, raw: {"Title" => "E2E Nowhere", "Author" => "E2E No One"})
+    import.rows.create!(row_number: 4, raw: {"Title" => "E2E Silent"})
+    puts({import_id: import.id}.to_json)
+  end
+
+  desc "Finish the next row of the running E2E import, or with [all] every row and the import itself"
+  task :goodreads_import_step, [:how_far] => :environment do |_task, args|
+    edition_ids = Books::GoodreadsEdition.where(goodreads_book_id: GOODREADS_SECOND_SEED_ID).select(:id)
+    import = Books::GoodreadsImport.in_progress.find_by!(id: Books::GoodreadsImportRow.where(goodreads_edition_id: edition_ids).select(:import_id))
+    rows = import.rows.pending.order(:row_number)
+    ((args[:how_far] == "all") ? rows.to_a : rows.first(1)).each do |row|
+      row.update!(outcome: row.goodreads_edition_id ? :applied : :parked)
+    end
+    import.update!(status: :complete, finished_at: Time.current) if args[:how_far] == "all"
+    puts "#{import.rows.where.not(outcome: :pending).count} of #{import.total}"
+  end
+
+  desc "Remove what the e2e:goodreads_import seeds and the Goodreads import E2E upload created"
   task goodreads_import_cleanup: :environment do
-    edition_ids = Books::GoodreadsEdition.where(goodreads_book_id: GOODREADS_SEED_ID).pluck(:id)
+    edition_ids = Books::GoodreadsEdition.where(goodreads_book_id: [GOODREADS_SEED_ID, GOODREADS_SECOND_SEED_ID]).pluck(:id)
     named = Books::GoodreadsImport.where(id: Books::GoodreadsImportRow.where(goodreads_edition_id: edition_ids).select(:import_id))
     # An upload no worker parsed has no rows yet; it is found by the
     # fixture's filename on the Playwright account.
@@ -351,7 +391,7 @@ namespace :e2e do
       import.destroy!
     end
     Books::GoodreadsEdition.where(id: edition_ids).find_each(&:destroy!)
-    Books::Book.where(title: GOODREADS_SEED_TITLE).find_each(&:destroy!)
+    Books::Book.where(title: [GOODREADS_SEED_TITLE, GOODREADS_SECOND_SEED_TITLE]).find_each(&:destroy!)
     Books::Author.where(name: GOODREADS_SEED_AUTHOR).find_each(&:destroy!)
     puts "cleaned up the Goodreads import E2E records"
   end
