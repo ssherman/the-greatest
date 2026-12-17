@@ -380,7 +380,8 @@ docs:
     summary: >-
       How every `DataImporters::<Domain>::<Model>::Finder` decides whether something is already
       in the catalog: the Match contract, the four stages of FinderBase, sources, author name
-      keys, the MatchDecision tables, the audit UI, the duplicate sweep, and adding a domain.
+      keys, the MatchDecision tables, the audit UI, the author duplicate checks (an AI compares each
+      author's book list and raises pairs), and adding a domain.
     domains: [shared]
     kind: feature
   - path: docs/features/list-audits.md

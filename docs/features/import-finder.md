@@ -124,7 +124,7 @@ outcome/confidence/decided_by enums, `verify`, `query` and `candidates` jsonb sn
 
 `duplicate_candidates`: one row per unordered pair of local records (`item_a_id <
 item_b_id`, unique with `item_type`), `source` (identifier_collision, external_key_collision,
-ai, human, bulk_verify), `status` (pending, merged, not_duplicate), `evidence`,
+ai, human, bulk_verify, ol_backfill, agent, author_check), `status` (pending, merged, not_duplicate), `evidence`,
 `occurrences`, the first `match_decision_id`, and the resolution columns.
 `Services::DuplicateCandidates::Flag` never reopens a `merged` or `not_duplicate` row; a
 pending one gains an occurrence and evidence. Every merger calls
@@ -294,33 +294,74 @@ The API path is `/api/v1/admin/duplicate_candidates` (list, show, `merge`, `dism
 
 The API path is `/api/v1/admin/match_decisions` (list, show, `claim`, `skip`, `review`, `reject_link`), exposed as MCP tools; the page and the API share `Services::MatchDecisions::Filter`. The page also has a Copy prompt button. A confident AI "none of these" on a book is not flagged. `bin/rails books:match_decisions:unflag_confident_creates` (dry run; `APPLY=1` writes) clears the flag on pending high-confidence AI "none of these" book-finder decisions already in the queue, without marking them reviewed. See "The match decisions queue and identifiers" in `docs/features/mcp-server.md`.
 
-## The duplicate sweep
+## Author duplicate checks
 
-`Services::Books::FindDuplicates.call(book:)` resolves one book against the rest of the
-catalog: it builds a query from the book's own title, authors, year and identifiers (capped at
-`IDENTIFIERS_PER_TYPE` = 3 values per type -- a ranked book can carry dozens, and the sweep
-only needs a few for the identifier source's collision evidence), then calls the finder with
-`verify: true, subject: book, exclude: book` so no early exit applies. A match raises the pair
-as a `bulk_verify` `DuplicateCandidate`; nothing is merged and no provider runs. The result's
-`data[:match]` is the finder's `Match` and `data[:pair]` the row, so one book can be swept from
-a console. When the finder's Open Library source failed the service fails without flagging --
-Open Library is what finds a translation held under another title (spec §16), so a decision
-made without it is not the sweep's answer. `Books::FindDuplicatesJob` drives the service one
-book per job on the `serial` queue and raises `Books::FindDuplicatesJob::SourceFailed` on a
-failed result so Sidekiq retries the book; the
-retry writes a fresh `match_decisions` row, bumps `occurrences` on any pair the finder itself
-raised, and repeats the AI call when the rules could not decide, which is expected. Watch for a stuck circuit with
-`MatchDecision.where("'open_library' = ANY(sources_failed)").count` during a run.
+An AI compares each author's whole book list and raises the books that look like one work as pairs
+on the duplicate queue. It replaces the old sweep, which searched by title and covered only the top
+100 books. The check merges nothing and edits nothing: it only raises pairs, and an agent or a
+person works them from `/admin/duplicate_candidates`. A later pull request will add a check before
+an import creates a book; it is not built yet.
 
-Run the sweep **after** `bin/rails books:normalize_names:apply`: the exact source compares a
-normalized query against the stored value, so an unnormalized row is invisible to it until
-normalized. Full sequence: `books:normalize_names:report` (read-only) →
-`books:normalize_names:apply` → `books:find_duplicates[100]` → inspect the pairs it raised →
-`books:find_duplicates[all]`. `books:find_duplicates` requires its argument -- a count or
-`all` -- and aborts otherwise; one job per book on the `serial` queue, which the Amazon
-enrichment jobs also share, so start small and widen once the first pairs look right.
-`Books::FindDuplicatesJob.enqueue_ranked` walks the primary ranking configuration
-best-rank-first.
+**What a check does** (`Services::Books::AuthorDuplicates::CheckAuthor`, run by
+`Books::AuthorDuplicates::CheckAuthorJob` on the `author_duplicates` queue):
+
+1. A name with no Latin letter gets a Latin spelling from the AI (`LatinNameTask`), kept on the
+   author's `books_author_duplicate_checks` row as `latin_key`.
+2. `Group` finds the other author records that may be the same person: those sharing a name key
+   or the Latin key (at most 30, the ones with the most books), skipping places, placeholders and
+   pairs already dismissed. If there are any, the AI (`GroupSameAuthorsTask`) says which are the
+   same person, and the author records it is sure of are raised as `Books::Author` pairs.
+3. `BookList` gathers every catalog book those records hold (none being rebuilt), ranked ones
+   first. `Hints` adds evidence the AI sees beside the list: the same title, the same ISBN or ASIN,
+   the same Goodreads work. `CompareBooks` asks the AI (`GroupSameBooksTask`) which books are one
+   work. A list over 100 books is asked about in parts of 100, each focused on one slice, with the
+   whole list in every call.
+4. `RaisePairs` raises each group through `DuplicateCandidates::Flag`, source `author_check`. Only
+   `high` and `medium` confidence groups are raised. `low` ones are kept on the check row
+   (`low_confidence`) and not queued. Each group is walked in preference order and each member is
+   paired with the first earlier member it was not ruled "not a duplicate" with. `Flag` never
+   reopens a merged or dismissed pair. The AI's reason, its confidence and the hint kinds go in
+   the pair's `evidence`.
+
+A failed AI call leaves the author due and raises in the job, so Sidekiq retries it (5 times). A
+check takes about 12 seconds of AI time on the test cases.
+
+**When an author is due** (`DueAuthors`). A never-checked author is due when it holds at least
+two books, counting the books of records sharing its name, or when its name has no Latin letter.
+A checked author is due again when it holds a book its last check did not see, or shares a name
+with a record the last check did not see. Losing a book does not make an author due. The snapshot
+is taken before the lists are read, so a book that arrives during the check leaves the author due.
+An author whose last attempt did not finish is held back for 6 hours. The due query takes about
+3.5 seconds on production (24,611 due authors on 2026-12-16); keep its shape (see the comment in
+the file). Best first: ranked authors by rank, then authors with a ranked book, then the most
+books.
+
+**Goodreads works.** `GoodreadsWorksJob` runs daily (06:40) and raises books Goodreads files as
+one work under different authors, as `medium` pairs decided by a rule, not the AI. The query takes
+about 6 seconds on production. A pair already on the queue in any state is left alone.
+
+**Settings and commands.** `BOOKS_AUTHOR_DUPLICATE_CHECKS_ENABLED` (`1` or `true`) turns on
+`SchedulerJob` and the Goodreads job. Both do nothing without it. The scheduler runs every five
+minutes and, once the queue holds fewer than 100 jobs (`low_water`), queues the 300 best due
+authors (`batch_size`). Both are in `config/initializers/author_duplicates.rb`. There is no limit
+on how many pairs may wait on the queue: it is meant to fill. The rake commands work with the
+setting off:
+
+- `bin/rails "books:author_duplicates:check[<count>]"` queues the best `<count>` due authors;
+  `check[<author slug>]` queues one author.
+- `bin/rails books:author_duplicates:status` prints authors checked, authors due, and the pairs
+  raised, by state, with the share of resolved pairs that were dismissed.
+- `bin/rails books:author_duplicates:evaluate` scores the check against the saved cases with real
+  AI calls (`SET=sample` or `SET=dismissed` for one set). It is a tool for tuning the prompt.
+
+`match_decisions` rows with `verify: true` written by the old sweep are history and stay; the
+audit page hides them by default. Rollout steps: `docs/launch-todo.md`, section 4, step 40.
+
+Stored names still matter to the importer: its exact source compares a normalized query against
+the stored value, so a row not yet normalized is invisible to it. Run
+`bin/rails books:normalize_names:apply` (see "Stored-name normalization" below) before relying on
+that source. The checks do not wait for it: they compare author name keys, which are computed with
+the same normalizer, and normalized title forms.
 
 After deploying the redesign, run `ANALYZE` on the seven tables carrying `lower()` expression
 indexes (`books_books`, `books_authors`, `music_albums`, `music_artists`, `music_songs`,

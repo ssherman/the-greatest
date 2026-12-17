@@ -986,9 +986,9 @@ through the `serial` Sidekiq queue the way the CoverArt and Amazon-enrichment jo
 `app/sidekiq/{books,games,music}/amazon_product_enrichment_job.rb`) -- not run several in parallel,
 which makes every one of them slower rather than any one faster. The service now enforces this
 itself: beyond `OL_API_RESOLVE_CONCURRENCY` a call fails at once with a 503 ("Load limits on
-`/resolve`" above). `Books::FindDuplicatesJob` is the
-first bulk caller: one job per ranked book on that same `serial` queue, and `verify: true` means
-every source runs, so every job makes one `/resolve` call.
+`/resolve`" above). The old duplicate sweep was the first bulk caller (one job per ranked
+book on that same `serial` queue, one `/resolve` call each); it is retired, and the author
+duplicate checks do not call `/resolve`.
 
 ### Deferred
 
