@@ -66,6 +66,12 @@ module Services
         assert_nil result.data[:request]
       end
 
+      test "a claim that fails is reported with its message" do
+        Claim.stubs(:call).returns(WorkQueue::Lease.failure(:invalid, "no claim today"))
+
+        assert_equal ["no claim today"], Research.call(kind: "books.test_type").errors
+      end
+
       test "a type without a paid path is a failure and claims nothing" do
         EnrichmentQueueTestType.paid = false
 

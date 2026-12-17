@@ -185,7 +185,7 @@ module Api
             assert_equal "not_duplicate", json[:data][:status]
           end
 
-          test "get on an unknown id is a 404 that says to list again" do
+          test "get on an unknown id is a 404 that says to move on" do
             fetch(0)
             assert_api_response_conform(status: 404, api: :admin)
             assert_includes json[:detail], "Move on."
@@ -333,6 +333,8 @@ module Api
 
             merge_pair(pair, {target_id: books_books(:war_and_peace).id, source_id: @gone_id})
             assert_api_response_conform(status: 422, api: :admin)
+            assert_includes json[:detail], "Dismiss the pair."
+            assert_no_match(/list the queue/, json[:detail])
 
             assert ::Books::Book.exists?(books_books(:war_and_peace).id)
             assert pair.reload.pending?
@@ -371,7 +373,7 @@ module Api
             assert ::Books::Book.exists?(@crime.id)
           end
 
-          test "merging an unknown pair is a 404 that says to list again" do
+          test "merging an unknown pair is a 404 that says to move on" do
             merge_pair(nil, {target_id: books_books(:war_and_peace).id, source_id: 1}, id: 999_999_999)
             assert_api_response_conform(status: 404, api: :admin)
             assert_includes json[:detail], "Move on."

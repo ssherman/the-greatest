@@ -7,7 +7,7 @@ The shared claim-and-lease engine that hands an agent a batch of rows, under one
 - `Services::WorkQueue::Definition`: what a queue says about itself (below).
 - `Services::WorkQueue::Claim`: leases up to `limit` (1 to 25, default 10) rows with `FOR UPDATE SKIP LOCKED`, so two agents never share a row. It tops a batch up over up to 3 passes when rows are given up on or closed by the queue.
 - `Services::WorkQueue::Lease`: the lease rules, in two forms (below). Writes with `via: "api"` follow a token rule and need a valid note (else invalid, 422). The admin page (`via: "admin_ui"`) needs neither, so an admin can act on a row an agent holds. It also holds `unleased`, the "no live lease" condition the claim and the queues share.
-- `Services::WorkQueue::Handover`: the "needs a person" life cycle that match decisions and duplicates use; corrections and unapproved lists keep their own. `skip` hands a row to a person, `give_up` marks rows the agents abandoned, `return_to_queue` is the admin button. Duplicates have a Needs a person tab and match decisions a Needs a person filter. Each queue's own `Queue.return_to_queue` is a one-line call to it.
+- `Services::WorkQueue::Handover`: the "needs a person" life cycle that match decisions and duplicates use; corrections, unapproved lists and book submissions keep their own, and enrichment has none. `skip` hands a row to a person, `give_up` marks rows the agents abandoned, `return_to_queue` is the admin button. Duplicates have a Needs a person tab and match decisions a Needs a person filter. Each queue's own `Queue.return_to_queue` is a one-line call to it.
 - `AgentQueued` (`app/models/concerns/agent_queued.rb`): the model side, included by `MatchDecision` and `DuplicateCandidate`. It adds `claimed_by`, the `needing_a_person` scope and the `held?` and `needs_person?` methods. The model defines `queue_open` (a scope) and `queue_open?`: the rows an agent could still act on.
 
 A lease lasts 30 minutes unless the queue's definition says otherwise. A row handed out 3 times without an answer is given up on.
@@ -28,6 +28,8 @@ The holder rule is for rows that are also acted on outside a queue run: an agent
 
 A late answer therefore still counts when nobody else has taken the row. The admin page never needs a token under either rule. The queue's tools take `lease_token` as an optional field, which also keeps a prompt pasted before the queue existed working.
 
+Enrichment uses neither rule; see "Enrichment: the fifth queue".
+
 ## The definition's fields
 
 | Field | Meaning |
@@ -37,6 +39,7 @@ A late answer therefore still counts when nobody else has taken the row. The adm
 | `order` | Passed to `.order`. |
 | `give_up` | `->(ids) {}`: closes rows already handed out `max_claims` times. |
 | `keep` | Optional `->(row) {}`: false means the queue closed the row itself. |
+| `claim_columns` | Optional hash of extra columns written with the lease on every row handed out, before `keep` is asked (default none). Enrichment uses it to set `status: :claimed`. |
 | `counter` | Column counting hand-outs (default `claims`). |
 | `max_claims` | Default 3. |
 | `lease_duration` | Default 30 minutes. |
@@ -85,6 +88,14 @@ The tools, prompt and admin page are in `docs/features/mcp-server.md`, "The matc
 
 The tools, prompt and admin page are in `docs/features/mcp-server.md`, "The duplicate queue", and `docs/features/import-finder.md`.
 
+## Enrichment: the fifth queue
+
+`Services::EnrichmentQueue::Claim.call(kind:, user:, limit:)` keeps its signature and builds a definition for one kind: `claimable` is that kind's pending rows and claimed rows whose lease ran out, ordered by priority then id; the counter is `attempts` with a limit of `EnrichmentRequest::MAX_ATTEMPTS`; the lease is `EnrichmentRequest::LEASE`; and `claim_columns` sets `status: :claimed`, so a handed-out row is marked claimed in the same transaction. The user may be nil, for the paid research worker.
+
+A row given up on is closed as `skipped` / `abandoned`, a row whose record is gone is deleted, and a row whose gap was filled meanwhile is closed as `done` / `no_longer_needed`. Giving up closes the row, so this queue has no "needs a person" and does not use `Handover`.
+
+Submit and Skip use neither token rule. They check that the row's status is `claimed` and its token matches, not that the lease is still live. A late answer therefore counts as long as nobody has re-claimed the row, and a repeated submit with the same token is a success while the row is still `submitted`. Once the apply job has closed the row its token is gone and the repeat is a 409. The strict rule would turn a late answer away, and neither rule knows the `submitted` status, which is what makes the repeat safe. Details: `docs/features/enrichment-queue.md`.
+
 ## Queues that stay off the core
 
 - **List audits** (`docs/features/list-audits.md`) have their own claiming, built on the audit history, which is already safe for parallel agents.
@@ -93,4 +104,4 @@ The tools, prompt and admin page are in `docs/features/mcp-server.md`, "The dupl
 
 ## Later moves
 
-The enrichment queue (`docs/features/enrichment-queue.md`) and book submissions (`docs/features/mcp-server.md`) keep their own claim code for now. Each moves onto this core in a later change, supplying a definition and keeping its own API; neither changes anything an agent would notice.
+Book submissions (`docs/features/mcp-server.md`) keep their own claim code for now. They move onto this core in a later change, supplying a definition and keeping their own API; that changes nothing an agent would notice.

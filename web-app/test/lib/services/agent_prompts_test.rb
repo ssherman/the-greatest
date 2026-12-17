@@ -77,7 +77,7 @@ module Services
         "needs_human_reason", "item_type", "send no lease_token"].each do |text|
         assert_includes prompt, text
       end
-      assert_includes prompt, "If a pair shows `being_rebuilt` true, leave it alone: a re-import is emptying one of its books, and the pair closes by itself."
+      assert_includes prompt, "If a pair shows `being_rebuilt` true, leave it alone: a re-import is emptying one of its books. The pair closes if that book is deleted, and comes back to the queue if the book stays."
       assert_not_includes prompt, "list the queue again"
     end
 
