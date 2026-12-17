@@ -160,6 +160,27 @@ module Mcp
       assert_not_includes tool_named("merge_duplicate_candidate").description, "waiting for a person"
     end
 
+    test "the claim tools say remaining counts only the kind asked for" do
+      assert_includes tool_named("claim_duplicate_candidates").description, "With `item_type`, `meta.remaining` counts only that type, so an empty result then means only that type is done."
+      assert_includes tool_named("claim_match_decisions").description, "With `entity`, `meta.remaining` counts only that kind, so an empty result then means only that kind is done."
+    end
+
+    test "list_duplicate_candidates says needs_human shows every pair and reports none hidden" do
+      description = tool_named("list_duplicate_candidates").description
+
+      assert_includes description, "Under status needs_human every pair is shown and meta.hidden_being_rebuilt is 0."
+    end
+
+    test "merge and dismiss say what to do after a 422 for changed records and after a 404" do
+      %w[merge_duplicate_candidate dismiss_duplicate_candidate].each do |name|
+        description = tool_named(name).description
+
+        assert_not_includes description, "list it again", name
+        assert_includes description, "get it again with get_duplicate_candidate and judge it afresh", name
+        assert_includes description, "A 404 means another merge dropped the pair: move on.", name
+      end
+    end
+
     test "claim_book_submissions says when the queue is done and the decision tools say what they do" do
       claim = tool_named("claim_book_submissions").description
       assert_match(/only when `data` is empty and `meta.remaining` is 0/, claim)

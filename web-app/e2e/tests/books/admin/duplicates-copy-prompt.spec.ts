@@ -10,6 +10,7 @@ test.describe("Books admin — duplicates Copy prompt", () => {
 
     const text = await page.evaluate(() => navigator.clipboard.readText());
     expect(text).toContain("/api/mcp/admin");
-    expect(text).toContain("list_duplicate_candidates");
+    expect(text).toContain("claim_duplicate_candidates");
+    expect(text).toContain("skip_duplicate_candidate");
   });
 });
