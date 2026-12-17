@@ -135,7 +135,7 @@ module Services
       assert_includes rule, "so name the person and their Wikidata id, for example \"book 123 to a new Brian Nelson (Q4964871)\""
       assert_includes rule, "Then search the book's title with search_admin_books."
       assert_includes rule, "merge the two with merge_book (a dry run first)"
-      assert_includes rule, "Find its Wikidata decision with list_match_decisions (subject_id = the new author's id)"
+      assert_includes rule, "Find its Wikidata decision with list_match_decisions (subject_id = the new author's id, entity wikidata-link, reviewed=all), undo it"
       assert_includes rule, "If another agent holds that decision, leave it to them: the books stay where you moved them."
       assert_includes rule, "List merged copies and removed translators there too."
     end
