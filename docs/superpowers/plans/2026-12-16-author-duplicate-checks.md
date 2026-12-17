@@ -266,6 +266,7 @@ Give each group a confidence: "high" when you know it is the same work, "medium"
 - `a dismissed pair with the anchor pairs the book with the next member instead`: for preference order A, B, C with A-C dismissed, the pairs are A-B and B-C.
 - `when every pair is dismissed nothing is raised`, and the dismissed rows are unchanged.
 - `raising again returns 0 and adds no row`.
+- `a record deleted since the list was read is left out`: agents merge books while the sweep runs, so a group of three with its preferred member gone becomes one pair of the other two, and a group left with one record raises nothing.
 
 Rule: walk the group in preference order; each member after the first is paired with the first earlier member it has no `not_duplicate` row with, or with nobody.
 
