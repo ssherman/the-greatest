@@ -47,8 +47,11 @@ module Services
         Reject.prepend(DecisionGate)
         Approve.prepend(DecisionGate)
 
-        # A claim that has picked and locked its rows and not yet marked them (the
-        # shared claim does the marking now).
+        # A claim that has picked and locked its rows and not yet marked them. It
+        # hooks `mark_claimed`, a private method of the shared
+        # Services::WorkQueue::Claim, and does nothing unless
+        # `Hooks.while_claiming` is set. If that method is renamed, the hook never
+        # fires and the "two agents claiming at once" test times out.
         module ClaimGate
           private
 
