@@ -125,6 +125,9 @@ Each step is written in the todo's existing voice and marked as Shane's (it chan
   times for the books apex in Cloudflare analytics. Database connections stay well inside Postgres's 200
   (25 web at most). Size down after two quiet weeks with CPU well below half: `g6-dedicated-4`, and
   `WEB_CONCURRENCY` 3 in the same change.
+  Do the size-down as a Terraform rebuild on `linode/ubuntu26.04` (the web server is the last on 24.04;
+  Postgres and OpenSearch are on 26.04), not a resize: one planned change on a quiet week. A rebuild means a
+  new IP, so certificates, DNS and the Postgres and OpenSearch allowlists move with it.
 - [ ] **Step 4: Verify** `cd web-app && bin/rails test test/lint/` passes (the docs manifest lint and others
   scan `docs/`).
 - [ ] **Step 5: Commit**
