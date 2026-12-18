@@ -6,26 +6,22 @@ module Services
       # What every review service shares: the result shape, the lease rules, the
       # input rules and the acting reviewer.
       #
+      # The result shape and the lease rules (`success`, `failure`, `via!`,
+      # `lease_failure`, `guard`) are Services::WorkQueue::Lease's, forwarded
+      # here. The module keeps its name because the review services,
+      # PromoteProvisionalBook and several tests call it. What stays here is this
+      # queue's own: the admin-row refusal, the acting reviewer, the columns a
+      # decision stamps and the note and source input rules.
+      #
       # A lease lives on the submission row (lease_token, lease_expires_at,
-      # claimed_by_id). Through the API (`via: "api"`) every write needs the live
-      # matching token; the admin page (`via: "admin_ui"`) needs none, because an
-      # admin may act on a row an agent holds or on one flagged needs_human.
-      #
-      # An admin-origin row is refused before anything else (ADMIN_ROW_REFUSAL):
-      # its agent re-requests it, so no lease or state is looked at.
-      #
-      # Check order, as in Services::EnrichmentQueue::Submit: state and lease are
-      # judged first (:conflict), input second (:invalid). A caller with a stale
-      # token therefore always hears "conflict", even when its note is also bad.
-      # Every final write is then one conditional UPDATE that repeats the lease
-      # condition (`guard`), so two callers cannot both win.
+      # claimed_by_id). An admin-origin row is refused before anything else
+      # (ADMIN_ROW_REFUSAL): its agent re-requests it, so no lease or state is
+      # looked at.
       module Lease
-        Result = Struct.new(:success?, :data, :errors, keyword_init: true)
+        Result = ::Services::WorkQueue::Lease::Result
 
         DURATION = 30.minutes
-        VIAS = %w[api admin_ui].freeze
         ADMIN_ROW_REFUSAL = "This book was requested by an admin agent; only that agent re-requests it."
-        MAX_NOTE = 1_000
         MAX_SOURCES = 20
         MAX_URL = 2_000
         # Review statuses an admin or an agent may still decide: what `reviewable`
@@ -35,16 +31,11 @@ module Services
 
         module_function
 
-        def success(data = {}) = Result.new(success?: true, data: data, errors: [])
+        def success(data = {}) = ::Services::WorkQueue::Lease.success(data)
 
-        def failure(code, detail) = Result.new(success?: false, data: nil, errors: [{code: code, detail: detail}])
+        def failure(code, detail) = ::Services::WorkQueue::Lease.failure(code, detail)
 
-        def via!(via)
-          via = via.to_s
-          raise ArgumentError, "via must be one of #{VIAS.join(", ")}" unless VIAS.include?(via)
-
-          via
-        end
+        def via!(via) = ::Services::WorkQueue::Lease.via!(via)
 
         # Sets Current's reviewer for the call, so the merger's and the
         # promotion's own closing of other readers' rows is attributed, and puts
@@ -58,25 +49,9 @@ module Services
           Current.acting_user, Current.acting_via = previous
         end
 
-        # nil when the caller may write; otherwise a :conflict result.
-        def lease_failure(row, token, via)
-          return nil unless via == "api"
-          return failure(:conflict, "the lease token does not match this submission") unless token_matches?(row, token)
-          return failure(:conflict, "the lease has expired") unless row.lease_expires_at && row.lease_expires_at > Time.current
+        def lease_failure(row, token, via) = ::Services::WorkQueue::Lease.lease_failure(row, token, via)
 
-          nil
-        end
-
-        def token_matches?(row, token)
-          token.is_a?(String) && row.lease_token.present? && ActiveSupport::SecurityUtils.secure_compare(row.lease_token, token)
-        end
-
-        # The write's own lease condition, so a lease lost since the read loses.
-        def guard(scope, token, via)
-          return scope unless via == "api"
-
-          scope.where(lease_token: token.to_s).where("lease_expires_at > ?", Time.current)
-        end
+        def guard(scope, token, via) = ::Services::WorkQueue::Lease.guard(scope, token, via)
 
         # The columns a decision stamps on the row it closes.
         def closing(review_status, user:, via:, note:, sources:)
@@ -89,9 +64,8 @@ module Services
         # with a NUL or invalid UTF-8 would raise at the write, and in Merge
         # that is after the merge.
         def input_failure(note:, sources:, sources_required: false)
-          unless note.is_a?(String) && clean?(note) && note.strip.present? && note.length <= MAX_NOTE
-            return failure(:invalid, "note must be 1 to #{MAX_NOTE} characters of valid text")
-          end
+          note_failure = ::Services::WorkQueue::Lease.note_failure(note, required: true)
+          return note_failure if note_failure
           sources = [] if sources.nil?
           unless sources.is_a?(Array) && sources.size <= MAX_SOURCES
             return failure(:invalid, "sources must be a list of at most #{MAX_SOURCES} urls")
@@ -102,10 +76,8 @@ module Services
           failure(:invalid, "every one of sources must be an http or https url of at most #{MAX_URL} characters")
         end
 
-        def clean?(text) = text.dup.force_encoding(Encoding::UTF_8).valid_encoding? && !text.include?("\u0000")
-
         def url?(source)
-          return false unless source.is_a?(String) && clean?(source) && source.length <= MAX_URL
+          return false unless source.is_a?(String) && ::Services::WorkQueue::Lease.clean?(source) && source.length <= MAX_URL
 
           uri = URI.parse(source)
           uri.is_a?(URI::HTTP) && uri.host.present?

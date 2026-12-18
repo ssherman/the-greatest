@@ -221,10 +221,10 @@ module Api
           def claim_limit
             body = request.raw_post.blank? ? {} : required_body
             limit = body["limit"]
-            return Submissions::Claim::DEFAULT_LIMIT if limit.nil?
+            return ::Services::WorkQueue::Claim::DEFAULT_LIMIT if limit.nil?
 
-            unless limit.is_a?(Integer) && (1..Submissions::Claim::MAX_LIMIT).cover?(limit)
-              invalid!("limit must be an integer from 1 to #{Submissions::Claim::MAX_LIMIT}")
+            unless limit.is_a?(Integer) && (1..::Services::WorkQueue::Claim::MAX_LIMIT).cover?(limit)
+              invalid!("limit must be an integer from 1 to #{::Services::WorkQueue::Claim::MAX_LIMIT}")
             end
             limit
           end

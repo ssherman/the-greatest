@@ -47,7 +47,8 @@ module Services
         Reject.prepend(DecisionGate)
         Approve.prepend(DecisionGate)
 
-        # A claim that has picked and locked its rows and not yet marked them.
+        # A claim that has picked and locked its rows and not yet marked them (the
+        # shared claim does the marking now).
         module ClaimGate
           private
 
@@ -56,7 +57,7 @@ module Services
             super
           end
         end
-        Claim.prepend(ClaimGate)
+        ::Services::WorkQueue::Claim.prepend(ClaimGate)
 
         setup do
           stub_review_side_effects
