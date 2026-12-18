@@ -562,6 +562,14 @@ In order. Each step says whether it is safe now or what it waits for.
        the kernel kills the largest process: the task, or Sidekiq and every job it is running. The web
        container has no fence and several GB to spare.
 
+42. **Imports may match a translation (deploy note).** Nothing to run by hand, and there is no switch: it is live from the
+    deploy. Before a book is created, the finder asks an AI whether the incoming book is one of the books we hold by
+    its author, so an import can now match a book to an existing translation. A wrong match shows in Admin, Match
+    Decisions as a matched, AI-decided, high-confidence decision whose reason starts `Same work as a book we hold by this
+    author`: filter by decided by "AI" and outcome "matched". A failed AI call creates
+    nothing: a member's Goodreads import retries the book after 10 minutes, 2 hours and 22 hours, then sets it aside
+    as "could not be matched". Details: `docs/features/import-finder.md`, "The four stages".
+
 ## 5. Cutover, hostname switch, after launch
 
 ### 5.1 Cutover day
