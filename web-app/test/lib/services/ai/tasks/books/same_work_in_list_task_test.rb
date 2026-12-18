@@ -67,6 +67,12 @@ module Services
             refute answer(number: 4, confidence: "high", reason: "").success?
           end
 
+          test "a number that is not an Integer fails" do
+            ["2", 2.0].each do |number|
+              refute answer(number: number, confidence: "high", reason: "").success?, "for #{number.inspect}"
+            end
+          end
+
           test "an unknown confidence fails" do
             result = answer(number: 1, confidence: "sure", reason: "")
 

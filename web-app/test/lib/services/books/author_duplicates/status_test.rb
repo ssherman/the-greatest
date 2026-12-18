@@ -48,6 +48,21 @@ module Services
           assert_includes lines, "book pairs from Goodreads data: 1 waiting, 1 merged, 1 dismissed"
         end
 
+        test "counts the imports the author list matched to a book we hold, in the last 7 days and in all" do
+          DueAuthors.stubs(:count).returns(0)
+          prefix = ::DataImporters::Books::Book::Finder::AUTHOR_LIST_REASON
+          make = lambda do |reason, age, outcome: :matched|
+            ::MatchDecision.create!(finder: ::DataImporters::Books::Book::Finder.name, record: books_books(:war_and_peace),
+              outcome: outcome, confidence: :high, decided_by: :ai, reason: reason, created_at: age)
+          end
+          make.call("#{prefix} a", 1.day.ago)
+          make.call("#{prefix} b", 30.days.ago)
+          make.call("Same title and author.", 1.day.ago)
+          make.call("#{prefix} c", 1.day.ago, outcome: :unmatched)
+
+          assert_includes Status.call.lines.map(&:strip), "imports matched to a book we hold: 1 in the last 7 days, 2 in all"
+        end
+
         test "says how many checks failed in the last hour, and when the brake is on" do
           DueAuthors.stubs(:count).returns(0)
           FailureBrake.stubs(:recent_failures).returns(3)

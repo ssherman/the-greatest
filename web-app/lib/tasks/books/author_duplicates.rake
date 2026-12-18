@@ -84,6 +84,21 @@ namespace :books do
       abort usage
     end
 
+    desc "The imports the author list check matched to a book we hold, newest first. Optional days (default 7)"
+    task :import_matches, [:days] => :environment do |_, args|
+      days = args[:days].presence ? Integer(args[:days], exception: false) : 7
+      abort "usage: books:author_duplicates:import_matches[<days>]" unless days&.positive?
+
+      rows = Services::Books::AuthorDuplicates::ImportMatches.call(since: days.days.ago)
+      puts "#{rows.size} #{"import".pluralize(rows.size)} matched to a book we hold in the last #{days} #{"day".pluralize(days)}"
+      rows.each do |row|
+        puts "\ndecision #{row[:decision_id]}, #{row[:created_at].utc.strftime("%Y-%m-%d %H:%M")} UTC, #{row[:confidence]}, #{row[:subject] || "no subject"}"
+        puts "  incoming: #{row[:incoming_title].inspect} by #{row[:incoming_authors].join(", ").presence || "?"} (#{row[:incoming_year] || "no year"})"
+        puts "  matched:  #{row[:book_title].inspect} by #{row[:book_authors].join(", ").presence || "?"} (#{row[:book_year] || "no year"}), book #{row[:book_id]}"
+        puts "  reason:   #{row[:reason]}"
+      end
+    end
+
     desc "Authors checked and due, and the pairs this check raised by state"
     task status: :environment do
       puts Services::Books::AuthorDuplicates::Status.call

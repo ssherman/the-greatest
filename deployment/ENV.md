@@ -320,6 +320,15 @@ Do not add a `FIREBASE_PROJECT_ID` entry back here or to any `.env` file.
 - **Required**: No. Production: `1` since 2026-12-18 (`docs/launch-todo.md` section 4, step 40).
 - **Used By**: Sidekiq
 
+#### BOOKS_IMPORT_AUTHOR_LIST_CHECK
+- **Description**: The kill switch for the author list check in the books importer (`docs/features/import-finder.md`,
+  "The four stages"). Before a book is created, the finder asks an AI whether the incoming book is one of the books we
+  hold by its author. On unless this is `0` or `false` (any case); unset means on. Off: the finder makes no such call
+  and answers as it did before the check existed. Restart the web and Sidekiq containers after changing it.
+- **Default**: on
+- **Required**: No
+- **Used By**: web and Sidekiq (the importer runs in both)
+
 #### BOOKS_ADS_ENABLED
 - **Description**: The books AdSense kill switch (`docs/features/books-ads.md`). `1` renders the ad
   config on books pages in production; anything else renders none. Pages are edge-cached, so after

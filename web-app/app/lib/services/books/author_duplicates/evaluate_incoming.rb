@@ -135,6 +135,7 @@ module Services
 
         # What the finder would do: a high answer for a book years from the incoming one never matches
         # (the finder's own year rule, shared, not copied).
+        # Production also drops answers `incompatible?` refuses (adaptations, guides); this evaluation does not.
         def held_by_year?(probe, named, confidence)
           confidence == "high" && !named.nil? && ::DataImporters::FinderBase.year_conflict?(probe.incoming.year, named.year)
         end

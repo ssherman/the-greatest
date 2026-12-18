@@ -562,14 +562,17 @@ In order. Each step says whether it is safe now or what it waits for.
        the kernel kills the largest process: the task, or Sidekiq and every job it is running. The web
        container has no fence and several GB to spare.
 
-42. **Imports may match a translation (deploy note).** Nothing to run by hand, and there is no switch: it is live from the
-    deploy. Before a book is created, the finder asks an AI whether the incoming book is one of the books we hold by
-    its author, so an import can now match a book to an existing translation. A wrong match shows in Admin, Match
-    Decisions. The page opens on "Needs review", which hides these (a high match needs no review), so set Review to "All",
-    Decided by to "Ai" and Outcome to "matched". That lists every AI match; the ones from this check are those whose reason
-    starts `Same work as a book we hold by this author`. The page has no filter on the reason. A failed AI call creates
-    nothing: a member's Goodreads import retries the book after 10 minutes, 2 hours and 22 hours, then sets it aside
-    as "could not be matched". Details: `docs/features/import-finder.md`, "The four stages".
+42. **Imports may match a translation (deploy note).** Nothing to run by hand: it is live from the deploy. Before a
+    book is created, the finder asks an AI whether the incoming book is one of the books we hold by its author, so an
+    import can now match a book to an existing translation. A wrong match is recorded as a high match, so it is not in
+    Match Decisions under "Needs review". To see them, run `bin/rails "books:author_duplicates:import_matches[7]"`
+    (the number is days; the default is 7). It prints each match with the incoming book and the book it landed on.
+    `bin/rails books:author_duplicates:status` ends with the count: `imports matched to a book we hold: N in the last 7
+    days, M in all`. To turn the step off, set `BOOKS_IMPORT_AUTHOR_LIST_CHECK=0` and restart the web and worker
+    containers; unset means on. A failed AI call creates nothing: a member's Goodreads import retries the book after
+    10 minutes, 2 hours and 22 hours, then sets it aside as "could not be matched". After a long AI outage, the books
+    of a finished import that were set aside that way come back only by uploading the file again. Details:
+    `docs/features/import-finder.md`, "The four stages".
 
 ## 5. Cutover, hostname switch, after launch
 

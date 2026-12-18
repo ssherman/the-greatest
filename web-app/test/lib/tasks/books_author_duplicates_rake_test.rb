@@ -127,5 +127,33 @@ class BooksAuthorDuplicatesRakeTest < ActiveSupport::TestCase
       status.reenable
       assert_output(/report/) { status.invoke }
     end
+
+    test "import_matches prints a count and one block for each match, over the given days" do
+      Services::Books::AuthorDuplicates::ImportMatches.expects(:call).with { |args| args[:since].between?(3.days.ago - 1.minute, 3.days.ago + 1.minute) }.returns([
+        {decision_id: 5, created_at: Time.utc(2026, 12, 17, 10), confidence: "high", incoming_title: "Guerra e pace",
+         incoming_authors: ["Leo Tolstoy"], incoming_year: 1869, book_id: 9, book_title: "War and Peace",
+         book_authors: ["Leo Tolstoy"], book_year: 1869, subject: "Books::GoodreadsEdition#3", reason: "Same work as a book we hold by this author: x"}
+      ])
+      task = Rake::Task["books:author_duplicates:import_matches"]
+      task.reenable
+
+      out, = capture_io { task.invoke("3") }
+
+      assert_match(/1 import matched to a book we hold in the last 3 days/, out)
+      assert_match(/Guerra e pace/, out)
+      assert_match(/War and Peace/, out)
+      assert_match(/Books::GoodreadsEdition#3/, out)
+      assert_match(/decision 5/, out)
+    end
+
+    test "import_matches says so when there are none, and defaults to 7 days" do
+      Services::Books::AuthorDuplicates::ImportMatches.expects(:call).with { |args| args[:since].between?(7.days.ago - 1.minute, 7.days.ago + 1.minute) }.returns([])
+      task = Rake::Task["books:author_duplicates:import_matches"]
+      task.reenable
+
+      out, = capture_io { task.invoke }
+
+      assert_match(/0 imports matched to a book we hold in the last 7 days/, out)
+    end
   end
 end

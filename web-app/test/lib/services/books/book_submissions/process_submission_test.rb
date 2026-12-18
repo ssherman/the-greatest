@@ -175,6 +175,24 @@ module Services
           assert_equal 0, WorkflowRun.where(enrichable: war_and_peace).count
         end
 
+        test "a translation the author list names high is the book we hold, and no book is created" do
+          war_and_peace = books_books(:war_and_peace)
+          ::Services::Books::AuthorDuplicates::IncomingBook.stubs(:call).returns(
+            ::Services::Books::AuthorDuplicates::IncomingBook::Result.new(success?: true, errors: [], data: {
+              asked: true, book: war_and_peace, confidence: "high", reason: "Italian title of the novel.", ai_chat: ai_chats(:general_chat)
+            })
+          )
+          submission = book_submission(typed_title: "Guerra e pace", typed_author_names: ["Leo Tolstoy"])
+          before = ::Books::Book.count
+
+          process(submission)
+
+          submission.reload
+          assert_equal [war_and_peace, "added", false], [submission.book, submission.status, submission.created_book]
+          assert_includes @list.reload.items, war_and_peace
+          assert_equal before, ::Books::Book.count
+        end
+
         test "a provisional book the finder matches is used, and no second book is made" do
           book = provisional_book
           submission = book_submission

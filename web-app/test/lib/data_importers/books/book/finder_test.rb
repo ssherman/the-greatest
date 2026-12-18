@@ -914,7 +914,7 @@ module DataImporters
           match = @finder.call(query: translation_query)
 
           assert_equal [@war_and_peace], match.candidates.map(&:record)
-          assert_equal [[:opensearch]], match.candidates.map(&:sources)
+          assert_equal [[:opensearch, :author_list]], match.candidates.map(&:sources)
           assert_equal [:matched, 1], [match.outcome, match.decision.selected_index]
         end
 
@@ -1014,6 +1014,75 @@ module DataImporters
           assert_equal "OL999W", match.external.external_key
           assert match.external.external_accepted?
           assert_includes match.candidates.map(&:record), @war_and_peace
+        end
+
+        test "a book that is already a candidate gains the author list's evidence and source, and is not added again" do
+          SEARCH.stubs(:call).returns([hit(@war_and_peace)])
+          stub_ai({selected_index: 0, confidence: "high", reasoning: "Different book.", same_entity_groups: []})
+          stub_author_list(book: @war_and_peace, confidence: "medium")
+
+          match = @finder.call(query: translation_query)
+
+          candidate = match.candidates.sole
+          assert_equal [:opensearch, :author_list], candidate.sources
+          assert_equal ["medium", "It is the Italian title of the novel."],
+            candidate.evidence.values_at(:author_list_confidence, :author_list_reason)
+          assert_nil candidate.evidence[:author_list_year_conflict]
+          stored = match.decision.candidates.sole
+          assert_equal ["opensearch", "author_list"], stored["sources"]
+          assert_equal "medium", stored.dig("evidence", "author_list_confidence")
+        end
+
+        test "a book already a candidate that the author list names with a year conflict carries the conflict too" do
+          SEARCH.stubs(:call).returns([hit(@war_and_peace)])
+          stub_ai({selected_index: 0, confidence: "high", reasoning: "Different book.", same_entity_groups: []})
+          stub_author_list(book: @war_and_peace, confidence: "high")
+
+          match = @finder.call(query: translation_query(year: 1900))
+
+          assert_equal :unmatched, match.outcome
+          assert_equal true, match.candidates.sole.evidence[:author_list_year_conflict]
+          assert_equal [:opensearch, :author_list], match.candidates.sole.sources
+        end
+
+        test "the year conflict is in the stored snapshot, not only in memory" do
+          stub_author_list(book: @war_and_peace, confidence: "high")
+
+          match = @finder.call(query: translation_query(year: 1872))
+
+          assert_equal true, match.decision.reload.candidates.first.dig("evidence", "author_list_year_conflict")
+        end
+
+        test "a high answer after the finder's own answer keeps that answer's reason" do
+          ai_says_none
+          stub_author_list(book: @crime, confidence: "high")
+
+          match = @finder.call(query: translation_query(year: 1866))
+
+          assert_equal "#{Finder::AUTHOR_LIST_REASON} It is the Italian title of the novel. (the finder's own answer: Different book.)", match.reason
+          assert_equal match.reason, match.decision.reason
+        end
+
+        test "a high answer after a rule decided has no suffix" do
+          stub_author_list(book: @war_and_peace, confidence: "high")
+
+          match = @finder.call(query: translation_query)
+
+          assert_equal "#{Finder::AUTHOR_LIST_REASON} It is the Italian title of the novel.", match.reason
+        end
+
+        test "with the switch off the author list is never asked and the answer is the one it would be unasked" do
+          expect_no_ai
+          stub_author_list(asked: false)
+          baseline = @finder.call(query: translation_query)
+          Rails.application.config.x.author_duplicates.stubs(:import_check_enabled).returns(false)
+          expect_no_author_list
+
+          match = @finder.call(query: translation_query)
+
+          fields = ->(m) { [m.outcome, m.confidence, m.decided_by, m.reason, m.decision.needs_review, m.record, m.ai_calls, m.candidates] }
+          assert_equal fields.call(baseline), fields.call(match)
+          assert_equal 0, match.ai_calls
         end
 
         test "a high answer for a book years away from the incoming year does not match, and says why on the candidate" do

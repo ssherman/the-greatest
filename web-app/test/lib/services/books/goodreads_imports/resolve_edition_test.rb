@@ -315,6 +315,19 @@ module Services
           assert_equal 1, @import.reload.ai_calls_count
         end
 
+        test "an author list call that raises is a failed match too: it counts its call and leaves nothing to review" do
+          ::Services::Books::AuthorDuplicates::IncomingBook.stubs(:call).raises(RuntimeError, "OpenAI 429")
+          edition = goodreads_edition(title: "Guerra e pace", primary_author: "Leo Tolstoy")
+
+          assert_no_difference("::Books::Book.count") do
+            assert_raises(ResolveEdition::MatchingFailed) { ResolveEdition.call(edition: edition, import: @import) }
+          end
+
+          assert_equal 1, @import.reload.ai_calls_count
+          assert_equal 0, ::MatchDecision.needing_review.where(subject: edition).count
+          assert_nil edition.reload.resolved_at
+        end
+
         test "a failed author list call is a failed match: it raises, counts its call and leaves nothing to review" do
           ::Services::Books::AuthorDuplicates::IncomingBook.stubs(:call).returns(
             ::Services::Books::AuthorDuplicates::IncomingBook::Result.new(success?: false, errors: ["boom"], data: {asked: true})

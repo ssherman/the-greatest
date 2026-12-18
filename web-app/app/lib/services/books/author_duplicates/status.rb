@@ -23,6 +23,7 @@ module Services
           rule = author_check.where(item_type: "Books::Book").where("evidence->>'decided_by' = 'rule'").group(:status).count
           waiting, merged, dismissed = counts_of(rule)
           lines << "book pairs from Goodreads data: #{waiting} waiting, #{merged} merged, #{dismissed} dismissed"
+          lines << "imports matched to a book we hold: #{ImportMatches.count(since: 7.days.ago)} in the last 7 days, #{ImportMatches.count} in all"
           lines.join("\n")
         end
 

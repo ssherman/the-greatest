@@ -206,8 +206,8 @@ It runs last, whenever the finder is about to answer "not in the catalogue", whe
 said so. The query's authors must include one we hold (by name key, placeholders excluded). One more AI call
 compares the incoming book with that author's books, with the rules of section 2 and the same limit on list
 length. Books the finder's own AI has just turned down are left out of the list, so the two answers cannot
-contradict each other, and no call is made when nothing is left to compare. Provisional books are treated as
-the finder treats them today.
+contradict each other, and no call is made when nothing is left to compare. The list holds catalog books of
+catalog authors only.
 
 | The AI says | What happens | What the match decision records |
 |---|---|---|
@@ -238,6 +238,10 @@ hook in each of the four paths that create books.
 **Where it runs** (changed 2026-12-17). Only on finder calls without `verify`. The one-time Goodreads callers
 and the admin Re-check all pass `verify: true`, so they keep their recorded behaviour with no switch, and no AI
 call is added to a web request.
+
+A high answer for a book whose first publication year is more than 2 years from the incoming year is shown as a candidate and never matched.
+
+The environment variable `BOOKS_IMPORT_AUTHOR_LIST_CHECK` turns the step off with `0` or `false`; unset means on.
 
 ## Testing the check before it runs for real
 

@@ -72,6 +72,7 @@ module Services
         test "a name key match, not a surname match" do
           dotted = ::Books::Author.create!(name: "J. D. Quill")
           book("Dotted", author: dotted)
+          book("Jane's book")
 
           ask(author_names: ["J. Quill"])
           assert_empty FakeTask.built
@@ -203,7 +204,7 @@ module Services
           ask(exclude_ids: [ranked.id])
 
           assert_equal IncomingBook::MAX_BOOKS, lines.size
-          refute_includes lines, "Ranked"
+          assert lines.none? { |line| line.start_with?("Ranked") }
         end
 
         test "uses at most 30 author records, those with the most books" do
