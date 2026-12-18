@@ -20,7 +20,7 @@ Design: `docs/superpowers/specs/2026-09-22-import-finder-redesign-design.md`.
 | `external_resolution` | a whole external response a source kept for the provider |
 | `decision` | the persisted `MatchDecision` |
 | `sources_failed` | names of sources that raised |
-| `ai_calls` | how many AI calls the finder made for this answer (0 for a rule's answer) |
+| `ai_calls` | how many AI calls the finder made for this answer (the finder's own AI call and the author list call, each when made; 0 when neither was) |
 | `needs_review?` | medium or low confidence, or a fallback |
 
 `verify: true` disables every early exit (identifier hits become evidence, every source
@@ -75,23 +75,25 @@ Books add one step between the AI and Record, the author list check (below). `Fi
    no words with the book we hold, so every source finds nothing and the answer would be "new". Before
    that answer stands, the finder asks an AI whether the incoming book is one of the books we already hold
    by its author. It runs only when the answer so far is unmatched and was not a failed AI call, and
-   never under `verify` (the one-time Goodreads tools and the admin Re-check). It makes no call when the
+   never under `verify` (the Goodreads replay, rebuild and re-import tools, and the admin Re-check). It makes no call when the
    query has no title (an identifier-only query), when we hold no person author with a matching name
-   key (placeholder and place authors do not count), or when that author holds no other book.
+   key (placeholder and place authors do not count), or when no book of that author is left once the ones the finder's AI already turned down are taken out.
    `Services::Books::AuthorDuplicates::IncomingBook` finds the authors (at most 30, the ones with the
    most books) and their books (at most 400, ranked first, leaving out the books the finder's own AI was
-   shown and turned down) and asks `SameWorkInListTask`. The answer:
-   - **high**: matched, high, decided by the AI, with the reason `Same work as a book we hold by this author: ...`. The book is
-     added to the candidates unless the derivative-work check (an adaptation or a guide is a different book)
-     turns it down, in which case the answer stays "new".
+   shown and turned down) and asks `SameWorkInListTask`. If the AI names a book, the derivative-work check
+   (`incompatible?`: an adaptation or a guide is a different book) runs first: a book it turns down is not
+   added to the candidates at any confidence, and the answer stays "new". Otherwise the answer is:
+   - **high**: matched, high, decided by the AI, with the reason `Same work as a book we hold by this author: ...`. The book is added to the candidates.
    - **medium or low**: the book is added to the candidates and the decision stays unmatched, so the audit
      page shows it and nothing else changes. For a list wizard row that a rule decided with no
-     candidates, the candidate makes the row unsure: its flag reason reads "unsure" where it read "No match found".
+     candidates, the candidate makes the row's flag reason "The finder was not sure" where it read "No match found".
    - **none named**: nothing changes.
-   - **the call fails**: the decision becomes a fallback (unmatched, low, `:fallback`, so it needs review) and
-     the book is not created. A member's Goodreads import retries the edition after 10 minutes, 2 hours
+   - **the call fails**: the decision becomes a fallback (unmatched, low, `:fallback`, so the finder's answer needs review) and
+     the book is not created. The Goodreads import and the book request take that decision out of the
+     review queue when the run fails (`ResolveEdition#supersede`, `ProcessSubmission` clearing flags), so do
+     not look for failed checks under "Needs review". A member's Goodreads import retries the edition after 10 minutes, 2 hours
      and 22 hours, then sets it aside as "could not be matched". A reader's book request retries within
-     its window and then fails. The list wizard flags the row as unsure.
+     its window and then fails. The list wizard flags the row "The finder was not sure"; a row the rules found no candidates for carries that reason and "No match found".
 
    A high answer recorded while another source failed is capped at medium like any other high answer, so it is flagged for review.
    A book created after an unmatched answer makes its author due for the author check (below),
