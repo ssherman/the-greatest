@@ -540,6 +540,20 @@ In order. Each step says whether it is safe now or what it waits for.
     5. To turn it off, unset `BOOKS_AUTHOR_DUPLICATE_CHECKS_ENABLED` and restart. Checks already queued (up to about 400) still run.
     6. Step 13's Copy prompt, whenever wanted: during the sweep or after.
 
+41. **Web server for launch. Shane runs it, before cutover day.** The books traffic (a steady 15 to 22 requests a
+    second reach the old site's server) moves onto this app's web server, which has never carried real load.
+    Why and the numbers: `docs/superpowers/specs/2026-12-18-launch-capacity-design.md`.
+    1. **Resize the web server to `g6-dedicated-8`** (8 dedicated CPUs, 16 GB) at a quiet hour, not on launch day.
+       Music and games are down for a few minutes while Linode moves the disk; the IP is kept. Whether it is done
+       in the Linode control panel or with Terraform's `instance_type`, leave `deployment/terraform` saying
+       `g6-dedicated-8`.
+    2. **Then, and only then, merge the launch-capacity PR** (`WEB_CONCURRENCY` 1 to 5, the worker fenced to 2 CPUs
+       and 6 GB in `docker-compose.prod.yml`). Merging before the resize would put five Puma processes and the
+       worker on the 8 GB box and run it out of memory.
+    3. **Check after the deploy.** `docker stats --no-stream` shows the worker's memory limit as 6 GiB, and Puma's
+       boot lines in `docker logs the-greatest-web` include `Workers: 5` (the image has no `ps`). Web database
+       connections are at most 25 (5 processes of 5 threads), well inside Postgres's 200.
+
 ## 5. Cutover, hostname switch, after launch
 
 ### 5.1 Cutover day
@@ -598,6 +612,12 @@ In order. Each step says whether it is safe now or what it waits for.
 10. **Origin checks, once more.** After step 3 (the `FINAL=1` sync). Same three commands as section 3,
     step 14; each should find nothing. After this no sync runs, so nothing can bring a retired country
     back.
+
+11. **Lower Sidekiq's threads. Shane runs it.** After every step above, which lean on Sidekiq, and before the
+    hostname switch: `SIDEKIQ_CONCURRENCY` 25 to 10 in `secrets/.env.production`, merge, deploy. The file is SOPS
+    binary, so spell out `--input-type binary --output-type binary` when decrypting and encrypting, and check that
+    the decrypted file differs by that one line. The fixed one- and four-thread capsules do not change. Fewer
+    threads means fewer bulk-job queries at once on the Postgres server that music, games and books share.
 
 ### 5.2 Hostname switch (thegreatestbooks.org points here)
 
@@ -674,6 +694,14 @@ In order. Each step says whether it is safe now or what it waits for.
 
 ### 5.3 After launch
 
+- **First week on the bigger web server** (section 4, step 41). Daily: `docker stats --no-stream` (web CPU and
+  memory, the worker's memory against its 6 GB limit; reaching it restarts the worker and loses its in-flight
+  jobs, so raise it rather than let it bite), `uptime` load against 8 CPUs, and the books apex's origin response
+  times in Cloudflare analytics. **Size down** after two quiet weeks with CPU well below half: `g6-dedicated-4`
+  and `WEB_CONCURRENCY` 3 in the same change. Do it as a Terraform rebuild on `linode/ubuntu26.04` rather than a
+  resize (the web server is the last one on 24.04): one planned change on a quiet week. A rebuild brings a new
+  IP, so certificates, DNS and the Postgres and OpenSearch allowlists move with it
+  (`deployment/SERVER-UPGRADE-GUIDE.md`).
 - **Never run the Firebase bulk import again.** An import replaces the whole account, so it would reset
   changed passwords and verified emails. The export and `firebase:backfill_v1_uids` stay safe.
 - **Remove the `LEGACY_R2_*` credentials** from production secrets once the final sync and the last
