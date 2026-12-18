@@ -48,10 +48,9 @@ module Services
         Approve.prepend(DecisionGate)
 
         # A claim that has picked and locked its rows and not yet marked them. It
-        # hooks `mark_claimed`, a private method of the shared
-        # Services::WorkQueue::Claim, and does nothing unless
-        # `Hooks.while_claiming` is set. If that method is renamed, the hook never
-        # fires and the "two agents claiming at once" test times out.
+        # hooks `mark_claimed`, a private method of the shared claim, and does
+        # nothing unless `Hooks.while_claiming` is set. The check below fails at
+        # load if the method is renamed.
         module ClaimGate
           private
 
@@ -60,6 +59,7 @@ module Services
             super
           end
         end
+        raise "Services::WorkQueue::Claim#mark_claimed is gone: ClaimGate hooks it" unless ::Services::WorkQueue::Claim.private_method_defined?(:mark_claimed)
         ::Services::WorkQueue::Claim.prepend(ClaimGate)
 
         setup do

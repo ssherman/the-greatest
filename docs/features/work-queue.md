@@ -102,7 +102,7 @@ Submit and Skip use neither token rule. They check that the row's status is `cla
 
 Giving up moves a row to `needs_human` with the note `abandoned by agents`, stamped `reviewed_via: system` with no reviewer, and clears the lease. A skip also moves a row to `needs_human`, with the agent's reason. The review status is this queue's "needs a person", so it does not use `Handover`. It uses the strict token rule, through the shared `lease_failure` and `guard`.
 
-`Services::Books::BookSubmissions::Lease` forwards the result shape and the shared lease rules (`success`, `failure`, `via!`, `lease_failure`, `guard`) and keeps what is the queue's own: the acting reviewer (`acting`), the columns a decision stamps (`closing`), the note and sources input rule with its source-URL checks, and the refusal of admin-requested rows. The claim and the model's `claimable` scope, which the API's `claimable` count reads, both use the core's `unleased` condition, so they cannot drift.
+`Services::Books::BookSubmissions::Lease` forwards the result shape and the shared lease rules (`success`, `failure`, `via!`, `lease_failure`, `guard`) and keeps what is the queue's own: the acting reviewer (`acting`), the columns a decision stamps (`closing`), the note and sources input rule with its source-URL checks, and the message that refuses admin-requested rows. The claim and the model's `claimable` scope, which the API's `claimable` count reads, both use the core's `unleased` condition, so they cannot drift.
 
 ## Queues that stay off the core
 
