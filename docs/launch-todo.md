@@ -544,19 +544,30 @@ In order. Each step says whether it is safe now or what it waits for.
     second reach the old site's server) moves onto this app's web server, which has never carried real load.
     Why and the numbers: `docs/superpowers/specs/2026-12-18-launch-capacity-design.md`.
     1. **Resize the web server to `g6-dedicated-8`** (8 dedicated CPUs, 16 GB) at a quiet hour, not on launch day.
-       Music and games are down for a few minutes while Linode moves the disk; the IP is kept. Whether it is done
-       in the Linode control panel or with Terraform's `instance_type`, leave `deployment/terraform` saying
-       `g6-dedicated-8`.
+       Music and games are down for a few minutes while Linode moves the disk; the IP is kept. Use the Linode
+       control panel (Resize). The launch-capacity PR already sets `deployment/terraform/variables.tf` to
+       `g6-dedicated-8`, so after it merges Terraform agrees with the server. Do not resize with Terraform: its
+       local state predates the November cloud-init change, so a plan would show more than the type, and a
+       `-/+` (replace) on the instance would rebuild the server with a new IP. If Terraform is used anyway, read
+       the plan and stop unless it shows only `~ type` updated in place.
     2. **Then, and only then, merge the launch-capacity PR** (`WEB_CONCURRENCY` 1 to 5, the worker fenced to 2 CPUs
        and 6 GB in `docker-compose.prod.yml`). Merging before the resize would put five Puma processes and the
        worker on the 8 GB box and run it out of memory.
     3. **Check after the deploy.** `docker stats --no-stream` shows the worker's memory limit as 6 GiB, and Puma's
        boot lines in `docker logs the-greatest-web` include `Workers: 5` (the image has no `ps`). Web database
-       connections are at most 25 (5 processes of 5 threads), well inside Postgres's 200.
+       connections are about 25 to 30 (5 processes of 5 threads, plus a few), well inside Postgres's 200.
+    4. **Run one-off `bin/rails` tasks in the web container from now on** (`docker exec -it the-greatest-web
+       bin/rails ...`), not the worker. A process started with `docker exec` in the worker shares its 2-CPU and
+       6 GB fence with Sidekiq, so a big task such as the `FINAL=1` sync would be slow, and if the fence fills up
+       the kernel kills the largest process: the task, or Sidekiq and every job it is running. The web
+       container has no fence and several GB to spare.
 
 ## 5. Cutover, hostname switch, after launch
 
 ### 5.1 Cutover day
+
+Run the `bin/rails` tasks below in the web container (`docker exec -it the-greatest-web bin/rails ...`), not the
+worker: the worker is fenced to 2 CPUs and 6 GB (section 4, step 41).
 
 1. Take legacy offline.
 2. `FINAL=1 bin/rails data_migration:sync_report`, then `FINAL=1 bin/rails data_migration:sync`, then
