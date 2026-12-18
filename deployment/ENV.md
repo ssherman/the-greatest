@@ -308,6 +308,15 @@ Do not add a `FIREBASE_PROJECT_ID` entry back here or to any `.env` file.
 - **Required**: No
 - **Used By**: Sidekiq (the author enrichment jobs)
 
+#### BOOKS_AUTHOR_DUPLICATE_CHECKS_ENABLED
+- **Description**: Turns on the scheduled author duplicate checks (`docs/features/import-finder.md`,
+  "Author duplicate checks"). `1` or `true`: every five minutes the app queues the authors whose
+  duplicate check is due, and a daily job raises pairs from Goodreads data. Each check makes one to
+  three AI calls. Unset: nothing runs by itself; `bin/rails "books:author_duplicates:check[...]"` still works.
+- **Default**: off
+- **Required**: No. Production: `1` since 2026-12-18 (`docs/launch-todo.md` section 4, step 40).
+- **Used By**: Sidekiq
+
 #### BOOKS_ADS_ENABLED
 - **Description**: The books AdSense kill switch (`docs/features/books-ads.md`). `1` renders the ad
   config on books pages in production; anything else renders none. Pages are edge-cached, so after
