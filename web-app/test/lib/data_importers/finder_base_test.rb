@@ -399,6 +399,14 @@ module DataImporters
       assert_includes match.reason, "Unknown provider"
     end
 
+    test "year_conflict? is both years present and more than two apart" do
+      assert FinderBase.year_conflict?(1900, 1903)
+      assert FinderBase.year_conflict?("1903", 1900)
+      assert_not FinderBase.year_conflict?(1900, 1902)
+      assert_not FinderBase.year_conflict?(nil, 1900)
+      assert_not FinderBase.year_conflict?(1900, "")
+    end
+
     test "the default second look does nothing: an unmatched answer stays as it was, with no AI call counted" do
       @finder.sources = []
 

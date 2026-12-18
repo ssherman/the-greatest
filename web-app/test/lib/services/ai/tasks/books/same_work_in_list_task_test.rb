@@ -27,6 +27,16 @@ module Services
             assert_includes prompt, "3. To the Lighthouse"
           end
 
+          test "the system message says a later collection is not the book it is named after, and to doubt a subtitle and far-apart years" do
+            system = @task.send(:system_message)
+
+            assert_includes system, "- a book and its sequel;\n- a later collection, companion or spin-off that is named after a book"
+            assert_includes system, "name the original work of the incoming book and the original work of the book in the list to yourself. They must be the same work."
+            assert_includes system, "never match on a subtitle alone"
+            assert_includes system, "more than a few years apart are a reason to doubt"
+            assert_not_includes system, "name the original work to yourself."
+          end
+
           test "a number in range succeeds" do
             result = answer(number: 1, confidence: "high", reason: "Mrs Dalloway")
 

@@ -315,6 +315,21 @@ module Services
           assert_equal 1, @import.reload.ai_calls_count
         end
 
+        test "a failed author list call is a failed match: it raises, counts its call and leaves nothing to review" do
+          ::Services::Books::AuthorDuplicates::IncomingBook.stubs(:call).returns(
+            ::Services::Books::AuthorDuplicates::IncomingBook::Result.new(success?: false, errors: ["boom"], data: {asked: true})
+          )
+          edition = goodreads_edition(title: "Guerra e pace", primary_author: "Leo Tolstoy")
+
+          assert_no_difference("::Books::Book.count") do
+            assert_raises(ResolveEdition::MatchingFailed) { ResolveEdition.call(edition: edition, import: @import) }
+          end
+
+          assert_equal 1, @import.reload.ai_calls_count
+          assert_equal 0, ::MatchDecision.needing_review.where(subject: edition).count
+          assert_nil edition.reload.resolved_at
+        end
+
         test "an edition already resolved is reused without asking the finder" do
           edition = goodreads_edition(book: @war_and_peace, resolution: :matched, resolved_at: Time.current)
           finder = mock("finder")

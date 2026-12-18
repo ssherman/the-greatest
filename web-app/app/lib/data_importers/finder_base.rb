@@ -21,6 +21,13 @@ module DataImporters
       keyword_init: true
     )
 
+    # The one definition of a year conflict: both years present and more than
+    # 2 apart. Rule 4 and the books author list check use it, and so does the
+    # evaluation of that check.
+    def self.year_conflict?(year_a, year_b)
+      year_a.present? && year_b.present? && (year_a.to_i - year_b.to_i).abs > 2
+    end
+
     def call(query:, verify: false, subject: nil, exclude: nil)
       run = Run.new(query: query, verify: verify, subject: subject, exclude: exclude,
         candidates: [], sources_run: 0, sources_failed: [], ai_calls: 0)
@@ -452,9 +459,7 @@ module DataImporters
       end
     end
 
-    def year_conflict?(year_a, year_b)
-      year_a.present? && year_b.present? && (year_a.to_i - year_b.to_i).abs > 2
-    end
+    def year_conflict?(year_a, year_b) = self.class.year_conflict?(year_a, year_b)
 
     def normalize(text)
       return nil if text.nil?

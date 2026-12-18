@@ -40,9 +40,11 @@ module Services
               - a single story, poem or play and the collection named after it;
               - two collections or anthologies that only have similar titles;
               - an adaptation, graphic novel, study guide, summary or abridgement and its source;
-              - a book and its sequel.
+              - a book and its sequel;
+              - a later collection, companion or spin-off that is named after a book ("X: The Second Collection", "A New X Book", an omnibus of the series) and that book.
               Most incoming books are new: answer null unless one book in the list is the same work.
-              Before you answer with a number, name the original work to yourself. If you cannot, or two books in the list could be it, answer null or give "low".
+              Before you answer with a number, name the original work of the incoming book and the original work of the book in the list to yourself. They must be the same work. If you cannot name both, or two books in the list could be it, answer null or give "low".
+              Go by the titles and what you know of the works. A subtitle in the list is sometimes wrong or belongs to another work, so never match on a subtitle alone. First publication years more than a few years apart are a reason to doubt.
               A wrong match puts a reader's book on the wrong record. Give "high" only when you know it is the same work, "medium" when it is likely, "low" when you are guessing. Give a one-sentence reason naming the original title.
             SYSTEM
           end

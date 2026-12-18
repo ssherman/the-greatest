@@ -30,6 +30,20 @@ class BooksAuthorDuplicatesRakeTest < ActiveSupport::TestCase
     assert_match(/high: same book/, out)
   end
 
+  test "evaluate_incoming prints the held_by_year bucket for known and for new books" do
+    data = {known: {asked: 3, right_high: 1, right_lower: 0, wrong_high: 0, none: 1, held_by_year: 1},
+            fresh: {asked: 2, matched_high: 0, matched_lower: 0, none: 1, held_by_year: 1},
+            failed: [], skipped_same_title: 0, unplaced: [], details: []}
+    Services::Books::AuthorDuplicates::EvaluateIncoming.stubs(:call)
+      .returns(Services::Books::AuthorDuplicates::EvaluateIncoming::Result.new(success?: true, data: data, errors: []))
+    task = Rake::Task["books:author_duplicates:evaluate_incoming"]
+    task.reenable
+
+    out, = capture_io { task.invoke }
+
+    assert_equal 2, out.scan("held_by_year: 1").size
+  end
+
   test "says the scores are incomplete, with the error, when an author failed" do
     data = {expected: 0, found: 0, missed: [], extra: [], dismissed: 0, dismissed_grouped: [], details: [], failed: [{author: "Cy", error: "boom"}]}
     Services::Books::AuthorDuplicates::Evaluate.stubs(:call)

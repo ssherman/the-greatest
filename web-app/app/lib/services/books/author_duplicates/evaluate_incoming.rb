@@ -17,8 +17,9 @@ module Services
       # Fresh: the three lowest-id books of each author that are in no expected pair, sent the same way;
       # the right answer is none.
       #
-      # data: known {asked, right_high, right_lower, wrong_high, none}, fresh {asked, matched_high,
-      # matched_lower, none}, failed [{kind:, author:, title:, error:}] (when not empty the scores are
+      # data: known {asked, right_high, right_lower, wrong_high, none, held_by_year}, fresh {asked,
+      # matched_high, matched_lower, none, held_by_year} (held_by_year: a high answer the finder would
+      # not act on, because the incoming year and the named book's are more than 2 apart), failed [{kind:, author:, title:, error:}] (when not empty the scores are
       # incomplete), skipped_same_title (a count), unplaced (pairs whose two ids are not both in one
       # sample case, so not asked), and details, one row for every probe except a known right_high or a
       # fresh none: {kind: (the outcome), probe:, author:, incoming:, named:, right:, confidence:, reason:}.
@@ -68,8 +69,8 @@ module Services
             end
           end
 
-          known = {asked: 0, right_high: 0, right_lower: 0, wrong_high: 0, none: 0}
-          fresh = {asked: 0, matched_high: 0, matched_lower: 0, none: 0}
+          known = {asked: 0, right_high: 0, right_lower: 0, wrong_high: 0, none: 0, held_by_year: 0}
+          fresh = {asked: 0, matched_high: 0, matched_lower: 0, none: 0, held_by_year: 0}
           failed = []
           details = []
 
@@ -82,7 +83,13 @@ module Services
             end
 
             named = answer[:named]
-            outcome = (probe.kind == :known) ? known_outcome(named, answer[:confidence], probe.right) : fresh_outcome(named, answer[:confidence])
+            outcome = if held_by_year?(probe, named, answer[:confidence])
+              :held_by_year
+            elsif probe.kind == :known
+              known_outcome(named, answer[:confidence], probe.right)
+            else
+              fresh_outcome(named, answer[:confidence])
+            end
             bucket = (probe.kind == :known) ? known : fresh
             bucket[:asked] += 1
             bucket[outcome] += 1
@@ -124,6 +131,12 @@ module Services
           {named: entries[number - 1], confidence: answer.data[:confidence], reason: answer.data[:reason]}
         rescue => e
           "#{e.class}: #{e.message}"
+        end
+
+        # What the finder would do: a high answer for a book years from the incoming one never matches
+        # (the finder's own year rule, shared, not copied).
+        def held_by_year?(probe, named, confidence)
+          confidence == "high" && !named.nil? && ::DataImporters::FinderBase.year_conflict?(probe.incoming.year, named.year)
         end
 
         def known_outcome(named, confidence, right)

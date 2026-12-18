@@ -43,9 +43,9 @@ namespace :books do
       data = result.data
 
       puts "\nknown duplicates (asked #{data[:known][:asked]}):"
-      %i[right_high right_lower wrong_high none].each { |name| puts "  #{name}: #{data[:known][name]}" }
+      %i[right_high right_lower wrong_high held_by_year none].each { |name| puts "  #{name}: #{data[:known][name]}" }
       puts "new books (asked #{data[:fresh][:asked]}):"
-      %i[matched_high matched_lower none].each { |name| puts "  #{name}: #{data[:fresh][name]}" }
+      %i[matched_high matched_lower held_by_year none].each { |name| puts "  #{name}: #{data[:fresh][name]}" }
       puts "pairs not asked, same title: #{data[:skipped_same_title]}"
       puts "pairs not asked, not in one sample author: #{data[:unplaced].size}"
       puts "probes whose call failed: #{data[:failed].size}"

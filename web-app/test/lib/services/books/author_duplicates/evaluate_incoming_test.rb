@@ -70,8 +70,8 @@ module Services
         test "scores known probes, fresh probes and failures" do
           data = run_it.data
 
-          assert_equal({asked: 4, right_high: 1, right_lower: 1, wrong_high: 1, none: 1}, data[:known])
-          assert_equal({asked: 3, matched_high: 1, matched_lower: 1, none: 1}, data[:fresh])
+          assert_equal({asked: 4, right_high: 1, right_lower: 1, wrong_high: 1, none: 1, held_by_year: 0}, data[:known])
+          assert_equal({asked: 3, matched_high: 1, matched_lower: 1, none: 1, held_by_year: 0}, data[:fresh])
           assert_equal [{kind: :known, author: "Cy", title: "Epsilon Uno", error: "boom"}], data[:failed]
         end
 
@@ -120,6 +120,52 @@ module Services
           assert_equal "Gamma One", wrong[:right]
           assert_equal ["high", "because"], [wrong[:confidence], wrong[:reason]]
           assert_nil rows.find { |r| r[:kind] == :matched_high }[:right]
+        end
+
+        # A second author whose books are years apart, so a high answer would be held back by the finder.
+        def year_cases
+          cases = [{set: "sample", author_id: 7, author: "Yves", not_duplicates: [], books: [
+            book(71, "Yes Uno", year: 1950), book(72, "Yes One", year: 1960),
+            book(73, "Near Uno", year: 1950), book(74, "Near One", year: 1952),
+            book(75, "Gap Nine", year: 1990), book(76, "Gap Ten", year: 1900), book(77, "Gap Eleven", year: nil), book(78, "Gap Twelve", year: 1991)
+          ]}]
+          Zlib::GzipWriter.open(@path) { |gz| cases.each { |c| gz.puts(c.to_json) } }
+        end
+
+        test "a high answer more than two years from the named book is held_by_year, in known and in fresh, and in no other bucket" do
+          year_cases
+          FakeTask.answers = {
+            "Yes Uno | 1950" => ["Yes One", "high"],
+            "Near Uno | 1950" => ["Near One", "high"],
+            "Gap Nine | 1990" => ["Gap Ten", "high"],
+            "Gap Ten | 1900" => ["Gap Eleven", "high"],
+            "Gap Eleven" => ["Gap Twelve", "high"]
+          }
+          data = run_it(pairs: [[71, 72], [73, 74]]).data
+
+          assert_equal({asked: 2, right_high: 1, right_lower: 0, wrong_high: 0, none: 0, held_by_year: 1}, data[:known])
+          assert_equal({asked: 3, matched_high: 2, matched_lower: 0, none: 0, held_by_year: 1}, data[:fresh])
+          held = data[:details].select { |row| row[:kind] == :held_by_year }
+          assert_equal [["Yes Uno", "Yes One"], ["Gap Nine", "Gap Ten"]].sort, held.map { |row| [row[:incoming], row[:named]] }.sort
+          assert_equal %w[known fresh].sort, held.map { |row| row[:probe].to_s }.sort
+        end
+
+        test "a lower answer is never held_by_year" do
+          year_cases
+          FakeTask.answers = {"Yes Uno | 1950" => ["Yes One", "medium"], "Near Uno | 1950" => [nil, nil]}
+          data = run_it(pairs: [[71, 72], [73, 74]]).data
+
+          assert_equal 0, data[:known][:held_by_year]
+          assert_equal 1, data[:known][:right_lower]
+        end
+
+        test "the rule is the finder's: one definition of a year conflict" do
+          ::DataImporters::FinderBase.expects(:year_conflict?).with(1950, 1960).returns(true)
+          ::DataImporters::FinderBase.stubs(:year_conflict?).with(1950, 1952).returns(false)
+          year_cases
+          FakeTask.answers = {"Yes Uno | 1950" => ["Yes One", "high"], "Near Uno | 1950" => [nil, nil]}
+
+          assert_equal 1, run_it(pairs: [[71, 72], [73, 74]]).data[:known][:held_by_year]
         end
 
         test "an answer that is not in the list is a failure and counts in no bucket" do
