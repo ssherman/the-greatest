@@ -110,6 +110,48 @@ module DataImporters
 
         def creators_required? = true
 
+        # A translation shares no words with the book we hold, so the title
+        # sources find nothing and the answer would be "new". Before that
+        # answer stands, ask whether the incoming book is one of the books we
+        # hold by its author (Services::Books::AuthorDuplicates::IncomingBook).
+        # Only a high answer matches; a lower one is shown on the audit page as
+        # a candidate and decides nothing. Nothing is created or merged here.
+        def second_look(run)
+          return unless run.decision.outcome == :unmatched
+          return if run.decision.decided_by == :fallback || run.verify
+
+          query = run.query
+          result = ::Services::Books::AuthorDuplicates::IncomingBook.call(
+            title: query.title, subtitle: query.subtitle, author_names: query.author_names, year: query.year,
+            exclude_ids: author_list_exclusions(run), parent: run.subject
+          )
+          unless result.success?
+            run.ai_calls += 1
+            run.decision = Decision.fallback("author list check failed: #{Array(result.errors).first}")
+            return
+          end
+          return unless result.data[:asked]
+
+          run.ai_calls += 1
+          run.ai_chat ||= result.data[:ai_chat]
+          book = result.data[:book]
+          return if book.nil?
+
+          candidate = author_list_candidate(run, book, result.data)
+          return if incompatible?(query, candidate)
+
+          existing = run.candidates.find { |held| held.local? && held.record.id == book.id }
+          run.candidates << candidate unless existing
+          return unless result.data[:confidence].to_s == "high"
+
+          run.ai_chat = result.data[:ai_chat]
+          run.decision = Decision.new(
+            outcome: :matched, record: book, confidence: :high, decided_by: :ai,
+            reason: "Same work as a book we hold by this author: #{result.data[:reason]}",
+            duplicate_pairs: run.decision.duplicate_pairs
+          )
+        end
+
         def candidate_sources(query)
           [
             DataImporters::Sources::Identifiers.new(model_class: ::Books::Book, lookups: identifier_lookups(query),
@@ -171,6 +213,24 @@ module DataImporters
         end
 
         private
+
+        # Books the author list is not asked about again: the ones the finder's
+        # AI was shown and turned down, the record the caller keeps out, and the
+        # books this finder was built to keep out.
+        def author_list_exclusions(run)
+          shown = (run.decision.decided_by == :ai) ? run.candidates.first(MAX_AI_CANDIDATES) : []
+          ids = shown.select(&:local?).map { |candidate| candidate.record.id }
+          ids << run.exclude.id if run.exclude.is_a?(::Books::Book)
+          (ids + excluded_ids.to_a).uniq
+        end
+
+        def author_list_candidate(run, book, data)
+          existing = run.candidates.find { |held| held.local? && held.record.id == book.id }
+          return existing if existing
+
+          Candidate.new(record: book, sources: [:author_list],
+            evidence: evidence_for(book).merge(author_list_confidence: data[:confidence].to_s, author_list_reason: data[:reason].to_s))
+        end
 
         def open_library_sources(query)
           return [] if @open_library == :none

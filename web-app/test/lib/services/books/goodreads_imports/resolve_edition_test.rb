@@ -287,6 +287,34 @@ module Services
           assert_equal 1, @import.reload.ai_calls_count
         end
 
+        test "the import's AI call count rises by the calls the finder made" do
+          finder = mock("finder")
+          match = ::DataImporters::Match.new(outcome: :unmatched, confidence: :high, decided_by: :rule, ai_calls: 2,
+            decision: nil)
+          finder.stubs(:call).returns(match)
+          edition = goodreads_edition(title: "Guerra e pace", primary_author: "Leo Tolstoy")
+
+          ResolveEdition.call(edition: edition, import: @import, finder: finder)
+
+          assert_equal 2, @import.reload.ai_calls_count
+        end
+
+        test "a translation the author list names is linked to the book we hold, and counts its one AI call" do
+          ::Services::Books::AuthorDuplicates::IncomingBook.stubs(:call).returns(
+            ::Services::Books::AuthorDuplicates::IncomingBook::Result.new(success?: true, errors: [], data: {
+              asked: true, book: @war_and_peace, confidence: "high", reason: "Italian title of the novel.", ai_chat: ai_chats(:general_chat)
+            })
+          )
+          edition = goodreads_edition(title: "Guerra e pace", primary_author: "Leo Tolstoy")
+
+          assert_no_difference("::Books::Book.count") do
+            ResolveEdition.call(edition: edition, import: @import)
+          end
+
+          assert_equal [@war_and_peace, "high", false], [edition.reload.book, edition.match_decision.confidence, edition.match_decision.needs_review]
+          assert_equal 1, @import.reload.ai_calls_count
+        end
+
         test "an edition already resolved is reused without asking the finder" do
           edition = goodreads_edition(book: @war_and_peace, resolution: :matched, resolved_at: Time.current)
           finder = mock("finder")
