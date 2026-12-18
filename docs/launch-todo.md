@@ -43,7 +43,7 @@ the 2026-11-26 evidence because nothing has touched them since. DONE means the e
 | Identifier provenance (`identifiers:mark_legacy`) | DONE (11-26) | 0 books identifiers without a source. |
 | Stored-name normalization | DONE (11-26) | The read-only report finds 0 books and 0 authors to change. |
 | Verification pass | PARTIAL | 21,240 rows. Ranked pre-import books, the trusted post-import books, second chance and keep-bigger are done. A run on 2026-11-29 (run `cda894f5`) checked 180 books (159 pre-import, 21 post-import); there is no record that its report was read (section 4, step 8). |
-| Duplicate queue | ONGOING | 4 pending, 4,177 merged, 957 not duplicates (counted 2026-12-09). The author duplicate checks (section 4, step 40) are built and not run. |
+| Duplicate queue | ONGOING | 4 pending, 4,177 merged, 957 not duplicates (counted 2026-12-09). The author duplicate checks (section 4, step 40): 784 authors were checked by hand by 2026-12-18 15:03 UTC and raised 1,479 book pairs (959 merged and 177 dismissed by an agent, 343 waiting; 16% of the resolved ones dismissed, no failed checks); `BOOKS_AUTHOR_DUPLICATE_CHECKS_ENABLED=1` from the deploy that follows, which runs the remaining 23,834 authors. |
 | Match decision queue cleanup | DONE 2026-12-05 | `books:authors:clear_decision_queue` applied (section 4, step 29). |
 | Match decisions agent queue | FIRST RUN DONE 2026-12-16 | 50 decisions, 29 author records split (section 4, step 39). |
 | Category cleanup | DONE (11-26) | 64,296 decisions applied. |
