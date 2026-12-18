@@ -43,7 +43,7 @@ the 2026-11-26 evidence because nothing has touched them since. DONE means the e
 | Identifier provenance (`identifiers:mark_legacy`) | DONE (11-26) | 0 books identifiers without a source. |
 | Stored-name normalization | DONE (11-26) | The read-only report finds 0 books and 0 authors to change. |
 | Verification pass | PARTIAL | 21,240 rows. Ranked pre-import books, the trusted post-import books, second chance and keep-bigger are done. A run on 2026-11-29 (run `cda894f5`) checked 180 books (159 pre-import, 21 post-import); there is no record that its report was read (section 4, step 8). |
-| Duplicate queue | ONGOING | 4 pending, 4,177 merged, 957 not duplicates (counted 2026-12-09). The author duplicate checks (section 4, step 40) are built and not run. |
+| Duplicate queue | ONGOING | 4 pending, 4,177 merged, 957 not duplicates (counted 2026-12-09). The author duplicate checks (section 4, step 40): 784 authors were checked by hand by 2026-12-18 15:03 UTC and raised 1,479 book pairs (959 merged and 177 dismissed by an agent, 343 waiting; 16% of the resolved ones dismissed, no failed checks); `BOOKS_AUTHOR_DUPLICATE_CHECKS_ENABLED=1` from the deploy that follows, which runs the remaining 23,834 authors. |
 | Match decision queue cleanup | DONE 2026-12-05 | `books:authors:clear_decision_queue` applied (section 4, step 29). |
 | Match decisions agent queue | FIRST RUN DONE 2026-12-16 | 50 decisions, 29 author records split (section 4, step 39). |
 | Category cleanup | DONE (11-26) | 64,296 decisions applied. |
@@ -540,9 +540,34 @@ In order. Each step says whether it is safe now or what it waits for.
     5. To turn it off, unset `BOOKS_AUTHOR_DUPLICATE_CHECKS_ENABLED` and restart. Checks already queued (up to about 400) still run.
     6. Step 13's Copy prompt, whenever wanted: during the sweep or after.
 
+41. **Web server for launch. Shane runs it, before cutover day.** The books traffic (a steady 15 to 22 requests a
+    second reach the old site's server) moves onto this app's web server, which has never carried real load.
+    Why and the numbers: `docs/superpowers/specs/2026-12-18-launch-capacity-design.md`.
+    1. **Resize the web server to `g6-dedicated-8`** (8 dedicated CPUs, 16 GB) at a quiet hour, not on launch day.
+       Music and games are down for a few minutes while Linode moves the disk; the IP is kept. Use the Linode
+       control panel (Resize). The launch-capacity PR already sets `deployment/terraform/variables.tf` to
+       `g6-dedicated-8`, so after it merges Terraform agrees with the server. Do not resize with Terraform: its
+       local state predates the November cloud-init change, so a plan would show more than the type, and a
+       `-/+` (replace) on the instance would rebuild the server with a new IP. If Terraform is used anyway, read
+       the plan and stop unless it shows only `~ type` updated in place.
+    2. **Then, and only then, merge the launch-capacity PR** (`WEB_CONCURRENCY` 1 to 5, the worker fenced to 2 CPUs
+       and 6 GB in `docker-compose.prod.yml`). Merging before the resize would put five Puma processes and the
+       worker on the 8 GB box and run it out of memory.
+    3. **Check after the deploy.** `docker stats --no-stream` shows the worker's memory limit as 6 GiB, and Puma's
+       boot lines in `docker logs the-greatest-web` include `Workers: 5` (the image has no `ps`). Web database
+       connections are about 25 to 30 (5 processes of 5 threads, plus a few), well inside Postgres's 200.
+    4. **Run one-off `bin/rails` tasks in the web container from now on** (`docker exec -it the-greatest-web
+       bin/rails ...`), not the worker. A process started with `docker exec` in the worker shares its 2-CPU and
+       6 GB fence with Sidekiq, so a big task such as the `FINAL=1` sync would be slow, and if the fence fills up
+       the kernel kills the largest process: the task, or Sidekiq and every job it is running. The web
+       container has no fence and several GB to spare.
+
 ## 5. Cutover, hostname switch, after launch
 
 ### 5.1 Cutover day
+
+Run the `bin/rails` tasks below in the web container (`docker exec -it the-greatest-web bin/rails ...`), not the
+worker: the worker is fenced to 2 CPUs and 6 GB (section 4, step 41).
 
 1. Take legacy offline.
 2. `FINAL=1 bin/rails data_migration:sync_report`, then `FINAL=1 bin/rails data_migration:sync`, then
@@ -598,6 +623,12 @@ In order. Each step says whether it is safe now or what it waits for.
 10. **Origin checks, once more.** After step 3 (the `FINAL=1` sync). Same three commands as section 3,
     step 14; each should find nothing. After this no sync runs, so nothing can bring a retired country
     back.
+
+11. **Lower Sidekiq's threads. Shane runs it.** After every step above, which lean on Sidekiq, and before the
+    hostname switch: `SIDEKIQ_CONCURRENCY` 25 to 10 in `secrets/.env.production`, merge, deploy. The file is SOPS
+    binary, so spell out `--input-type binary --output-type binary` when decrypting and encrypting, and check that
+    the decrypted file differs by that one line. The fixed one- and four-thread capsules do not change. Fewer
+    threads means fewer bulk-job queries at once on the Postgres server that music, games and books share.
 
 ### 5.2 Hostname switch (thegreatestbooks.org points here)
 
@@ -674,6 +705,14 @@ In order. Each step says whether it is safe now or what it waits for.
 
 ### 5.3 After launch
 
+- **First week on the bigger web server** (section 4, step 41). Daily: `docker stats --no-stream` (web CPU and
+  memory, the worker's memory against its 6 GB limit; reaching it restarts the worker and loses its in-flight
+  jobs, so raise it rather than let it bite), `uptime` load against 8 CPUs, and the books apex's origin response
+  times in Cloudflare analytics. **Size down** after two quiet weeks with CPU well below half: `g6-dedicated-4`
+  and `WEB_CONCURRENCY` 3 in the same change. Do it as a Terraform rebuild on `linode/ubuntu26.04` rather than a
+  resize (the web server is the last one on 24.04): one planned change on a quiet week. A rebuild brings a new
+  IP, so certificates, DNS and the Postgres and OpenSearch allowlists move with it
+  (`deployment/SERVER-UPGRADE-GUIDE.md`).
 - **Never run the Firebase bulk import again.** An import replaces the whole account, so it would reset
   changed passwords and verified emails. The export and `firebase:backfill_v1_uids` stay safe.
 - **Remove the `LEGACY_R2_*` credentials** from production secrets once the final sync and the last

@@ -49,7 +49,7 @@ Instance settings can be customized in `variables.tf`:
 |----------|-------------|---------|
 | `instance_label` | Name of the Linode instance | `thegreatest-web` |
 | `instance_region` | Linode region | `us-central` |
-| `instance_type` | Instance size/type | `g6-standard-4` |
+| `instance_type` | Instance size/type | `g6-dedicated-8` (8 dedicated CPUs, 16 GB; since the books launch, 2026-12) |
 
 ## Common Operations
 

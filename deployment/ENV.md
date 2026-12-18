@@ -227,16 +227,19 @@ These variables are used by nginx's built-in template system for environment var
 ### Rails Performance
 
 #### RAILS_MAX_THREADS
-- **Description**: Maximum number of threads for Puma
+- **Description**: Threads per Puma process (`config/puma.rb`). Ruby runs one thread at a time per process,
+  so more threads past a handful add waiting, not throughput; add processes with `WEB_CONCURRENCY` instead.
 - **Required**: No
-- **Default**: `5`
-- **Recommended**: `10-50` depending on server resources
+- **Default**: `3` (`config/puma.rb`)
+- **Production**: `5`
 
 #### WEB_CONCURRENCY
-- **Description**: Number of Puma workers
+- **Description**: Number of Puma worker processes. Puma reads it itself; `config/puma.rb` does not mention it.
+  Each process can use about one CPU and takes roughly 0.8 GB.
 - **Required**: No
-- **Default**: `2`
-- **Recommended**: `(CPU cores) - 1`
+- **Default**: unset, which runs Puma in single mode (one process)
+- **Production**: `5`, on 8 dedicated CPUs with the Sidekiq worker fenced to 2 of them
+  (`docker-compose.prod.yml`). Keep processes below the CPUs left for web.
 
 ### Sidekiq Configuration
 
@@ -307,6 +310,15 @@ Do not add a `FIREBASE_PROJECT_ID` entry back here or to any `.env` file.
 - **Default**: `https://thegreatestbooks.org`
 - **Required**: No
 - **Used By**: Sidekiq (the author enrichment jobs)
+
+#### BOOKS_AUTHOR_DUPLICATE_CHECKS_ENABLED
+- **Description**: Turns on the scheduled author duplicate checks (`docs/features/import-finder.md`,
+  "Author duplicate checks"). `1` or `true`: every five minutes the app queues the authors whose
+  duplicate check is due, and a daily job raises pairs from Goodreads data. Each check makes one to
+  three AI calls. Unset: nothing runs by itself; `bin/rails "books:author_duplicates:check[...]"` still works.
+- **Default**: off
+- **Required**: No. Production: `1` since 2026-12-18 (`docs/launch-todo.md` section 4, step 40).
+- **Used By**: Sidekiq
 
 #### BOOKS_ADS_ENABLED
 - **Description**: The books AdSense kill switch (`docs/features/books-ads.md`). `1` renders the ad
@@ -500,8 +512,8 @@ ADMIN_NOTIFICATION_EMAIL=you@example.com
 # MEMBERSHIP_EMAIL_SCOPE=own_only  # optional; run `bin/rails billing:backfill_email_stamps` BEFORE setting to "all" at legacy cutover — see above
 
 # Performance Tuning (optional)
-RAILS_MAX_THREADS=50
-WEB_CONCURRENCY=2
+RAILS_MAX_THREADS=5
+WEB_CONCURRENCY=5
 SIDEKIQ_CONCURRENCY=10
 ```
 
