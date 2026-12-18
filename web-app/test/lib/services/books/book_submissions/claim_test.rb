@@ -108,6 +108,28 @@ module Services
           assert_success result
           assert_equal [[], nil, 0], [result.data[:items], result.data[:lease_token], result.data[:remaining]]
         end
+
+        test "a row handed out already shows this claim" do
+          row = reviewable_submission
+
+          result = Claim.call(user: @admin, limit: 1)
+
+          item = result.data[:items].sole
+          assert_equal [row.id, result.data[:lease_token], 1, @admin.id], [item.id, item.lease_token, item.claims, item.claimed_by_id]
+        end
+
+        test "a row the agents gave up on is closed by the system and keeps its claim history" do
+          row = reviewable_submission
+          row.update_columns(claims: 3, lease_token: "gone", lease_expires_at: 1.hour.ago, claimed_by_id: @admin.id)
+
+          Claim.call(user: @admin)
+
+          row.reload
+          assert_equal [3, @admin.id], [row.claims, row.claimed_by_id]
+          assert_nil row.reviewed_by_id
+          assert_nil row.lease_expires_at
+          assert_not_nil row.reviewed_at
+        end
       end
     end
   end
