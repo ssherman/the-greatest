@@ -130,7 +130,7 @@ module Books
             .where("books_book_submissions.book_id IS NULL OR books_book_submissions.review_status = ?", review_statuses[:pending]))
       )
     }
-    scope :claimable, -> { reviewable.where("lease_expires_at IS NULL OR lease_expires_at <= ?", Time.current) }
+    scope :claimable, -> { ::Services::WorkQueue::Lease.unleased(reviewable) }
 
     validate :carries_only_its_own_input
     validate :title_and_authors_are_usable, if: :method_title_authors?
