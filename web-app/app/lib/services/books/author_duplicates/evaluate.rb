@@ -22,6 +22,38 @@ module Services
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
         Case = Data.define(:set, :author, :entries, :not_duplicates)
 
+        # The 35 duplicates found by hand in the 2026-12-16 sample: [duplicate id, the book it
+        # duplicates], in that order. Read by both evaluate rake tasks.
+        EXPECTED_PAIRS = [
+          [96832, 50465], [127510, 16685], [97640, 28702], [128133, 2643], [115012, 2561], [75370, 12929],
+          [113194, 77186], [169308, 10216], [127347, 36295], [121995, 25908], [141547, 2001], [113624, 40995],
+          [177849, 2649], [27158, 25242], [25243, 61804], [177838, 61804], [127447, 97793], [127270, 25930],
+          [127429, 1571], [127577, 44025], [73901, 4446], [96843, 5797], [127268, 78948], [127608, 78822],
+          [122117, 99], [127568, 1930], [127614, 3342], [169177, 46425], [169338, 51257], [169130, 71249],
+          [177351, 46855], [177475, 133320], [125935, 9441], [115555, 9441], [169586, 25990]
+        ].freeze
+
+        # Every case in a saved file, books in the order the check shows them.
+        def self.read_cases(path)
+          Zlib::GzipReader.open(path) { |gz| gz.each_line.map { |line| build(JSON.parse(line)) } }
+        end
+
+        def self.build(json)
+          entries = json["books"].map do |book|
+            BookList::Entry.new(id: book["id"], title: book["title"], subtitle: book["subtitle"], alternate_titles: book["alternate_titles"] || [],
+              year: book["year"], collection: book["kind"] == "collection", ranked: book["ranked"] == true)
+          end
+          Case.new(set: json["set"], author: json["author"], entries: order(entries), not_duplicates: json["not_duplicates"] || [])
+        end
+
+        # Like BookList: ranked first, then by title. The file keeps ranked books in ascending id order,
+        # not rank order, so the ranked ones are shown in that order.
+        def self.order(entries)
+          ranked, rest = entries.partition(&:ranked)
+          ranked + rest.sort_by { |entry| [entry.title.downcase, entry.id] }
+        end
+        private_class_method :build, :order
+
         def self.call(path:, expected_pairs:, task_class: ::Services::Ai::Tasks::Books::GroupSameBooksTask, set: nil, progress: nil)
           new(path: path, expected_pairs: expected_pairs, task_class: task_class, set: set, progress: progress).call
         end
@@ -88,23 +120,7 @@ module Services
         def say(line) = @progress&.call(line)
 
         def cases
-          @cases ||= Zlib::GzipReader.open(@path) { |gz| gz.each_line.map { |line| build(JSON.parse(line)) } }
-            .select { |one| @set.nil? || one.set == @set }
-        end
-
-        def build(json)
-          entries = json["books"].map do |book|
-            BookList::Entry.new(id: book["id"], title: book["title"], subtitle: book["subtitle"], alternate_titles: book["alternate_titles"] || [],
-              year: book["year"], collection: book["kind"] == "collection", ranked: book["ranked"] == true)
-          end
-          Case.new(set: json["set"], author: json["author"], entries: order(entries), not_duplicates: json["not_duplicates"] || [])
-        end
-
-        # Like BookList: ranked first, then by title. The file keeps ranked books in ascending id order,
-        # not rank order, so the ranked ones are shown in that order.
-        def order(entries)
-          ranked, rest = entries.partition(&:ranked)
-          ranked + rest.sort_by { |entry| [entry.title.downcase, entry.id] }
+          @cases ||= self.class.read_cases(@path).select { |one| @set.nil? || one.set == @set }
         end
 
         def compare(one)
