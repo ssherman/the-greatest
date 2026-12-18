@@ -236,7 +236,7 @@ import's own answer is kept on the match decision as evidence. This is the timin
 hook in each of the four paths that create books.
 
 **Where it runs** (changed 2026-12-17). Only on finder calls without `verify`. The one-time Goodreads callers
-and the admin Re-check all pass `verify: true`, so they keep their recorded behaviour with no switch, and no AI
+and the admin Re-check all pass `verify: true`, so they keep their recorded behaviour without being told to, and no AI
 call is added to a web request.
 
 A high answer for a book whose first publication year is more than 2 years from the incoming year is shown as a candidate and never matched.

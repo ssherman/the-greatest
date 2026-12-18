@@ -327,7 +327,7 @@ Do not add a `FIREBASE_PROJECT_ID` entry back here or to any `.env` file.
   and answers as it did before the check existed. Restart the web and Sidekiq containers after changing it.
 - **Default**: on
 - **Required**: No
-- **Used By**: web and Sidekiq (the importer runs in both)
+- **Used By**: Sidekiq (imports, book requests and the list wizard all match in jobs)
 
 #### BOOKS_ADS_ENABLED
 - **Description**: The books AdSense kill switch (`docs/features/books-ads.md`). `1` renders the ad

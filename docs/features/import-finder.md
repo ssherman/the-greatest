@@ -118,7 +118,6 @@ Books add one step between the AI and Record, the author list check (below). `Fi
    A book created after an unmatched answer makes its author due for the author check (below),
    which is what raises the pair if the book turns out to repeat one we hold.
    Every call counts in `Match#ai_calls`; the Goodreads import adds that to its AI call count.
-   There is no on/off switch.
 4. **Record.** A `MatchDecision` is always written (a failed source caps a `high` confidence
    at `medium` so the decision is reviewed; a `certain` decision stands. A Postgres error
    inside a source raises instead of counting as a failed source.). Pairs go through
