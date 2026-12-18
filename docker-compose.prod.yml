@@ -43,6 +43,11 @@ services:
     # Longer than Sidekiq's 25 s shutdown timeout, so a deploy lets Sidekiq push unfinished jobs back
     # onto the queue. Docker's default 10 s killed it first and those jobs were silently lost.
     stop_grace_period: 30s
+    # A bulk job can never take more than two CPUs from Puma, or the box's memory. 6 GB is about twice
+    # the worker's measured use (3.1 GB, 2026-12-18); hitting it restarts the worker and loses its
+    # in-flight jobs, so raise it rather than let it bite.
+    cpus: 2
+    mem_limit: 6g
     env_file: .env
     volumes:
       - rails-storage:/rails/storage
