@@ -1,6 +1,7 @@
 <%
   content_for :page_title, "Best books by year | The Greatest Books"
   content_for :meta_description, "The best books of each year, ranked from that year's year-end lists."
+  content_for :canonical_url, request.base_url + @canonical_path
 %>
 
 <%= render PageComponent.new(shape: :narrow) do %>

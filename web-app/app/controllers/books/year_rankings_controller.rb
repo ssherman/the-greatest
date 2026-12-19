@@ -17,6 +17,8 @@ class Books::YearRankingsController < ApplicationController
   def index
     @year_rankings = ::Books::RankingConfiguration.public_year_rankings.to_a
     @counts = ::Books::RankingConfigurationCounts.call(@year_rankings.map(&:id))
+    @canonical_path = books_year_rankings_path
+    @indexable = @year_rankings.any?
   end
 
   def show
@@ -25,7 +27,11 @@ class Books::YearRankingsController < ApplicationController
     @list_count = ::Books::RankingConfigurationCounts.call([@year_ranking.id]).dig(@year_ranking.id, :list_count)
     @ranked_lists = @year_ranking.ranked_lists.with_active_list.includes(:list)
       .order(Arel.sql("ranked_lists.weight DESC NULLS LAST"))
-    @canonical_path = books_year_ranking_path(year: @year, page: (params[:page].to_i > 1) ? params[:page] : nil)
+    @canonical_path = if params[:page].to_i > 1
+      books_year_ranking_page_path(year: @year, page: params[:page].to_i)
+    else
+      books_year_ranking_path(year: @year)
+    end
     @indexable = true
 
     @pagy, @ranked_books = pagy_path(

@@ -14,6 +14,8 @@ module Books
       assert_response :success
       assert_select "a[href='/rankings/years/2025']"
       assert_select "a[href='/rankings/years/2024']", count: 0
+      assert_equal true, @controller.view_assigns["indexable"]
+      assert_equal "/rankings/years", @controller.view_assigns["canonical_path"]
     end
 
     test "index with no public years still renders" do
@@ -23,6 +25,7 @@ module Books
 
       assert_response :success
       assert_select "a[href^='/rankings/years/']", count: 0
+      assert_equal false, @controller.view_assigns["indexable"]
     end
 
     test "show renders a public year, indexable with its own canonical" do
@@ -63,6 +66,7 @@ module Books
       get "/rankings/years/2025/page/2"
 
       assert_response :success
+      assert_equal "/rankings/years/2025/page/2", @controller.view_assigns["canonical_path"]
     end
 
     test "the year route does not shadow the rankings page" do
