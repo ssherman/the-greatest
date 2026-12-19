@@ -537,7 +537,8 @@ docs:
     summary: >-
       How an admin folds a duplicate record into another: the Music Album/Artist/Song mergers,
       Games::Game::Merger, Books::Author::Merger and Books::Book::Merger, conflict-resolution
-      patterns, transaction boundary, redirects, scalar reconciliation and testing.
+      patterns, transaction boundary, redirects, scalar reconciliation, undo for book and author
+      merges (the merge snapshot and the undo_merge tool) and testing.
     domains: [music, games, books]
     kind: feature
   - path: docs/features/saved_searches.md

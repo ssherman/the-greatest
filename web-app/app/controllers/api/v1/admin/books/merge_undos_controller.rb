@@ -40,7 +40,7 @@ module Api
             end
 
             result = ::Services::Books::UndoMerge.call(item_type: kind[:item_type], source_id: source_id, note: note, dry_run: dry_run)
-            log_undo(kind[:item_type], source_id, snapshot.target_id, result)
+            log_undo(kind[:item_type], source_id, snapshot.target_id, result, dry_run)
             return render_problem(::Api::Problem.new(refusal_code(result), detail: result.errors.join(", "))) unless result.success?
 
             render json: {
@@ -57,8 +57,14 @@ module Api
 
           def refusal_code(result) = (result.data[:reason] == :not_found) ? :not_found : :unprocessable
 
-          def log_undo(item_type, source_id, target_id, result)
-            line = "event=api_admin_merge_undo outcome=#{result.success? ? "succeeded" : "failed"} token_id=#{current_principal.token.id} " \
+          def outcome(result, dry_run)
+            return "failed" unless result.success?
+
+            dry_run ? "dry_run" : "succeeded"
+          end
+
+          def log_undo(item_type, source_id, target_id, result, dry_run)
+            line = "event=api_admin_merge_undo outcome=#{outcome(result, dry_run)} token_id=#{current_principal.token.id} " \
               "token_kind=#{current_principal.token_kind} user_id=#{current_principal.user.id} record_type=#{item_type} " \
               "source_id=#{source_id} target_id=#{target_id}"
             line += " errors=#{result.errors.join("; ").inspect}" unless result.success?

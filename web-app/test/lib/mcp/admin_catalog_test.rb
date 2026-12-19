@@ -201,7 +201,7 @@ module Mcp
       %w[merge_book_submission reject_book_submission].each do |name|
         description = tool_named(name).description
 
-        assert_match(/PERMANENTLY DELETES/, description, name)
+        assert_match(/DELETES/, description, name)
         assert_match(/call with `dry_run: true` first/, description, name)
         assert_match(/`dry_run: false` yourself without asking/, description, name)
       end

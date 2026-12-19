@@ -39,9 +39,10 @@ module Services
         end
 
         # Books embed their authors' names, so every book the source was credited on is
-        # reindexed too (the survivor's own bibliography is not: its credits did not move). Two steps books have are absent on purpose:
-        # Categories::AncestorReconciler works on Books::Book ids only (authors have no
-        # inherited links), and there is no author counter on a country.
+        # reindexed too (the survivor's own bibliography is not: its credits did not move).
+        # Two steps books have are absent on purpose: Categories::AncestorReconciler
+        # works on Books::Book ids only (authors have no inherited links), and there
+        # is no author counter on a country.
         def author_steps
           step(:reindex_books) { request_index("Books::Book", credited_book_ids) }
         end

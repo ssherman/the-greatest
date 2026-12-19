@@ -88,6 +88,7 @@ module Api
           end
 
           test "400 without a note" do
+            ::Services::Books::UndoMerge.expects(:call).never
             undo({item_type: "book", id: @source.id})
             assert_api_response_conform(status: 400, api: :admin)
           end
@@ -98,6 +99,7 @@ module Api
           end
 
           test "400 for an unknown item_type" do
+            ::Services::Books::UndoMerge.expects(:call).never
             undo({item_type: "series", id: @source.id, note: "nope"})
             assert_api_response_conform(status: 400, api: :admin)
           end
