@@ -37,6 +37,22 @@ module Services
         assert_equal ["pending", "not_needed"], [submission, other].map { |row| row.review_status }
       end
 
+      test "captured rows are locked before they are read or written" do
+        entry = UserListItem.create!(user_list: user_lists(:regular_user_books_read), listable: @source)
+        assert ::Books::Book::Merger.call(source: @source, target: @target).success?
+
+        statements = []
+        callback = ->(_name, _start, _finish, _id, payload) { statements << payload[:sql] if payload[:name] == "UndoMerge" }
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          assert UndoMerge.call(item_type: TYPE, source_id: @source.id, note: "wrong merge").success?
+        end
+
+        locks = statements.each_index.select { |i| statements[i].include?("FOR UPDATE") }
+        writes = statements.each_index.select { |i| statements[i].match?(/\A\s*(UPDATE|INSERT|DELETE)/) }
+        assert locks.any? { |i| statements[i].include?("user_list_items") && statements[i].include?(entry.id.to_s) }
+        assert locks.max < writes.min, "every lock is taken before the first write"
+      end
+
       test "round trip restores both books" do
         # The buy link sync after the merge's commit and after the undo's writes rows
         # for whichever book it syncs: work done since the merge, which undo keeps.

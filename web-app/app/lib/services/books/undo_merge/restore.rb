@@ -51,6 +51,7 @@ module Services
         end
 
         def call
+          lock_rows
           @current = Services::Books::MergeSnapshots::Capture.by_ids(ids_by_table)
             .transform_values { |rows| rows.index_by { |row| row["id"] } }
 
@@ -76,6 +77,21 @@ module Services
 
         def ids_by_table
           tables.index_with { |table| rows(@before, table).keys | rows(@after, table).keys }
+        end
+
+        # Every row the walk may compare and write is locked before it is read, so a writer
+        # committing during the undo either lands first (and is seen as a change) or waits
+        # until the undo commits. Same table order and ascending ids every time, so two undos
+        # cannot deadlock each other. Rows that do not exist simply take no lock.
+        def lock_rows
+          ids_by_table.each do |table, ids|
+            next if ids.empty?
+
+            connection.select_values(
+              ActiveRecord::Base.sanitize_sql_array(["SELECT id FROM #{quote_table(table)} WHERE id IN (?) ORDER BY id FOR UPDATE", ids]),
+              "UndoMerge"
+            )
+          end
         end
 
         def rows(side, table) = side.fetch(table, {})
