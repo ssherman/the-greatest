@@ -42,14 +42,55 @@ class YearListsRakeTest < ActiveSupport::TestCase
     assert_match(/SKIP #{award.id}.*award-like name/, out)
   end
 
-  test "backfill skips a list also on the main ranking" do
-    list = ::Books::List.create!(name: "A list", status: :active)
+  test "backfill skips a list also on the main ranking and keeps yearly_award" do
+    list = ::Books::List.create!(name: "A list", status: :active, yearly_award: true)
     RankedList.create!(list: list, ranking_configuration: @year, weight: 1)
     RankedList.create!(list: list, ranking_configuration: ranking_configurations(:books_global), weight: 1)
 
     run_task("lists:backfill_covered_year")
 
     assert_nil list.reload.covered_year
+    assert list.yearly_award?
+  end
+
+  test "backfill skips a list also on a user ranking" do
+    list = ::Books::List.create!(name: "A list", status: :active, yearly_award: true)
+    RankedList.create!(list: list, ranking_configuration: @year, weight: 1)
+    RankedList.create!(list: list, ranking_configuration: ranking_configurations(:books_user_shared), weight: 1)
+
+    out, = run_task("lists:backfill_covered_year")
+
+    assert_nil list.reload.covered_year
+    assert list.yearly_award?
+    assert_match(/SKIP #{list.id}/, out)
+  end
+
+  test "backfill skips a list on two year rankings, once" do
+    other = ::Books::RankingConfiguration.create!(name: "The Best Books of 2024", global: true, primary: false, year: 2024)
+    list = ::Books::List.create!(name: "A list", status: :active)
+    RankedList.create!(list: list, ranking_configuration: @year, weight: 1)
+    RankedList.create!(list: list, ranking_configuration: other, weight: 1)
+
+    out, = run_task("lists:backfill_covered_year")
+
+    assert_nil list.reload.covered_year
+    assert_equal 1, out.scan(/SKIP #{list.id} /).size
+    assert_match(/on 2 year rankings/, out)
+  end
+
+  test "backfill reports an invalid list and carries on" do
+    bad = ::Books::List.create!(name: "Bad", status: :active)
+    good = ::Books::List.create!(name: "Good", status: :active)
+    bad.update_columns(url: " https://example.com")
+    RankedList.create!(list: bad, ranking_configuration: @year, weight: 1)
+    RankedList.create!(list: good, ranking_configuration: @year, weight: 1)
+
+    out, = run_task("lists:backfill_covered_year")
+
+    assert_nil bad.reload.covered_year
+    assert_equal 2025, good.reload.covered_year
+    assert_match(/FAILED #{bad.id} /, out)
+    assert_match(/failed 1\./, out)
   end
 
   test "backfill is idempotent" do
