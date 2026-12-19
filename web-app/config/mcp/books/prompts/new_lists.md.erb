@@ -25,6 +25,9 @@ This is the year ranking for <%= year %>. Lists on it are the lists with `covere
 <% else -%>
 
 <%= covered_year_rule -%>
+When the list has a `covered_year`, these rules override the research rules below:
+
+<%= year_rules -%>
 - This prompt adds lists to the main ranking. An entry that is a best-of list for one year is the exception: set its `covered_year` as above (and send no `ranking_configuration_id` for it), which puts it on that year's ranking instead, and name it and its year in your report.
 <% end -%>
 

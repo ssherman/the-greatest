@@ -32,9 +32,9 @@ class Books::ListsController < PublicListsController
   # in the view). Cached and paginated like the main index.
   def year_end
     @query = params[:q].is_a?(String) ? params[:q].presence : nil
-    @indexable = @query.blank?
 
     @pagy, @ranked_lists = pagy_path(::Books::YearListsQuery.call(query: @query), limit: 50)
+    @indexable = @query.blank? && @ranked_lists.any?
     @item_counts = ::ListItem.where(list_id: @ranked_lists.map(&:list_id)).group(:list_id).count
   end
 

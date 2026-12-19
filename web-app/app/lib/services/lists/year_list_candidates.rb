@@ -9,6 +9,8 @@ module Services
     class YearListCandidates
       YEAR_PATTERN = /(?<!\d)(\d{4})(?!\d|s)/
       FIRST_YEAR = 1970
+      # A name that reads like a prize: a person decides whether its year is a covered_year.
+      AWARD_LIKE_NAME = /prize|award|medal|winner|shortlist|longlist|finalist/i
 
       def self.call
         new.call
@@ -49,7 +51,6 @@ module Services
           .where(covered_year: nil, auto_generated_kind: nil)
           .where.not(status: :rejected)
           .includes(:ranked_lists)
-          .order(:id)
       end
     end
   end

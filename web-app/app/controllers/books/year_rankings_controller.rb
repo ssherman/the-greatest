@@ -1,7 +1,7 @@
 # The public pages for year rankings ("The Best Books of 2025"). These are the
-# canonical URLs for a year ranking: /rc/:id 404s for one, so this is the only
-# public way in. A year with no active list or no ranked book is not public and
-# 404s here too.
+# canonical URLs for a year ranking. /rc/:id still serves a public year ranking
+# (noindex), so these are the indexable way in. A year with no active list or no
+# ranked book is not public and 404s here.
 class Books::YearRankingsController < ApplicationController
   ads_eligible only: [:index, :show]
 

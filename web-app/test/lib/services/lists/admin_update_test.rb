@@ -125,6 +125,17 @@ module Services
         assert_nil @list.reload.covered_year
       end
 
+      test "covered_year on a generated rollup list is refused and nothing moves" do
+        @list.update_columns(auto_generated_kind: List.auto_generated_kinds[:year_top], auto_generated_year: 2025)
+        before = ::RankedList.where(list_id: @list.id).order(:id).pluck(:id, :ranking_configuration_id)
+
+        result = call({"covered_year" => 2025})
+
+        assert_not result.success?
+        assert_nil @list.reload.covered_year
+        assert_equal before, ::RankedList.where(list_id: @list.id).order(:id).pluck(:id, :ranking_configuration_id)
+      end
+
       test "a covered_year with no year ranking is refused and writes nothing" do
         result = call({"covered_year" => 1971})
 

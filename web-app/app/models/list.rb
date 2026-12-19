@@ -146,6 +146,7 @@ class List < ApplicationRecord
   validates :covered_year,
     numericality: {only_integer: true, in: 1900..(Date.current.year + 1)}, allow_nil: true
   validate :covered_year_excludes_yearly_award
+  validate :covered_year_excludes_generated_list
 
   # Scopes
   scope :approved, -> { where(status: :approved) }
@@ -236,6 +237,14 @@ class List < ApplicationRecord
     return unless covered_year.present? && yearly_award?
 
     errors.add(:covered_year, "cannot be set on a yearly award list")
+  end
+
+  # A generated rollup list sits on the main ranking. covered_year would pull it onto
+  # its own year ranking, which it feeds, and regeneration would then put it on both.
+  def covered_year_excludes_generated_list
+    return unless covered_year.present? && auto_generated_kind.present?
+
+    errors.add(:covered_year, "cannot be set on a generated list")
   end
 
   def should_simplify_content?

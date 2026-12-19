@@ -42,6 +42,7 @@ module Services
       locals = {mcp_url: mcp_url, remaining: list ? nil : ::Services::Lists::Audits::Queue.remaining, list: list,
                 list_block: list && list_audit_block(list),
                 page_rule: page_rule, covered_year_rule: covered_year_rule,
+                year_rules: render_partial("list_year_ranking_rules", year: nil),
                 research_rules: render_partial("list_research_rules", ranking_label: "the main ranking",
                   voter_rule_sentence: voter_rule_sentence(::Books::RankingConfiguration.default_primary, "the main ranking")),
                 series_rule: render_partial("list_series_rule"),
@@ -102,7 +103,7 @@ module Services
       file = Rails.root.join("config", "mcp", "books", "prompts", "new_lists.md.erb")
       locals = {mcp_url: mcp_url, ranking: ranking, year: ranking.year, page_rule: page_rule,
                 covered_year_rule: covered_year_rule,
-                year_rules: ranking.year ? render_partial("list_year_ranking_rules", year: ranking.year) : "",
+                year_rules: render_partial("list_year_ranking_rules", year: ranking.year),
                 research_rules: render_partial("list_research_rules", ranking_label: "this ranking",
                   voter_rule_sentence: voter_rule_sentence(ranking, "this ranking")),
                 series_rule: render_partial("list_series_rule"),

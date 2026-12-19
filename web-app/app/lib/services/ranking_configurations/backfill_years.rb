@@ -26,7 +26,7 @@ module Services
         skipped = []
         taken = @config_class.year_rankings.pluck(:year).to_set
 
-        @config_class.where(global: true, primary: false, archived: false, year: nil).order(:id).find_each do |config|
+        @config_class.where(global: true, primary: false, archived: false, year: nil).find_each do |config|
           year = config.name[/\bof (\d{4})\b/, 1]&.to_i
 
           if year.nil?

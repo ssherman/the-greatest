@@ -2,8 +2,6 @@
 
 require "csv"
 
-AWARD_LIKE_NAME = /prize|award|medal|winner|shortlist|longlist|finalist/i unless defined?(AWARD_LIKE_NAME)
-
 namespace :lists do
   desc "Set covered_year from the year ranking a list is already on (only where it is NULL). Idempotent."
   task backfill_covered_year: :environment do
@@ -26,7 +24,7 @@ namespace :lists do
         year_count = list.ranked_lists.where(ranking_configuration_id: year_ids).count
         if year_count > 1
           skip.call(list, "on #{year_count} year rankings, needs a person")
-        elsif list.name.to_s.match?(AWARD_LIKE_NAME)
+        elsif list.name.to_s.match?(Services::Lists::YearListCandidates::AWARD_LIKE_NAME)
           skip.call(list, "needs a person (award-like name)")
         elsif list.ranked_lists.where.not(ranking_configuration_id: year_ids).exists?
           skip.call(list, "also on a ranking that is not a year ranking")

@@ -383,6 +383,13 @@ module Books
       assert_select "a[href=?]", "/rankings/years/2025"
     end
 
+    test "an empty year-end index is not indexable" do
+      get "/lists/year-end"
+
+      assert_response :success
+      assert_not @controller.view_assigns["indexable"]
+    end
+
     test "year-end index with a query is not indexable or cached" do
       get "/lists/year-end", params: {q: "best"}
 

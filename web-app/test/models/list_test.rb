@@ -597,6 +597,16 @@ class ListTest < ActiveSupport::TestCase
     assert list.errors[:covered_year].any?
   end
 
+  test "covered_year cannot be set on a generated list" do
+    %i[user_favorites year_top year_honorable_mention].each do |kind|
+      list = Books::List.new(name: "Generated #{kind}", auto_generated_kind: kind, covered_year: 2025)
+
+      assert_not list.valid?, kind.to_s
+      assert_includes list.errors[:covered_year], "cannot be set on a generated list"
+    end
+    assert Books::List.new(name: "Generated", auto_generated_kind: :year_top, auto_generated_year: 2025).valid?
+  end
+
   test "covered_year must be an integer between 1900 and next year" do
     [1899, Date.current.year + 2].each do |year|
       list = Books::List.new(name: "Out of range #{year}", covered_year: year)

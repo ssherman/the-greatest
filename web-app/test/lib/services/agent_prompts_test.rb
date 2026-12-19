@@ -973,10 +973,12 @@ module Services
       assert prompt.rstrip.end_with?("## Lists to add")
     end
 
-    test "the year rules appear only for a year ranking" do
+    test "the year override of num_years_covered reaches every list prompt, so it never contradicts the penalty guidance" do
       rule = "For a list with a `covered_year`, leave `num_years_covered` blank and `yearly_award` false."
       assert_includes AgentPrompts.for_new_lists(ranking_configuration: ranking_configurations(:books_year_2025)), rule
-      refute_includes AgentPrompts.for_new_lists(ranking_configuration: ranking_configurations(:books_global)), rule
+      assert_includes AgentPrompts.for_new_lists(ranking_configuration: ranking_configurations(:books_global)), rule
+      assert_includes AgentPrompts.for_list_audit, rule
+      assert_includes AgentPrompts.for_list_audit(list: lists(:books_list)), rule
     end
 
     test "a year ranking's new lists prompt sends covered_year and no ranking id on create" do
