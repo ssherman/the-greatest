@@ -38,7 +38,9 @@ module Services
 
       def call
         report = nil
-        ActiveRecord::Base.transaction do
+        # requires_new: a savepoint, so a dry run's rollback is real even when a caller
+        # wrapped this in a transaction of its own.
+        ActiveRecord::Base.transaction(requires_new: true) do
           report = undo
           raise ActiveRecord::Rollback if @dry_run
         end
@@ -63,12 +65,10 @@ module Services
 
         report = Restore.call(snapshot: @snapshot)
         # The source row is the parent of everything else; without it the undo is not one.
-        unless @model.exists?(@source_id)
-          refuse(:source_taken, "#{@item_type} #{@source_id} could not be put back: another record holds one of its unique values")
-        end
+        refuse(:source_taken, source_refusal(report)) unless @model.exists?(@source_id)
 
         delete_redirects
-        dismiss_pair
+        dismiss_pair(report)
         @snapshot.update!(undone_at: Time.current, undone_by_id: Current.acting_user&.id, undo_note: @note, undo_report: report)
         report
       end
@@ -79,6 +79,15 @@ module Services
 
       # The "merged" row the merge wrote for the source (a "deleted" row would have the
       # same key). The source is alive again, so no row may redirect it.
+      def source_refusal(report)
+        entry = report["held_back"].find { |held| held["table"] == @model.table_name && held["id"] == @source_id }
+        if entry && entry["reason"] == "gone"
+          "#{@item_type} #{@source_id} could not be put back: a record it depends on no longer exists"
+        else
+          "#{@item_type} #{@source_id} could not be put back: another record holds one of its unique values"
+        end
+      end
+
       def delete_redirects
         RecordRedirect.where(item_type: @item_type, from_id: @source_id).delete_all
       end
@@ -86,10 +95,15 @@ module Services
       # The pair is answered: these two are not the same record, so the duplicate
       # checks must not raise it again. Restore has already put the row back as it
       # was before the merge; this settles it.
-      def dismiss_pair
+      #
+      # The row's final state is decided here, so anything the walk held back on it
+      # (a column edited since the merge) is dropped from the report: it would
+      # otherwise claim a kept value this method overwrites.
+      def dismiss_pair(report)
         a, b = [@source_id, @snapshot.target_id].minmax
         pair = ::DuplicateCandidate.find_or_initialize_by(item_type: @item_type, item_a_id: a, item_b_id: b)
         pair.source = :human if pair.new_record?
+        report["held_back"].reject! { |entry| entry["table"] == "duplicate_candidates" && entry["id"] == pair.id } if pair.persisted?
         pair.update!(
           status: :not_duplicate, resolved_at: Time.current, resolved_by_id: Current.acting_user&.id,
           resolved_via: Current.acting_via, resolution_note: @note,

@@ -36,6 +36,15 @@ module Books
         assert_equal credit_ids.sort, (snapshot.before["books_book_authors"].map { |row| row["id"] } & credit_ids).sort
       end
 
+      test "a snapshot that cannot be written rolls the merge back" do
+        ::Books::MergeSnapshot.stubs(:create!).raises(ActiveRecord::RecordInvalid)
+
+        result = ::Books::Author::Merger.call(source: @source, target: @target)
+
+        assert_not result.success?
+        assert ::Books::Author.exists?(@source.id)
+      end
+
       test "the merger exposes the snapshot it wrote" do
         merger = ::Books::Author::Merger.new(source: @source, target: @target)
         merger.call

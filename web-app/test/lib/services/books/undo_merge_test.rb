@@ -226,10 +226,53 @@ module Services
         assert_not result.success?
         assert_equal :source_taken, result.data[:reason]
         assert_equal "Squatter", ::Books::Book.find(@source.id).title
+        assert ::Books::MergeSnapshot.live.exists?(source_id: @source.id)
+      end
+
+      test "a source row refused for a foreign key says so, not that a value is taken" do
+        merge!(@source, @target)
+        ::Books::Book.stubs(:exists?).returns(false)
+        Services::Books::UndoMerge::Restore.stubs(:call).returns({"held_back" => [
+          {"table" => "books_books", "id" => @source.id, "column" => nil, "reason" => "gone"}
+        ]})
+
+        result = undo!
+
+        assert_not result.success?
+        assert_equal :source_taken, result.data[:reason]
+        assert_no_match(/unique/, result.errors.first)
+      end
+
+      test "a dry run inside a caller's transaction still changes nothing" do
+        merge!(@source, @target)
+        result = nil
+
+        ActiveRecord::Base.transaction do
+          result = UndoMerge.call(item_type: TYPE, source_id: @source.id, note: "check", dry_run: true)
+        end
+
+        assert result.success?
+        assert_not ::Books::Book.exists?(@source.id)
+        assert ::Books::MergeSnapshot.live.exists?(source_id: @source.id)
+      end
+
+      test "the report does not claim a kept value for the pair row the undo overwrites" do
+        pair_row = DuplicateCandidate.create!(item_type: TYPE, item_a_id: pair.first, item_b_id: pair.last, source: :agent)
+        merge!(@source, @target)
+        DuplicateCandidate.find_by!(item_type: TYPE, item_a_id: pair.first, item_b_id: pair.last)
+          .update!(resolved_at: 1.day.from_now)
+
+        result = undo!
+
+        assert result.success?, result.errors.inspect
+        assert DuplicateCandidate.find(pair_row.id).not_duplicate?
+        assert_equal [], result.data[:report]["held_back"].select { |entry| entry["table"] == "duplicate_candidates" }
       end
 
       test "a dry run returns the report and changes nothing" do
+        DuplicateCandidate.create!(item_type: TYPE, item_a_id: pair.first, item_b_id: pair.last, source: :agent)
         merge!(@source, @target)
+        pair_before = DuplicateCandidate.find_by!(item_type: TYPE, item_a_id: pair.first, item_b_id: pair.last).attributes
         ::Services::Books::UndoMerge::FollowUps.expects(:call).never
 
         result = UndoMerge.call(item_type: TYPE, source_id: @source.id, note: "check", dry_run: true)
@@ -239,6 +282,7 @@ module Services
         assert_operator result.data[:report]["reinserted"].fetch("books_books"), :>=, 1
         assert_not ::Books::Book.exists?(@source.id)
         assert ::Books::MergeSnapshot.live.exists?(source_id: @source.id)
+        assert_equal pair_before, DuplicateCandidate.find_by!(item_type: TYPE, item_a_id: pair.first, item_b_id: pair.last).attributes
       end
 
       test "the dry run's report equals the real run's" do

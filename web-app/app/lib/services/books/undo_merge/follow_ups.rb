@@ -21,7 +21,11 @@ module Services
           step(:ranking_refresh) do
             ::Services::RankingConfigurations::RequestRefresh.call_for_ids(@snapshot.affected_ranking_configuration_ids, delay: 5.minutes)
           end
-          book_steps if @snapshot.item_type == "Books::Book"
+          if @snapshot.item_type == "Books::Book"
+            book_steps
+          else
+            author_steps
+          end
         end
 
         private
@@ -34,10 +38,26 @@ module Services
           step(:favorites_list) { GenerateUserFavoritesListsJob.perform_async("Books::UserList") }
         end
 
+        # Books embed their authors' names, so every book whose credit the merge or the
+        # undo moved is reindexed too. Two steps books have are absent on purpose:
+        # Categories::AncestorReconciler works on Books::Book ids only (authors have no
+        # inherited links), and there is no author counter on a country.
+        def author_steps
+          step(:reindex_books) { request_index("Books::Book", credited_book_ids) }
+        end
+
+        def credited_book_ids
+          [@snapshot.before, @snapshot.after].flat_map { |side| Array(side["books_book_authors"]).map { |row| row["book_id"] } }.compact.uniq
+        end
+
         def reindex
+          request_index(@snapshot.item_type, @ids)
+        end
+
+        def request_index(parent_type, ids)
           return if Services::BooksMigration.search_indexing_suppressed?
 
-          @ids.each { |id| SearchIndexRequest.create!(parent_type: @snapshot.item_type, parent_id: id, action: :index_item) }
+          ids.each { |id| SearchIndexRequest.create!(parent_type: parent_type, parent_id: id, action: :index_item) }
         end
 
         # Every parent a captured row named, before or after the merge: the undo moved

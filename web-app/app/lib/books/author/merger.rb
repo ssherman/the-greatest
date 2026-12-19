@@ -36,6 +36,7 @@ module Books
         @source_author_id = source.id
         @stats = {}
         @affected_book_ids = []
+        @affected_ranking_configurations = []
         @transaction_body_completed = false
       end
 
