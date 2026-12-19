@@ -80,6 +80,8 @@ module Books
         .order(year: :desc)
     }
 
-    def year_ranking? = self.class.year_rankings.exists?(id: id)
+    # Attribute-based (no query): the public gate calls it on every request.
+    # Mirrors the year_rankings scope.
+    def year_ranking? = global? && !archived? && !primary? && year.present?
   end
 end

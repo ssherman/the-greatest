@@ -117,6 +117,20 @@ module ActiveSupport
 
     # Add more helper methods to be used by all tests here...
 
+    # A year ranking is public only with an active list and a ranked book. Adds
+    # whichever is missing, using a throwaway list and a throwaway book so no
+    # existing fixture's counts move.
+    def make_year_ranking_public(ranking_configuration)
+      unless RankedList.with_active_list.exists?(ranking_configuration_id: ranking_configuration.id)
+        list = Books::List.create!(name: "Public year #{ranking_configuration.year} list", status: :active)
+        RankedList.create!(ranking_configuration: ranking_configuration, list: list, weight: 1)
+      end
+      return if RankedItem.where(ranking_configuration_id: ranking_configuration.id).where.not(rank: nil).exists?
+
+      book = Books::Book.create!(title: "Public year #{ranking_configuration.year} filler")
+      RankedItem.create!(ranking_configuration: ranking_configuration, item: book, rank: 1000)
+    end
+
     def with_env(vars)
       original = vars.keys.index_with { |key| ENV[key] }
       vars.each { |key, value| ENV[key] = value }

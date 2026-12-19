@@ -157,6 +157,7 @@ module Api
           year = ranking_configurations(:books_year_2025)
           RankedItem.create!(item: @mice, ranking_configuration: year, rank: 1, score: 100)
           RankedItem.create!(item: @war_and_peace, ranking_configuration: year, rank: 2, score: 90)
+          make_year_ranking_public(year)
 
           get "/api/v1/ranking_configurations/#{year.id}/books", headers: bearer(ApiTokenSecrets::MEMBER)
           assert_api_conform(status: 200)
@@ -409,6 +410,7 @@ module Api
         test "nested show carries that configuration's rank" do
           year = ranking_configurations(:books_year_2025)
           RankedItem.create!(item: @war_and_peace, ranking_configuration: year, rank: 7, score: 90)
+          make_year_ranking_public(year)
 
           get "/api/v1/ranking_configurations/#{year.id}/books/#{@war_and_peace.slug}", headers: bearer(ApiTokenSecrets::MEMBER)
           assert_api_conform(status: 200)
@@ -422,6 +424,7 @@ module Api
         test "nested show of a book unranked there has rank null" do
           year = ranking_configurations(:books_year_2025)
           RankedItem.create!(item: @mice, ranking_configuration: year, rank: 1, score: 10)
+          make_year_ranking_public(year)
 
           get "/api/v1/ranking_configurations/#{year.id}/books/#{@war_and_peace.slug}", headers: bearer(ApiTokenSecrets::MEMBER)
           assert_api_conform(status: 200)

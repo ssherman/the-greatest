@@ -19,7 +19,16 @@ module RankingConfigurationGating
   private
 
   def gate_ranking_configuration!(config)
-    return if config.nil? || config.global?
+    return if config.nil?
+
+    # A year ranking with no active list or no ranked book is not public yet.
+    # Checked before the global early return, which would let it through.
+    if config.is_a?(::Books::RankingConfiguration) && config.year_ranking? &&
+        !::Books::RankingConfiguration.public_year_rankings.exists?(id: config.id)
+      raise ActiveRecord::RecordNotFound
+    end
+
+    return if config.global?
 
     raise ActiveRecord::RecordNotFound unless viewer_may_see_ranking_configuration?(config)
 

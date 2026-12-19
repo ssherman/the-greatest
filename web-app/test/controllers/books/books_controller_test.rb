@@ -773,5 +773,42 @@ module Books
       ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { yield }
       count
     end
+
+    # --- year rankings are public only once they have lists and ranked books ---
+
+    def year_paths(rc)
+      author = books_books(:war_and_peace).authors.first
+      ["/rc/#{rc.id}", "/rc/#{rc.id}/book/#{@book.slug}", "/rc/#{rc.id}/author/#{author.slug}"]
+    end
+
+    test "an empty year ranking is a 404 on the ranking, book and author pages" do
+      year = ranking_configurations(:books_year_2025)
+
+      year_paths(year).each do |path|
+        get path
+        assert_response :not_found, path
+      end
+    end
+
+    test "a year ranking with an active list but no ranked books is a 404" do
+      year = ranking_configurations(:books_year_2025)
+      RankedList.create!(ranking_configuration: year, list: lists(:books_list).tap { |l| l.update!(status: :active) })
+
+      year_paths(year).each do |path|
+        get path
+        assert_response :not_found, path
+      end
+    end
+
+    test "a year ranking with an active list and a ranked book is public" do
+      year = ranking_configurations(:books_year_2025)
+      RankedList.create!(ranking_configuration: year, list: lists(:books_list).tap { |l| l.update!(status: :active) })
+      RankedItem.create!(ranking_configuration: year, item: @book, rank: 1, score: 100)
+
+      year_paths(year).each do |path|
+        get path
+        assert_response :success, path
+      end
+    end
   end
 end
