@@ -100,6 +100,18 @@ module Services
         assert_equal "merged the wrong way round", ::Books::MergeSnapshot.find_by!(source_id: @source.id).undo_note
       end
 
+      test "same_work returns a pair that had gone to a person to the agent queue" do
+        DuplicateCandidate.create!(item_type: TYPE, item_a_id: pair.first, item_b_id: pair.last, source: :agent,
+          claims: 3, needs_human_at: 1.hour.ago, needs_human_reason: "kept being refused")
+        merge!(@source, @target)
+
+        assert UndoMerge.call(item_type: TYPE, source_id: @source.id, note: "wrong way round", same_work: true).success?
+
+        row = DuplicateCandidate.find_by!(item_type: TYPE, item_a_id: pair.first, item_b_id: pair.last)
+        assert_equal [0, nil, nil], [row.claims, row.needs_human_at, row.needs_human_reason]
+        assert_includes ::Services::DuplicateCandidates::Queue.claimable(:books).pluck(:id), row.id
+      end
+
       test "same_work creates no pair when the merge had none" do
         merge!(@source, @target)
 

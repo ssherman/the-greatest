@@ -115,8 +115,8 @@ module Services
         )
       end
 
-      # The two are one work merged the wrong way round: the pair goes back to the queue,
-      # unleased and unresolved, so anyone (the agent that undid it, at once) can merge it
+      # The two are one work merged the wrong way round: the pair goes back to the agent
+      # queue, unleased, unresolved and no longer waiting for a person, so anyone (the agent that undid it, at once) can merge it
       # again in the right direction. No pair is created when the merge had none. The
       # undo's note stays on the snapshot. Like dismiss_pair, this decides the row's
       # final state, so anything the walk held back on it is dropped from the report.
@@ -126,9 +126,12 @@ module Services
         return unless pair
 
         report["held_back"].reject! { |entry| entry["table"] == "duplicate_candidates" && entry["id"] == pair.id }
+        # A pair that had gone to a person, or used up its claims, would otherwise stay out of
+        # the agent queue (WorkQueue::Handover.return_to_queue resets the same two).
         pair.update!(
           status: :pending, resolved_at: nil, resolved_by_id: nil, resolved_via: nil, resolution_note: nil,
-          lease_token: nil, lease_expires_at: nil, claimed_by_id: nil
+          lease_token: nil, lease_expires_at: nil, claimed_by_id: nil,
+          needs_human_at: nil, needs_human_reason: nil, claims: 0
         )
       end
 
