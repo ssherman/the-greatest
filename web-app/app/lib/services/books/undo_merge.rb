@@ -102,7 +102,7 @@ module Services
       def dismiss_pair(report)
         a, b = [@source_id, @snapshot.target_id].minmax
         pair = ::DuplicateCandidate.find_or_initialize_by(item_type: @item_type, item_a_id: a, item_b_id: b)
-        pair.source = :human if pair.new_record?
+        pair.source = (Current.acting_via == "api") ? :agent : :human if pair.new_record?
         report["held_back"].reject! { |entry| entry["table"] == "duplicate_candidates" && entry["id"] == pair.id } if pair.persisted?
         pair.update!(
           status: :not_duplicate, resolved_at: Time.current, resolved_by_id: Current.acting_user&.id,

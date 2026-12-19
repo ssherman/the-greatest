@@ -267,7 +267,7 @@ Duplicates prompt replacement for "A wrong merge deletes a record and cannot be 
 1. Download `postgres_the_greatest_backup_20261218T120406Z.sql.gz` and restore it into a new database `the_greatest_backup_20261218` in the local `db` container (`createdb` + `pg_restore` as `bin/refresh-dev-db.sh` does; never touch `the_greatest_development`).
 2. Locally: `DATABASE_URL=…/the_greatest_backup_20261218 bin/rails "books:merge_snapshots:capture[Books::Book,74265,2406,tmp/74265-backup.json]"`.
 3. Copy the file into the production web container and run `bin/rails "books:merge_snapshots:load_from_backup[Books::Book,74265,2406,2026-12-19T00:43:08Z,/tmp/74265-backup.json]"`.
-4. `undo_merge` dry run for book 74265; read the report with Shane; then the real run.
+4. Read what it printed, per table: the ids that will be deleted, the `column: old -> new` changes it will make, and the ids of source rows it will reinsert. Compare the reinserted source rows against production (are they the rows the merge removed?) before the dry run. Then `undo_merge` dry run for book 74265; read the report with Shane; then the real run.
 5. Check 2406's alternate titles, page range and year, and 74265's three lists, editions and readers. Drop the local backup database.
 
 ### Task 11: Whole-branch verification

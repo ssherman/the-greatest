@@ -8,6 +8,8 @@ module Services
       # rankings and the favorites list. The undo has committed by the time this runs,
       # so each step is attempted on its own and a failure is logged, never raised.
       class FollowUps
+        REINDEX_BATCH_SIZE = 1000
+
         def self.call(snapshot:) = new(snapshot).call
 
         def initialize(snapshot)
@@ -60,7 +62,12 @@ module Services
         def request_index(parent_type, ids)
           return if Services::BooksMigration.search_indexing_suppressed?
 
-          ids.each { |id| SearchIndexRequest.create!(parent_type: parent_type, parent_id: id, action: :index_item) }
+          now = Time.current
+          ids.each_slice(REINDEX_BATCH_SIZE) do |batch|
+            SearchIndexRequest.insert_all(batch.map do |id|
+              {parent_type: parent_type, parent_id: id, action: SearchIndexRequest.actions[:index_item], created_at: now, updated_at: now}
+            end)
+          end
         end
 
         # Every parent a captured row named, before or after the merge: the undo moved

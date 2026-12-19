@@ -28,6 +28,11 @@ module Services
         # Never compared and never held back; a row the undo writes gets updated_at now.
         TIMESTAMPS = %w[created_at updated_at].freeze
 
+        # Columns the model computes from other columns on save (Books::Author#set_name_keys).
+        # The walk's raw SQL skips that callback, so these are never compared or held
+        # back; recompute_derived rebuilds them from the restored columns instead.
+        DERIVED = {"books_authors" => %w[name_keys]}.freeze
+
         # Arrays a later merge also appends to: undo removes what this merge added and
         # keeps the rest, instead of holding the whole column back.
         ARRAY_COLUMNS = {"books_books" => "alternate_titles", "books_authors" => "alternate_names"}.freeze
@@ -54,6 +59,7 @@ module Services
             move_back(table)
             reinsert(table)
           end
+          recompute_derived
           @report
         end
 
@@ -82,7 +88,7 @@ module Services
             now = current(table, id)
             next unless now
 
-            if comparable(rows(@after, table)[id]).all? { |column, value| now[column] == value }
+            if comparable(table, rows(@after, table)[id]).all? { |column, value| now[column] == value }
               write(table, id, now, nil) { delete_row(table, id) } && count("deleted", table)
             else
               hold(table, id, nil, "changed_since", now, nil)
@@ -96,7 +102,7 @@ module Services
             before = rows(@before, table)[id]
             after = rows(@after, table)[id]
             now = current(table, id)
-            changed = comparable(before).keys.select { |column| after.key?(column) && before[column] != after[column] }
+            changed = comparable(table, before).keys.select { |column| after.key?(column) && before[column] != after[column] }
             next if changed.empty?
             next hold(table, id, nil, "gone", nil, before) unless now
 
@@ -140,7 +146,18 @@ module Services
           table == "record_redirects" && row["item_type"] == @snapshot.item_type && row["from_id"] == @snapshot.target_id
         end
 
-        def comparable(row) = row.except("id", *TIMESTAMPS)
+        def comparable(table, row) = row.except("id", *TIMESTAMPS, *DERIVED.fetch(table, []))
+
+        # Authors only: the source and the survivor are the only author rows the walk
+        # can have written. Rebuilt the way the model's before_validation does.
+        def recompute_derived
+          return unless @snapshot.item_type == "Books::Author"
+
+          ::Books::Author.where(id: [@snapshot.source_id, @snapshot.target_id]).find_each do |author|
+            keys = ::Services::Text::PersonNameKey.all([author.name, *Array(author.alternate_names)])
+            author.update_column(:name_keys, keys) if keys != author.name_keys
+          end
+        end
 
         # Runs one write in a savepoint. True when it went through; a refused write is
         # rolled back alone and held back.

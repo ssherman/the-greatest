@@ -60,6 +60,24 @@ class BooksMergeSnapshotsRakeTest < ActiveSupport::TestCase
       [snapshot.target_id, snapshot.before, snapshot.after, snapshot.added, snapshot.affected_ranking_configuration_ids]
   end
 
+  test "load_from_backup prints the ids it will delete, reinsert and the columns it will change" do
+    File.write(@path, JSON.generate({"source" => {}, "survivor" => {}}))
+    data = {
+      before: {"books_books" => [{"id" => 11, "title" => "Old", "updated_at" => "x"}, {"id" => 12, "title" => "Same"}]},
+      after: {"books_books" => [{"id" => 11, "title" => "New", "updated_at" => "y"}]},
+      added: {"identifiers" => [91, 92]},
+      affected_ranking_configuration_ids: []
+    }
+    FromBackup.expects(:call).returns(FromBackup::Result.new(success?: true, data: data, errors: []))
+
+    output, = capture_io { @load.invoke(TYPE, @source.id.to_s, @target.id.to_s, @merged_at, @path) }
+
+    assert_match(/will be deleted.*\[91, 92\]/, output)
+    assert_match(/will be reinserted.*\[12\]/, output)
+    assert_match(/id 11 changes back: title: "New" -> "Old"/, output)
+    assert_no_match(/updated_at: /, output)
+  end
+
   test "load_from_backup refuses when a live snapshot already exists for the source" do
     File.write(@path, JSON.generate({"source" => {}, "survivor" => {}}))
     Books::MergeSnapshot.create!(item_type: TYPE, source_id: @source.id, target_id: @target.id, before: {}, after: {}, added: {})

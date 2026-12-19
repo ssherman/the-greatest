@@ -67,6 +67,14 @@ module Services
         assert_not RecordRedirect.exists?(item_type: TYPE, from_id: @source.id)
       end
 
+      test "a pair an undo run through the API creates is raised by an agent" do
+        merge!(@source, @target)
+
+        Current.set(acting_user: users(:admin_user), acting_via: "api") { undo!(note: "wrong merge") }
+
+        assert DuplicateCandidate.find_by!(item_type: TYPE, item_a_id: pair.first, item_b_id: pair.last).raised_by_agent?
+      end
+
       test "undo of a merge outside the queue records a not_duplicate pair" do
         merge!(@source, @target)
 

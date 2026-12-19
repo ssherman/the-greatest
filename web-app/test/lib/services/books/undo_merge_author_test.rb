@@ -35,6 +35,10 @@ module Services
         names = @target.reload.alternate_names
         assert_includes names, "John Swithen"
         assert_not_includes names, "Richard Bachman"
+        assert_equal ::Services::Text::PersonNameKey.all([@target.name, *names]), @target.name_keys
+        assert_empty ::Services::Text::PersonNameKey.all(["Richard Bachman"]) & @target.name_keys
+        assert_not result.data[:report]["held_back"].any? { |entry| entry["column"] == "name_keys" }
+        assert_equal ::Services::Text::PersonNameKey.all([@source.reload.name, *@source.alternate_names]), @source.name_keys
       end
 
       test "undo reindexes the books whose authorship moved back" do

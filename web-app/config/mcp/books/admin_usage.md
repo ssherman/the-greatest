@@ -8,7 +8,7 @@ Every admin tool takes integer ids, never slugs or names. Take each id from the 
 
 ## Merges and deletes: dry-run first, then act
 
-`merge_categories`, `delete_admin_category` and `delete_admin_author` are permanent. `merge_book` and `merge_author` fold the source record into the target and delete it; there is no undelete, but a book or author merge can be reversed with `undo_merge` (see below). Deleting a category removes every book and author link to it, and restoring the category does not bring the links back. Fiction, Nonfiction, Poetry and Religion & Spirituality are protected: they cannot be deleted or merged, as source or target, and the tools refuse. Do not rename them or change their parent either; the API would allow it, but other parts of the site depend on those four. To keep the links of any other category, merge it into another category instead of deleting it. `delete_admin_author` deletes only an author no book credits and who holds no translator or editor credit: an empty record left by a merge or split, or a junk name that is no person. A duplicate of a real person is merged with `merge_author` instead, so its old page redirects.
+`merge_categories`, `delete_admin_category` and `delete_admin_author` are permanent. `merge_book` and `merge_author` fold the source record into the target and delete it; there is no undelete, but a book or author merge can be reversed with `undo_merge` (see "Undoing a merge"). Deleting a category removes every book and author link to it, and restoring the category does not bring the links back. Fiction, Nonfiction, Poetry and Religion & Spirituality are protected: they cannot be deleted or merged, as source or target, and the tools refuse. Do not rename them or change their parent either; the API would allow it, but other parts of the site depend on those four. To keep the links of any other category, merge it into another category instead of deleting it. `delete_admin_author` deletes only an author no book credits and who holds no translator or editor credit: an empty record left by a merge or split, or a junk name that is no person. A duplicate of a real person is merged with `merge_author` instead, so its old page redirects.
 
 These five tools take `dry_run`, and so do `merge_book_submission` and `reject_book_submission`; it defaults to false. So for every one of them, dry-run it, check it, then run it:
 
@@ -19,6 +19,10 @@ These five tools take `dry_run`, and so do `merge_book_submission` and `reject_b
 You are working for an admin who asked for this work, so do not ask the user to confirm a merge or a delete, and do not stop to show them each dry run. Ask only when you cannot tell which records they mean. When you cannot show that two records are the same, leave them unmerged: a wrong book or author merge can be reversed only with `undo_merge`, and two records can still be merged later.
 
 In `merge_book` and `merge_author`, `id` is the book or author that survives and `source_id` is the duplicate that is deleted. In `merge_categories`, `id` is the target and `source_ids` lists 1 to 50 categories folded into it. Check you have not swapped them.
+
+## Undoing a merge
+
+`undo_merge` reverses a book or author merge. Dry-run it first (`dry_run: true`), read the report, then run it with `dry_run: false`. Its `id` is the deleted record's id (the merge's `source_id`), not the survivor's, and `item_type` says whether it is a book or an author. It puts back only what nobody changed since the merge: relay everything in `report.held_back` to the person, because those are values it kept as they are now. If the survivor itself was merged away since, the undo is refused: undo that later merge first.
 
 ## The duplicate queue
 

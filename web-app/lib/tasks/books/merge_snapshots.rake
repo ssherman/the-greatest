@@ -6,6 +6,27 @@
 #   1. capture, locally, with DATABASE_URL pointing at the restored backup;
 #   2. load_from_backup, where the merge happened, with the file capture wrote.
 # Then run undo_merge as for any merge: dry run first.
+# What the backup says the merge did, in words an operator can check against production
+# before the dry run: rows the undo will delete, columns it will change back, rows it
+# will reinsert.
+def print_changes(data)
+  (data[:before].keys | data[:after].keys | data[:added].keys).sort.each do |table|
+    before = Array(data[:before][table]).index_by { |row| row["id"] }
+    after = Array(data[:after][table]).index_by { |row| row["id"] }
+    added = Array(data[:added][table])
+    puts "#{table}:" if added.any? || before.any? || after.any?
+    puts "  will be deleted (added by the merge): ids #{added.inspect}" if added.any?
+    gone = before.keys - after.keys
+    puts "  will be reinserted (absent after the merge): ids #{gone.sort.inspect}" if gone.any?
+    (before.keys & after.keys).sort.each do |id|
+      diffs = before[id].keys.select { |column| after[id].key?(column) && before[id][column] != after[id][column] }
+        .reject { |column| %w[created_at updated_at].include?(column) }
+      next if diffs.empty?
+      puts "  id #{id} changes back: " + diffs.map { |column| "#{column}: #{after[id][column].inspect} -> #{before[id][column].inspect}" }.join("; ")
+    end
+  end
+end
+
 namespace :books do
   namespace :merge_snapshots do
     desc "Write the source's and survivor's rows, as a merge snapshot captures them, to a JSON file. Run against a restored backup"
@@ -42,6 +63,8 @@ namespace :books do
         counts = %i[before after added].map { |side| "#{side} #{Array(data[side][table]).size}" }
         puts "#{table.ljust(40)} #{counts.join("  ")}"
       end
+
+      print_changes(data)
 
       snapshot = Books::MergeSnapshot.create!(
         item_type: args[:item_type], source_id: args[:source_id], target_id: args[:target_id],
