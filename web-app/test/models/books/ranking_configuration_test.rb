@@ -41,6 +41,7 @@ require "test_helper"
 #
 # Indexes
 #
+#  index_ranking_configurations_on_books_year                (year) UNIQUE WHERE (((type)::text = 'Books::RankingConfiguration'::text) AND global AND (NOT archived) AND (year IS NOT NULL))
 #  index_ranking_configurations_on_inherited_from_id         (inherited_from_id)
 #  index_ranking_configurations_on_primary_mapped_list_id    (primary_mapped_list_id)
 #  index_ranking_configurations_on_secondary_mapped_list_id  (secondary_mapped_list_id)
@@ -68,6 +69,60 @@ module Books
 
     test "has_many ranking_archives" do
       assert_includes ranking_configurations(:books_global).ranking_archives, ranking_archives(:books_january_2027)
+    end
+
+    test "year_ranking_for finds the live global ranking for a year" do
+      assert_equal ranking_configurations(:books_year_2025), Books::RankingConfiguration.year_ranking_for(2025)
+      assert_nil Books::RankingConfiguration.year_ranking_for(1999)
+    end
+
+    test "year_ranking_for ignores an archived year ranking" do
+      ranking_configurations(:books_year_2025).update_column(:archived, true)
+
+      assert_nil Books::RankingConfiguration.year_ranking_for(2025)
+    end
+
+    test "year_rankings is on the base class and scoped by STI" do
+      assert_includes ::RankingConfiguration.year_rankings, ranking_configurations(:books_year_2025)
+      assert_includes Books::RankingConfiguration.year_rankings, ranking_configurations(:books_year_2025)
+      assert_not_includes Books::RankingConfiguration.year_rankings, ranking_configurations(:books_global)
+      assert_not_includes Games::RankingConfiguration.year_rankings, ranking_configurations(:books_year_2025)
+    end
+
+    test "year_ranking? is true for a live year ranking only" do
+      assert ranking_configurations(:books_year_2025).year_ranking?
+      assert_not ranking_configurations(:books_global).year_ranking?
+    end
+
+    test "public_year_rankings needs an active list and a ranked item with a rank" do
+      empty = Books::RankingConfiguration.create!(name: "Empty 2031", global: true, year: 2031, min_list_weight: 1)
+      inactive_only = Books::RankingConfiguration.create!(name: "Inactive 2032", global: true, year: 2032, min_list_weight: 1)
+      RankedList.create!(ranking_configuration: inactive_only, list: Books::List.create!(name: "Approved only", status: :approved))
+      unranked = Books::RankingConfiguration.create!(name: "Unranked 2033", global: true, year: 2033, min_list_weight: 1)
+      RankedList.create!(ranking_configuration: unranked, list: Books::List.create!(name: "Active unranked", status: :active))
+      full = Books::RankingConfiguration.create!(name: "Full 2034", global: true, year: 2034, min_list_weight: 1)
+      RankedList.create!(ranking_configuration: full, list: Books::List.create!(name: "Active full", status: :active))
+      RankedItem.create!(ranking_configuration: full, item: books_books(:war_and_peace), rank: 1)
+      RankedItem.create!(ranking_configuration: unranked, item: books_books(:war_and_peace), rank: nil)
+
+      result = Books::RankingConfiguration.public_year_rankings
+
+      assert_includes result, full
+      assert_not_includes result, empty
+      assert_not_includes result, inactive_only
+      assert_not_includes result, unranked
+      assert_equal result.map(&:year).sort.reverse, result.map(&:year)
+    end
+
+    test "the database allows one live global books ranking per year" do
+      duplicate = Books::RankingConfiguration.new(name: "Dupe 2025", global: true, year: 2025, min_list_weight: 1)
+      assert_raises(ActiveRecord::RecordNotUnique) { duplicate.save!(validate: false) }
+
+      archived = Books::RankingConfiguration.new(name: "Old 2025", global: true, year: 2025, archived: true, min_list_weight: 1)
+      assert archived.save!(validate: false)
+
+      games = Games::RankingConfiguration.new(name: "Games 2025", global: true, year: 2025, min_list_weight: 1)
+      assert games.save!(validate: false)
     end
   end
 end

@@ -41,6 +41,7 @@
 #
 # Indexes
 #
+#  index_ranking_configurations_on_books_year                (year) UNIQUE WHERE (((type)::text = 'Books::RankingConfiguration'::text) AND global AND (NOT archived) AND (year IS NOT NULL))
 #  index_ranking_configurations_on_inherited_from_id         (inherited_from_id)
 #  index_ranking_configurations_on_primary_mapped_list_id    (primary_mapped_list_id)
 #  index_ranking_configurations_on_secondary_mapped_list_id  (secondary_mapped_list_id)

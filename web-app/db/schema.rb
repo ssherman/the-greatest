@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_17_164339) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_19_160526) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -1362,8 +1362,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_17_164339) do
     t.bigint "claimed_by_id"
     t.integer "claims", default: 0, null: false
     t.datetime "needs_human_at"
+    t.integer "covered_year"
     t.index ["activated_at"], name: "index_lists_on_activated_at"
     t.index ["claimed_by_id"], name: "index_lists_on_claimed_by_id"
+    t.index ["covered_year"], name: "index_lists_on_covered_year"
     t.index ["submitted_at"], name: "index_lists_on_submitted_at"
     t.index ["submitted_by_id"], name: "index_lists_on_submitted_by_id"
     t.index ["type", "auto_generated_kind", "auto_generated_year"], name: "index_lists_on_type_and_auto_generated_kind_and_year", unique: true, where: "(auto_generated_kind IS NOT NULL)", nulls_not_distinct: true
@@ -1848,6 +1850,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_17_164339) do
     t.index ["type", "primary"], name: "index_ranking_configurations_on_type_and_primary"
     t.index ["type", "user_id"], name: "index_ranking_configurations_on_type_and_user_id"
     t.index ["user_id"], name: "index_ranking_configurations_on_user_id"
+    t.index ["year"], name: "index_ranking_configurations_on_books_year", unique: true, where: "(((type)::text = 'Books::RankingConfiguration'::text) AND global AND (NOT archived) AND (year IS NOT NULL))"
   end
 
   create_table "recommendation_configs", force: :cascade do |t|

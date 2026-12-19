@@ -9,6 +9,7 @@
 #  auto_generated_year   :integer
 #  category_specific     :boolean
 #  claims                :integer          default(0), not null
+#  covered_year          :integer
 #  creator_specific      :boolean
 #  description           :text
 #  estimated_quality     :integer          default(0), not null
@@ -49,6 +50,7 @@
 #
 #  index_lists_on_activated_at                           (activated_at)
 #  index_lists_on_claimed_by_id                          (claimed_by_id)
+#  index_lists_on_covered_year                           (covered_year)
 #  index_lists_on_submitted_at                           (submitted_at)
 #  index_lists_on_submitted_by_id                        (submitted_by_id)
 #  index_lists_on_type_and_auto_generated_kind_and_year  (type,auto_generated_kind,auto_generated_year) UNIQUE NULLS NOT DISTINCT WHERE (auto_generated_kind IS NOT NULL)
@@ -138,6 +140,13 @@ class List < ApplicationRecord
     numericality: {only_integer: true, greater_than: 0, in: PG_INTEGER_RANGE}, allow_nil: true
   validate :items_json_format
 
+  # The single year a list covers ("Best Books of 2024"), which routes it to that
+  # year's ranking configuration. Not for award lists: a yearly award spans many
+  # years, so the two flags describe different kinds of list.
+  validates :covered_year,
+    numericality: {only_integer: true, in: 1900..(Date.current.year + 1)}, allow_nil: true
+  validate :covered_year_excludes_yearly_award
+
   # Scopes
   scope :approved, -> { where(status: :approved) }
   scope :high_quality, -> { where(high_quality_source: true) }
@@ -222,6 +231,12 @@ class List < ApplicationRecord
   end
 
   private
+
+  def covered_year_excludes_yearly_award
+    return unless covered_year.present? && yearly_award?
+
+    errors.add(:covered_year, "cannot be set on a yearly award list")
+  end
 
   def should_simplify_content?
     return false if skip_content_simplification

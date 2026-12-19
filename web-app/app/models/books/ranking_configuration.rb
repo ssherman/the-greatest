@@ -39,6 +39,7 @@
 #
 # Indexes
 #
+#  index_ranking_configurations_on_books_year                (year) UNIQUE WHERE (((type)::text = 'Books::RankingConfiguration'::text) AND global AND (NOT archived) AND (year IS NOT NULL))
 #  index_ranking_configurations_on_inherited_from_id         (inherited_from_id)
 #  index_ranking_configurations_on_primary_mapped_list_id    (primary_mapped_list_id)
 #  index_ranking_configurations_on_secondary_mapped_list_id  (secondary_mapped_list_id)
@@ -65,5 +66,20 @@ module Books
     def generated_lists_high_quality? = false
 
     def ranking_archive_class = ::Books::RankingArchive
+
+    # A year ranking is unique per year (partial unique index
+    # index_ranking_configurations_on_books_year), so this is "the" one.
+    def self.year_ranking_for(year) = year_rankings.find_by(year: year)
+
+    # Year rankings that show something: an active list is placed on them and at
+    # least one book has a rank. Newest year first.
+    scope :public_year_rankings, -> {
+      year_rankings
+        .where(RankedList.with_active_list.where("ranked_lists.ranking_configuration_id = ranking_configurations.id").arel.exists)
+        .where(RankedItem.where("ranked_items.ranking_configuration_id = ranking_configurations.id").where.not(rank: nil).arel.exists)
+        .order(year: :desc)
+    }
+
+    def year_ranking? = self.class.year_rankings.exists?(id: id)
   end
 end

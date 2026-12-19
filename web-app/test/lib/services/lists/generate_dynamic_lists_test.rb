@@ -66,6 +66,9 @@ module Services
       end
 
       test "fails when the configuration is the domain's primary configuration" do
+        # The year ranking is archived so the primary can take year 2025 without
+        # hitting the one-live-books-ranking-per-year unique index.
+        ranking_configurations(:books_year_2025).update_column(:archived, true)
         primary = ranking_configurations(:books_global)
         primary.update_columns(year: 2025, primary_mapped_list_cutoff_limit: 100)
 
@@ -124,11 +127,13 @@ module Services
         # a type" (the regenerate rake task, CreateNextYearConfiguration's
         # "most recent year" lookup), breaking unrelated tests that assume
         # books_year_2025 is the only one. This object lives only inside this
-        # test's transaction.
+        # test's transaction. Archived because the database allows one live
+        # global books ranking per year; the generator's ownership guard does not
+        # look at the archived flag.
         rival = ::Books::RankingConfiguration.create!(
           name: "Rival Best Books of 2025",
           description: "A competing year-scoped configuration for 2025 books",
-          global: true, primary: false, archived: false,
+          global: true, primary: false, archived: true,
           algorithm_version: 1, exponent: 3.0, bonus_pool_percentage: 6.0, min_list_weight: 1,
           year: 2025, primary_mapped_list_cutoff_limit: 2, secondary_mapped_list_cutoff_limit: 2,
           apply_list_dates_penalty: false, inherit_penalties: false
