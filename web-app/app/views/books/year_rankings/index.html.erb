@@ -16,7 +16,7 @@
         <li class="bg-base-100 border border-base-300 rounded-xl p-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <%= link_to ranking.name, books_year_ranking_path(year: ranking.year), class: "link text-lg font-semibold" %>
           <span class="text-sm text-base-content/70">
-            <%= pluralize(number_with_delimiter(counts.fetch(:list_count, 0)), "list") %> &middot; <%= number_with_delimiter(counts.fetch(:item_count, 0)) %> books
+            <%= link_to pluralize(number_with_delimiter(counts.fetch(:list_count, 0)), "list"), books_year_ranking_lists_path(year: ranking.year), class: "link" %> &middot; <%= number_with_delimiter(counts.fetch(:item_count, 0)) %> books
           </span>
         </li>
       <% end %>

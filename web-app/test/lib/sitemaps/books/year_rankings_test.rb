@@ -8,6 +8,8 @@ module Sitemaps
         make_year_ranking_public(@year)
       end
 
+      def paths_in(offset:, limit:) = Sitemaps::Books::YearRankings.new.entries(offset: offset, limit: limit).map(&:path)
+
       def paths(source) = source.entries(offset: 0, limit: 10_000).map(&:path)
 
       test "key is year_rankings" do
@@ -17,8 +19,8 @@ module Sitemaps
       test "lists public years only" do
         source = Sitemaps::Books::YearRankings.new
 
-        assert_equal ["/rankings/years/2025"], paths(source)
-        assert_equal 1, source.count
+        assert_equal ["/rankings/years/2025", "/rankings/years/2025/lists"], paths(source)
+        assert_equal 2, source.count
       end
 
       test "is empty when no year is public" do
@@ -28,7 +30,8 @@ module Sitemaps
       end
 
       test "slices by offset and limit" do
-        assert_empty Sitemaps::Books::YearRankings.new.entries(offset: 1, limit: 5)
+        assert_equal ["/rankings/years/2025/lists"], paths_in(offset: 1, limit: 5)
+        assert_empty Sitemaps::Books::YearRankings.new.entries(offset: 2, limit: 5)
       end
 
       test "the registry includes it for books" do

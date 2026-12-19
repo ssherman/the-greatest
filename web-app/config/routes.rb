@@ -1287,6 +1287,11 @@ Rails.application.routes.draw do
       constraints: {year: /\d{4}/, format: /html/}
     get "rankings/years/:year/page/:page", to: "books/year_rankings#show", as: :books_year_ranking_page,
       constraints: {year: /\d{4}/, page: /\d+/, format: /html/}
+    # The lists a year ranking is built from.
+    get "rankings/years/:year/lists", to: "books/year_rankings#lists", as: :books_year_ranking_lists,
+      constraints: {year: /\d{4}/, format: /html/}
+    get "rankings/years/:year/lists/page/:page", to: "books/year_rankings#lists", as: :books_year_ranking_lists_page,
+      constraints: {year: /\d{4}/, page: /\d+/, format: /html/}
 
     # Deliberately NOT inside the (/rc/:ranking_configuration_id) scope, and
     # constrained to html, for the same reason the corrections routes are:
