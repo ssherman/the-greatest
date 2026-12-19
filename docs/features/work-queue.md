@@ -16,7 +16,7 @@ A lease lasts 30 minutes unless the queue's definition says otherwise. A row han
 
 | Rule | Method | Who uses it | A write through the API needs |
 |---|---|---|---|
-| Strict | `lease_failure` | corrections, unapproved lists, book submissions (which still use their own copy of the rules, `Services::Books::BookSubmissions::Lease`) | The live matching token. A missing, wrong or expired token is a conflict (409). |
+| Strict | `lease_failure` | corrections, unapproved lists, book submissions | The live matching token. A missing, wrong or expired token is a conflict (409). |
 | Holder | `holder_failure` | match decisions, duplicate pairs | A token only while the row is held, meaning still open and under a live lease. |
 
 The holder rule is for rows that are also acted on outside a queue run: an agent undoes a wrong link on a decision it never claimed, and an admin asks an agent to fix a single row. It works like this:
@@ -96,12 +96,16 @@ A row given up on is closed as `skipped` / `abandoned`, a row whose record is go
 
 Submit and Skip use neither token rule. They check that the row's status is `claimed` and its token matches, not that the lease is still live. A late answer therefore counts as long as nobody has re-claimed the row, and a repeated submit with the same token is a success while the row is still `submitted`. Once the apply job has closed the row its token is gone and the repeat is a 409. The strict rule would turn a late answer away, and neither rule knows the `submitted` status, which is what makes the repeat safe. Details: `docs/features/enrichment-queue.md`.
 
+## Book submissions: the sixth queue
+
+`Services::Books::BookSubmissions::Claim.call(user:, limit:)` keeps its signature and hands a definition to the core. `claimable` is `BookSubmission.reviewable`: a reader's request with a review pending, or one with no book (`needs_details`, `failed`); admin-requested rows are never handed out and a row flagged `needs_human` is not one of them. Order is oldest first, then by id; the lease is 30 minutes; the counter is `claims`, and a row handed out 3 times is given up on. `claims` is its own column because `attempts` belongs to the lookup's retry schedule.
+
+Giving up moves a row to `needs_human` with the note `abandoned by agents`, stamped `reviewed_via: system` with no reviewer, and clears the lease. A skip also moves a row to `needs_human`, with the agent's reason. The review status is this queue's "needs a person", so it does not use `Handover`. It uses the strict token rule, through the shared `lease_failure` and `guard`.
+
+`Services::Books::BookSubmissions::Lease` forwards the result shape and the shared lease rules (`success`, `failure`, `via!`, `lease_failure`, `guard`) and keeps what is the queue's own: the acting reviewer (`acting`), the columns a decision stamps (`closing`), the note and sources input rule with its source-URL checks, and the message that refuses admin-requested rows. The claim and the model's `claimable` scope, which the API's `claimable` count reads, both use the core's `unleased` condition, so they cannot drift.
+
 ## Queues that stay off the core
 
 - **List audits** (`docs/features/list-audits.md`) have their own claiming, built on the audit history, which is already safe for parallel agents.
 - **Goodreads repair verdicts** (match, author and row-move reviews) stay as they are: nothing was waiting in them, and only the old-site Goodreads repair adds rows.
 - **Series cleanup** is a prompt to browse series and has no per-row queue to claim from.
-
-## Later moves
-
-Book submissions (`docs/features/mcp-server.md`) keep their own claim code for now. They move onto this core in a later change, supplying a definition and keeping their own API; that changes nothing an agent would notice.

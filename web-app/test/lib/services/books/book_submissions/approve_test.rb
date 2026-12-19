@@ -68,8 +68,8 @@ module Services
         end
 
         test "the API needs a live matching lease" do
-          assert_failure approve(lease_token: nil), :conflict
-          assert_failure approve(lease_token: "other"), :conflict
+          assert_failure approve(lease_token: nil), :conflict, "does not match this item"
+          assert_failure approve(lease_token: "other"), :conflict, "does not match this item"
           @submission.update_columns(lease_expires_at: 1.second.ago)
           assert_failure approve, :conflict, "expired"
           assert_equal "pending", fresh(@submission).review_status
