@@ -9,6 +9,7 @@ module Api
 
         setup do
           host! "dev-new.thegreatestbooks.org"
+          make_year_ranking_public(ranking_configurations(:books_year_2025))
           @primary = ranking_configurations(:books_global)
           @inherited = ranking_configurations(:books_inherited)
           @year_2025 = ranking_configurations(:books_year_2025)
@@ -57,8 +58,8 @@ module Api
 
           year = json[:data].find { |row| row[:id] == @year_2025.id }
           assert_equal 2025, year[:year]
-          assert_equal 0, year[:item_count]
-          assert_equal 0, year[:list_count]
+          assert_equal 1, year[:item_count]
+          assert_equal 1, year[:list_count]
         end
 
         test "index excludes user-owned, archived and author configurations" do
@@ -85,6 +86,30 @@ module Api
           assert_nil json[:links][:next]
         end
 
+        test "index and show hide year rankings that are empty or not yet ranked" do
+          empty = ::Books::RankingConfiguration.create!(name: "Empty 2031", global: true, year: 2031, min_list_weight: 1)
+          unranked = ::Books::RankingConfiguration.create!(name: "Unranked 2032", global: true, year: 2032, min_list_weight: 1)
+          RankedList.create!(ranking_configuration: unranked, list: ::Books::List.create!(name: "Active unranked", status: :active))
+
+          get "/api/v1/ranking_configurations", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_api_conform(status: 200)
+
+          ids = json[:data].map { |row| row[:id] }
+          assert_includes ids, @primary.id
+          assert_includes ids, @inherited.id
+          assert_includes ids, @year_2025.id
+          assert_not_includes ids, empty.id
+          assert_not_includes ids, unranked.id
+          assert_equal ids.size, json[:meta][:total_count]
+
+          [empty, unranked].each do |hidden|
+            get "/api/v1/ranking_configurations/#{hidden.id}", headers: bearer(ApiTokenSecrets::MEMBER)
+            assert_response :not_found
+            get "/api/v1/ranking_configurations/#{hidden.id}/books", headers: bearer(ApiTokenSecrets::MEMBER)
+            assert_response :not_found
+          end
+        end
+
         test "a page past the end is an empty 200 and runs no count lookups" do
           get "/api/v1/ranking_configurations?page=9", headers: bearer(ApiTokenSecrets::MEMBER) # warm-up
           queries = capture_sql { get "/api/v1/ranking_configurations?page=9", headers: bearer(ApiTokenSecrets::MEMBER) }
@@ -92,7 +117,7 @@ module Api
 
           assert_equal [], json[:data]
           assert_equal 3, json[:meta][:total_count]
-          refute queries.any? { |sql| sql.include?("ranked_items") || sql.include?("ranked_lists") },
+          refute queries.any? { |sql| (sql.include?("ranked_items") || sql.include?("ranked_lists")) && !sql.include?("FROM \"ranking_configurations\"") },
             "an empty page must not run the count lookups:\n#{queries.join("\n")}"
         end
 

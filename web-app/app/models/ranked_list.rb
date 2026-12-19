@@ -33,8 +33,18 @@ class RankedList < ApplicationRecord
 
   # Custom validation for type matching
   validate :list_type_matches_ranking_configuration
+  validate :covered_year_list_not_on_main_ranking
 
   private
+
+  # A single-year list feeds that year's ranking, not the all-time one, so it
+  # would count twice if it were on both.
+  def covered_year_list_not_on_main_ranking
+    return unless list && ranking_configuration
+    return unless list.covered_year.present? && ranking_configuration.default_primary?
+
+    errors.add(:list, "covers a single year and belongs on that year's ranking, not the main ranking")
+  end
 
   def list_type_matches_ranking_configuration
     return unless list && ranking_configuration

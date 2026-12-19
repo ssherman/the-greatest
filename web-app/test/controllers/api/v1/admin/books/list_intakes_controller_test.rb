@@ -189,13 +189,14 @@ module Api
             assert_response :forbidden
           end
 
-          test "finish with the lease token and a ranking configuration activates the list" do
+          test "finish with the lease token and a covered_year activates the list on that year's ranking" do
             token = claimed_token
             audit = ListAudit.in_progress.find_by!(list_id: @list.id)
             year = ranking_configurations(:books_year_2025)
+            @list.update!(covered_year: 2025)
+            ::Services::RankingConfigurations::RequestRefresh.stubs(:call)
             post "/api/v1/admin/list_audits/#{audit.id}/finish",
-              params: {verdict: "verified", note: "Matches.", sources: ["https://example.com/list"], lease_token: token, rows_match_source: true,
-                       ranking_configuration_id: year.id}.to_json,
+              params: {verdict: "verified", note: "Matches.", sources: ["https://example.com/list"], lease_token: token, rows_match_source: true}.to_json,
               headers: bearer(WRITE).merge("CONTENT_TYPE" => "application/json")
             assert_response :success
             assert_equal true, json[:activated]

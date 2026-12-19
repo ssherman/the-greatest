@@ -188,6 +188,13 @@
     ) %>
   </div>
 
+  <% if domain == :books %>
+    <h2 id="year-end-lists" class="text-2xl font-bold mb-4 scroll-mt-24">Year-end lists</h2>
+    <div class="mb-10">
+      <%= render Books::YearListsExplainerComponent.new(variant: :full) %>
+    </div>
+  <% end %>
+
   <h2 class="text-2xl font-bold mb-4">Read the code</h2>
   <p class="leading-relaxed mb-4">
     Both the ranking algorithm and this entire site are open source. If you think

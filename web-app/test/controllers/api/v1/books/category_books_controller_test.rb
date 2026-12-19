@@ -6,6 +6,7 @@ module Api
       class CategoryBooksControllerTest < ActionDispatch::IntegrationTest
         setup do
           host! "dev-new.thegreatestbooks.org"
+          make_year_ranking_public(ranking_configurations(:books_year_2025))
           @rc = ranking_configurations(:books_global)
           RankedItem.create!(item: books_books(:war_and_peace), ranking_configuration: @rc, rank: 1, score: 100)
           RankedItem.create!(item: books_books(:crime_and_punishment), ranking_configuration: @rc, rank: 2, score: 90)

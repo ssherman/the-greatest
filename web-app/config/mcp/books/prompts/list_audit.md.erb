@@ -14,6 +14,11 @@ Call `start_list_audit` with list_id <%= list.id %> to open the audit, then work
 
 <%= research_rules -%>
 
+<%= covered_year_rule -%>
+When the list has a `covered_year`, these rules override the research rules above:
+
+<%= year_rules -%>
+
 Rows:
 
 - Change a row only where the source contradicts it, except as the series and poetry rules below direct. Never add a row the source does not name.

@@ -29,7 +29,7 @@ module Api
             )).to_h
           end
 
-          attributes(*(FIELDS - %w[name source year_published]))
+          attributes(*(FIELDS - %w[name source year_published covered_year]))
 
           attribute :auto_generated do |list|
             list.auto_generated?

@@ -22,6 +22,7 @@ module Api
           @mid_b = create_list("Mid B", weight: 50)
           @approved = create_list("Approved", weight: 99, status: :approved)
           @year_only = create_list("Year only", weight: 70, ranking_configuration: @year)
+          make_year_ranking_public(@year)
           @orphan = ::Books::List.create!(name: "On no configuration", status: :active)
           # Heavy has two served items and one row with no listable, which is
           # neither counted here nor served by /items. Positions include a null:

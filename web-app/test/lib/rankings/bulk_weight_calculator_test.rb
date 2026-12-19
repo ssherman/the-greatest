@@ -170,6 +170,17 @@ module Rankings
       assert_operator results[:processed], :>, 10
     end
 
+    test "a year ranking with no ranked lists calculates without errors" do
+      year = Services::RankingConfigurations::CreateYear.call(
+        config_class: ::Books::RankingConfiguration, year: 1999
+      ).data[:ranking_configuration]
+
+      results = BulkWeightCalculator.new(year).call
+
+      assert_empty results[:errors]
+      assert_equal 0, results[:processed]
+    end
+
     private
 
     def create_test_lists_and_ranked_lists

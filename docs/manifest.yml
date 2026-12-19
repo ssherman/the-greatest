@@ -401,7 +401,8 @@ docs:
       Books-only workflow where an admin's AI agent audits each list against its source and records
       a verdict: the ListAudit queue and services, admin REST/MCP tools, penalty guidance, the
       list_audit prompt, rake tasks and research rules, plus the unapproved-lists intake queue
-      (claim, reject, skip, Return to queue and the Copy prompt buttons).
+      (claim, reject, skip, Return to queue and the Copy prompt buttons). A list's `covered_year`
+      routes it to its year ranking (see year-rankings.md).
     domains: [books]
     kind: feature
   - path: docs/features/list-submissions.md
@@ -651,6 +652,16 @@ docs:
       deployment, and the Rails client that links books to genre and subject categories.
     domains: [books]
     kind: data-service
+  - path: docs/features/year-rankings.md
+    title: Year rankings and year-end lists
+    summary: >-
+      Books-only. `lists.covered_year` routes a single-year list to that year's ranking
+      (`Services::Lists::PlaceByYear`, called from the admin form, `update_admin_list`,
+      `create_admin_list` and the audit finish); year ranking creation for 1970 to now (rake tasks
+      and the daily job); the public-visibility rule, the `/rankings/years` and `/lists/year-end`
+      pages and book-page group; the backfill and candidate tasks and the production rollout order.
+    domains: [books]
+    kind: feature
   - path: docs/guides/list-wizard-user-guide.md
     title: List Wizard User Guide
     summary: >-
