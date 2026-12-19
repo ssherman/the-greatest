@@ -25,7 +25,8 @@ Two problems with the manual way shape the design:
 
 - One command starts it; it prints a live status and a summary, and exits when the work is done.
 - Works the queues in dependency order (below) so earlier queues feed later ones.
-- One claim per session, then the session exits. No session compacts its context.
+- A few claims per session (default one, at the largest batch size), then the session exits. No
+  session compacts its context.
 - A fixed number of sessions at once (default 4), and no session starts its own sub-agents.
 - Every session runs in a container with no access to the host's files.
 - Reads the Codex plan's usage before each launch, stops launching at a threshold, and says when
@@ -113,10 +114,20 @@ List audits, repair verdicts and series are not leased queues and are not listed
 
 **Single-batch prompts.** The Copy prompts tell the agent to claim again until the queue is empty,
 to keep watching when asked, and (the six enrichment prompts) to use sub-agents if it has them. The
-endpoint returns each prompt with those three things changed: claim once, work every row of that
-claim, do not start sub-agents, then end with a structured report and stop. Everything else in the
+endpoint returns each prompt with those three things changed: claim at the queue's largest batch
+size (25 rows; 1 list for unapproved lists), work every row, claim again only up to the
+session's claim limit, do not start sub-agents, then end with a structured report and stop. Everything else in the
 prompt (the rules, the house rules, the tools) is the Copy prompt's text unchanged, and the Copy
 prompt on the admin page does not change. (Design call, after the builder check.)
+
+**Claims per session.** A setting, default 1, sent with the request for prompts. The owner's
+own Codex history (324 queue sessions, November and December 2026) shows why a short session is
+not much dearer: each session starts with about 30k tokens of prompt, tool list and instructions,
+but every tool call already re-sends the whole conversation, so a long session pays for the prompt
+on every turn too. Median input tokens per finished row: 131k for one-claim sessions, 115k for
+sessions of 11 or more claims, about 14% apart; the long sessions also peaked near 220k tokens of
+context, which is where compaction starts. The runner records tokens per row per queue in every
+summary, so the setting can be raised for a queue whose numbers say it is worth it.
 
 **The structured report.** Every single-batch session ends with one JSON object of a fixed shape,
 enforced by Codex's output-schema option: the queue key, how many rows the claim returned, and how
@@ -218,8 +229,8 @@ Origin               0
 Finished 9 · skipped to a person 2 · failed 0
 ```
 
-At the end: one line per session (queue, rows done, skipped, failed, path to its report) and the
-usage change over the run.
+At the end: one line per session (queue, rows done, skipped, failed, path to its report), tokens
+per row for each queue, and the usage change over the run.
 
 ## Prove first
 
