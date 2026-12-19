@@ -118,6 +118,31 @@ module Services
         ::ListAudit.where(list_id: list.id).update_all(lease_expires_at: 1.hour.ago)
         refute_includes ::Services::Lists::Audits::Queue.relation.pluck(:id), list.id
       end
+
+      test "a list created with covered_year goes on that year's ranking" do
+        result = create({"name" => "Best of 2025", "covered_year" => 2025}, nil)
+
+        assert result.success?
+        assert_equal [ranking_configurations(:books_year_2025).id],
+          ::RankedList.where(list_id: result.data[:list].id).pluck(:ranking_configuration_id)
+      end
+
+      test "covered_year with a ranking_configuration_id naming another ranking is refused" do
+        year = ranking_configurations(:books_year_2025)
+
+        assert_no_difference "::Books::List.count" do
+          result = create({"name" => "Best of 2025", "covered_year" => 2025}, ranking_configurations(:books_global))
+
+          assert_not result.success?
+          assert_includes result.errors.join, "id #{year.id}"
+        end
+      end
+
+      test "covered_year with no year ranking creates nothing" do
+        assert_no_difference "::Books::List.count" do
+          assert_not create({"name" => "Best of 1971", "covered_year" => 1971}, nil).success?
+        end
+      end
     end
   end
 end

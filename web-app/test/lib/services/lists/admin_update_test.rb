@@ -82,6 +82,63 @@ module Services
           assert result.errors.any? { |message| message.include?("Num years covered") }
         end
       end
+
+      test "covered_year follows num_years_covered in FIELDS" do
+        assert_equal "covered_year", AdminUpdate::FIELDS[AdminUpdate::FIELDS.index("num_years_covered") + 1]
+      end
+
+      test "setting covered_year places the list and reports the rankings touched" do
+        year = ranking_configurations(:books_year_2025)
+        placed = PlaceByYear::Result.new(success?: true, data: {ranking_configuration_ids: [year.id], year_ranking: year}, errors: [])
+        PlaceByYear.expects(:call).with(list: @list, previous_year: nil).returns(placed)
+
+        result = call({"covered_year" => 2025})
+
+        assert result.success?
+        assert_equal [year.id], result.data[:ranking_configuration_ids]
+        assert_equal ["covered_year"], result.data[:changed]
+      end
+
+      test "an update that leaves covered_year alone never places the list" do
+        ::RankedList.where(list_id: @list.id).delete_all
+        PlaceByYear.expects(:call).never
+
+        result = call({"number_of_voters" => 7})
+
+        assert result.success?
+        assert_equal [], result.data[:ranking_configuration_ids]
+        assert_not ::RankedList.exists?(list_id: @list.id)
+      end
+
+      test "covered_year with yearly_award true writes nothing" do
+        result = call({"covered_year" => 2025, "yearly_award" => true})
+
+        assert_not result.success?
+        assert_nil @list.reload.covered_year
+        assert_not @list.yearly_award
+      end
+
+      test "covered_year on a list that is already a yearly award writes nothing" do
+        @list.update_columns(yearly_award: true)
+
+        assert_not call({"covered_year" => 2025}).success?
+        assert_nil @list.reload.covered_year
+      end
+
+      test "a covered_year with no year ranking is refused and writes nothing" do
+        result = call({"covered_year" => 1971})
+
+        assert_not result.success?
+        assert_includes result.errors.join, "1971"
+        assert_nil @list.reload.covered_year
+      end
+
+      test "a covered_year with a year ranking moves the list onto it for real" do
+        result = call({"covered_year" => 2025})
+
+        assert result.success?
+        assert_equal [ranking_configurations(:books_year_2025).id], @list.ranked_lists.pluck(:ranking_configuration_id)
+      end
     end
   end
 end

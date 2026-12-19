@@ -11,11 +11,57 @@ class Admin::Books::ListsController < Admin::ListsBaseController
     redirect_to admin_books_list_path(@list), notice: "List returned to the queue."
   end
 
+  # Create and update save the list and place it on its covered_year's ranking
+  # in one transaction (music and games lists have no covered_year).
+  def create
+    @list = list_class.new(list_params)
+    authorize @list, policy_class: policy_class
+
+    if save_and_place { @list.save }
+      redirect_to list_path(@list), notice: "#{item_label} list created successfully."
+    else
+      render :new, status: :unprocessable_entity
+    end
+  end
+
+  def update
+    if save_and_place { @list.update(list_params) }
+      redirect_to list_path(@list), notice: "#{item_label} list updated successfully."
+    else
+      render :edit, status: :unprocessable_entity
+    end
+  end
+
   AUDIT_FILTERS = %w[not_audited verified unverifiable in_progress].freeze
 
   private
 
   def policy_class = ::Books::ListPolicy
+
+  def permitted_params = super + [:covered_year]
+
+  def extra_form_fields = [:covered_year]
+
+  # Runs the block (a save), then places the list when covered_year changed. A
+  # failed save or placement rolls both back and leaves the errors on @list.
+  def save_and_place
+    previous_year = @list.covered_year_was
+    saved = false
+    ::List.transaction do
+      saved = yield
+      raise ActiveRecord::Rollback unless saved
+
+      if @list.saved_change_to_covered_year?
+        placed = ::Services::Lists::PlaceByYear.call(list: @list, previous_year: previous_year)
+        unless placed.success?
+          placed.errors.each { |message| @list.errors.add(:covered_year, message) }
+          saved = false
+          raise ActiveRecord::Rollback
+        end
+      end
+    end
+    saved
+  end
 
   def item_label = "Book"
 
