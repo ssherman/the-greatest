@@ -33,6 +33,9 @@ module Services
           ranking = ::Books::RankingConfiguration.find_by(id: ranking_configuration_id)
           refusal = refusal_for(ranking, ranking_configuration_id)
           return failure([refusal]) if refusal
+          if ranking.year.present?
+            return failure(["ranking_configuration_id #{ranking_configuration_id} is a year ranking: set covered_year instead"])
+          end
         end
         attrs["estimated_quality"] = 0 if attrs.key?("estimated_quality") && attrs["estimated_quality"].nil?
 

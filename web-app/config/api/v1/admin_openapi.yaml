@@ -4967,12 +4967,12 @@ paths:
       security: [{bearerAuth: ["books:admin:write"]}]
       summary: Create a books list
       description: |
-        Creates a books list from a required `name` and either a `ranking_configuration_id` (a JSON integer naming a global books ranking) or a `covered_year`, with any of the other editable fields. `covered_year` decides the ranking: the list goes on that year's ranking (Books Of <year>), so `ranking_configuration_id` may be left out; if both are sent and disagree, that is 422. The list is created unapproved, on its ranking, with an audit already open for the token's owner. The list starts flagged `items_need_revision`, and only a verified `finish_list_audit` with `rows_match_source: true` clears it. It is not counted or shown until that finish, with no book request pending, makes it active. Malformed JSON, a missing `name`, neither `ranking_configuration_id` nor `covered_year`, or a value of the wrong JSON type is 400. An unknown key (`status`, `activate_after_audit` and `items_need_revision` are not accepted), a ranking that is missing, a member's, archived or not a books ranking, or a failed validation is 422 and writes nothing. Returns the new list in the shape of get_admin_list. Requires `books:admin:write`, and the token's owner must be allowed to create lists.
+        Creates a books list from a required `name` and either a `ranking_configuration_id` (a JSON integer naming a global books ranking) or a `covered_year`, with any of the other editable fields. A year ranking's id without a matching `covered_year` is refused (set `covered_year` instead). `covered_year` decides the ranking: the list goes on that year's ranking (Books Of <year>), so `ranking_configuration_id` may be left out; if both are sent and disagree, that is 422. The list is created unapproved, on its ranking, with an audit already open for the token's owner. The list starts flagged `items_need_revision`, and only a verified `finish_list_audit` with `rows_match_source: true` clears it. It is not counted or shown until that finish, with no book request pending, makes it active. Malformed JSON, a missing `name`, neither `ranking_configuration_id` nor `covered_year`, or a value of the wrong JSON type is 400. An unknown key (`status`, `activate_after_audit` and `items_need_revision` are not accepted), a ranking that is missing, a member's, archived or not a books ranking, or a failed validation is 422 and writes nothing. Returns the new list in the shape of get_admin_list. Requires `books:admin:write`, and the token's owner must be allowed to create lists.
       x-mcp:
         description: >-
           Creates books list `name` on ranking `ranking_configuration_id`, which takes a global ranking's integer id from
           the admin's prompt. For a list that ranks one calendar year, send `covered_year` instead: it decides the ranking
-          (that year's), `ranking_configuration_id` may then be left out, and one that disagrees is refused. The list is created unapproved, with its audit already open for you; its `open_audit.id` is
+          (that year's), `ranking_configuration_id` may then be left out, and one that disagrees is refused; a year ranking's id without `covered_year` is refused too (set `covered_year` instead). The list is created unapproved, with its audit already open for you; its `open_audit.id` is
           the audit finish_list_audit takes. The list starts flagged items_need_revision, and only a verified
           finish_list_audit with rows_match_source: true clears it. It is not counted or shown until that finish, with
           no book request pending, makes it active. Search with search_admin_lists first: a list from the
@@ -7178,7 +7178,7 @@ components:
       required: [name]
       additionalProperties: false
       properties:
-        ranking_configuration_id: {type: integer, minimum: 1, description: "The global books ranking the list joins, from the admin's prompt. Required unless covered_year is given; with covered_year it must name that year's ranking or be left out."}
+        ranking_configuration_id: {type: integer, minimum: 1, description: "The global books ranking the list joins, from the admin's prompt. Required unless covered_year is given; with covered_year it must name that year's ranking or be left out. A year ranking's id without covered_year is refused: set covered_year instead."}
         name: {type: string}
         description: {type: [string, "null"]}
         voter_details: {type: [string, "null"], description: "Who voted: names, roles, how the panel was chosen, where the roster comes from. Max 20,000 characters."}

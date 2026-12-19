@@ -62,6 +62,13 @@ module Api
             assert_equal [ranking_configurations(:books_year_2025).id], json[:data][:rankings].map { |r| r[:id] }
           end
 
+          test "create with a year ranking's id and no covered_year is 422 and writes nothing" do
+            assert_no_difference("::List.count") do
+              post_list({name: "Best of 2025", ranking_configuration_id: ranking_configurations(:books_year_2025).id})
+              assert_response :unprocessable_content
+            end
+          end
+
           test "create with covered_year and a disagreeing ranking_configuration_id is 422 and writes nothing" do
             assert_no_difference("::List.count") do
               post_list({name: "Best of 2025", covered_year: 2025, ranking_configuration_id: ranking_configurations(:books_global).id})
@@ -251,7 +258,7 @@ module Api
           end
 
           test "create writes an unapproved, marked list on the ranking with its audit open" do
-            rc = ranking_configurations(:books_year_2025)
+            rc = ranking_configurations(:books_global)
             post_list({ranking_configuration_id: rc.id, name: "Best of 2025", url: "https://example.com/b"})
             assert_api_response_conform(status: 201, api: :admin)
             list = ::Books::List.find(json[:data][:id])

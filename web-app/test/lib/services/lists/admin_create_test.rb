@@ -9,14 +9,14 @@ module Services
 
       test "creates an unapproved, marked list on the ranking with an open audit for the user" do
         result = create({"name" => "Best of 2025", "url" => "https://example.com/best"},
-          ranking_configurations(:books_year_2025))
+          ranking_configurations(:books_global))
         assert result.success?
         list = result.data[:list]
         assert_instance_of ::Books::List, list
         assert list.unapproved?
         assert list.activate_after_audit
         assert list.items_need_revision
-        assert ::RankedList.exists?(list_id: list.id, ranking_configuration_id: ranking_configurations(:books_year_2025).id)
+        assert ::RankedList.exists?(list_id: list.id, ranking_configuration_id: ranking_configurations(:books_global).id)
         audit = result.data[:audit]
         assert audit.in_progress?
         assert_equal [list.id, users(:admin_user).id], [audit.list_id, audit.user_id]
@@ -39,6 +39,15 @@ module Services
           note: "Checked", sources: ["https://example.com/a"], rows_match_source: true)
         assert finished.data[:activated]
         assert result.data[:list].reload.active?
+      end
+
+      test "refuses a year ranking's id for a list with no covered_year, and accepts it with the matching year" do
+        refused = create({"name" => "X"}, ranking_configurations(:books_year_2025))
+        assert_not refused.success?
+        assert_match(/set covered_year/, refused.errors.join)
+
+        accepted = create({"name" => "X", "covered_year" => 2025}, ranking_configurations(:books_year_2025))
+        assert accepted.success?
       end
 
       test "accepts the main ranking" do
