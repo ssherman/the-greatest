@@ -5,7 +5,7 @@ module Sitemaps
     PAGE_SIZE = 50_000
 
     STATIC_PATHS = {
-      books: %w[/ /authors /lists /categories /countries],
+      books: %w[/ /authors /lists /categories /countries /rankings/years],
       # Books /rankings is deliberately absent: it renders noindex.
       music: %w[/ /albums /songs /artists /lists /albums/lists /songs/lists /rankings],
       games: %w[/ /lists /rankings]
@@ -41,7 +41,8 @@ module Sitemaps
           ranking_configuration_class: ::Books::Authors::RankingConfiguration, path_prefix: "/author/"),
         RankedLists.new(key: "lists", list_class: ::Books::List,
           ranking_configuration_class: ::Books::RankingConfiguration, path_prefix: "/lists/"),
-        Sitemaps::Books::FilterPages.new
+        Sitemaps::Books::FilterPages.new,
+        Sitemaps::Books::YearRankings.new
       ]
     end
     private_class_method :books_sources

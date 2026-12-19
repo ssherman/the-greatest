@@ -1279,6 +1279,14 @@ Rails.application.routes.draw do
     get "rankings/archive/:slug/page/:page", to: "books/ranking_archives#show", as: :books_ranking_archive_page,
       constraints: {page: /\d+/, format: /html/}
 
+    # One year's books, ranked from that year's lists. Html only, like the archives.
+    get "rankings/years", to: "books/year_rankings#index", as: :books_year_rankings,
+      constraints: {format: /html/}
+    get "rankings/years/:year", to: "books/year_rankings#show", as: :books_year_ranking,
+      constraints: {year: /\d{4}/, format: /html/}
+    get "rankings/years/:year/page/:page", to: "books/year_rankings#show", as: :books_year_ranking_page,
+      constraints: {year: /\d{4}/, page: /\d+/, format: /html/}
+
     # Deliberately NOT inside the (/rc/:ranking_configuration_id) scope, and
     # constrained to html, for the same reason the corrections routes are:
     # ListSubmissionsController never calls load_ranking_configuration, so an
