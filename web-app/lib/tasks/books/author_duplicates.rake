@@ -84,13 +84,21 @@ namespace :books do
       abort usage
     end
 
-    desc "The imports the author list check matched to a book we hold, newest first. Optional days (default 7)"
-    task :import_matches, [:days] => :environment do |_, args|
+    desc "The imports the author list check matched to a book we hold, newest first. Optional days (default 7) and how many to show (default 200)"
+    task :import_matches, [:days, :limit] => :environment do |_, args|
       days = args[:days].presence ? Integer(args[:days], exception: false) : 7
-      abort "usage: books:author_duplicates:import_matches[<days>]" unless days&.positive?
+      limit = args[:limit].presence ? Integer(args[:limit], exception: false) : 200
+      abort "usage: books:author_duplicates:import_matches[<days>,<how many to show>]" unless days&.positive? && limit&.positive?
 
-      rows = Services::Books::AuthorDuplicates::ImportMatches.call(since: days.days.ago)
-      puts "#{rows.size} #{"import".pluralize(rows.size)} matched to a book we hold in the last #{days} #{"day".pluralize(days)}"
+      since = days.days.ago
+      rows = Services::Books::AuthorDuplicates::ImportMatches.call(since: since, limit: limit)
+      # The count is of every match in the period, not of the rows shown: this listing is the only
+      # place these matches are seen, so it must never look complete when it is not.
+      total = [Services::Books::AuthorDuplicates::ImportMatches.count(since: since), rows.size].max
+      puts "#{total} #{"import".pluralize(total)} matched to a book we hold in the last #{days} #{"day".pluralize(days)}"
+      if total > rows.size
+        puts "showing the newest #{rows.size}; for all of them: bin/rails \"books:author_duplicates:import_matches[#{days},#{total}]\""
+      end
       rows.each do |row|
         puts "\ndecision #{row[:decision_id]}, #{row[:created_at].utc.strftime("%Y-%m-%d %H:%M")} UTC, #{row[:confidence]}, #{row[:subject] || "no subject"}"
         puts "  incoming: #{row[:incoming_title].inspect} by #{row[:incoming_authors].join(", ").presence || "?"} (#{row[:incoming_year] || "no year"})"

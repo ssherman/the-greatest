@@ -110,7 +110,7 @@ Books add one step between the AI and Record, the author list check (below). `Fi
    **Seeing what it matched.** A wrong match shares no title words with the book, is recorded at high confidence so
    no agent sees it, and is reused for every later import of the same Goodreads edition (the edition cache in
    `ResolveEdition`). No tool moves an edition to another book yet. The only way to see these matches is
-   `bin/rails "books:author_duplicates:import_matches[<days>]"` (7 days by default; `Services::Books::AuthorDuplicates::ImportMatches`).
+   `bin/rails "books:author_duplicates:import_matches[<days>,<how many>]"` (7 days and the newest 200 by default; it prints the whole count and says when it shows fewer; `Services::Books::AuthorDuplicates::ImportMatches`).
    It prints one block per match: the incoming title, authors and year, the book it was matched to, the
    subject and the reason. `books:author_duplicates:status` ends with a count of them.
 
@@ -405,7 +405,7 @@ setting off:
 - `bin/rails books:author_duplicates:status` prints authors checked, authors due, and the pairs
   raised, by state, with the share of resolved pairs that were dismissed (pairs a rule raised from
   Goodreads data get their own line), and the checks failing in the last hour.
-- `bin/rails "books:author_duplicates:import_matches[<days>]"` lists the imports the author list check matched to a book
+- `bin/rails "books:author_duplicates:import_matches[<days>,<how many>]"` lists the imports the author list check matched to a book
   we hold (see "The four stages").
 - `bin/rails books:author_duplicates:evaluate` scores the check against the saved cases with real
   AI calls (`SET=sample` or `SET=dismissed` for one set). It is a tool for tuning the prompt.
