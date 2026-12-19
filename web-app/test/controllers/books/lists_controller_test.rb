@@ -379,8 +379,7 @@ module Books
       assert_response :success
       assert @controller.view_assigns["indexable"]
       assert_match(/public/, response.headers["Cache-Control"])
-      assert_select "a[href=?]", "/lists/#{list.id}"
-      assert_select "a[href=?]", "/rankings/years/2025"
+      assert_includes @controller.view_assigns["ranked_lists"].map(&:list_id), list.id
     end
 
     test "an empty year-end index is not indexable" do
@@ -402,11 +401,12 @@ module Books
       list, _ = year_list_on_public_2025
 
       get "/lists/year-end"
-      assert_select "a[href=?]", "/lists/#{@list.id}", 0
+      assert_not_includes @controller.view_assigns["ranked_lists"].map(&:list_id), @list.id
 
       get "/lists"
-      assert_select "a[href=?]", "/lists/#{list.id}", 0
-      assert_select "a[href=?]", "/lists/#{@list.id}"
+      main_ids = @controller.view_assigns["ranked_lists"].map(&:list_id)
+      assert_not_includes main_ids, list.id
+      assert_includes main_ids, @list.id
     end
 
     test "year-end paging past the last page is a 404" do

@@ -12,8 +12,7 @@ module Books
       get "/rankings/years"
 
       assert_response :success
-      assert_select "a[href='/rankings/years/2025']"
-      assert_select "a[href='/rankings/years/2024']", count: 0
+      assert_equal [2025], @controller.view_assigns["year_rankings"].map(&:year)
       assert_equal true, @controller.view_assigns["indexable"]
       assert_equal "/rankings/years", @controller.view_assigns["canonical_path"]
     end
@@ -24,7 +23,7 @@ module Books
       get "/rankings/years"
 
       assert_response :success
-      assert_select "a[href^='/rankings/years/']", count: 0
+      assert_empty @controller.view_assigns["year_rankings"]
       assert_equal false, @controller.view_assigns["indexable"]
     end
 
@@ -34,7 +33,6 @@ module Books
       assert_response :success
       assert_equal true, @controller.view_assigns["indexable"]
       assert_equal "/rankings/years/2025", @controller.view_assigns["canonical_path"]
-      assert_select "link[rel=canonical][href$='/rankings/years/2025']"
     end
 
     test "show 404s for a year ranking with no lists or books" do

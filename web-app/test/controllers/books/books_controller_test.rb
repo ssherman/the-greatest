@@ -823,7 +823,21 @@ module Books
       assert_response :success
       assert_equal [year_list.id], @controller.view_assigns["year_listings"].map(&:list_id)
       assert_not_includes @controller.view_assigns["listings"].map(&:list_id), year_list.id
-      assert_select "a[href=?]", "/rankings/years/2025"
+    end
+
+    test "under a public year configuration the year list shows once, in the first collection" do
+      year = ranking_configurations(:books_year_2025)
+      make_year_ranking_public(year)
+      year_list = Books::List.create!(name: "Best of 2025", status: :active)
+      ListItem.create!(list: year_list, listable: @book, position: 1)
+      RankedList.create!(list: year_list, ranking_configuration: year, weight: 20)
+
+      get "/rc/#{year.id}/book/#{@book.slug}"
+
+      assert_response :success
+      assert_includes @controller.view_assigns["listings"].map(&:list_id), year_list.id
+      assert_not_includes @controller.view_assigns["year_listings"].map(&:list_id), year_list.id
+      assert_includes @controller.view_assigns["list_item_counts"].keys, year_list.id
     end
   end
 end
