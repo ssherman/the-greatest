@@ -9009,7 +9009,7 @@ components:
             - {type: integer, minimum: 1}
             - {type: string, pattern: "^0*[1-9][0-9]*$"}
         source_id:
-          description: The pair's record that is PERMANENTLY DELETED. Must differ from `target_id`; same formats.
+          description: The pair's record that is DELETED (only undo_merge can reverse it). Must differ from `target_id`; same formats.
           oneOf:
             - {type: integer, minimum: 1}
             - {type: string, pattern: "^0*[1-9][0-9]*$"}
