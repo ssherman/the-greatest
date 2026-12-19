@@ -994,6 +994,8 @@ module Services
       prompt = AgentPrompts.for_new_lists(ranking_configuration: rc)
       assert_includes prompt, "`ranking_configuration_id` #{rc.id} (the main ranking, and no `covered_year`)"
       assert_includes prompt, "`covered_year` decides which ranking a list is on."
+      refute_includes prompt, "Leave the id out for a list on the main ranking too."
+      assert_includes prompt, "`create_admin_list` needs the main ranking's `ranking_configuration_id` for a list with no `covered_year`"
     end
 
     test "all three list prompts carry the covered_year rule and the range of years with a year ranking" do
