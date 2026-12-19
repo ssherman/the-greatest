@@ -3,6 +3,8 @@ require "test_helper"
 module Services
   module Books
     class UndoMergeTest < ActiveSupport::TestCase
+      include BookSubmissionReviewHelper
+
       TYPE = "Books::Book"
 
       setup do
@@ -12,6 +14,27 @@ module Services
         ::Books::ReadingGoals::PurgeCachedPagesJob.stubs(:perform_async)
         GenerateUserFavoritesListsJob.stubs(:perform_async)
         ::Services::RankingConfigurations::RequestRefresh.stubs(:call_for_ids)
+      end
+
+      test "undo of a book submission merge restores the provisional book and its submissions" do
+        stub_review_side_effects
+        admin = users(:admin_user)
+        submission = lease(reviewable_submission(user: users(:regular_user)))
+        other = reviewable_submission(user: users(:editor_user), book: submission.book, review_status: :not_needed)
+        provisional = submission.book
+        target = ::Books::Book.create!(title: "The Catalog Copy")
+
+        merged = BookSubmissions::Merge.call(submission: submission, target_id: target.id, user: admin, via: "api",
+          lease_token: BookSubmissionReviewHelper::TOKEN, note: "Same book", sources: ["https://example.com/proof"])
+        assert merged.success?, merged.errors.inspect
+        assert_not ::Books::Book.exists?(provisional.id)
+
+        result = UndoMerge.call(item_type: TYPE, source_id: provisional.id, note: "wrong merge")
+
+        assert result.success?, result.errors.inspect
+        assert ::Books::Book.find(provisional.id).provisional?
+        assert_equal [provisional.id, provisional.id], [submission, other].map { |row| row.reload.book_id }
+        assert_equal ["pending", "not_needed"], [submission, other].map { |row| row.review_status }
       end
 
       test "round trip restores both books" do
