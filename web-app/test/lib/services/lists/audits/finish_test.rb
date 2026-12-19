@@ -267,10 +267,64 @@ module Services
 
         test "intake: ranking_configuration_id puts the list on that ranking instead" do
           list, audit, token = claim_intake
+          other = ::Books::RankingConfiguration.create!(name: "Custom global", global: true, primary: false)
+          assert intake_finish(audit, token, ranking_configuration_id: other.id).success?
+          assert RankedList.exists?(list: list, ranking_configuration: other)
+          refute RankedList.exists?(list: list, ranking_configuration: ranking_configurations(:books_global))
+        end
+
+        test "a claimed list with covered_year activates onto its year ranking without a ranking id" do
+          list, audit, token = claim_intake
+          list.update!(covered_year: 2025)
           year = ranking_configurations(:books_year_2025)
-          assert intake_finish(audit, token, ranking_configuration_id: year.id).success?
+          ::Services::RankingConfigurations::RequestRefresh.stubs(:call)
+          r = intake_finish(audit, token)
+          assert r.success?
+          assert list.reload.active?
           assert RankedList.exists?(list: list, ranking_configuration: year)
           refute RankedList.exists?(list: list, ranking_configuration: ranking_configurations(:books_global))
+          assert_equal year.id, r.data[:ranking_configuration_id]
+        end
+
+        test "a ranking id that disagrees with covered_year is refused" do
+          list, audit, token = claim_intake
+          list.update!(covered_year: 2025)
+          r = intake_finish(audit, token, ranking_configuration_id: ranking_configurations(:books_global).id)
+          refute r.success?
+          assert_includes r.errors.first, ranking_configurations(:books_year_2025).name
+          assert audit.reload.in_progress?
+          assert list.reload.unapproved?
+          assert_equal token, list.lease_token
+          assert_equal 0, RankedList.where(list: list).count
+        end
+
+        test "a ranking id naming a year ranking for a list without covered_year is refused" do
+          list, audit, token = claim_intake
+          r = intake_finish(audit, token, ranking_configuration_id: ranking_configurations(:books_year_2025).id)
+          refute r.success?
+          assert_includes r.errors.first, "covered_year"
+          assert audit.reload.in_progress?
+          assert list.reload.unapproved?
+          assert_equal 0, RankedList.where(list: list).count
+        end
+
+        test "activation onto a year ranking requests that year's refresh" do
+          list, audit, token = claim_intake
+          list.update!(covered_year: 2025)
+          ::Services::RankingConfigurations::RequestRefresh.expects(:call).with(config: ranking_configurations(:books_year_2025)).once
+          assert intake_finish(audit, token).success?
+        end
+
+        test "a create_admin_list list with covered_year activates onto its year ranking and requests its refresh" do
+          marked!
+          @audit.list.update!(covered_year: 2025)
+          year = ranking_configurations(:books_year_2025)
+          ::Services::RankingConfigurations::RequestRefresh.expects(:call).with(config: year).once
+          r = finish(rows_match_source: true)
+          assert r.success?
+          assert r.data[:activated]
+          assert RankedList.exists?(list: @audit.list, ranking_configuration: year)
+          assert_equal year.id, r.data[:ranking_configuration_id]
         end
 
         test "intake: a ranking already holding the list is not added twice" do
