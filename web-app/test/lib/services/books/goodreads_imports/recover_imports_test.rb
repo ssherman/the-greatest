@@ -28,7 +28,7 @@ module Services
 
         test "a run quiet for longer than recover_after counts as a failed run and is queued once, after the usual delay" do
           freeze_time
-          import = import_in(:resolving, updated_at: 61.minutes.ago)
+          import = import_in(:resolving, updated_at: 91.minutes.ago)
           # The sweep takes the import from the quiet run: the number goes from 0 to 1, stored and pushed.
           ::Books::Goodreads::RunImportJob.expects(:perform_in).with(600, import.id, 1).once
 
@@ -41,7 +41,7 @@ module Services
 
         test "a run that goes quiet four times in a row fails the import and tells the admin" do
           freeze_time
-          import = import_in(:resolving, updated_at: 61.minutes.ago, run_failures: 3)
+          import = import_in(:resolving, updated_at: 91.minutes.ago, run_failures: 3)
           ::Books::Goodreads::RunImportJob.expects(:perform_in).never
 
           assert_enqueued_emails 1 do
@@ -194,7 +194,7 @@ module Services
         end
 
         test "a run that progressed within recover_after is left alone, even past one hung AI call" do
-          import = import_in(:resolving, updated_at: 59.minutes.ago)
+          import = import_in(:resolving, updated_at: 89.minutes.ago)
           ::Books::Goodreads::RunImportJob.expects(:perform_async).never
           ::Books::Goodreads::RunImportJob.expects(:perform_in).never
 

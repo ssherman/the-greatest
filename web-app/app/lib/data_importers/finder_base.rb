@@ -17,15 +17,23 @@ module DataImporters
 
     Run = Struct.new(
       :query, :verify, :subject, :exclude, :candidates, :sources_run,
-      :sources_failed, :external_resolution, :decision, :ai_chat,
+      :sources_failed, :external_resolution, :decision, :ai_chat, :ai_calls,
       keyword_init: true
     )
 
+    # The one definition of a year conflict: both years present and more than
+    # 2 apart. Rule 4 and the books author list check use it, and so does the
+    # evaluation of that check.
+    def self.year_conflict?(year_a, year_b)
+      year_a.present? && year_b.present? && (year_a.to_i - year_b.to_i).abs > 2
+    end
+
     def call(query:, verify: false, subject: nil, exclude: nil)
       run = Run.new(query: query, verify: verify, subject: subject, exclude: exclude,
-        candidates: [], sources_run: 0, sources_failed: [])
+        candidates: [], sources_run: 0, sources_failed: [], ai_calls: 0)
       gather(run)
       decide(run)
+      second_look(run)
       record(run)
     end
 
@@ -169,6 +177,12 @@ module DataImporters
     # such a deterministic rule overrides this.
     def incompatible?(_query, _candidate)
       false
+    end
+
+    # One more look at an answer the rules and the AI settled as "not in the
+    # catalogue", before it is recorded. A domain overrides this to ask
+    # something else; run.decision may be replaced and run.candidates added to.
+    def second_look(_run)
     end
 
     def creators_required?
@@ -341,6 +355,7 @@ module DataImporters
       return if run.decision
 
       shown = run.candidates.first(MAX_AI_CANDIDATES)
+      run.ai_calls += 1
       begin
         task = ::Services::Ai::Tasks::Matching::SelectCandidateTask.new(
           parent: run.subject,
@@ -403,7 +418,7 @@ module DataImporters
         outcome: decision.outcome, record: decision.record, confidence: confidence,
         decided_by: decision.decided_by, reason: decision.reason, candidates: run.candidates,
         external: decision.external, external_resolution: run.external_resolution,
-        decision: row, sources_failed: run.sources_failed
+        decision: row, sources_failed: run.sources_failed, ai_calls: run.ai_calls
       )
     end
 
@@ -444,9 +459,7 @@ module DataImporters
       end
     end
 
-    def year_conflict?(year_a, year_b)
-      year_a.present? && year_b.present? && (year_a.to_i - year_b.to_i).abs > 2
-    end
+    def year_conflict?(year_a, year_b) = self.class.year_conflict?(year_a, year_b)
 
     def normalize(text)
       return nil if text.nil?
