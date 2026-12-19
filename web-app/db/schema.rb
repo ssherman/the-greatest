@@ -533,6 +533,29 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_19_160526) do
     t.index ["rejected_by_id"], name: "index_books_identifier_rejections_on_rejected_by_id"
   end
 
+  create_table "books_merge_snapshots", force: :cascade do |t|
+    t.string "item_type", null: false
+    t.bigint "source_id", null: false
+    t.bigint "target_id", null: false
+    t.jsonb "before", default: {}, null: false
+    t.jsonb "after", default: {}, null: false
+    t.jsonb "added", default: {}, null: false
+    t.bigint "affected_ranking_configuration_ids", default: [], null: false, array: true
+    t.bigint "merged_by_id"
+    t.integer "merged_via"
+    t.datetime "undone_at"
+    t.bigint "undone_by_id"
+    t.text "undo_note"
+    t.jsonb "undo_report"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["created_at"], name: "index_books_merge_snapshots_on_created_at"
+    t.index ["item_type", "source_id"], name: "index_books_merge_snapshots_live_source", unique: true, where: "(undone_at IS NULL)"
+    t.index ["item_type", "target_id"], name: "index_books_merge_snapshots_on_item_type_and_target_id"
+    t.index ["merged_by_id"], name: "index_books_merge_snapshots_on_merged_by_id"
+    t.index ["undone_by_id"], name: "index_books_merge_snapshots_on_undone_by_id"
+  end
+
   create_table "books_profiles", force: :cascade do |t|
     t.bigint "user_id", null: false
     t.boolean "public", default: false, null: false
@@ -2149,6 +2172,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_19_160526) do
   add_foreign_key "books_goodreads_imports", "users", column: "reviewed_by_id"
   add_foreign_key "books_identifier_rejections", "books_books", column: "book_id"
   add_foreign_key "books_identifier_rejections", "users", column: "rejected_by_id"
+  add_foreign_key "books_merge_snapshots", "users", column: "merged_by_id", on_delete: :nullify
+  add_foreign_key "books_merge_snapshots", "users", column: "undone_by_id", on_delete: :nullify
   add_foreign_key "books_profiles", "users"
   add_foreign_key "books_publisher_listings", "books_publisher_titles", column: "publisher_title_id", on_delete: :nullify
   add_foreign_key "books_reading_goals", "users"

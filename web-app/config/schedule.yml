@@ -126,3 +126,8 @@ books_ensure_current_year_ranking:
   class: Books::EnsureCurrentYearRankingJob
   cron: "30 5 * * *"
   description: "Make sure the current year has a books year ranking, so a missed January 1 run recovers. Creating an empty ranking does not touch the main ranking"
+
+books_prune_merge_snapshots:
+  class: Books::PruneMergeSnapshotsJob
+  cron: "30 4 * * *"
+  description: "Delete merge snapshots older than 90 days; a merge older than that can no longer be undone"

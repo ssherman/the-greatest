@@ -2,7 +2,7 @@ require "test_helper"
 
 module Mcp
   class AdminCatalogTest < ActiveSupport::TestCase
-    DESTRUCTIVE = %w[deleteAdminAuthor mergeCategories mergeBook mergeAuthor mergeDuplicateCandidate deleteAdminCategory deleteAdminSeries mergeAdminSeries removeSeriesBook detachListPenalty untagBook untagAuthor removeBookAuthor rejectMatchDecisionLink removeBookIdentifier removeAuthorIdentifier deleteDescription approveRepairVerdict bulkApproveRepairVerdicts mergeBookSubmission rejectBookSubmission deleteAdminListItem].freeze
+    DESTRUCTIVE = %w[deleteAdminAuthor mergeCategories mergeBook mergeAuthor mergeDuplicateCandidate deleteAdminCategory deleteAdminSeries mergeAdminSeries removeSeriesBook detachListPenalty untagBook untagAuthor removeBookAuthor rejectMatchDecisionLink removeBookIdentifier removeAuthorIdentifier deleteDescription approveRepairVerdict bulkApproveRepairVerdicts mergeBookSubmission rejectBookSubmission deleteAdminListItem undoMerge].freeze
 
     def catalog = Mcp::Catalog.for(document: :admin, domain: :books)
 
@@ -11,7 +11,7 @@ module Mcp
     test "every admin operation but getAdminOpenapi is a tool" do
       expected = ::Api::OpenapiDocument.operations(::Api::OpenapiDocument.raw(:admin)).map(&:operation_id) - ["getAdminOpenapi"]
 
-      assert_equal 113, expected.size
+      assert_equal 114, expected.size
       assert_equal expected.sort, catalog.operations.map(&:operation_id).sort
     end
 
@@ -25,7 +25,7 @@ module Mcp
         skip_book_submission claim_corrections get_correction resolve_correction reject_correction skip_correction approve_book_submission merge_book_submission reject_book_submission
         search_admin_lists get_admin_list list_admin_list_items list_admin_penalties list_admin_news_posts get_admin_news_post list_news_topics create_news_post update_news_post publish_news_post unpublish_news_post
         create_admin_list update_admin_list attach_list_penalty detach_list_penalty create_admin_list_item update_admin_list_item delete_admin_list_item
-        start_list_audit finish_list_audit release_list_audit claim_unapproved_lists reject_list skip_list renew_list_claim fetch_page set_book_cover set_book_origin]
+        start_list_audit finish_list_audit release_list_audit claim_unapproved_lists reject_list skip_list renew_list_claim fetch_page set_book_cover set_book_origin undo_merge]
 
       assert_equal expected.sort, catalog.operations.map(&:tool_name).sort
     end
@@ -201,7 +201,7 @@ module Mcp
       %w[merge_book_submission reject_book_submission].each do |name|
         description = tool_named(name).description
 
-        assert_match(/PERMANENTLY DELETES/, description, name)
+        assert_match(/DELETES/, description, name)
         assert_match(/call with `dry_run: true` first/, description, name)
         assert_match(/`dry_run: false` yourself without asking/, description, name)
       end

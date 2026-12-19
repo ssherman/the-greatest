@@ -85,6 +85,31 @@ module Services
             assert_equal ["flagged", ["unsure"]], [result.bucket, result.reasons]
           end
 
+          def author_list_candidate(book)
+            ::DataImporters::Candidate.new(record: book, sources: [:author_list],
+              evidence: {title: book.title, author_list_confidence: "medium", author_list_reason: "Possibly the same work."})
+          end
+
+          test "a match the author list made at high confidence, unflagged, is matched" do
+            result = classify(outcome: :matched, record: @book, confidence: :high, decided_by: :ai, candidates: [author_list_candidate(@book)])
+
+            assert_equal ["matched", [], @book.id], [result.bucket, result.reasons, result.target_record_id]
+          end
+
+          test "a rule's accepted external with an author_list candidate added is still create" do
+            work = ol_candidate("OL9W")
+            result = classify(outcome: :unmatched, confidence: :high, decided_by: :rule, external: work,
+              candidates: [work, author_list_candidate(@book)])
+
+            assert_equal ["create", [], "OL9W"], [result.bucket, result.reasons, result.external_key]
+          end
+
+          test "a rule's unmatched answer whose only candidate is an author_list one is flagged unsure, not not_found" do
+            result = classify(outcome: :unmatched, confidence: :high, decided_by: :rule, candidates: [author_list_candidate(@book)])
+
+            assert_equal ["flagged", ["unsure"]], [result.bucket, result.reasons]
+          end
+
           test "a medium AI none carries both reasons" do
             result = classify(outcome: :unmatched, confidence: :medium, decided_by: :ai, candidates: [local_candidate(@book)])
 

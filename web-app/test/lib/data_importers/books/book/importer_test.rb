@@ -13,6 +13,10 @@ module DataImporters
           ::Search::Books::Search::AuthorByName.stubs(:call).returns([])
           # Sidekiq runs inline in tests; a real dispatch would run the whole workflow.
           stub_workflow_dispatch
+          # These tests are about the import, not the finder's author list check.
+          ::Services::Books::AuthorDuplicates::IncomingBook.stubs(:call).returns(
+            ::Services::Books::AuthorDuplicates::IncomingBook::Result.new(success?: true, errors: [], data: {asked: false})
+          )
         end
 
         def stub_open_library_client

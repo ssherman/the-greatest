@@ -399,6 +399,32 @@ module DataImporters
       assert_includes match.reason, "Unknown provider"
     end
 
+    test "year_conflict? is both years present and more than two apart" do
+      assert FinderBase.year_conflict?(1900, 1903)
+      assert FinderBase.year_conflict?("1903", 1900)
+      assert_not FinderBase.year_conflict?(1900, 1902)
+      assert_not FinderBase.year_conflict?(nil, 1900)
+      assert_not FinderBase.year_conflict?(1900, "")
+    end
+
+    test "the default second look does nothing: an unmatched answer stays as it was, with no AI call counted" do
+      @finder.sources = []
+
+      match = @finder.call(query: {title: "Nothing here", creators: ["Nobody"]})
+
+      assert_equal [:unmatched, :high, :rule, 0], [match.outcome, match.confidence, match.decided_by, match.ai_calls]
+    end
+
+    test "the AI call is counted on the match, also when it raised" do
+      @finder.sources = [FakeSource.new(:fake, candidates: [Candidate.new(record: @other, sources: [:fake])])]
+      stub_ai({selected_index: 0, confidence: "high", reasoning: "none", same_entity_groups: []})
+      query = @query.merge(year: 1990)
+      assert_equal 1, @finder.call(query: query).ai_calls
+
+      ::Services::Ai::Tasks::Matching::SelectCandidateTask.stubs(:new).raises("down")
+      assert_equal 1, @finder.call(query: query).ai_calls
+    end
+
     test "a source's resolution is carried onto the match" do
       resolution = Object.new
       @finder.sources = [FakeSource.new(:legacy, candidates: [Candidate.new(record: @book, sources: [:legacy], decisive: true)], resolution: resolution)]

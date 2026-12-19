@@ -49,7 +49,7 @@ module Services
           return done(:pending) if @edition.verification_pending?
 
           match = @finder.call(query: EditionQuery.call(@edition), subject: @edition)
-          @import.increment!(:ai_calls_count) if ai_call?(match.decision)
+          count_ai_calls(match)
           outcome = resolve(match)
           supersede_unused(match.decision)
           done(outcome)
@@ -138,6 +138,17 @@ module Services
 
         def settled?
           @edition.resolved_at.present? && (@edition.book_id.present? || @edition.parked?)
+        end
+
+        # The finder reports its own count; a match that carries none (a stubbed
+        # finder) is counted as it always was.
+        def count_ai_calls(match)
+          calls = if match.ai_calls.positive?
+            match.ai_calls
+          else
+            (ai_call?(match.decision) ? 1 : 0)
+          end
+          @import.increment!(:ai_calls_count, calls) if calls.positive?
         end
 
         # A fallback decision only comes from an AI call that failed, which

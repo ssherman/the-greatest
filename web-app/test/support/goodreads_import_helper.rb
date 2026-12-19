@@ -22,6 +22,10 @@ module GoodreadsImportHelper
     stub_request(:post, "#{OPEN_LIBRARY_URL}/resolve").to_return(status: 200, body: open_library_abstain.to_json)
     ::Search::Books::Search::BookByTitleAndAuthors.stubs(:call).returns(search_hits)
     ::Search::Books::Search::AuthorByName.stubs(:call).returns([])
+    # The finder's author list check is its own tests' business; it is never asked here.
+    ::Services::Books::AuthorDuplicates::IncomingBook.stubs(:call).returns(
+      ::Services::Books::AuthorDuplicates::IncomingBook::Result.new(success?: true, errors: [], data: {asked: false})
+    )
     # Inline Sidekiq would run every planned enrichment step against the real
     # adapters; a test that cares about the plan reads the WorkflowRun rows.
     stub_workflow_dispatch

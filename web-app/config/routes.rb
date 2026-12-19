@@ -867,6 +867,7 @@ Rails.application.routes.draw do
             post "series/:id/books", to: "series_books#create", constraints: {id: /\d+/}
             patch "series/:id/books/:book_id", to: "series_books#update", constraints: {id: /\d+/, book_id: /\d+/}
             delete "series/:id/books/:book_id", to: "series_books#destroy", constraints: {id: /\d+/, book_id: /\d+/}
+            post "books/merge_undos", to: "merge_undos#create"
             post "books/:id/merge", to: "book_merges#create", constraints: {id: /\d+/}
             post "authors/:id/merge", to: "author_merges#create", constraints: {id: /\d+/}
             post "books/:id/categories", to: "book_categories#create", constraints: {id: /\d+/}

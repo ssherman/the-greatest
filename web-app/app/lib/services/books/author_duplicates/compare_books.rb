@@ -9,7 +9,6 @@ module Services
       class CompareBooks
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
         PART = 100
-        MAX_ALTERNATES = 10
         HINT_LABELS = {"title" => "Same title", "isbn" => "Same ISBN or ASIN", "goodreads_work" => "Same Goodreads work"}.freeze
         CONFIDENCE_ORDER = %w[low medium high].freeze
 
@@ -55,18 +54,7 @@ module Services
         def ids_of(group) = group[:members].map { |number| @entries[number - 1].id }
 
         def book_lines
-          @book_lines ||= @entries.map { |entry| book_line(entry) }
-        end
-
-        def book_line(entry)
-          title = ::DataImporters::Books::Book::TitleForms.full(entry.title, entry.subtitle)
-          [
-            title,
-            (entry.alternate_titles.any? ? "also: #{entry.alternate_titles.first(MAX_ALTERNATES).join("; ")}" : nil),
-            entry.year,
-            (entry.collection ? "collection" : nil),
-            (entry.ranked ? "ranked" : nil)
-          ].compact.join(" | ")
+          @book_lines ||= @entries.map { |entry| BookLine.call(entry) }
         end
 
         def hint_lines

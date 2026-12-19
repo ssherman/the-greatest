@@ -16,6 +16,11 @@ module DataImporters
       assert_not Match.new(outcome: :unmatched, confidence: :high, decided_by: :rule).needs_review?
     end
 
+    test "ai_calls is 0 when not set" do
+      assert_equal 0, Match.new(outcome: :unmatched).ai_calls
+      assert_equal 2, Match.new(outcome: :unmatched, ai_calls: 2).ai_calls
+    end
+
     test "defaults candidates and sources_failed to empty arrays" do
       match = Match.new(outcome: :unmatched)
 
