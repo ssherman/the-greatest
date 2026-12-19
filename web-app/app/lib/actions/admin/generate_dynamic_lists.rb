@@ -11,7 +11,7 @@ module Actions
       end
 
       def self.message
-        "Rebuild this year's top and honorable mention lists, then refresh the main rankings."
+        "Rebuild this year's top and honorable mention lists, then refresh the main rankings. A year with no lists yet generates nothing."
       end
 
       def self.visible?(context = {})

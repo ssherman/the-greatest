@@ -37,6 +37,17 @@ module ItemRankings
 
         refute RankedItem.exists?(item: @provisional_book, ranking_configuration: @config)
       end
+
+      test "a year ranking with no lists ranks nothing and succeeds" do
+        year = Services::RankingConfigurations::CreateYear.call(
+          config_class: ::Books::RankingConfiguration, year: 1999
+        ).data[:ranking_configuration]
+
+        result = ItemRankings::Books::Calculator.new(year).call
+
+        assert result.success?, "expected success, got #{result.errors}"
+        assert_equal 0, RankedItem.where(ranking_configuration: year).count
+      end
     end
   end
 end

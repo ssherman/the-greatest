@@ -156,6 +156,48 @@ module Services
         assert_nil rival.secondary_mapped_list_id
       end
 
+      def empty_year(year)
+        Services::RankingConfigurations::CreateYear.call(
+          config_class: ::Books::RankingConfiguration, year: year
+        ).data[:ranking_configuration]
+      end
+
+      test "a year with no active lists creates no output lists" do
+        empty = empty_year(1999)
+
+        result = GenerateDynamicLists.call(ranking_configuration: empty, recalculate_primary: false)
+
+        assert result.success?, result.errors.inspect
+        assert result.data[:skipped]
+        assert_equal 0, result.data[:source_list_count]
+        assert_not result.data.key?(:top_list)
+        assert_equal 0, ::Books::List.where(auto_generated_year: 1999).count
+      end
+
+      test "a year that already owns output lists empties them when its lists are gone" do
+        rank(@books)
+        owned = generate.data[:top_list]
+        assert_operator owned.list_items.count, :>, 0
+        @config.ranked_items.delete_all
+
+        result = generate
+
+        assert result.success?, result.errors.inspect
+        assert_not result.data[:skipped]
+        assert_equal 0, owned.reload.list_items.count
+      end
+
+      test "generated output lists never carry covered_year" do
+        rank(@books)
+        first = generate
+        first.data[:top_list].update_column(:covered_year, 2025)
+
+        result = generate
+
+        assert_nil result.data[:top_list].reload.covered_year
+        assert_nil result.data[:overflow_list].reload.covered_year
+      end
+
       test "creates both lists active on first run, named from year and cutoff" do
         rank(@books)
 
