@@ -25,7 +25,7 @@ Two problems with the manual way shape the design:
 
 - One command starts it; it prints a live status and a summary, and exits when the work is done.
 - Works the queues in dependency order (below) so earlier queues feed later ones.
-- A few claims per session (default one, at the largest batch size), then the session exits. No
+- A few claims per session (default one, at the queue's batch size), then the session exits. No
   session compacts its context.
 - A fixed number of sessions at once (default 4), and no session starts its own sub-agents.
 - Every session runs in a container with no access to the host's files.
@@ -95,6 +95,7 @@ order. For each:
   a person). The same number the Copy prompt counts;
 - `scope`: the token scope its tools need (`books:admin:write` or `books:admin:merge`);
 - `lease_minutes`: how long one claim is held, so the runner can set a time limit per session;
+- `batch_limit`: the claim size the single-batch prompt uses;
 - `prompt`: the queue's prompt in its **single-batch** form (below).
 
 The order is defined once, on the server, next to the code that knows why:
@@ -114,8 +115,10 @@ List audits, repair verdicts and series are not leased queues and are not listed
 
 **Single-batch prompts.** The Copy prompts tell the agent to claim again until the queue is empty,
 to keep watching when asked, and (the six enrichment prompts) to use sub-agents if it has them. The
-endpoint returns each prompt with those three things changed: claim at the queue's largest batch
-size (25 rows; 1 list for unapproved lists), work every row, claim again only up to the
+endpoint returns each prompt with those three things changed: claim at the queue's batch size
+(the size its Copy prompt already recommends: 5 for the enrichment queues, whose items each need
+research inside a 30-minute lease; 10 for corrections, book submissions and match decisions; 25
+for duplicates; 1 list for unapproved lists), work every row, claim again only up to the
 session's claim limit, do not start sub-agents, then end with a structured report and stop. Everything else in the
 prompt (the rules, the house rules, the tools) is the Copy prompt's text unchanged, and the Copy
 prompt on the admin page does not change. (Design call, after the builder check.)
