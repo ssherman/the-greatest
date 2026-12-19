@@ -47,6 +47,9 @@ module Services
         BOOK_SOURCE = [
           row("books_books"),
           col("ai_chats", "parent_id", "parent_type"),
+          col("match_decisions", "record_id", "record_type"),
+          col("match_decisions", "subject_id", "subject_type"),
+          cond("match_decisions", "subject_id", "t.subject_type = 'ListItem' AND t.subject_id IN (#{BOOK_LIST_ITEMS})"),
           col("enrichments", "enrichable_id", "enrichable_type"),
           col("enrichment_requests", "enrichable_id", "enrichable_type"),
           col("descriptions", "describable_id", "describable_type"),
@@ -82,9 +85,6 @@ module Services
           col("books_book_relationships", "book_id"),
           col("books_book_relationships", "related_book_id"),
           col("books_series", "representative_book_id"),
-          col("match_decisions", "record_id", "record_type"),
-          col("match_decisions", "subject_id", "subject_type"),
-          cond("match_decisions", "subject_id", "t.subject_type = 'ListItem' AND t.subject_id IN (#{BOOK_LIST_ITEMS})"),
           col("books_book_submissions", "book_id"),
           cond("books_book_submissions", "list_item_id", "t.list_item_id IN (#{BOOK_LIST_ITEMS})"),
           cond("books_book_submissions", "user_list_item_id", "t.user_list_item_id IN (#{BOOK_USER_LIST_ITEMS})"),
@@ -115,6 +115,8 @@ module Services
         AUTHOR_SOURCE = [
           row("books_authors"),
           col("ai_chats", "parent_id", "parent_type"),
+          col("match_decisions", "record_id", "record_type"),
+          col("match_decisions", "subject_id", "subject_type"),
           col("enrichments", "enrichable_id", "enrichable_type"),
           col("enrichment_requests", "enrichable_id", "enrichable_type"),
           col("descriptions", "describable_id", "describable_type"),
@@ -130,8 +132,6 @@ module Services
           col("external_links", "parent_id", "parent_type"),
           col("category_items", "item_id", "item_type"),
           col("ranked_items", "item_id", "item_type"),
-          col("match_decisions", "record_id", "record_type"),
-          col("match_decisions", "subject_id", "subject_type"),
           cond("record_redirects", "to_id", REDIRECTS_TO_OR_FROM),
           cond("duplicate_candidates", "item_a_id", PAIRS_NAMING)
         ].freeze

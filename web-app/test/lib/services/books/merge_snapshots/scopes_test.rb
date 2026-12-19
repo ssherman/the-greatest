@@ -35,6 +35,8 @@ module Services
           assert_operator tables.index("corrections"), :<, tables.index("correction_fields")
           assert_operator tables.index("list_items"), :<, tables.index("books_book_submissions")
           assert_operator tables.index("match_decisions"), :<, tables.index("books_book_submissions")
+          assert_operator tables.index("match_decisions"), :<, tables.index("enrichments")
+          assert_operator tables.index("match_decisions"), :<, tables.index("books_goodreads_editions")
           assert_operator tables.index("ai_chats"), :<, tables.index("enrichments")
           assert_operator tables.index("enrichments"), :<, tables.index("enrichment_requests")
         end

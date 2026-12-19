@@ -15,6 +15,49 @@ module Books
         ::Books::ReadingGoals::PurgeCachedPagesJob.stubs(:perform_async)
       end
 
+      test "a merge records a snapshot" do
+        result = ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert result.success?, result.errors.inspect
+        snapshot = ::Books::MergeSnapshot.live.sole
+        assert_equal ["Books::Book", @source.id, @target.id], [snapshot.item_type, snapshot.source_id, snapshot.target_id]
+        assert_equal [@source.id, @target.id].sort, snapshot.before["books_books"].map { |row| row["id"] }
+        assert_equal [@target.id], snapshot.after["books_books"].map { |row| row["id"] }
+      end
+
+      test "the merger exposes the snapshot it wrote" do
+        merger = ::Books::Book::Merger.new(source: @source, target: @target)
+        merger.call
+
+        assert_equal ::Books::MergeSnapshot.live.sole, merger.snapshot
+      end
+
+      test "a copied category item is listed as added" do
+        category = ::Books::Category.create!(name: "Russian Realism", category_type: :genre)
+        CategoryItem.create!(category: category, item: @source)
+
+        ::Books::Book::Merger.call(source: @source, target: @target)
+
+        copied = CategoryItem.find_by!(category_id: category.id, item: @target)
+        assert_includes ::Books::MergeSnapshot.live.sole.added["category_items"], copied.id
+      end
+
+      test "a failed precondition leaves no snapshot" do
+        result = ::Books::Book::Merger.call(source: @source, target: @target, precondition: ->(_s, _t) { "not now" })
+
+        assert_not result.success?
+        assert_equal 0, ::Books::MergeSnapshot.count
+      end
+
+      test "a merge that raises before commit leaves no snapshot" do
+        ::Books::Book::Merger.any_instance.stubs(:merge_reviews).raises("boom")
+
+        result = ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert_not result.success?
+        assert_equal 0, ::Books::MergeSnapshot.count
+      end
+
       test "the source's rejections move to the survivor" do
         rejection = reject_on(@source, "goodreads", "777")
 

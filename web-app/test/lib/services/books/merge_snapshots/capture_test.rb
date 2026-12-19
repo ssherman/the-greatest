@@ -73,6 +73,16 @@ module Services
           assert_not_includes result.keys, "books_editions"
           assert_not_includes result["books_books"].map { |row| row["id"] }, other_book.id
         end
+
+        test "the survivor lists run for a book and for an author" do
+          author = books_authors(:tolstoy)
+
+          book_rows = Capture.rows(Scopes.survivor("Books::Book"), id: @book.id, type: "Books::Book")
+          author_rows = Capture.rows(Scopes.survivor("Books::Author"), id: author.id, type: "Books::Author")
+
+          assert_equal [@book.id], book_rows["books_books"].map { |row| row["id"] }
+          assert_equal [author.id], author_rows["books_authors"].map { |row| row["id"] }
+        end
       end
     end
   end
