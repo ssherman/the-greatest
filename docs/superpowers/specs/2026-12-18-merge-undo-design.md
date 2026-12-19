@@ -152,7 +152,7 @@ every place that rule held something back.
    reported.
 5. **Rows the merge or the cascade deleted** (in `before`, gone now): insert them from `before`. An insert
    that hits a unique index (something new took its place) is skipped and reported. A reader's shelf
-   entry whose position is now taken goes to the end of that shelf (Claude's call).
+   entry keeps its old position: `user_list_items.position` is not unique, so nothing clashes.
 6. **Survivor rows the merge changed** (in both `before` and `after`): for each column that differs
    between the two, restore the `before` value only if the current value still equals `after`.
    Otherwise leave it and report the column, its current value and the value undo would have put back.
