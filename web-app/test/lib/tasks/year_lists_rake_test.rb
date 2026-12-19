@@ -20,17 +20,36 @@ class YearListsRakeTest < ActiveSupport::TestCase
     capture_io { Rake::Task[name].invoke(*args) }
   end
 
-  test "backfill sets covered_year from the year ranking and skips yearly awards" do
-    list = ::Books::List.create!(name: "A list", status: :active)
-    award = ::Books::List.create!(name: "An award", status: :active, yearly_award: true)
+  test "backfill sets covered_year and clears yearly_award on a plain year-ranking list" do
+    list = ::Books::List.create!(name: "A list", status: :active, yearly_award: true)
     RankedList.create!(list: list, ranking_configuration: @year, weight: 1)
-    RankedList.create!(list: award, ranking_configuration: @year, weight: 1)
 
     out, = run_task("lists:backfill_covered_year")
 
     assert_equal 2025, list.reload.covered_year
+    assert_not list.yearly_award?
+    assert_match(/CLEARED yearly_award on #{list.id}/, out)
+  end
+
+  test "backfill skips an award-named list" do
+    award = ::Books::List.create!(name: "Booker Prize 2025 Shortlist", status: :active, yearly_award: true)
+    RankedList.create!(list: award, ranking_configuration: @year, weight: 1)
+
+    out, = run_task("lists:backfill_covered_year")
+
     assert_nil award.reload.covered_year
-    assert_match(/SKIP #{award.id}/, out)
+    assert award.yearly_award?
+    assert_match(/SKIP #{award.id}.*award-like name/, out)
+  end
+
+  test "backfill skips a list also on the main ranking" do
+    list = ::Books::List.create!(name: "A list", status: :active)
+    RankedList.create!(list: list, ranking_configuration: @year, weight: 1)
+    RankedList.create!(list: list, ranking_configuration: ranking_configurations(:books_global), weight: 1)
+
+    run_task("lists:backfill_covered_year")
+
+    assert_nil list.reload.covered_year
   end
 
   test "backfill is idempotent" do

@@ -2,6 +2,8 @@
 
 require "csv"
 
+AWARD_LIKE_NAME = /prize|award|medal|winner|shortlist|longlist|finalist/i
+
 namespace :lists do
   desc "Set covered_year from the year ranking a list is already on (only where it is NULL). Idempotent."
   task backfill_covered_year: :environment do
@@ -14,14 +16,21 @@ namespace :lists do
         list = ranked.list
         next if list.covered_year.present?
 
-        if list.yearly_award? || list.ranked_lists.exists?(ranking_configuration_id: main_id)
-          reason = list.yearly_award? ? "yearly_award" : "also on the main ranking"
-          puts "SKIP #{list.id} #{list.name.inspect} (#{reason})"
+        if list.name.to_s.match?(AWARD_LIKE_NAME)
+          puts "SKIP #{list.id} #{list.name.inspect} (needs a person (award-like name))"
           skipped += 1
           next
         end
 
-        list.update!(covered_year: config.year)
+        if list.ranked_lists.exists?(ranking_configuration_id: main_id)
+          puts "SKIP #{list.id} #{list.name.inspect} (also on the main ranking)"
+          skipped += 1
+          next
+        end
+
+        cleared = list.yearly_award?
+        list.update!(covered_year: config.year, yearly_award: false)
+        puts "CLEARED yearly_award on #{list.id} #{list.name.inspect}" if cleared
         updated += 1
       end
     end

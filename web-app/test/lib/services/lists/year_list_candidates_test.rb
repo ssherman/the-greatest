@@ -36,6 +36,13 @@ module Services
         assert_empty candidate_names.grep(/Booker|Generated|Rejected|Tagged|Ancient/)
       end
 
+      test "excludes a decade list" do
+        ::Books::List.create!(name: "The Best Books of the 2000s", status: :active, num_years_covered: 10)
+        ::Books::List.create!(name: "Best Books of the 1990s", status: :active)
+
+        assert_empty candidate_names.grep(/2000s|1990s/)
+      end
+
       test "excludes a list that is only on a year ranking" do
         year = ranking_configurations(:books_year_2025)
         list = ::Books::List.create!(name: "Best of 2025", status: :active)

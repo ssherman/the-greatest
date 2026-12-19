@@ -7,7 +7,7 @@ module Services
     # on the main ranking, or on no ranking. An admin reads the report and
     # decides; nothing here changes data.
     class YearListCandidates
-      YEAR_PATTERN = /(?<!\d)(\d{4})(?!\d)/
+      YEAR_PATTERN = /(?<!\d)(\d{4})(?!\d|s)/
       FIRST_YEAR = 1970
 
       def self.call
@@ -20,6 +20,8 @@ module Services
 
         candidates = []
         scope.find_each do |list|
+          next if list.num_years_covered.to_i > 1
+
           found = list.name.to_s.scan(YEAR_PATTERN).flatten.map(&:to_i)
           next unless found.size == 1 && years.cover?(found.first)
 
