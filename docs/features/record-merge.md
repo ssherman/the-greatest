@@ -256,6 +256,26 @@ schedules them, but because `RefreshJob` requests them when the books primary la
 legacy sync never brings a merged-away legacy book or author back. See
 `docs/features/books-legacy-sync.md`.
 
+## Undo (books)
+
+A book or author merge can be reversed. Inside the merge transaction, `Books::Book::Merger` and
+`Books::Author::Merger` save one `Books::MergeSnapshot` row (table `books_merge_snapshots`): the
+source's row and everything its destroy would delete or null, and the survivor's rows the merge
+touches, as `before`, `after` and `added` JSON. A merge that rolls back leaves no row and a dry run
+writes none.
+
+`Services::Books::UndoMerge` uses it on one rule: it puts back only what the merge changed and
+nobody has touched since. Whatever was edited, moved or removed after the merge stays as it is and
+is listed under `report.held_back`. The deleted record comes back, the survivor loses what it took,
+and the pair becomes `not_duplicate` with the undo's note so the duplicate checks do not raise it
+again. Follow-up work (reindexing, ranking recalculation) is queued as it is for a merge.
+
+The tool is `undo_merge` (`POST /api/v1/admin/books/merge_undos`, scope `books:admin:merge`): `item_type`
+(`book` or `author`), `id` (the deleted record's id), `note` (1 to 1,000 characters) and `dry_run`.
+No snapshot waiting is a 404; a survivor that is gone, or a source id taken again, is a 422.
+
+Snapshots are kept for 90 days and a daily job deletes older ones. Music and games merges have no undo.
+
 ## Scalar reconciliation
 
 The target's own non-blank values always win — there is no field-level "pick a winner" UI.

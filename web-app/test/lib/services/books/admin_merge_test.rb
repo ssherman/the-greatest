@@ -23,6 +23,12 @@ module Services
         assert ::Books::Book.exists?(@source.id)
       end
 
+      test "a dry run leaves no snapshot" do
+        AdminMerge.call(source: @source, target: @target, dry_run: true)
+
+        assert_equal 0, ::Books::MergeSnapshot.count
+      end
+
       test "merging a record with itself fails" do
         ::Books::Book::Merger.expects(:new).never
 

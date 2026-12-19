@@ -26,7 +26,7 @@ module Books
       # perfektes Match") would be wrong there, so these fill only from a source with the same title.
       TITLE_BOUND = %i[subtitle sort_title description].freeze
 
-      attr_reader :source_book, :target_book, :stats, :affected_ranking_configurations
+      attr_reader :source_book, :target_book, :stats, :affected_ranking_configurations, :snapshot
 
       def self.call(source:, target:, defer_rankings: false, precondition: nil)
         new(source: source, target: target, defer_rankings: defer_rankings, precondition: precondition).call
@@ -79,6 +79,7 @@ module Books
           @precondition_failure = @precondition&.call(source_book, target_book)
           raise ActiveRecord::Rollback if @precondition_failure
 
+          recorder.start
           collect_affected_ranking_configurations
           merge_all_associations
           reconcile_scalars
@@ -87,6 +88,7 @@ module Books
           resolve_duplicate_candidates
           record_redirect
           destroy_source_book
+          @snapshot = recorder.finish(affected_ranking_configuration_ids: @affected_ranking_configurations)
           @transaction_body_completed = true
         end
 
@@ -882,6 +884,12 @@ module Books
 
       def destroy_source_book
         source_book.destroy!
+      end
+
+      def recorder
+        @recorder ||= Services::Books::MergeSnapshots::Recorder.new(
+          item_type: "Books::Book", source_id: @source_book_id, target_id: target_book.id
+        )
       end
     end
   end
