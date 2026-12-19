@@ -20,7 +20,7 @@ module Books
       # books.
       REINDEX_BATCH_SIZE = 1000
 
-      attr_reader :source_author, :target_author, :stats, :affected_book_ids
+      attr_reader :source_author, :target_author, :stats, :affected_book_ids, :affected_ranking_configurations, :snapshot
 
       def self.call(source:, target:, defer_rankings: false)
         new(source: source, target: target, defer_rankings: defer_rankings).call
@@ -36,6 +36,7 @@ module Books
         @source_author_id = source.id
         @stats = {}
         @affected_book_ids = []
+        @affected_ranking_configurations = []
         @transaction_body_completed = false
       end
 
@@ -56,12 +57,15 @@ module Books
 
         ActiveRecord::Base.transaction do
           lock_authors
+          recorder.start
+          collect_affected_ranking_configurations
           merge_all_associations
           reconcile_scalars
           target_author.save! if target_author.changed?
           resolve_duplicate_candidates
           record_redirect
           destroy_source_author
+          @snapshot = recorder.finish(affected_ranking_configuration_ids: @affected_ranking_configurations)
           @transaction_body_completed = true
         end
 
@@ -117,10 +121,6 @@ module Books
         @transaction_body_completed && !::Books::Author.exists?(@source_author_id)
       end
 
-      # Unlike the games and books mergers there is no
-      # collect_affected_ranking_configurations step: author rankings do not derive
-      # from lists, so recalculation is one argument-less job rather than a set of
-      # per-configuration ones, and there is nothing to capture before the destroy.
       def merge_all_associations
         merge_identifiers
         merge_external_links
@@ -136,6 +136,16 @@ module Books
         merge_credits
         merge_author_relationships
         merge_inverse_author_relationships
+      end
+
+      # Collected BEFORE any write: the source's ranked rows disappear with it.
+      # Recalculation after an author merge is one argument-less job, not a set of
+      # per-configuration ones, so these ids are not used to schedule it. They are
+      # collected for the snapshot: undo re-ranks the configurations the merge touched.
+      def collect_affected_ranking_configurations
+        @affected_ranking_configurations = RankedItem
+          .where(item_type: "Books::Author", item_id: [source_author.id, target_author.id])
+          .distinct.pluck(:ranking_configuration_id)
       end
 
       def merge_identifiers
@@ -515,6 +525,12 @@ module Books
 
       def destroy_source_author
         source_author.destroy!
+      end
+
+      def recorder
+        @recorder ||= Services::Books::MergeSnapshots::Recorder.new(
+          item_type: "Books::Author", source_id: @source_author_id, target_id: target_author.id
+        )
       end
     end
   end
