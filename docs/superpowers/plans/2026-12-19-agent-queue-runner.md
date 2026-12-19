@@ -4,7 +4,7 @@
 
 **Goal:** One command that asks the books site which agent queues have work and drains them with short Codex sessions, each in its own secret-free container, in dependency order, stopping at a Codex usage threshold.
 
-**Architecture:** The site gains one read-only admin endpoint that lists the queues in work order with their waiting counts, token scope, lease, batch size and a single-batch prompt rendered from the existing Copy prompt templates. A new Python tool in `queue-runner/` polls it, reads Codex plan usage through `codex app-server`, and starts each session as a `docker run` of `codex exec` with that queue's prompt and token, then reads the session's JSON events and structured final report.
+**Architecture:** The site gains one read-only admin endpoint that lists the queues in work order with their waiting counts, lease, batch size and a single-batch prompt rendered from the existing Copy prompt templates. A new Python tool in `queue-runner/` polls it, reads Codex plan usage through `codex app-server`, and starts each session as a `docker run` of `codex exec` with that queue's prompt and token, then reads the session's JSON events and structured final report.
 
 **Tech Stack:** Rails 8 (existing admin API, OpenAPI document, Minitest); Python 3.12 with uv, typer, httpx, rich, pytest, ruff; Docker; Codex CLI (version pinned in Task 0).
 
@@ -20,7 +20,7 @@
 - Batch sizes: enrichment queues 5; `corrections`, `book_submissions`, `match_decisions` 10; `duplicates` 25; `unapproved_lists` 1.
 - Copy prompts on the admin pages must render byte-identical to before.
 - One container per session; no host mounts except the session's empty scratch folder and the shared Codex-home named volume; network open; per-container memory, CPU and pids caps.
-- Site tokens live only in the runner's config file on the host (`~/.config/queue-runner/config.toml`), passed to a session as one environment variable; never in the image or the Codex-home volume.
+- One site token, scope `books:admin:merge`, lives only in the runner's config file on the host (`~/.config/queue-runner/config.toml`), passed to a session as one environment variable; never in the image or the Codex-home volume.
 - Run output lives outside the repository (`~/queue-runner/runs/`).
 - Rails conventions from AGENTS.md: services under `app/lib/services/`, `bundle exec standardrb`, Minitest 6, `bin/rails test` green with no new warnings.
 - Python conventions from `data-sources/`: Python `>=3.12,<3.13`, `uv sync --locked`, `ruff check` and `ruff format --check` clean, pytest.
@@ -39,11 +39,11 @@
 
 No code is kept from this task; its output is a short findings section appended to the spec under "Prove first", committed. If check 1 or 2 fails, stop and report to the owner before Task 1.
 
-**Owner actions (ask before starting):** mint two personal tokens at `/developers/tokens` on the books host, each with an expiry: one `books:admin:write`, one `books:admin:merge`; hand them to the session through a file outside the repo. Run the Codex device login when step 2 asks.
+**Owner actions (ask before starting):** mint one personal token at `/developers/tokens` on the books host with `books:admin:merge` and an expiry; hand it to the session through a file outside the repo. Run the Codex device login when step 2 asks.
 
 - [ ] **Step 1:** Build a scratch image (outside the repo, in the session scratchpad): Debian slim, Node LTS, `npm i -g @openai/codex@<latest>`, curl, python3, poppler-utils, libvips-tools; non-root user `agent`; `CODEX_HOME=/home/agent/.codex`. Record the Codex version: this is the pinned version for Task 4.
 - [ ] **Step 2:** `docker volume create qr-spike-codex`; run the image interactively with the volume at `CODEX_HOME` and run `codex login --device-auth`. Expected: `codex login status` prints "Logged in using ChatGPT".
-- [ ] **Step 3 (check 1, MCP without approval):** write `config.toml` into the volume with `[mcp_servers.admin] url = "https://new.thegreatestbooks.org/api/mcp/admin"`, `bearer_token_env_var = "QUEUE_RUNNER_SITE_TOKEN"`, and sub-agents disabled. Run `codex exec --json --skip-git-repo-check -m gpt-6.3-astra "Call list_enrichment_queues, then call claim_enrichment_items with type \"<a type whose pending and claimed are both 0>\" and limit 1, and report both results." < /dev/null` with the write token. Try first with `--dangerously-bypass-approvals-and-sandbox`. Expected: both tool calls complete (no "user cancelled MCP tool call"); the claim returns an empty `data`. Record the exact flags and config keys that worked.
+- [ ] **Step 3 (check 1, MCP without approval):** write `config.toml` into the volume with `[mcp_servers.admin] url = "https://new.thegreatestbooks.org/api/mcp/admin"`, `bearer_token_env_var = "QUEUE_RUNNER_SITE_TOKEN"`, and sub-agents disabled. Run `codex exec --json --skip-git-repo-check -m gpt-6.3-astra "Call list_enrichment_queues, then call claim_enrichment_items with type \"<a type whose pending and claimed are both 0>\" and limit 1, and report both results." < /dev/null` with the token. Try first with `--dangerously-bypass-approvals-and-sandbox`. Expected: both tool calls complete (no "user cancelled MCP tool call"); the claim returns an empty `data`. Record the exact flags and config keys that worked.
 - [ ] **Step 4 (check 2, shared login):** start four containers at once on the same volume, each running a short read-only exec (`list_enrichment_queues`), three rounds a few minutes apart. Expected: twelve successes. A token refresh cannot be forced on demand, so also record whether `auth.json` changed during the rounds (compare its mtime and hash) and any 401 or "logged out" text. If no refresh happened, say so in the findings: the first real runs are then the refresh test, and Task 5's usage-unreadable and failure rules are what catch a lost login.
 - [ ] **Step 5 (check 3, usage):** in the container run `codex app-server` and send JSON-RPC `initialize` then `account/rateLimits/read` over stdin. Record the response shape verbatim (redact nothing secret is in it) as a fixture for Task 4: `queue-runner/tests/fixtures/rate_limits.json`.
 - [ ] **Step 6 (check 4, sub-agents):** with sub-agents disabled, run an exec told "start two sub-agents that each call list_enrichment_queues". Expected: no `spawn_agent` call in the JSON events. Record the feature keys used.
@@ -69,7 +69,7 @@ git commit -m "Agent queue runner: record the foundation checks"
 
 **Interfaces:**
 - Produces: `Services::AgentPrompts.call(domain:, queue:, single_batch: nil)`, `.for_enrichment(type, single_batch: nil)`, `.for_unapproved_lists(list: nil, single_batch: nil)`. `single_batch` is `nil` (Copy prompt) or `{claims: Integer, batch_limit: Integer, key: String}`.
-- Produces: `Services::AgentQueues::Catalog::KEYS` (the order in Global Constraints) and `Services::AgentQueues::Catalog.call(domain:, claims: {}, default_claims: 1) -> Array<Hash>`, each hash `{key:, label:, waiting:, scope:, lease_minutes:, batch_limit:, prompt:}` with string keys' values as in the spec. `scope` is `"books:admin:merge"` for `book_submissions`, `corrections`, `match_decisions`, `duplicates`; `"books:admin:write"` for the rest. `lease_minutes`: 30 (`book_submissions`, `corrections`, enrichment), 60 (`match_decisions`, `duplicates`), 180 (`unapproved_lists`).
+- Produces: `Services::AgentQueues::Catalog::KEYS` (the order in Global Constraints) and `Services::AgentQueues::Catalog.call(domain:, claims: {}, default_claims: 1) -> Array<Hash>`, each hash `{key:, label:, waiting:, lease_minutes:, batch_limit:, prompt:}` with string keys' values as in the spec. `lease_minutes`: 30 (`book_submissions`, `corrections`, enrichment), 60 (`match_decisions`, `duplicates`), 180 (`unapproved_lists`).
 
 - [ ] **Step 1: Characterise the Copy prompts before touching them.** In the session scratchpad (not committed), write a runner script that renders, with `RAILS_ENV=test` against the test fixtures, `AgentPrompts.call(domain: "books", queue:)` for `book_submissions corrections match_decisions duplicates`, `for_unapproved_lists`, and `for_enrichment(type)` for every type in `Registry.for_domain("books")`, writing each to `before/<name>.md`. Run it.
 - [ ] **Step 2: Write the failing tests.**
@@ -98,13 +98,13 @@ end
 
 ```ruby
 # catalog_test.rb
-test "lists every queue in work order with scope, lease and batch size" do
+test "lists every queue in work order with lease and batch size" do
   rows = Services::AgentQueues::Catalog.call(domain: "books")
   assert_equal %w[book_submissions corrections unapproved_lists match_decisions duplicates book_facts fact_check author_facts origin categories cover], rows.map { _1[:key] }
-  assert_equal ["books:admin:merge", 30, 10], rows.first.values_at(:scope, :lease_minutes, :batch_limit)
-  assert_equal ["books:admin:write", 180, 1], rows.find { _1[:key] == "unapproved_lists" }.values_at(:scope, :lease_minutes, :batch_limit)
-  assert_equal ["books:admin:merge", 60, 25], rows.find { _1[:key] == "duplicates" }.values_at(:scope, :lease_minutes, :batch_limit)
-  assert_equal ["books:admin:write", 30, 5], rows.find { _1[:key] == "origin" }.values_at(:scope, :lease_minutes, :batch_limit)
+  assert_equal [30, 10], rows.first.values_at(:lease_minutes, :batch_limit)
+  assert_equal [180, 1], rows.find { _1[:key] == "unapproved_lists" }.values_at(:lease_minutes, :batch_limit)
+  assert_equal [60, 25], rows.find { _1[:key] == "duplicates" }.values_at(:lease_minutes, :batch_limit)
+  assert_equal [30, 5], rows.find { _1[:key] == "origin" }.values_at(:lease_minutes, :batch_limit)
 end
 
 test "waiting counts what a claim would hand out" do
@@ -131,7 +131,7 @@ This is one session of an automated run. Claim with a `limit` of <%= batch_limit
 ```
 
   - In each template, wrap the "Claim again" step, any "If you are asked to keep watching" sentence and the "Use sub-agents if you have them" paragraph so they render only when `single_batch` is nil, and render the partial in their place when it is set. Every template gets a `single_batch` local (nil by default). Whatever ERB mechanism you use, the Copy prompt output must stay byte-identical (Step 6 checks it).
-  - `Catalog`: one `Entry = Struct.new(:key, :label, :scope, :lease_minutes, :batch_limit, :waiting, :prompt, keyword_init: true)` per key with `waiting` and `prompt` as lambdas of `(domain, single_batch)`. Waiting per queue: `WorkQueue::Lease.unleased(BookSubmissions::Claim.definition.claimable.call).count`; corrections the same over `Correction.pending.where(correctable_type: TypeRegistry.types_for_domain(domain))`; `Lists::Intake::Queue.waiting_count`; `MatchDecisions::Queue.waiting(domain).count`; `DuplicateCandidates::Queue.waiting(domain).count`; enrichment `WorkQueue::Lease.unleased(EnrichmentRequest.for_kind(type.kind).claimable).count`. Labels: the existing admin page names (for enrichment, `type.label`).
+  - `Catalog`: one `Entry = Struct.new(:key, :label, :lease_minutes, :batch_limit, :waiting, :prompt, keyword_init: true)` per key with `waiting` and `prompt` as lambdas of `(domain, single_batch)`. Waiting per queue: `WorkQueue::Lease.unleased(BookSubmissions::Claim.definition.claimable.call).count`; corrections the same over `Correction.pending.where(correctable_type: TypeRegistry.types_for_domain(domain))`; `Lists::Intake::Queue.waiting_count`; `MatchDecisions::Queue.waiting(domain).count`; `DuplicateCandidates::Queue.waiting(domain).count`; enrichment `WorkQueue::Lease.unleased(EnrichmentRequest.for_kind(type.kind).claimable).count`. Labels: the existing admin page names (for enrichment, `type.label`).
 - [ ] **Step 5: Run the tests.** Expected: PASS.
 - [ ] **Step 6: Prove the Copy prompts did not change.** Re-run the Step 1 script into `after/`; `diff -r before after` — expected: no output.
 - [ ] **Step 7:** `bundle exec standardrb app/lib/services/agent_queues app/lib/services/agent_prompts.rb test/lib/services` clean. Commit:
@@ -154,9 +154,9 @@ git commit -m "Agent queues: catalog in work order and single-batch prompts"
 
 **Interfaces:**
 - Consumes: `Services::AgentQueues::Catalog.call(domain:, claims:, default_claims:)` (Task 1).
-- Produces: `GET /api/v1/admin/agent_queues` on the books host, scope `books:admin:read`. Query: `claims_per_session` (integer 1..5, default 1) and `claims[<key>]` (integer 1..5 per known key). Anything else invalid is 400 via the existing `invalid!`/`Api::Problem` pattern. Response `{"data": [{"key", "label", "waiting", "scope", "lease_minutes", "batch_limit", "prompt"}]}`.
+- Produces: `GET /api/v1/admin/agent_queues` on the books host, scope `books:admin:read`. Query: `claims_per_session` (integer 1..5, default 1) and `claims[<key>]` (integer 1..5 per known key). Anything else invalid is 400 via the existing `invalid!`/`Api::Problem` pattern. Response `{"data": [{"key", "label", "waiting", "lease_minutes", "batch_limit", "prompt"}]}`.
 
-- [ ] **Step 1: Write the failing controller tests**: 200 with `ApiTokenSecrets::ADMIN_READ` returns 11 rows in the order of Global Constraints with all seven fields; `claims_per_session=6` → 400; `claims[origin]=0` → 400; `claims[nope]=2` → 400; no token → 401; `ApiTokenSecrets::MEMBER` → 403. Add contract-coverage EXERCISES for 200, 400, 401, 403, 429 following the file's existing lambdas.
+- [ ] **Step 1: Write the failing controller tests**: 200 with `ApiTokenSecrets::ADMIN_READ` returns 11 rows in the order of Global Constraints with all six fields; `claims_per_session=6` → 400; `claims[origin]=0` → 400; `claims[nope]=2` → 400; no token → 401; `ApiTokenSecrets::MEMBER` → 403. Add contract-coverage EXERCISES for 200, 400, 401, 403, 429 following the file's existing lambdas.
 - [ ] **Step 2:** run `bin/rails test test/controllers/api/v1/admin/books/agent_queues_controller_test.rb test/integration/api/v1/admin_contract_coverage_test.rb` — expected: FAIL (routing error / undocumented response).
 - [ ] **Step 3:** implement `AgentQueuesController#index < BaseController` with `require_scopes index: "books:admin:read"`, the route, and the OpenAPI entry (summary "List the agent queues in work order", description naming the fields and the parameters; `x-domain: books`).
 - [ ] **Step 4:** run the two test files, then `bin/rails test test/lib/mcp` (the MCP catalog must not gain a tool). Expected: PASS.
@@ -177,11 +177,11 @@ git commit -m "Admin API: list the agent queues with single-batch prompts"
 - Test: `queue-runner/tests/{conftest,test_config,test_site}.py`
 
 **Interfaces:**
-- Produces: `Config` (frozen dataclass): `site_url: str`, `write_token: str`, `merge_token: str`, `concurrency: int = 4`, `usage_threshold: float = 80.0`, `default_claims: int = 1`, `claims: dict[str, int] = {}`, `model: str = "gpt-6.3-astra"`, `reasoning_effort: str = "high"`, `image: str`, `codex_home_volume: str = "queue-runner-codex"`, `memory: str = "4g"`, `cpus: float = 2.0`, `pids_limit: int = 512`, `run_root: Path = ~/queue-runner/runs`, `watch_interval_s: int = 600`. `load_config(path: Path) -> Config` reads TOML; refuses (raises `ConfigError`) a file readable by group or others, a missing token, or values outside the Global Constraints ranges. `Config.token_for(scope: str) -> str`.
-- Produces: `QueueInfo` (frozen dataclass) with the seven endpoint fields; `SiteClient(base_url: str, token: str, http: httpx.Client | None = None)`, `.list_queues(default_claims: int, claims: dict[str, int]) -> list[QueueInfo]`; raises `SiteAuthError` on 401/403 and `SiteUnavailable` on 5xx, timeouts and connection errors. The client uses the write token (it has read scope).
+- Produces: `Config` (frozen dataclass): `site_url: str`, `token: str`, `concurrency: int = 4`, `usage_threshold: float = 80.0`, `default_claims: int = 1`, `claims: dict[str, int] = {}`, `model: str = "gpt-6.3-astra"`, `reasoning_effort: str = "high"`, `image: str`, `codex_home_volume: str = "queue-runner-codex"`, `memory: str = "4g"`, `cpus: float = 2.0`, `pids_limit: int = 512`, `run_root: Path = ~/queue-runner/runs`, `watch_interval_s: int = 600`. `load_config(path: Path) -> Config` reads TOML; refuses (raises `ConfigError`) a file readable by group or others, a missing token, or values outside the Global Constraints ranges.
+- Produces: `QueueInfo` (frozen dataclass) with the six endpoint fields; `SiteClient(base_url: str, token: str, http: httpx.Client | None = None)`, `.list_queues(default_claims: int, claims: dict[str, int]) -> list[QueueInfo]`; raises `SiteAuthError` on 401/403 and `SiteUnavailable` on 5xx, timeouts and connection errors.
 
 - [ ] **Step 1:** `uv init --package queue-runner` layout by hand: dependencies `httpx>=0.27,<1`, `typer>=0.12,<1`, `rich>=13,<15`; dev group `pytest>=8.3,<9`, `ruff>=0.7,<1`, `pytest-httpx>=0.30,<1`; script `queue-runner = "queue_runner.cli:app"`.
-- [ ] **Step 2: Failing tests:** `test_load_config_rejects_world_readable`, `test_load_config_defaults` (threshold 80.0, concurrency 4, default_claims 1), `test_load_config_rejects_claims_out_of_range` (6), `test_token_for_scope`; `test_list_queues_parses_rows_in_order`, `test_list_queues_sends_claims_params` (asserts `claims_per_session=1&claims%5Borigin%5D=3`), `test_list_queues_401_raises_auth_error`, `test_list_queues_503_raises_unavailable`.
+- [ ] **Step 2: Failing tests:** `test_load_config_rejects_world_readable`, `test_load_config_defaults` (threshold 80.0, concurrency 4, default_claims 1), `test_load_config_rejects_claims_out_of_range` (6); `test_list_queues_parses_rows_in_order`, `test_list_queues_sends_claims_params` (asserts `claims_per_session=1&claims%5Borigin%5D=3`), `test_list_queues_401_raises_auth_error`, `test_list_queues_503_raises_unavailable`.
 - [ ] **Step 3:** `cd queue-runner && uv sync --locked && uv run pytest` — expected: FAIL (import errors).
 - [ ] **Step 4:** implement `config.py` (tomllib) and `site.py`.
 - [ ] **Step 5:** `uv run pytest && uv run ruff check . && uv run ruff format --check .` — expected: PASS, clean. Commit:
@@ -235,9 +235,9 @@ git commit -m "Queue runner: Codex container, session command, events and usage"
 - Produces: `next_launches(queues: list[QueueInfo], running: dict[str, int], dropped: set[str], free_slots: int) -> list[QueueInfo]` — pure: picks the first queue in list order with `waiting > 0` not in `dropped`; returns it repeated up to `min(free_slots, ceil(waiting / batch_limit) - running[key])`; a lower queue is never returned while a higher one has `waiting > 0`.
 - Produces: `Runner(cfg, site, agent, display, sleep=time.sleep, clock=datetime.now).run(watch: bool) -> RunSummary`; `RunSummary(sessions: list[tuple[SessionSpec, SessionOutcome]], dropped: dict[str, str], usage_start: Usage | None, usage_end: Usage | None, stop_reason: str)`.
 
-Rules the loop implements (from the spec): usage read before each launch round, launch nothing at or above the threshold; a usage-limited outcome stops all launching; two consecutive failures on a queue drop it for the run; two consecutive zero-claim reports on a queue drop it for the pass (cleared at the next `--watch` pass); `SiteAuthError` stops the run naming the token's scope; `SiteUnavailable` retries after 30, 60, 120 s then stops; three consecutive `UsageUnavailable` stop; `KeyboardInterrupt` stops every running session and returns the summary; with no work and nothing running, return (or with `watch`, sleep `watch_interval_s` and start again).
+Rules the loop implements (from the spec): usage read before each launch round, launch nothing at or above the threshold; a usage-limited outcome stops all launching; two consecutive failures on a queue drop it for the run; two consecutive zero-claim reports on a queue drop it for the pass (cleared at the next `--watch` pass); `SiteAuthError` stops the run saying the token needs renewing; `SiteUnavailable` retries after 30, 60, 120 s then stops; three consecutive `UsageUnavailable` stop; `KeyboardInterrupt` stops every running session and returns the summary; with no work and nothing running, return (or with `watch`, sleep `watch_interval_s` and start again).
 
-- [ ] **Step 1: Failing tests** with `FakeSite`, `FakeAgent` (scripted outcomes, records starts) and a no-op sleep: `test_next_launches_respects_order`, `test_next_launches_caps_by_batches_and_slots`, `test_lower_queue_waits_for_higher`, `test_run_drains_and_exits`, `test_usage_threshold_blocks_launches` (79.9 launches, 80.0 does not), `test_usage_limited_outcome_stops_launching`, `test_two_failures_drop_queue`, `test_zero_claims_twice_drops_queue`, `test_site_auth_error_stops_run`, `test_site_unavailable_retries_then_stops` (asserts sleeps `[30, 60, 120]`), `test_usage_unreadable_blocks_launches`, `test_interrupt_stops_sessions_and_summarises`, `test_session_gets_token_for_its_scope` (merge-scope queue gets `merge_token`, write-scope gets `write_token`).
+- [ ] **Step 1: Failing tests** with `FakeSite`, `FakeAgent` (scripted outcomes, records starts) and a no-op sleep: `test_next_launches_respects_order`, `test_next_launches_caps_by_batches_and_slots`, `test_lower_queue_waits_for_higher`, `test_run_drains_and_exits`, `test_usage_threshold_blocks_launches` (79.9 launches, 80.0 does not), `test_usage_limited_outcome_stops_launching`, `test_two_failures_drop_queue`, `test_zero_claims_twice_drops_queue`, `test_site_auth_error_stops_run`, `test_site_unavailable_retries_then_stops` (asserts sleeps `[30, 60, 120]`), `test_usage_unreadable_blocks_launches`, `test_interrupt_stops_sessions_and_summarises`.
 - [ ] **Step 2:** `uv run pytest tests/test_scheduler.py tests/test_runner.py` — FAIL.
 - [ ] **Step 3:** implement `scheduler.py`, `runner.py`, `agent.py`.
 - [ ] **Step 4:** full `uv run pytest`, ruff clean — PASS. Commit:
@@ -274,7 +274,7 @@ git commit -m "Queue runner: status display, summary and command line"
 ### Task 7: Docs and CI
 
 **Files:**
-- Create: `docs/features/agent-queue-runner.md` (what it is, the queue order and why, batch sizes, claims per session and the token numbers, the two tokens and what the split protects, the container, usage gate, setup: mint tokens, config file with mode 600, `queue-runner build-image`, `queue-runner login`, first run with `--concurrency 1`)
+- Create: `docs/features/agent-queue-runner.md` (what it is, the queue order and why, batch sizes, claims per session and the token numbers, the single merge-scope token and why one, the container, usage gate, setup: mint the token, config file with mode 600, `queue-runner build-image`, `queue-runner login`, first run with `--concurrency 1`)
 - Modify: `docs/manifest.yml` (entry, `domains: [books]`, `kind` as neighbours use), `AGENTS.md` (short "The queue runner (`queue-runner/`)" section after the data-sources one: sibling of `web-app/`, run Python commands from it, `uv sync --locked`), `docs/features/mcp-server.md` (one line pointing at the new endpoint), `.github/workflows/ci.yml` (a `queue-runner` job mirroring the data-sources job: `uv sync --locked`, ruff check, ruff format --check, pytest)
 - Test: `web-app/test/lint/docs_manifest_test.rb` (existing)
 

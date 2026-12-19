@@ -43,7 +43,7 @@ Two problems with the manual way shape the design:
   a timer is a later step; nothing in this design should make that harder.
 - **Filling queues.** The runner works what is waiting. Fill stays on the admin page (fact check
   keeps its hourly fill).
-- **Server-side tool limits per queue.** The two-token split below uses scopes that exist today.
+- **Server-side tool limits per queue.** Every session uses one merge-scope token (section 4).
   Limiting each queue to its exact tools on the server is its own later piece of work.
 - Push notifications, dashboards, run history in the database.
 
@@ -87,13 +87,12 @@ several vendors.
 
 ### 1. The site: one endpoint that lists the queues
 
-`GET /api/v1/admin/books/agent_queues`, scope `books:admin:read`. It returns the queues in work
+`GET /api/v1/admin/agent_queues` (books host), scope `books:admin:read`. It returns the queues in work
 order. For each:
 
 - `key` (`book_submissions`, `book_facts`, ...) and `label`;
 - `waiting`: what a claim would hand out right now (pending rows with no live lease, not waiting for
   a person). The same number the Copy prompt counts;
-- `scope`: the token scope its tools need (`books:admin:write` or `books:admin:merge`);
 - `lease_minutes`: how long one claim is held, so the runner can set a time limit per session;
 - `batch_limit`: the claim size the single-batch prompt uses;
 - `prompt`: the queue's prompt in its **single-batch** form (below).
@@ -166,7 +165,7 @@ Failures:
   failure. Two failures in a row on one queue drop that queue for the rest of the run, and the
   summary says so. Its rows go back to the queue when their leases lapse.
 - A Codex usage-limit error stops all launching at once.
-- The site answering 401 (token expired or revoked) stops the run with a message naming which token.
+- The site answering 401 (token expired or revoked) stops the run with a message saying the token needs renewing.
 
 ### 3. Usage
 
@@ -194,7 +193,7 @@ session's environment, and memory and CPU caps would apply to all sessions toget
   Codex's home (its login and config). No repository, no home directory, no host environment files.
 - **Network:** open (the owner's decision, 2026-12-19), because research uses curl on arbitrary
   sites, PDFs and cover images. What an injected note could reach is therefore limited by what is
-  inside the container: the Codex login on the shared volume and the session's own site token.
+  inside the container: the Codex login on the shared volume and the site token.
 - **Limits per session:** hard memory, CPU and process-count caps on each container, so a runaway
   session is killed on its own instead of starving the others or taking WSL2 down.
 - **One shared Codex home.** OpenAI advises against several concurrent jobs sharing one login file,
@@ -205,17 +204,13 @@ session's environment, and memory and CPU caps would apply to all sessions toget
   server configured by URL with its bearer token read from an environment variable, approvals not
   requested (the container is the boundary).
 
-**Two site tokens.** The owner mints two personal tokens at `/developers/tokens`, each with an
-expiry (admin tokens require one): one with `books:admin:write`, one with `books:admin:merge`. The
-runner passes each session only the token its queue's `scope` names, in that session's container
-environment, so a session never holds the other token. The tokens live in the runner's config on
-the host, never in the image or the shared volume.
-
-What the split protects, honestly: the enrichment queues and unapproved lists run with a token that
-cannot merge or delete. Corrections, book submissions, match decisions and duplicates need merging,
-so they hold the merge token, and corrections and book submissions carry the most public text. The
-split narrows the damage on some queues; it is not the per-queue limit on the server (a non-goal
-here), which is the real answer for the others.
+**One site token.** The owner mints one personal token at `/developers/tokens` with
+`books:admin:merge` (which includes write and read) and an expiry (admin tokens require one). The
+runner passes it to each session in that session's container environment. It lives in the
+runner's config on the host, never in the image or the shared volume. A split into a write-only
+token for some queues was considered and dropped (the owner's decision, 2026-12-19): the queues
+that carry the most public text need merging anyway, so the split protected little. Limiting each
+queue to its own tools on the server remains the real answer, and is a non-goal here.
 
 ### 5. What the owner sees
 
@@ -264,7 +259,7 @@ If 1 or 2 fails, the design changes before anything else is built.
 
 - A feature doc `docs/features/agent-queue-runner.md` with its `docs/manifest.yml` entry, and the
   queue order written there.
-- Rails: tests for the endpoint (order, counts, scopes, scope required; each single-batch prompt
+- Rails: tests for the endpoint (order, counts, fields, read scope required; each single-batch prompt
   has no claim-again, keep-watching or sub-agent instruction and asks for the structured report;
   the Copy prompts are unchanged). No E2E test: the change adds no page.
 - Runner: pytest with a fake agent and a fake site: ordering, the concurrency limit, the usage
