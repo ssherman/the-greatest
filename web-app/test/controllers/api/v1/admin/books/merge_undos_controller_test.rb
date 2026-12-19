@@ -40,6 +40,17 @@ module Api
             assert_equal false, json[:meta][:dry_run]
           end
 
+          test "passes same_work to the service" do
+            merge_books!
+            ::Services::Books::UndoMerge.expects(:call)
+              .with(item_type: "Books::Book", source_id: @source.id, note: "wrong way round", dry_run: false, same_work: true)
+              .returns(::Services::Books::UndoMerge::Result.new(success?: false, data: {reason: :not_found}, errors: ["gone"]))
+
+            undo({item_type: "book", id: @source.id, note: "wrong way round", same_work: true})
+
+            assert_response :not_found
+          end
+
           test "undoes an author merge" do
             source = books_authors(:bachman)
             target = books_authors(:king)

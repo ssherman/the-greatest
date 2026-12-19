@@ -109,7 +109,7 @@ module Services
       prompt = AgentPrompts.call(domain: :books, queue: :duplicates)
       tools = ::Mcp::Catalog.for(document: :admin, domain: :books).operations.map(&:tool_name)
       fields = %w[lease_token lease_expires_at record_ids target_id source_id item_type needs_human needs_human_reason being_rebuilt dry_run
-        subject_id first_published_year credited_as alternate_names book_count wikidata_qid]
+        subject_id first_published_year credited_as alternate_names book_count wikidata_qid same_work]
       words = prompt.scan(/\b[a-z]+(?:_[a-z0-9]+)+\b/).uniq - fields
 
       assert_includes words, "claim_duplicate_candidates"

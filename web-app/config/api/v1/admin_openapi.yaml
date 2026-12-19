@@ -4440,7 +4440,7 @@ paths:
       security: [{bearerAuth: ["books:admin:merge"]}]
       summary: Undo a book or author merge
       description: |
-        Reverses a book or author merge by the id of the record the merge deleted. Puts back only what nobody has changed since the merge, and lists everything it left alone under `report.held_back`. The pair is then dismissed as not duplicates, with the `note`.
+        Reverses a book or author merge by the id of the record the merge deleted. Puts back only what nobody has changed since the merge, and lists everything it left alone under `report.held_back`. The pair is then dismissed as not duplicates, with the `note`, unless `same_work` is true: then it goes back to the queue, unclaimed, to be merged again the right way round.
         Send `dry_run: true` to see the report without changing anything. A merge with no undoable snapshot is 404; a survivor that no longer exists, or a source id that is taken again, is 422.
         Requires `books:admin:merge`, and the token's owner must be allowed to delete the surviving record.
       x-mcp:
@@ -4452,7 +4452,10 @@ paths:
           alone under `report.held_back`, so read that and tell the user. `dry_run` defaults to false, so
           call with `dry_run: true` first and check `report`, then run it again with `dry_run: false`
           yourself. The pair is then dismissed as not duplicates with your `note` (1 to 1000 characters,
-          say why), so the duplicate checks do not raise it again. Use it at once when you find you merged
+          say why), so the duplicate checks do not raise it again. If the two ARE the same work and you only
+          kept the wrong record (a translation instead of the English edition), send `same_work: true`: the
+          pair goes back to the queue unclaimed, and you merge it again the right way round with
+          merge_duplicate_candidate (no lease_token). Use it at once when you find you merged
           a pair you should not have. `id` is the deleted record's id, as returned in the merge's `deleted`
           record. A 404 means no merge of that record is waiting to be undone (merges are kept for 90
           days); a 422 means the survivor is gone or the id has been taken again.
@@ -9354,8 +9357,15 @@ components:
           oneOf:
             - {type: integer, minimum: 1}
             - {type: string, pattern: "^0*[1-9][0-9]*$"}
-        note: {type: string, minLength: 1, maxLength: 1000, description: Why the pair is not a duplicate; kept on the dismissed pair.}
+        note: {type: string, minLength: 1, maxLength: 1000, description: "Why the merge was wrong; kept on the dismissed pair (and on the merge's record)."}
         dry_run: {type: boolean, default: false, description: Report what would be put back without changing anything.}
+        same_work:
+          type: boolean
+          default: false
+          description: >-
+            True when the two records ARE the same work and the merge only kept the wrong one (for example a
+            translation survived instead of the English edition). The pair then goes back to the queue, unclaimed,
+            instead of being dismissed, so you can merge it again the right way round.
     AdminMergeUndo:
       type: object
       required: [data, meta]

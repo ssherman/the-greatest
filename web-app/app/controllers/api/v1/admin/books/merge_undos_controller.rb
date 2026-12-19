@@ -29,6 +29,7 @@ module Api
 
             note = text_param!(:note, required: true, max_length: NOTE_LIMIT)
             dry_run = ActiveModel::Type::Boolean.new.cast(params[:dry_run]) || false
+            same_work = ActiveModel::Type::Boolean.new.cast(params[:same_work]) || false
 
             snapshot = ::Books::MergeSnapshot.live.find_by(item_type: kind[:item_type], source_id: source_id)
             return render_problem(::Api::Problem.new(:not_found, detail: "No merge of #{params[:item_type]} #{source_id} is waiting to be undone")) if snapshot.nil?
@@ -39,7 +40,7 @@ module Api
               return render_problem(::Api::Problem.new(:forbidden, detail: "Your account may not delete the surviving #{params[:item_type]}"))
             end
 
-            result = ::Services::Books::UndoMerge.call(item_type: kind[:item_type], source_id: source_id, note: note, dry_run: dry_run)
+            result = ::Services::Books::UndoMerge.call(item_type: kind[:item_type], source_id: source_id, note: note, dry_run: dry_run, same_work: same_work)
             log_undo(kind[:item_type], source_id, snapshot.target_id, result, dry_run)
             return render_problem(::Api::Problem.new(refusal_code(result), detail: result.errors.join(", "))) unless result.success?
 
