@@ -108,4 +108,55 @@ namespace :dynamic_lists do
 
     puts "Done. Regenerated #{configs.count} configuration(s)."
   end
+
+  # Years live in the ranking's name on old rows ("The Best Books of 2024") and in
+  # nothing else, so the year ranking scope cannot see them until `year` is set.
+  # Only global, non-primary books rankings with a nil year are touched.
+  desc "Set year on global books rankings named 'The Best Books of YYYY' (idempotent)"
+  task backfill_years: :environment do
+    set = 0
+
+    Books::RankingConfiguration.where(global: true, primary: false, year: nil).order(:id).find_each do |config|
+      year = config.name[/\bof (\d{4})\b/, 1]&.to_i
+
+      if year.nil?
+        puts "SKIP #{config.id} #{config.name.inspect}: no year in the name."
+        next
+      end
+
+      # save!(validate: false) for the same reason `adopt` does: this writes one
+      # integer and must not be aborted by an unrelated invalid column.
+      config.year = year
+      config.save!(validate: false)
+      puts "SET  #{config.id} #{config.name.inspect} year #{year}."
+      set += 1
+    end
+
+    puts "Done. Set the year on #{set} ranking(s)."
+  end
+
+  desc "Backfill years, then create a books year ranking for every missing year (newest first)"
+  task :create_years, [:from, :to] => :environment do |_task, args|
+    from = (args[:from].presence || 1970).to_i
+    to = (args[:to].presence || Date.current.year).to_i
+
+    Rake::Task["dynamic_lists:backfill_years"].reenable
+    Rake::Task["dynamic_lists:backfill_years"].invoke
+
+    created = 0
+    existing = 0
+    to.downto(from) do |year|
+      result = Services::RankingConfigurations::CreateYear.call(config_class: Books::RankingConfiguration, year: year)
+      if !result.success?
+        puts "FAIL #{year}: #{result.errors.to_sentence}"
+      elsif result.data[:created]
+        puts "CREATE #{year} #{result.data[:ranking_configuration].name.inspect}."
+        created += 1
+      else
+        existing += 1
+      end
+    end
+
+    puts "Done. Created #{created} ranking(s); #{existing} year(s) already had one (#{from}-#{to})."
+  end
 end
