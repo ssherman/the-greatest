@@ -23,6 +23,9 @@ module DataImporters
           [:asin, :books_work_asin],
           [:goodreads_id, :books_work_goodreads_id]
         ].freeze
+        # Starts the reason of every match the author list check made. The listing
+        # of those matches (ImportMatches) finds them by it.
+        AUTHOR_LIST_REASON = "Same work as a book we hold by this author:"
         OPENSEARCH_SIZE = 5
         OPEN_LIBRARY_LIMIT = 5
         EXACT_LIMIT = 5
@@ -110,6 +113,67 @@ module DataImporters
 
         def creators_required? = true
 
+        # A translation shares no words with the book we hold, so the title
+        # sources find nothing and the answer would be "new". Before that
+        # answer stands, ask whether the incoming book is one of the books we
+        # hold by its author (Services::Books::AuthorDuplicates::IncomingBook).
+        # Only a high answer matches; a lower one is shown on the audit page as
+        # a candidate and decides nothing. Nothing is created or merged here.
+        def second_look(run)
+          return unless Rails.application.config.x.author_duplicates.import_check_enabled
+          return unless run.decision.outcome == :unmatched
+          return if run.decision.decided_by == :fallback || run.verify
+
+          query = run.query
+          begin
+            result = ::Services::Books::AuthorDuplicates::IncomingBook.call(
+              title: query.title, subtitle: query.subtitle, author_names: query.author_names, year: query.year,
+              exclude_ids: author_list_exclusions(run), parent: run.subject
+            )
+          rescue ActiveRecord::ActiveRecordError
+            # Our own database failing is an outage, never "the check failed" (as in gather).
+            raise
+          rescue => e
+            Rails.logger.error "#{self.class.name}: author list check raised #{e.class}: #{e.message}"
+            run.ai_calls += 1
+            run.decision = Decision.fallback("author list check failed: #{e.class}: #{e.message}")
+            return
+          end
+          unless result.success?
+            run.ai_calls += 1
+            run.decision = Decision.fallback("author list check failed: #{Array(result.errors).first}")
+            return
+          end
+          return unless result.data[:asked]
+
+          run.ai_calls += 1
+          run.ai_chat ||= result.data[:ai_chat]
+          book = result.data[:book]
+          return if book.nil?
+
+          candidate = author_list_candidate(run, book, result.data)
+          return if incompatible?(query, candidate)
+
+          run.candidates << candidate unless run.candidates.any? { |held| held.equal?(candidate) }
+
+          # A book published years from the incoming one is a doubt the AI's
+          # confidence does not remove: shown, never matched.
+          conflict = year_conflict?(query_year(query), record_year(book))
+          candidate.evidence[:author_list_year_conflict] = true if conflict
+          return unless result.data[:confidence].to_s == "high" && !conflict
+
+          # The finder's own "none" at medium or low was flagged for review;
+          # the match that replaces it stays flagged.
+          confidence = %i[medium low].include?(run.decision.confidence) ? :medium : :high
+          reason = "#{AUTHOR_LIST_REASON} #{result.data[:reason]}"
+          reason = "#{reason} (the finder's own answer: #{run.decision.reason})" if run.decision.decided_by == :ai
+          run.ai_chat = result.data[:ai_chat]
+          run.decision = Decision.new(
+            outcome: :matched, record: book, confidence: confidence, decided_by: :ai, reason: reason,
+            duplicate_pairs: run.decision.duplicate_pairs
+          )
+        end
+
         def candidate_sources(query)
           [
             DataImporters::Sources::Identifiers.new(model_class: ::Books::Book, lookups: identifier_lookups(query),
@@ -171,6 +235,26 @@ module DataImporters
         end
 
         private
+
+        # Books the author list is not asked about again: the ones the finder's
+        # AI was shown and turned down, the record the caller keeps out, and the
+        # books this finder was built to keep out.
+        def author_list_exclusions(run)
+          shown = (run.decision.decided_by == :ai) ? run.candidates.first(MAX_AI_CANDIDATES) : []
+          ids = shown.select(&:local?).map { |candidate| candidate.record.id }
+          ids << run.exclude.id if run.exclude.is_a?(::Books::Book)
+          (ids + excluded_ids.to_a).uniq
+        end
+
+        # The candidate for the book the AI named: the one the sources already
+        # found, now also carrying what the author list said, or a new one.
+        def author_list_candidate(run, book, data)
+          held = run.candidates.find { |candidate| candidate.local? && candidate.record.id == book.id }
+          candidate = held || Candidate.new(record: book, evidence: evidence_for(book))
+          candidate.sources |= [:author_list]
+          candidate.evidence.merge!(author_list_confidence: data[:confidence].to_s, author_list_reason: data[:reason].to_s)
+          candidate
+        end
 
         def open_library_sources(query)
           return [] if @open_library == :none

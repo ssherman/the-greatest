@@ -46,6 +46,24 @@ module Services
             assert_equal [@book.id, "matched", "ai"], [@row.reload.listable_id, RowState.new(@row).bucket, RowState.new(@row).decided_by]
           end
 
+          test "a translation the author list names high links the row to the book we hold, with the real finder" do
+            ::Services::Books::AuthorDuplicates::IncomingBook.stubs(:call).returns(
+              ::Services::Books::AuthorDuplicates::IncomingBook::Result.new(success?: true, errors: [], data: {
+                asked: true, book: @book, confidence: "high", reason: "Italian title of the novel.", ai_chat: ai_chats(:general_chat)
+              })
+            )
+            ::Search::Books::Search::BookByTitleAndAuthors.stubs(:call).returns([])
+            @adapter.stubs(:finder).returns(::DataImporters::Books::Book::Finder.new(open_library: :none))
+            row = wizard_row(@list, position: 2, title: "Guerra e pace", authors: ["Leo Tolstoy"])
+            before = ::Books::Book.count
+
+            MatchRow.call(list_item: row, adapter: @adapter)
+
+            state = RowState.new(row.reload)
+            assert_equal [@book.id, "matched", "ai"], [row.listable_id, state.bucket, state.decided_by]
+            assert_equal before, ::Books::Book.count
+          end
+
           test "an unsure match is flagged and left unlinked" do
             answer(outcome: :matched, record: @book, confidence: :medium, decided_by: :ai, candidates: [local_candidate(@book)])
 

@@ -321,8 +321,8 @@ good, if the box is ticked. `emailed_at` is set first, so a rerun never sends a 
   future, is waiting as designed, however quiet, and is not stuck. The admin page offers Rerun for a stuck import.
 - **The recovery sweep** (`Books::Goodreads::RecoverImportsJob`, every 10 minutes, `RecoverImports`), for member
   imports only, in this order. A run touches its import after each edition it resolves, after each batch it saves, and every 250 rows it parses.
-  1. A run in `parsing`, `resolving` or `writing` untouched for `recover_after` (60 minutes: one edition can wait about
-     30 on a hung AI call) is a failed run: it goes through `RunFailure` like any other, takes the import from
+  1. A run in `parsing`, `resolving` or `writing` untouched for `recover_after` (90 minutes: one edition can wait about
+     30 on a hung AI call, and can make two in a row) is a failed run: it goes through `RunFailure` like any other, takes the import from
      that run (`run_number` + 1) and queues the next after the usual delay. Rejected imports are left alone.
   2. Editions a running import's pending row waits on, past the longest wait for a page (a day, a full line and an hour), count one failed try and
      leave the line (a lost fetch job). An import that was rejected or stopped no longer waits.

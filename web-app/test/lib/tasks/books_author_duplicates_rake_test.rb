@@ -30,6 +30,20 @@ class BooksAuthorDuplicatesRakeTest < ActiveSupport::TestCase
     assert_match(/high: same book/, out)
   end
 
+  test "evaluate_incoming prints the held_by_year bucket for known and for new books" do
+    data = {known: {asked: 3, right_high: 1, right_lower: 0, wrong_high: 0, none: 1, held_by_year: 1},
+            fresh: {asked: 2, matched_high: 0, matched_lower: 0, none: 1, held_by_year: 1},
+            failed: [], skipped_same_title: 0, unplaced: [], details: []}
+    Services::Books::AuthorDuplicates::EvaluateIncoming.stubs(:call)
+      .returns(Services::Books::AuthorDuplicates::EvaluateIncoming::Result.new(success?: true, data: data, errors: []))
+    task = Rake::Task["books:author_duplicates:evaluate_incoming"]
+    task.reenable
+
+    out, = capture_io { task.invoke }
+
+    assert_equal 2, out.scan("held_by_year: 1").size
+  end
+
   test "says the scores are incomplete, with the error, when an author failed" do
     data = {expected: 0, found: 0, missed: [], extra: [], dismissed: 0, dismissed_grouped: [], details: [], failed: [{author: "Cy", error: "boom"}]}
     Services::Books::AuthorDuplicates::Evaluate.stubs(:call)
@@ -112,6 +126,78 @@ class BooksAuthorDuplicatesRakeTest < ActiveSupport::TestCase
       status = Rake::Task["books:author_duplicates:status"]
       status.reenable
       assert_output(/report/) { status.invoke }
+    end
+
+    test "import_matches prints a count and one block for each match, over the given days" do
+      Services::Books::AuthorDuplicates::ImportMatches.expects(:call).with { |args| args[:since].between?(3.days.ago - 1.minute, 3.days.ago + 1.minute) }.returns([
+        {decision_id: 5, created_at: Time.utc(2026, 12, 17, 10), confidence: "high", incoming_title: "Guerra e pace",
+         incoming_authors: ["Leo Tolstoy"], incoming_year: 1869, book_id: 9, book_title: "War and Peace",
+         book_authors: ["Leo Tolstoy"], book_year: 1869, subject: "Books::GoodreadsEdition#3", reason: "Same work as a book we hold by this author: x"}
+      ])
+      Services::Books::AuthorDuplicates::ImportMatches.stubs(:count).returns(1)
+      task = Rake::Task["books:author_duplicates:import_matches"]
+      task.reenable
+
+      out, = capture_io { task.invoke("3") }
+
+      assert_match(/1 import matched to a book we hold in the last 3 days/, out)
+      assert_match(/Guerra e pace/, out)
+      assert_match(/War and Peace/, out)
+      assert_match(/Books::GoodreadsEdition#3/, out)
+      assert_match(/decision 5/, out)
+    end
+
+    test "import_matches says so when there are none, and defaults to 7 days" do
+      Services::Books::AuthorDuplicates::ImportMatches.expects(:call).with { |args| args[:since].between?(7.days.ago - 1.minute, 7.days.ago + 1.minute) }.returns([])
+      Services::Books::AuthorDuplicates::ImportMatches.stubs(:count).returns(0)
+      task = Rake::Task["books:author_duplicates:import_matches"]
+      task.reenable
+
+      out, = capture_io { task.invoke }
+
+      assert_match(/0 imports matched to a book we hold in the last 7 days/, out)
+      refute_match(/showing/, out)
+    end
+
+    def import_match_row(id)
+      {decision_id: id, created_at: Time.utc(2026, 12, 17, 10), confidence: "high", incoming_title: "Title #{id}",
+       incoming_authors: ["Leo Tolstoy"], incoming_year: 1869, book_id: 9, book_title: "War and Peace",
+       book_authors: ["Leo Tolstoy"], book_year: 1869, subject: nil, reason: "Same work as a book we hold by this author: x"}
+    end
+
+    test "import_matches gives the whole count and says how to see the rest when it shows only the newest" do
+      matches = Services::Books::AuthorDuplicates::ImportMatches
+      matches.expects(:call).with { |args| args[:limit] == 200 }.returns([import_match_row(1), import_match_row(2)])
+      matches.expects(:count).with { |args| args[:since].between?(7.days.ago - 1.minute, 7.days.ago + 1.minute) }.returns(512)
+      task = Rake::Task["books:author_duplicates:import_matches"]
+      task.reenable
+
+      out, = capture_io { task.invoke }
+
+      assert_match(/512 imports matched to a book we hold in the last 7 days/, out)
+      assert_match(/showing the newest 2/, out)
+      assert_includes out, 'bin/rails "books:author_duplicates:import_matches[7,512]"'
+    end
+
+    test "import_matches takes how many to show as its second argument" do
+      matches = Services::Books::AuthorDuplicates::ImportMatches
+      matches.expects(:call).with { |args| args[:limit] == 1000 }.returns([import_match_row(1)])
+      matches.stubs(:count).returns(1)
+      task = Rake::Task["books:author_duplicates:import_matches"]
+      task.reenable
+
+      out, = capture_io { task.invoke("30", "1000") }
+
+      assert_match(/1 import matched to a book we hold in the last 30 days/, out)
+      refute_match(/showing/, out)
+    end
+
+    test "import_matches aborts on a count that is not a positive number" do
+      Services::Books::AuthorDuplicates::ImportMatches.expects(:call).never
+      task = Rake::Task["books:author_duplicates:import_matches"]
+      task.reenable
+
+      assert_output(nil, /usage/) { assert_raises(SystemExit) { task.invoke("7", "lots") } }
     end
   end
 end

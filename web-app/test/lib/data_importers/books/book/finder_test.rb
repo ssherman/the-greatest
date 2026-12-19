@@ -23,6 +23,8 @@ module DataImporters
           @task = stub("select_candidate_task")
           SEARCH.stubs(:call).returns([])
           stub_resolve(resolve_response(verdict: "abstain"))
+          # Most tests are about something else: the author list is never asked unless a test says so.
+          stub_author_list(asked: false)
         end
 
         # ---- helpers ----------------------------------------------------------
@@ -34,6 +36,28 @@ module DataImporters
         def stub_ai(data)
           ::Services::Ai::Tasks::Matching::SelectCandidateTask.stubs(:new).returns(@task)
           @task.stubs(:call).returns(::Services::Ai::Result.new(success: true, data: data, ai_chat: ai_chats(:general_chat)))
+        end
+
+        def author_list_result(book: nil, confidence: "high", asked: true, success: true, chat: nil)
+          return ::Services::Books::AuthorDuplicates::IncomingBook::Result.new(success?: true, errors: [], data: {asked: false}) unless asked
+          return ::Services::Books::AuthorDuplicates::IncomingBook::Result.new(success?: false, errors: ["boom"], data: {asked: true}) unless success
+
+          ::Services::Books::AuthorDuplicates::IncomingBook::Result.new(success?: true, errors: [], data: {
+            asked: true, book: book, confidence: confidence, reason: "It is the Italian title of the novel.",
+            ai_chat: chat || ai_chats(:ranking_chat)
+          })
+        end
+
+        def stub_author_list(**options)
+          ::Services::Books::AuthorDuplicates::IncomingBook.stubs(:call).returns(author_list_result(**options))
+        end
+
+        def expect_author_list(**options)
+          ::Services::Books::AuthorDuplicates::IncomingBook.expects(:call).with(**options[:with]).returns(author_list_result(**options.except(:with)))
+        end
+
+        def expect_no_author_list
+          ::Services::Books::AuthorDuplicates::IncomingBook.expects(:call).never
         end
 
         def expect_no_ai
@@ -772,6 +796,379 @@ module DataImporters
 
         test "the AI is told an adaptation is a different book" do
           assert_match(/adaptation.*different book/i, @finder.send(:domain_guidance))
+        end
+
+        # ---- the author list check ------------------------------------------------
+
+        def translation_query(year: 1869)
+          ImportQuery.new(title: "Guerra e pace", subtitle: "Un romanzo", author_names: ["Leo Tolstoy"], year: year)
+        end
+
+        # The finder's AI is shown the war_and_peace book and says "none of these".
+        def ai_says_none
+          SEARCH.stubs(:call).returns([hit(@war_and_peace)])
+          stub_ai({selected_index: 0, confidence: "high", reasoning: "Different book.", same_entity_groups: []})
+        end
+
+        test "the author list is asked when a rule found no candidates, with the query's title, subtitle, authors and year" do
+          expect_no_ai
+          expect_author_list(book: nil, with: {title: "Guerra e pace", subtitle: "Un romanzo", author_names: ["Leo Tolstoy"], year: 1869,
+                                               exclude_ids: [], parent: nil})
+
+          match = @finder.call(query: translation_query)
+
+          assert_equal [:unmatched, :rule], [match.outcome, match.decided_by]
+        end
+
+        test "the author list is asked when the finder's AI said none, and is not offered the books that AI was shown" do
+          ai_says_none
+          expect_author_list(book: nil, with: {title: "Guerra e pace", subtitle: "Un romanzo", author_names: ["Leo Tolstoy"], year: 1869,
+                                               exclude_ids: [@war_and_peace.id], parent: nil})
+
+          match = @finder.call(query: translation_query)
+
+          assert_equal [:unmatched, :ai], [match.outcome, match.decided_by]
+        end
+
+        test "the subject is the author list's parent" do
+          subject = list_items(:music_albums_item)
+          ::Services::Books::AuthorDuplicates::IncomingBook.expects(:call).with(has_entry(parent: subject)).returns(author_list_result(asked: false))
+
+          @finder.call(query: translation_query, subject: subject)
+        end
+
+        test "the author list is not asked when the finder matched" do
+          expect_no_author_list
+
+          match = @finder.call(query: ImportQuery.new(title: "War and Peace", author_names: ["Leo Tolstoy"]))
+
+          assert match.matched?
+        end
+
+        test "the author list is not asked after a fallback" do
+          SEARCH.stubs(:call).returns([hit(@war_and_peace)])
+          ::Services::Ai::Tasks::Matching::SelectCandidateTask.stubs(:new).raises("AI unavailable")
+          expect_no_author_list
+
+          match = @finder.call(query: translation_query)
+
+          assert_equal [:unmatched, :fallback], [match.outcome, match.decided_by]
+        end
+
+        test "the author list is not asked on a verify call" do
+          expect_no_author_list
+
+          match = @finder.call(query: translation_query, verify: true)
+
+          assert match.unmatched?
+        end
+
+        test "the record the caller excludes is never offered to the author list" do
+          expect_author_list(book: nil, with: {title: "Guerra e pace", subtitle: "Un romanzo", author_names: ["Leo Tolstoy"], year: 1869,
+                                               exclude_ids: [@war_and_peace.id], parent: nil})
+
+          @finder.call(query: translation_query, exclude: @war_and_peace)
+        end
+
+        test "the books the finder was built to keep out are never offered to the author list" do
+          finder = Finder.new(open_library: :none, exclude_ids: [@crime.id])
+          expect_author_list(book: nil, with: {title: "Guerra e pace", subtitle: "Un romanzo", author_names: ["Leo Tolstoy"], year: 1869,
+                                               exclude_ids: [@crime.id], parent: nil})
+
+          finder.call(query: translation_query)
+        end
+
+        test "a high answer matches the book, as the AI, and the book is the one candidate" do
+          stub_author_list(book: @war_and_peace, confidence: "high", chat: ai_chats(:ranking_chat))
+
+          match = @finder.call(query: translation_query)
+
+          assert_equal [:matched, @war_and_peace, :high, :ai], [match.outcome, match.record, match.confidence, match.decided_by]
+          assert_not match.needs_review?
+          assert_equal "Same work as a book we hold by this author: It is the Italian title of the novel.", match.reason
+          assert_equal [@war_and_peace], match.candidates.map(&:record)
+          assert_equal [[:author_list]], match.candidates.map(&:sources)
+          row = match.decision
+          assert_equal [1, ai_chats(:ranking_chat), false], [row.selected_index, row.ai_chat, row.needs_review]
+          assert_equal [@war_and_peace.id, "ai", "high"], [row.record_id, row.decided_by, row.confidence]
+          assert_equal "author_list", row.candidates.first["sources"].first
+        end
+
+        test "a high answer after the finder's AI said none replaces that decision and keeps the book among the candidates once" do
+          ai_says_none
+          stub_author_list(book: @crime, confidence: "high")
+
+          match = @finder.call(query: translation_query(year: 1866))
+
+          assert_equal [:matched, @crime, :ai], [match.outcome, match.record, match.decided_by]
+          assert_equal [@war_and_peace, @crime], match.candidates.map(&:record)
+          assert_equal 2, match.decision.selected_index
+          assert_equal ai_chats(:ranking_chat), match.decision.ai_chat
+        end
+
+        test "a book already among the candidates is used, not added a second time" do
+          SEARCH.stubs(:call).returns([hit(@war_and_peace)])
+          stub_ai({selected_index: 0, confidence: "high", reasoning: "Different book.", same_entity_groups: []})
+          stub_author_list(book: @war_and_peace, confidence: "high")
+
+          match = @finder.call(query: translation_query)
+
+          assert_equal [@war_and_peace], match.candidates.map(&:record)
+          assert_equal [[:opensearch, :author_list]], match.candidates.map(&:sources)
+          assert_equal [:matched, 1], [match.outcome, match.decision.selected_index]
+        end
+
+        test "a high answer keeps the duplicate pairs the replaced decision carried" do
+          ai_says_none
+          pair = [@war_and_peace, @crime, :ai]
+          ::DataImporters::AiSelection.any_instance.stubs(:call).returns(
+            Decision.new(outcome: :unmatched, record: nil, confidence: :high, decided_by: :ai, reason: "none", duplicate_pairs: [pair])
+          )
+          stub_author_list(book: @war_and_peace, confidence: "high")
+
+          assert_difference -> { ::DuplicateCandidate.count }, 1 do
+            @finder.call(query: translation_query)
+          end
+        end
+
+        %w[medium low].each do |confidence|
+          test "a #{confidence} answer leaves the decision as it was and adds the book as a candidate" do
+            expect_no_ai
+            stub_author_list(asked: false)
+            baseline = @finder.call(query: translation_query)
+
+            stub_author_list(book: @war_and_peace, confidence: confidence)
+            match = @finder.call(query: translation_query)
+
+            fields = ->(m) { [m.outcome, m.confidence, m.decided_by, m.reason, m.decision.needs_review, m.record] }
+            assert_equal fields.call(baseline), fields.call(match)
+            assert_equal [@war_and_peace], match.candidates.map(&:record)
+            assert_equal [[:author_list]], match.candidates.map(&:sources)
+            evidence = match.candidates.first.evidence
+            assert_equal [confidence, "It is the Italian title of the novel."], evidence.values_at(:author_list_confidence, :author_list_reason)
+            assert_equal "War and Peace", evidence[:title]
+            assert_equal [["author_list"], confidence], match.decision.candidates.first.values_at("sources")[0..0] + [match.decision.candidates.first.dig("evidence", "author_list_confidence")]
+            assert_nil match.decision.selected_index
+          end
+        end
+
+        test "a medium answer keeps the finder's AI answer and its chat" do
+          ai_says_none
+          stub_author_list(book: @crime, confidence: "medium")
+
+          match = @finder.call(query: translation_query)
+
+          assert_equal [:unmatched, :ai, :high], [match.outcome, match.decided_by, match.confidence]
+          assert_equal ai_chats(:general_chat), match.decision.ai_chat
+          assert_equal [@war_and_peace, @crime], match.candidates.map(&:record)
+        end
+
+        test "a medium answer with no chat of the finder's keeps the author list's chat" do
+          stub_author_list(book: @war_and_peace, confidence: "medium", chat: ai_chats(:ranking_chat))
+
+          match = @finder.call(query: translation_query)
+
+          assert_equal ai_chats(:ranking_chat), match.decision.ai_chat
+        end
+
+        test "an answer of none changes nothing and adds no candidate" do
+          stub_author_list(book: nil, confidence: "high")
+          baseline = @finder.call(query: translation_query)
+
+          match = @finder.call(query: translation_query)
+
+          assert_equal [baseline.outcome, baseline.reason, baseline.confidence], [match.outcome, match.reason, match.confidence]
+          assert_equal [], match.candidates
+        end
+
+        test "a failed call is a fallback: unmatched, low, flagged" do
+          stub_author_list(success: false)
+
+          match = @finder.call(query: translation_query)
+
+          assert_equal [:unmatched, :low, :fallback, nil], [match.outcome, match.confidence, match.decided_by, match.record]
+          assert match.needs_review?
+          assert match.decision.needs_review
+          assert_match(/author list check failed: boom/, match.reason)
+        end
+
+        test "an adaptation is never matched to its source" do
+          dune = book_by("Dune", "Frank Herbert")
+          stub_author_list(book: dune, confidence: "high")
+          baseline_finder = Finder.new(open_library: :none)
+
+          match = baseline_finder.call(query: ImportQuery.new(title: "Dune: The Graphic Novel", author_names: ["Frank Herbert"]))
+
+          assert_equal [:unmatched, :rule], [match.outcome, match.decided_by]
+          assert_equal [], match.candidates
+          assert_nil match.record
+        end
+
+        test "a rule's accepted external survives a medium answer" do
+          stub_resolve(resolve_response(verdict: "accept", key: "OL999W", candidates: [ol_candidate(key: "OL999W", verdict: "accept", score: 0.95, record: work_record(key: "OL999W", title: "Guerra e pace", authors: ["Leo Tolstoy"]))]))
+          stub_author_list(book: @war_and_peace, confidence: "medium")
+
+          match = @finder.call(query: translation_query)
+
+          assert_equal [:unmatched, :rule, :high], [match.outcome, match.decided_by, match.confidence]
+          assert_equal "OL999W", match.external.external_key
+          assert match.external.external_accepted?
+          assert_includes match.candidates.map(&:record), @war_and_peace
+        end
+
+        test "a book that is already a candidate gains the author list's evidence and source, and is not added again" do
+          SEARCH.stubs(:call).returns([hit(@war_and_peace)])
+          stub_ai({selected_index: 0, confidence: "high", reasoning: "Different book.", same_entity_groups: []})
+          stub_author_list(book: @war_and_peace, confidence: "medium")
+
+          match = @finder.call(query: translation_query)
+
+          candidate = match.candidates.sole
+          assert_equal [:opensearch, :author_list], candidate.sources
+          assert_equal ["medium", "It is the Italian title of the novel."],
+            candidate.evidence.values_at(:author_list_confidence, :author_list_reason)
+          assert_nil candidate.evidence[:author_list_year_conflict]
+          stored = match.decision.candidates.sole
+          assert_equal ["opensearch", "author_list"], stored["sources"]
+          assert_equal "medium", stored.dig("evidence", "author_list_confidence")
+        end
+
+        test "a book already a candidate that the author list names with a year conflict carries the conflict too" do
+          SEARCH.stubs(:call).returns([hit(@war_and_peace)])
+          stub_ai({selected_index: 0, confidence: "high", reasoning: "Different book.", same_entity_groups: []})
+          stub_author_list(book: @war_and_peace, confidence: "high")
+
+          match = @finder.call(query: translation_query(year: 1900))
+
+          assert_equal :unmatched, match.outcome
+          assert_equal true, match.candidates.sole.evidence[:author_list_year_conflict]
+          assert_equal [:opensearch, :author_list], match.candidates.sole.sources
+        end
+
+        test "the year conflict is in the stored snapshot, not only in memory" do
+          stub_author_list(book: @war_and_peace, confidence: "high")
+
+          match = @finder.call(query: translation_query(year: 1872))
+
+          assert_equal true, match.decision.reload.candidates.first.dig("evidence", "author_list_year_conflict")
+        end
+
+        test "a high answer after the finder's own answer keeps that answer's reason" do
+          ai_says_none
+          stub_author_list(book: @crime, confidence: "high")
+
+          match = @finder.call(query: translation_query(year: 1866))
+
+          assert_equal "#{Finder::AUTHOR_LIST_REASON} It is the Italian title of the novel. (the finder's own answer: Different book.)", match.reason
+          assert_equal match.reason, match.decision.reason
+        end
+
+        test "a high answer after a rule decided has no suffix" do
+          stub_author_list(book: @war_and_peace, confidence: "high")
+
+          match = @finder.call(query: translation_query)
+
+          assert_equal "#{Finder::AUTHOR_LIST_REASON} It is the Italian title of the novel.", match.reason
+        end
+
+        test "with the switch off the author list is never asked and the answer is the one it would be unasked" do
+          expect_no_ai
+          stub_author_list(asked: false)
+          baseline = @finder.call(query: translation_query)
+          Rails.application.config.x.author_duplicates.stubs(:import_check_enabled).returns(false)
+          expect_no_author_list
+
+          match = @finder.call(query: translation_query)
+
+          fields = ->(m) { [m.outcome, m.confidence, m.decided_by, m.reason, m.decision.needs_review, m.record, m.ai_calls, m.candidates] }
+          assert_equal fields.call(baseline), fields.call(match)
+          assert_equal 0, match.ai_calls
+        end
+
+        test "a high answer for a book years away from the incoming year does not match, and says why on the candidate" do
+          expect_no_ai
+          stub_author_list(asked: false)
+          baseline = @finder.call(query: translation_query(year: 1872))
+
+          stub_author_list(book: @war_and_peace, confidence: "high")
+          match = @finder.call(query: ImportQuery.new(title: "Guerra e pace", author_names: ["Leo Tolstoy"], year: 1872))
+
+          fields = ->(m) { [m.outcome, m.confidence, m.decided_by, m.reason, m.decision.needs_review, m.record] }
+          assert_equal fields.call(baseline), fields.call(match)
+          assert_equal [@war_and_peace], match.candidates.map(&:record)
+          assert_equal true, match.candidates.first.evidence[:author_list_year_conflict]
+          assert_equal 1, match.ai_calls
+        end
+
+        test "a high answer exactly two years apart still matches, and the candidate carries no conflict" do
+          stub_author_list(book: @war_and_peace, confidence: "high")
+
+          match = @finder.call(query: ImportQuery.new(title: "Guerra e pace", author_names: ["Leo Tolstoy"], year: 1871))
+
+          assert_equal [:matched, @war_and_peace], [match.outcome, match.record]
+          assert_nil match.candidates.first.evidence[:author_list_year_conflict]
+        end
+
+        test "a year missing on either side never blocks a high answer" do
+          stub_author_list(book: @war_and_peace, confidence: "high")
+          assert @finder.call(query: ImportQuery.new(title: "Guerra e pace", author_names: ["Leo Tolstoy"])).matched?
+
+          @war_and_peace.update_columns(first_published_year: nil)
+          assert @finder.call(query: ImportQuery.new(title: "Guerra e pace", author_names: ["Leo Tolstoy"], year: 1990)).matched?
+        end
+
+        test "an author list call that raises is a fallback, and still a call" do
+          ::Services::Books::AuthorDuplicates::IncomingBook.stubs(:call).raises(RuntimeError, "OpenAI 429")
+
+          match = @finder.call(query: translation_query)
+
+          assert_equal [:unmatched, :low, :fallback, 1], [match.outcome, match.confidence, match.decided_by, match.ai_calls]
+          assert_match(/author list check failed: .*OpenAI 429/, match.reason)
+          assert match.decision.needs_review
+        end
+
+        test "a database failure in the author list call still raises" do
+          ::Services::Books::AuthorDuplicates::IncomingBook.stubs(:call).raises(ActiveRecord::StatementInvalid, "gone")
+
+          assert_raises(ActiveRecord::StatementInvalid) { @finder.call(query: translation_query) }
+        end
+
+        %w[medium low].each do |earlier|
+          test "a high answer after the finder's own #{earlier} none is recorded at medium, so it stays flagged" do
+            SEARCH.stubs(:call).returns([hit(@war_and_peace)])
+            stub_ai({selected_index: 0, confidence: earlier, reasoning: "Probably different.", same_entity_groups: []})
+            stub_author_list(book: @crime, confidence: "high")
+
+            match = @finder.call(query: translation_query(year: 1866))
+
+            assert_equal [:matched, @crime, :medium, :ai], [match.outcome, match.record, match.confidence, match.decided_by]
+            assert match.needs_review?
+            assert match.decision.needs_review
+          end
+        end
+
+        test "the match counts the AI calls it made" do
+          expect_no_ai
+          stub_author_list(asked: false)
+          assert_equal 0, @finder.call(query: translation_query).ai_calls
+
+          stub_author_list(book: nil)
+          assert_equal 1, @finder.call(query: translation_query).ai_calls
+
+          ai_says_none
+          assert_equal 2, @finder.call(query: translation_query).ai_calls
+
+          stub_author_list(asked: false)
+          assert_equal 1, @finder.call(query: translation_query).ai_calls
+        end
+
+        test "a failed author list call and a failed finder AI call are still calls" do
+          stub_author_list(success: false)
+          assert_equal 1, @finder.call(query: translation_query).ai_calls
+
+          SEARCH.stubs(:call).returns([hit(@war_and_peace)])
+          ::Services::Ai::Tasks::Matching::SelectCandidateTask.stubs(:new).raises("AI unavailable")
+          assert_equal 1, @finder.call(query: translation_query).ai_calls
         end
 
         # ---- summarize ----------------------------------------------------------
