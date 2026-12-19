@@ -26,10 +26,12 @@ module Services
         end
 
         test "a row both scopes reach is listed once" do
+          relationship = ::Books::BookRelationship.create!(book: @source, related_book: @target, relation_type: :related_to)
+
           snapshot = record_without_changes
 
-          ids = snapshot.before["books_books"].map { |row| row["id"] }
-          assert_equal ids.uniq, ids
+          ids = snapshot.before["books_book_relationships"].map { |row| row["id"] }
+          assert_equal [relationship.id], ids
         end
 
         test "nothing is added when nothing changed" do

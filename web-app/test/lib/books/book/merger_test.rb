@@ -42,6 +42,28 @@ module Books
         assert_includes ::Books::MergeSnapshot.live.sole.added["category_items"], copied.id
       end
 
+      test "a row outside the survivor scopes is in after, pointing at the target, and not added" do
+        user_list = user_lists(:regular_user_books_favorites)
+        user_list_items(:regular_user_books_item_1).destroy!
+        entry = UserListItem.create!(user_list: user_list, listable: @source, position: 5)
+
+        ::Books::Book::Merger.call(source: @source, target: @target)
+
+        snapshot = ::Books::MergeSnapshot.live.sole
+        row = snapshot.after["user_list_items"].find { |r| r["id"] == entry.id }
+        assert_equal @target.id, row["listable_id"]
+        assert_not_includes Array(snapshot.added["user_list_items"]), entry.id
+      end
+
+      test "a snapshot that cannot be written rolls the merge back" do
+        ::Books::MergeSnapshot.stubs(:create!).raises(ActiveRecord::RecordInvalid)
+
+        result = ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert_not result.success?
+        assert ::Books::Book.exists?(@source.id)
+      end
+
       test "a failed precondition leaves no snapshot" do
         result = ::Books::Book::Merger.call(source: @source, target: @target, precondition: ->(_s, _t) { "not now" })
 
