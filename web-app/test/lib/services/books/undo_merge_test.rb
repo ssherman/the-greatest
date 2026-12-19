@@ -241,6 +241,7 @@ module Services
         assert_not result.success?
         assert_equal :source_taken, result.data[:reason]
         assert_no_match(/unique/, result.errors.first)
+        assert_match(/a record it depends on no longer exists/, result.errors.first)
       end
 
       test "a dry run inside a caller's transaction still changes nothing" do

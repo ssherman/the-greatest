@@ -4433,6 +4433,67 @@ paths:
           $ref: "#/components/responses/Unprocessable"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /api/v1/admin/books/merge_undos:
+    x-domain: books
+    post:
+      operationId: undoMerge
+      security: [{bearerAuth: ["books:admin:merge"]}]
+      summary: Undo a book or author merge
+      description: |
+        Reverses a book or author merge by the id of the record the merge deleted. Puts back only what nobody has changed since the merge, and lists everything it left alone under `report.held_back`. The pair is then dismissed as not duplicates, with the `note`.
+        Send `dry_run: true` to see the report without changing anything. A merge with no undoable snapshot is 404; a survivor that no longer exists, or a source id that is taken again, is 422.
+        Requires `books:admin:merge`, and the token's owner must be allowed to delete the surviving record.
+      x-mcp:
+        destructive: true
+        description: >-
+          Reverses a book or author merge by the id of the record the merge DELETED (`id`, with
+          `item_type` of `book` or `author`): the deleted record comes back and the survivor loses what it
+          took. It puts back only what nobody has changed since the merge, and lists everything it left
+          alone under `report.held_back`, so read that and tell the user. `dry_run` defaults to false, so
+          call with `dry_run: true` first and check `report`, then run it again with `dry_run: false`
+          yourself. The pair is then dismissed as not duplicates with your `note` (1 to 1000 characters,
+          say why), so the duplicate checks do not raise it again. Use it at once when you find you merged
+          a pair you should not have. `id` is the deleted record's id, as returned in the merge's `deleted`
+          record. A 404 means no merge of that record is waiting to be undone (merges are kept for 90
+          days); a 422 means the survivor is gone or the id has been taken again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MergeUndoRequest"
+      responses:
+        "200":
+          description: The merge was undone (or, for a dry run, what would be put back; `restored` is then null).
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+            X-RateLimit-Daily-Limit:
+              $ref: "#/components/headers/X-RateLimit-Daily-Limit"
+            X-RateLimit-Daily-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Daily-Remaining"
+            X-RateLimit-Daily-Reset:
+              $ref: "#/components/headers/X-RateLimit-Daily-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminMergeUndo"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /api/v1/admin/authors/{id}/merge:
     x-domain: books
     post:
@@ -9283,6 +9344,60 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/MergeWarning"
+    MergeUndoRequest:
+      type: object
+      required: [item_type, id, note]
+      properties:
+        item_type: {type: string, enum: [book, author], description: Which kind of merge to undo.}
+        id:
+          description: The id of the record the merge deleted. A JSON integer, or a string of plain decimal digits.
+          oneOf:
+            - {type: integer, minimum: 1}
+            - {type: string, pattern: "^0*[1-9][0-9]*$"}
+        note: {type: string, minLength: 1, maxLength: 1000, description: Why the pair is not a duplicate; kept on the dismissed pair.}
+        dry_run: {type: boolean, default: false, description: Report what would be put back without changing anything.}
+    AdminMergeUndo:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [restored, survivor, report]
+          properties:
+            restored:
+              description: The record the merge had deleted, as it is now. Null on a dry run.
+              oneOf:
+                - $ref: "#/components/schemas/AdminBook"
+                - $ref: "#/components/schemas/AdminAuthor"
+                - {type: "null"}
+            survivor:
+              description: The record the merge folded into, as it is now.
+              oneOf:
+                - $ref: "#/components/schemas/AdminBook"
+                - $ref: "#/components/schemas/AdminAuthor"
+            report:
+              type: object
+              required: [moved_back, reinserted, deleted, held_back]
+              properties:
+                moved_back: {type: object, additionalProperties: {type: integer}, description: Rows given back to the restored record, by table.}
+                reinserted: {type: object, additionalProperties: {type: integer}, description: Rows the merge had deleted that were put back, by table.}
+                deleted: {type: object, additionalProperties: {type: integer}, description: Rows the merge had created that were removed, by table.}
+                held_back:
+                  type: array
+                  description: Everything the undo left alone because it changed after the merge, or could not be put back.
+                  items:
+                    type: object
+                    required: [table, id, reason]
+                    properties:
+                      table: {type: string}
+                      id: {type: [integer, "null"]}
+                      column: {type: [string, "null"]}
+                      reason: {type: string}
+        meta:
+          type: object
+          required: [dry_run]
+          properties:
+            dry_run: {type: boolean}
     AdminAuthorMerge:
       type: object
       required: [data, meta, warnings]

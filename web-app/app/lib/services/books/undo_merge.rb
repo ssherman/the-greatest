@@ -77,8 +77,6 @@ module Services
         raise Refused.new(reason, message)
       end
 
-      # The "merged" row the merge wrote for the source (a "deleted" row would have the
-      # same key). The source is alive again, so no row may redirect it.
       def source_refusal(report)
         entry = report["held_back"].find { |held| held["table"] == @model.table_name && held["id"] == @source_id }
         if entry && entry["reason"] == "gone"
@@ -88,6 +86,8 @@ module Services
         end
       end
 
+      # The "merged" row the merge wrote for the source (a "deleted" row would have the
+      # same key). The source is alive again, so no row may redirect it.
       def delete_redirects
         RecordRedirect.where(item_type: @item_type, from_id: @source_id).delete_all
       end

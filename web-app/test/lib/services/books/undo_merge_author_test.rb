@@ -53,6 +53,21 @@ module Services
         end
       end
 
+      test "follow-ups do not reindex a book the source was never credited on" do
+        own = books_books(:of_mice_and_men)
+        merge!(@source, @target)
+        snapshot = ::Books::MergeSnapshot.live.sole
+        # A survivor-only credit in the snapshot, as a snapshot of a placeholder survivor
+        # with a long bibliography would hold.
+        snapshot.after["books_book_authors"] = Array(snapshot.after["books_book_authors"]) +
+          [{"id" => 0, "book_id" => own.id, "author_id" => @target.id}]
+        SearchIndexRequest.delete_all
+
+        UndoMerge::FollowUps.call(snapshot: snapshot)
+
+        assert_not SearchIndexRequest.exists?(parent_type: "Books::Book", parent_id: own.id)
+      end
+
       test "follow-ups refresh the rankings the merge touched and recount categories" do
         config = ranking_configurations(:books_authors_global)
         RankedItem.create!(item: @source, ranking_configuration: config, rank: 5)

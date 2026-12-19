@@ -38,8 +38,8 @@ module Services
           step(:favorites_list) { GenerateUserFavoritesListsJob.perform_async("Books::UserList") }
         end
 
-        # Books embed their authors' names, so every book whose credit the merge or the
-        # undo moved is reindexed too. Two steps books have are absent on purpose:
+        # Books embed their authors' names, so every book the source was credited on is
+        # reindexed too (the survivor's own bibliography is not: its credits did not move). Two steps books have are absent on purpose:
         # Categories::AncestorReconciler works on Books::Book ids only (authors have no
         # inherited links), and there is no author counter on a country.
         def author_steps
@@ -47,7 +47,9 @@ module Services
         end
 
         def credited_book_ids
-          [@snapshot.before, @snapshot.after].flat_map { |side| Array(side["books_book_authors"]).map { |row| row["book_id"] } }.compact.uniq
+          [@snapshot.before, @snapshot.after].flat_map do |side|
+            Array(side["books_book_authors"]).select { |row| row["author_id"] == @snapshot.source_id }.map { |row| row["book_id"] }
+          end.compact.uniq
         end
 
         def reindex
