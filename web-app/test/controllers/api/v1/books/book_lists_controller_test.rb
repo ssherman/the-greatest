@@ -9,6 +9,7 @@ module Api
 
         setup do
           host! "dev-new.thegreatestbooks.org"
+          make_year_ranking_public(ranking_configurations(:books_year_2025))
           @primary = ranking_configurations(:books_global)
           @book = books_books(:war_and_peace)
           # Created in an order that differs from the weight order, so the two

@@ -62,7 +62,15 @@
       <% end %>
     </div>
 
-    <div class="min-w-0">
+    <div class="min-w-0 space-y-4">
+      <% if @year_ranking %>
+        <%# A year list is weighed on its year ranking, not the main one. %>
+        <div class="<%= panel_class %>">
+          <div class="card-body">
+            <%= render Books::YearListsExplainerComponent.new(variant: :short, year_ranking: @year_ranking) %>
+          </div>
+        </div>
+      <% end %>
       <%= render Lists::WeightBreakdownComponent.new(ranked_list: @ranked_list) %>
     </div>
   </div>

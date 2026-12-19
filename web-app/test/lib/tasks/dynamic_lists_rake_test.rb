@@ -170,4 +170,47 @@ class DynamicListsRakeTest < ActiveSupport::TestCase
     assert_equal [@config.id], generated_ids
     refute_includes generated_ids, other.id
   end
+
+  test "backfill_years sets the year from the name and skips a name without one" do
+    named = ::Books::RankingConfiguration.create!(name: "The Best Books of 2024", global: true, primary: false, year: nil)
+    weird = ::Books::RankingConfiguration.create!(name: "Weird name", global: true, primary: false, year: nil)
+
+    out, = run_task("dynamic_lists:backfill_years")
+
+    assert_equal 2024, named.reload.year
+    assert_nil weird.reload.year
+    assert_match(/SET\s+#{named.id}/, out)
+    assert_match(/SKIP #{weird.id}/, out)
+  end
+
+  test "backfill_years leaves the primary ranking and user rankings alone" do
+    main = ranking_configurations(:books_global)
+    main.update_columns(name: "The Best Books of 1999", year: nil)
+    user_config = ranking_configurations(:books_user_shared)
+    user_config.update_columns(name: "My Best Books of 1998", year: nil)
+
+    run_task("dynamic_lists:backfill_years")
+
+    assert_nil main.reload.year
+    assert_nil user_config.reload.year
+  end
+
+  test "create_years creates only the missing years in the range" do
+    @config.update_column(:year, 2025)
+
+    out, = run_task("dynamic_lists:create_years", "2023", "2025")
+
+    assert_equal [2023, 2024, 2025], ::Books::RankingConfiguration.year_rankings.where(year: 2023..2025).order(:year).pluck(:year)
+    assert_match(/Created 2 ranking/, out)
+    assert_equal 1, ::Books::RankingConfiguration.where(year: 2025, global: true).count
+  end
+
+  test "create_years run twice creates nothing the second time" do
+    @config.update_column(:year, 2025)
+    run_task("dynamic_lists:create_years", "2023", "2025")
+
+    out, = run_task("dynamic_lists:create_years", "2023", "2025")
+
+    assert_match(/Created 0 ranking/, out)
+  end
 end

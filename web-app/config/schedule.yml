@@ -122,6 +122,11 @@ books_author_duplicates_goodreads_works:
   cron: "40 6 * * *"
   description: "Raise books Goodreads files as one work under different authors as duplicate pairs. Does nothing unless BOOKS_AUTHOR_DUPLICATE_CHECKS_ENABLED is set"
 
+books_ensure_current_year_ranking:
+  class: Books::EnsureCurrentYearRankingJob
+  cron: "30 5 * * *"
+  description: "Make sure the current year has a books year ranking, so a missed January 1 run recovers. Creating an empty ranking does not touch the main ranking"
+
 books_prune_merge_snapshots:
   class: Books::PruneMergeSnapshotsJob
   cron: "30 4 * * *"

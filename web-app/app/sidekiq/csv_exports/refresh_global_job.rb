@@ -13,9 +13,13 @@ module CsvExports
     def perform
       requested = 0
       failures = []
+      public_year_ids = ::Books::RankingConfiguration.public_year_rankings.unscope(:order).pluck(:id).to_set
 
       ::RankingConfiguration.global.active.find_each do |config|
         next unless Registry.exportable?(config)
+        # A Books year ranking with no active list or no ranked book is not public;
+        # about fifty of them exist empty, and an export of one is a wasted file.
+        next if config.is_a?(::Books::RankingConfiguration) && config.year_ranking? && !public_year_ids.include?(config.id)
 
         result = Services::CsvExports::RequestGenerate.call(ranking_configuration: config)
         requested += 1 if result.success?

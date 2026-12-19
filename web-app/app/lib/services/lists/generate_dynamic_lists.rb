@@ -33,6 +33,8 @@ module Services
 
         refresh_year_rankings
 
+        return skipped_result if nothing_to_generate?
+
         top_list = nil
         overflow_list = nil
 
@@ -75,6 +77,19 @@ module Services
       end
 
       private
+
+      # Every year from 1970 has a ranking configuration, almost all of them with
+      # no lists yet. Generating for one would create two empty output lists and
+      # two RankedLists on the primary configuration for no effect.
+      def nothing_to_generate?
+        source_list_count.zero? && !@config.ranked_items.exists? && !@config.generated_list_class
+          .where(auto_generated_kind: [:year_top, :year_honorable_mention],
+            auto_generated_year: @config.year).exists?
+      end
+
+      def skipped_result
+        Result.new(success?: true, data: {skipped: true, source_list_count: 0}, errors: [])
+      end
 
       def guard_failure
         return "#{@config.name} has no year set" if @config.year.blank?
@@ -243,6 +258,9 @@ module Services
           voter_names_unknown: true,
           high_quality_source: @config.generated_lists_high_quality?,
           year_published: @config.year,
+          # An output list sits on the main ranking; covered_year would route it
+          # to a year ranking instead.
+          covered_year: nil,
           category_specific: false,
           location_specific: false,
           creator_specific: false

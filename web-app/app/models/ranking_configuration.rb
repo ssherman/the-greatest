@@ -39,6 +39,7 @@
 #
 # Indexes
 #
+#  index_ranking_configurations_on_books_year                (year) UNIQUE WHERE (((type)::text = 'Books::RankingConfiguration'::text) AND global AND (NOT archived) AND (year IS NOT NULL))
 #  index_ranking_configurations_on_inherited_from_id         (inherited_from_id)
 #  index_ranking_configurations_on_primary_mapped_list_id    (primary_mapped_list_id)
 #  index_ranking_configurations_on_secondary_mapped_list_id  (secondary_mapped_list_id)
@@ -138,6 +139,8 @@ class RankingConfiguration < ApplicationRecord
   scope :active, -> { where(archived: false) }
   scope :published, -> { where.not(published_at: nil) }
   scope :by_type, ->(type) { where(type: type) }
+  # Live global per-year rankings. STI scopes this to the subclass it is called on.
+  scope :year_rankings, -> { global.active.where(primary: false).where.not(year: nil) }
 
   # Class methods
   def self.default_primary

@@ -47,6 +47,22 @@ module Actions
         assert_instance_of ::Books::RankingConfiguration, created
       end
 
+      test "delegates the build to CreateYear for the year after the latest" do
+        ::Services::RankingConfigurations::CreateYear.expects(:call)
+          .with(config_class: ::Books::RankingConfiguration, year: 2026).once.returns(
+            ::Services::RankingConfigurations::CreateYear::Result.new(
+              success?: true,
+              data: {ranking_configuration: @year_2025, created: true, copied: 1, added: 2, skipped: 3},
+              errors: []
+            )
+          )
+
+        result = run_action(@main)
+
+        assert result.success?
+        assert_equal [1, 2, 3], result.data.values_at(:copied, :added, :skipped)
+      end
+
       test "uses the current year when the domain has no year configuration" do
         @year_2025.destroy!
 

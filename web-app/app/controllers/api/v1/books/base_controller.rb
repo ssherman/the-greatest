@@ -41,9 +41,15 @@ module Api
         # keeps music and the authors ranking out without a type predicate.
         def addressable_configurations
           scope = ::Books::RankingConfiguration.active
-          scope.global.or(
+          scope.global.where.not(id: hidden_year_ranking_ids).or(
             scope.user_specific.where(user_shared: true).or(scope.user_specific.where(user_id: current_principal.user.id))
           )
+        end
+
+        # Year rankings with no active list or no ranked book yet: not public.
+        def hidden_year_ranking_ids
+          ::Books::RankingConfiguration.year_rankings
+            .where.not(id: ::Books::RankingConfiguration.public_year_rankings.reorder(nil).select(:id)).select(:id)
         end
 
         # The base path for a collection's `links`: the nested form when the

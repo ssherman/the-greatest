@@ -363,5 +363,77 @@ module Books
 
       assert_response :success
     end
+
+    def year_list_on_public_2025
+      year = ranking_configurations(:books_year_2025)
+      make_year_ranking_public(year)
+      list = Books::List.create!(name: "Best of 2025", status: :active, covered_year: 2025)
+      [list, RankedList.create!(list: list, ranking_configuration: year, weight: 41)]
+    end
+
+    test "year-end index lists year lists and is indexable and cacheable" do
+      list, _ = year_list_on_public_2025
+
+      get "/lists/year-end"
+
+      assert_response :success
+      assert @controller.view_assigns["indexable"]
+      assert_match(/public/, response.headers["Cache-Control"])
+      assert_includes @controller.view_assigns["ranked_lists"].map(&:list_id), list.id
+    end
+
+    test "an empty year-end index is not indexable" do
+      get "/lists/year-end"
+
+      assert_response :success
+      assert_not @controller.view_assigns["indexable"]
+    end
+
+    test "year-end index with a query is not indexable or cached" do
+      get "/lists/year-end", params: {q: "best"}
+
+      assert_response :success
+      assert_not @controller.view_assigns["indexable"]
+      assert_no_match(/public/, response.headers["Cache-Control"].to_s)
+    end
+
+    test "year-end index does not list main ranking lists, and the main index does not list year lists" do
+      list, _ = year_list_on_public_2025
+
+      get "/lists/year-end"
+      assert_not_includes @controller.view_assigns["ranked_lists"].map(&:list_id), @list.id
+
+      get "/lists"
+      main_ids = @controller.view_assigns["ranked_lists"].map(&:list_id)
+      assert_not_includes main_ids, list.id
+      assert_includes main_ids, @list.id
+    end
+
+    test "year-end paging past the last page is a 404" do
+      get "/lists/year-end/page/9"
+
+      assert_response :not_found
+    end
+
+    test "a year list page is indexable and uses its year ranking row" do
+      list, ranked = year_list_on_public_2025
+
+      get "/lists/#{list.id}"
+
+      assert_response :success
+      assert @controller.view_assigns["indexable"]
+      assert_equal ranked, @controller.view_assigns["ranked_list"]
+      assert_equal ranked.ranking_configuration, @controller.view_assigns["year_ranking"]
+    end
+
+    test "a list on no ranking is not indexable" do
+      loose = Books::List.create!(name: "Loose", status: :active)
+
+      get "/lists/#{loose.id}"
+
+      assert_response :success
+      assert_not @controller.view_assigns["indexable"]
+      assert_nil @controller.view_assigns["year_ranking"]
+    end
   end
 end

@@ -40,8 +40,9 @@
       Page <%= number_with_delimiter(@pagy.page) %> of <%= number_with_delimiter(@pagy.last) %>
     </p>
     <% if params[:ranking_configuration_id].blank? %>
-      <p class="text-center text-sm">
+      <p class="text-center text-sm space-x-4">
         <%= link_to "Past rankings", books_ranking_archives_path, class: "link" %>
+        <%= link_to "Best books by year", books_year_rankings_path, class: "link" %>
       </p>
     <% end %>
   <% else %>
