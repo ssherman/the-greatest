@@ -22,7 +22,7 @@ In `merge_book` and `merge_author`, `id` is the book or author that survives and
 
 ## Undoing a merge
 
-`undo_merge` reverses a book or author merge. Dry-run it first (`dry_run: true`), read the report, then run it with `dry_run: false`. Its `id` is the deleted record's id (the merge's `source_id`), not the survivor's, and `item_type` says whether it is a book or an author. It puts back only what nobody changed since the merge: relay everything in `report.held_back` to the person, because those are values it kept as they are now. If the survivor itself was merged away since, the undo is refused: undo that later merge first.
+`undo_merge` reverses a book or author merge. Dry-run it first (`dry_run: true`), read the report, then run it with `dry_run: false`. Its `id` is the deleted record's id (the merge's `source_id`), not the survivor's, and `item_type` says whether it is a book or an author. It puts back only what nobody changed since the merge: relay everything in `report.held_back` to the person, because those are values it kept as they are now. If the survivor itself was merged away since, the undo is refused: undo that later merge first. The pair is then dismissed as not duplicates with your `note`; when the two ARE the same work and the merge only kept the wrong record, send `same_work: true` instead, and the pair goes back to the duplicate queue, unclaimed, so you can merge it again the right way round.
 
 ## The duplicate queue
 

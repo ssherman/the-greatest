@@ -83,6 +83,43 @@ module Services
         assert_not RecordRedirect.exists?(item_type: TYPE, from_id: @source.id)
       end
 
+      test "same_work puts the pair back in the queue instead of dismissing it" do
+        DuplicateCandidate.create!(item_type: TYPE, item_a_id: pair.first, item_b_id: pair.last, source: :agent,
+          lease_token: "tok", lease_expires_at: 1.hour.from_now, claimed_by_id: users(:admin_user).id)
+        merge!(@source, @target)
+
+        result = Current.set(acting_user: users(:admin_user), acting_via: "api") do
+          UndoMerge.call(item_type: TYPE, source_id: @source.id, note: "merged the wrong way round", same_work: true)
+        end
+
+        assert result.success?, result.errors.inspect
+        row = DuplicateCandidate.find_by!(item_type: TYPE, item_a_id: pair.first, item_b_id: pair.last)
+        assert row.pending?
+        assert_equal [nil, nil, nil, nil], [row.resolved_at, row.resolved_by_id, row.resolved_via, row.resolution_note]
+        assert_equal [nil, nil, nil], [row.lease_token, row.lease_expires_at, row.claimed_by_id]
+        assert_equal "merged the wrong way round", ::Books::MergeSnapshot.find_by!(source_id: @source.id).undo_note
+      end
+
+      test "same_work returns a pair that had gone to a person to the agent queue" do
+        DuplicateCandidate.create!(item_type: TYPE, item_a_id: pair.first, item_b_id: pair.last, source: :agent,
+          claims: 3, needs_human_at: 1.hour.ago, needs_human_reason: "kept being refused")
+        merge!(@source, @target)
+
+        assert UndoMerge.call(item_type: TYPE, source_id: @source.id, note: "wrong way round", same_work: true).success?
+
+        row = DuplicateCandidate.find_by!(item_type: TYPE, item_a_id: pair.first, item_b_id: pair.last)
+        assert_equal [0, nil, nil], [row.claims, row.needs_human_at, row.needs_human_reason]
+        assert_includes ::Services::DuplicateCandidates::Queue.claimable(:books).pluck(:id), row.id
+      end
+
+      test "same_work creates no pair when the merge had none" do
+        merge!(@source, @target)
+
+        assert UndoMerge.call(item_type: TYPE, source_id: @source.id, note: "wrong way round", same_work: true).success?
+
+        assert_not DuplicateCandidate.exists?(item_type: TYPE, item_a_id: pair.first, item_b_id: pair.last)
+      end
+
       test "a pair an undo run through the API creates is raised by an agent" do
         merge!(@source, @target)
 

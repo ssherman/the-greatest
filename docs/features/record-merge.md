@@ -268,10 +268,12 @@ writes none.
 nobody has touched since. Whatever was edited, moved or removed after the merge stays as it is and
 is listed under `report.held_back`. The deleted record comes back, the survivor loses what it took,
 and the pair becomes `not_duplicate` with the undo's note so the duplicate checks do not raise it
-again. Follow-up work (reindexing, ranking recalculation) is queued as it is for a merge.
+again. When the two are the same work and the merge only kept the wrong record (a translation instead
+of the English edition), `same_work: true` puts the pair back in the queue, pending and unclaimed,
+so it can be merged again the right way round; the note then stays on the snapshot only. Follow-up work (reindexing, ranking recalculation) is queued as it is for a merge.
 
 The tool is `undo_merge` (`POST /api/v1/admin/books/merge_undos`, scope `books:admin:merge`): `item_type`
-(`book` or `author`), `id` (the deleted record's id), `note` (1 to 1,000 characters) and `dry_run`.
+(`book` or `author`), `id` (the deleted record's id), `note` (1 to 1,000 characters), `dry_run` and `same_work`.
 No snapshot waiting is a 404; a survivor that is gone, or a source id taken again, is a 422.
 
 Snapshots are kept for 90 days and a daily job deletes older ones. Music and games merges have no undo.

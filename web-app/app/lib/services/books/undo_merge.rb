@@ -24,16 +24,20 @@ module Services
         end
       end
 
-      def self.call(item_type:, source_id:, note:, dry_run: false)
-        new(item_type: item_type, source_id: source_id, note: note, dry_run: dry_run).call
+      # same_work: the two records ARE the same work and the merge only kept the wrong
+      # one (a translation survived instead of the English edition). The pair goes back
+      # to the queue instead of being dismissed, so it can be merged the right way round.
+      def self.call(item_type:, source_id:, note:, dry_run: false, same_work: false)
+        new(item_type: item_type, source_id: source_id, note: note, dry_run: dry_run, same_work: same_work).call
       end
 
-      def initialize(item_type:, source_id:, note:, dry_run: false)
+      def initialize(item_type:, source_id:, note:, dry_run: false, same_work: false)
         @item_type = item_type
         @model = MODELS.fetch(item_type).constantize
         @source_id = source_id.to_i
         @note = note
         @dry_run = dry_run
+        @same_work = same_work
       end
 
       def call
@@ -68,7 +72,7 @@ module Services
         refuse(:source_taken, source_refusal(report)) unless @model.exists?(@source_id)
 
         delete_redirects
-        dismiss_pair(report)
+        @same_work ? reopen_pair(report) : dismiss_pair(report)
         @snapshot.update!(undone_at: Time.current, undone_by_id: Current.acting_user&.id, undo_note: @note, undo_report: report)
         report
       end
@@ -108,6 +112,26 @@ module Services
           status: :not_duplicate, resolved_at: Time.current, resolved_by_id: Current.acting_user&.id,
           resolved_via: Current.acting_via, resolution_note: @note,
           lease_token: nil, lease_expires_at: nil, claimed_by_id: nil
+        )
+      end
+
+      # The two are one work merged the wrong way round: the pair goes back to the agent
+      # queue, unleased, unresolved and no longer waiting for a person, so anyone (the agent that undid it, at once) can merge it
+      # again in the right direction. No pair is created when the merge had none. The
+      # undo's note stays on the snapshot. Like dismiss_pair, this decides the row's
+      # final state, so anything the walk held back on it is dropped from the report.
+      def reopen_pair(report)
+        a, b = [@source_id, @snapshot.target_id].minmax
+        pair = ::DuplicateCandidate.find_by(item_type: @item_type, item_a_id: a, item_b_id: b)
+        return unless pair
+
+        report["held_back"].reject! { |entry| entry["table"] == "duplicate_candidates" && entry["id"] == pair.id }
+        # A pair that had gone to a person, or used up its claims, would otherwise stay out of
+        # the agent queue (WorkQueue::Handover.return_to_queue resets the same two).
+        pair.update!(
+          status: :pending, resolved_at: nil, resolved_by_id: nil, resolved_via: nil, resolution_note: nil,
+          lease_token: nil, lease_expires_at: nil, claimed_by_id: nil,
+          needs_human_at: nil, needs_human_reason: nil, claims: 0
         )
       end
 
