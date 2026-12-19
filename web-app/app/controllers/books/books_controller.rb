@@ -53,7 +53,8 @@ class Books::BooksController < ApplicationController
     # Lists the configuration feeds, heaviest first, each carrying its weight. An
     # Array so the view's size and the card's slicing never re-query.
     @listings = ::Books::BookListingsQuery.call(book: @book, ranking_configuration: @ranking_configuration, fed_only: true).to_a
-    @list_item_counts = ::Books::BookListingsQuery.item_counts(@listings.map(&:list_id))
+    @year_listings = ::Books::BookListingsQuery.year_listings(book: @book)
+    @list_item_counts = ::Books::BookListingsQuery.item_counts((@listings + @year_listings).map(&:list_id))
     # The "of N books" in the rank box; only queried for a ranked book.
     @ranked_count = @ranking_configuration.ranked_items.where.not(rank: nil).count if @ranked_item
 

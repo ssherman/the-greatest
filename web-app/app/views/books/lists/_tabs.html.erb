@@ -1,0 +1,9 @@
+<%# The two list indexes: the lists behind the main ranking, and the year-end lists. %>
+<nav class="tabs tabs-border justify-center" aria-label="Kinds of lists">
+  <%= link_to "All-time lists", books_lists_path,
+        class: "tab #{"tab-active" if current == :all_time}",
+        aria: {current: ("page" if current == :all_time)} %>
+  <%= link_to "Year-end lists", books_year_end_lists_path,
+        class: "tab #{"tab-active" if current == :year_end}",
+        aria: {current: ("page" if current == :year_end)} %>
+</nav>
