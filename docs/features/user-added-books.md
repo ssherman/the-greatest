@@ -70,7 +70,7 @@ See `docs/features/goodreads-import.md`.
 
 `review_status` of a row: `not_needed` (the default for every row without a book, so nearly every `needs_details` row, and a reader whose request matched an existing book), `pending` (this row created a provisional book), `approved`, `merged`, `rejected`, `needs_human`. The admin queue and agent queue (`reviewable`) hold `added` rows that are `pending`, `needs_details` and `failed` rows with no book, and a `failed` row with a book that is `pending`. A `needs_human` row is not handed to an agent. It goes back to `not_needed` in two ways: an admin's Retry or SupplyDetails on a row with no book (which also sets `claims` to 0), or the reader cancelling or replacing the request ("Try another way"), which keeps the note. So no row waits in a tab with nothing to do about it.
 
-**Leases.** A claim (`Claim`) leases 1 to 25 rows (default 10) under one token for 30 minutes (`FOR UPDATE SKIP LOCKED`). Through the API every write needs the live token. The admin page needs none. Each handing out adds to `claims`; a row claimed three times without an answer becomes `needs_human`, noted "abandoned by agents" (three lapses).
+**Leases.** A claim (`Claim`, which hands a definition to the shared work queue core, `docs/features/work-queue.md`) leases 1 to 25 rows (default 10) under one token for 30 minutes (`FOR UPDATE SKIP LOCKED`). Through the API every write needs the live token. The admin page needs none. Each handing out adds to `claims`; a row claimed three times without an answer becomes `needs_human`, noted "abandoned by agents" (three lapses).
 
 **What closes a submission elsewhere** (`CloseForBook`, one UPDATE):
 - Promoting the book, by the Goodreads import approval or the admin: its open rows close as `approved`.
