@@ -70,6 +70,18 @@ module Services
         PlaceByYear.call(list: @list, previous_year: nil)
       end
 
+      test "it fails and leaves placements alone when the year ranking is gone" do
+        place_on(@main)
+        @list.update!(covered_year: 2025)
+        @y2025.update_column(:archived, true)
+        Services::RankingConfigurations::RequestRefresh.expects(:call).never
+
+        result = PlaceByYear.call(list: @list, previous_year: nil)
+
+        refute result.success?
+        assert_equal [@main.id], RankedList.where(list: @list).pluck(:ranking_configuration_id)
+      end
+
       test "placing twice is a no-op" do
         @list.update!(covered_year: 2025)
         PlaceByYear.call(list: @list, previous_year: nil)

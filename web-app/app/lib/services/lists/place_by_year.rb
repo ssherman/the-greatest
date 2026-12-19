@@ -20,6 +20,8 @@ module Services
         new(list: list, previous_year: previous_year).call
       end
 
+      # previous_year is unused: the sweep removes the list from every year
+      # ranking but the target, so it never needs to know which one it left.
       def initialize(list:, previous_year:)
         @list = list
         @previous_year = previous_year
@@ -28,10 +30,14 @@ module Services
       def call
         changed_ids = []
         year_ranking = nil
+        main = ::Books::RankingConfiguration.default_primary
+
+        if @list.covered_year.present?
+          year_ranking = ::Books::RankingConfiguration.year_ranking_for(@list.covered_year)
+          return Result.new(success?: false, data: nil, errors: ["No year ranking for #{@list.covered_year}"]) unless year_ranking
+        end
 
         ActiveRecord::Base.transaction(requires_new: true) do
-          main = ::Books::RankingConfiguration.default_primary
-          year_ranking = ::Books::RankingConfiguration.year_ranking_for(@list.covered_year) if @list.covered_year.present?
           target = @list.covered_year.present? ? year_ranking : main
 
           stale_ids = ::Books::RankingConfiguration.year_rankings.pluck(:id)
