@@ -82,10 +82,13 @@ returns 404 at `/rc/:id` and is left out of the public API and the public MCP.
 - `/rankings/years/:year` (and `/page/:page`): the year's ranked books, a "Built from these lists"
   panel, indexable with a self-canonical. 404 when the year is not public.
 - `Books::YearListsExplainerComponent` is the one explanation of how year-end lists feed the main
-  ranking, in a full and a short form. It sits on the year pages, `/lists/year-end` and book pages,
+  ranking, in a full and a short form. It sits on the year pages, the year lists pages and book pages,
   and links to the "Year-end lists" section of `/rankings` (`#year-end-lists`).
-- `/lists/year-end`: a tab next to "All-time lists" on `/lists`, grouping year-end lists by
-  `covered_year`, newest first, with search.
+- `/rankings/years/:year/lists` (and `/page/:page`): the lists a year's ranking is built from,
+  heaviest first, linked from the "N lists" count on `/rankings/years` and from the year page. 404
+  when the year is not public.
+- `/lists/year-end` (and `/page/:page`) is retired: a 301 to `/rankings/years`. The "Year-end lists"
+  tab next to "All-time lists" on `/lists` links to `/rankings/years`.
 - Book pages show a "Year-end lists" group below the existing lists
   (`Books::YearListAppearancesComponent`).
 - A year list's own `/lists/:id` page is indexable. Both sitemaps include the public year pages and

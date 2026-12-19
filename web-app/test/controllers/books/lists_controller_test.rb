@@ -371,48 +371,23 @@ module Books
       [list, RankedList.create!(list: list, ranking_configuration: year, weight: 41)]
     end
 
-    test "year-end index lists year lists and is indexable and cacheable" do
+    test "the retired year-end index redirects permanently to the year rankings" do
+      ["/lists/year-end", "/lists/year-end/page/3", "/lists/year-end?q=x"].each do |path|
+        get path
+
+        assert_response :moved_permanently
+        assert_equal "/rankings/years", URI(response.headers["Location"]).path
+        assert_nil URI(response.headers["Location"]).query
+      end
+    end
+
+    test "the main index does not list year lists" do
       list, _ = year_list_on_public_2025
-
-      get "/lists/year-end"
-
-      assert_response :success
-      assert @controller.view_assigns["indexable"]
-      assert_match(/public/, response.headers["Cache-Control"])
-      assert_includes @controller.view_assigns["ranked_lists"].map(&:list_id), list.id
-    end
-
-    test "an empty year-end index is not indexable" do
-      get "/lists/year-end"
-
-      assert_response :success
-      assert_not @controller.view_assigns["indexable"]
-    end
-
-    test "year-end index with a query is not indexable or cached" do
-      get "/lists/year-end", params: {q: "best"}
-
-      assert_response :success
-      assert_not @controller.view_assigns["indexable"]
-      assert_no_match(/public/, response.headers["Cache-Control"].to_s)
-    end
-
-    test "year-end index does not list main ranking lists, and the main index does not list year lists" do
-      list, _ = year_list_on_public_2025
-
-      get "/lists/year-end"
-      assert_not_includes @controller.view_assigns["ranked_lists"].map(&:list_id), @list.id
 
       get "/lists"
       main_ids = @controller.view_assigns["ranked_lists"].map(&:list_id)
       assert_not_includes main_ids, list.id
       assert_includes main_ids, @list.id
-    end
-
-    test "year-end paging past the last page is a 404" do
-      get "/lists/year-end/page/9"
-
-      assert_response :not_found
     end
 
     test "a year list page is indexable and uses its year ranking row" do

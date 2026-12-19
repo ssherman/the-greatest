@@ -39,6 +39,7 @@ module Sitemaps
 
         assert_includes Sitemaps::Registry.sources(:books).map(&:key), "year_rankings"
         assert_includes Sitemaps::Registry::STATIC_PATHS.fetch(:books), "/rankings/years"
+        assert_not_includes Sitemaps::Registry::STATIC_PATHS.fetch(:books), "/lists/year-end"
       end
     end
   end

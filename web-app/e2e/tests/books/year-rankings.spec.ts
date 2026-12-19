@@ -64,14 +64,29 @@ test.describe('Best books by year', () => {
   });
 });
 
-test.describe('Year-end lists index', () => {
-  test('is a tab next to the all-time lists and groups lists by year', async ({ page }) => {
+test.describe('Year-end lists entry points', () => {
+  test('the Year-end lists tab on /lists opens the year rankings', async ({ page }) => {
     await page.goto('/lists');
     await page.getByRole('link', { name: 'Year-end lists' }).click();
 
-    await expect(page).toHaveURL(/\/lists\/year-end$/);
-    await expect(page.getByText('Year-end lists cover the books of a single year')).toBeVisible();
-    test.skip((await page.getByTestId('year-end-group').count()) === 0, 'no year-end lists in this database');
-    await expect(page.getByRole('heading', { name: 'The Best Books of 2025', level: 2 })).toBeVisible();
+    await expect(page).toHaveURL(/\/rankings\/years$/);
+    await expect(page.getByRole('heading', { name: 'Best books by year', level: 1 })).toBeVisible();
+  });
+
+  test('the old /lists/year-end address redirects to the year rankings', async ({ page }) => {
+    await page.goto('/lists/year-end');
+
+    await expect(page).toHaveURL(/\/rankings\/years$/);
+  });
+
+  test('a "N lists" link opens that year\'s lists', async ({ page }) => {
+    await page.goto('/rankings/years');
+    const listLinks = page.locator('main a[href^="/rankings/years/"][href$="/lists"]');
+    test.skip((await listLinks.count()) === 0, 'no public year rankings in this database');
+
+    await listLinks.first().click();
+
+    await expect(page).toHaveURL(/\/rankings\/years\/\d{4}\/lists$/);
+    await expect(page.locator('main a[href^="/lists/"]').first()).toBeVisible();
   });
 });
