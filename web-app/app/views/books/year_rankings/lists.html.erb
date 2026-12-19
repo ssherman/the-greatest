@@ -1,6 +1,6 @@
 <%
   content_for :page_title, "#{@year_ranking.name}: the lists | The Greatest Books"
-  content_for :meta_description, "The #{pluralize(@pagy.count, "year-end list")} of the books of #{@year} that #{@year_ranking.name} is ranked from, heaviest first."
+  content_for :meta_description, "The #{pluralize(number_with_delimiter(@pagy.count), "year-end list")} we rank together to build #{@year_ranking.name}, heaviest first."
   content_for :canonical_url, request.base_url + @canonical_path
 %>
 

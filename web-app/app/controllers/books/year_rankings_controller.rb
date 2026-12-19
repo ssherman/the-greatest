@@ -64,7 +64,6 @@ class Books::YearRankingsController < ApplicationController
   private
 
   def ranked_lists_for(year_ranking)
-    year_ranking.ranked_lists.with_active_list.includes(:list)
-      .order(Arel.sql("ranked_lists.weight DESC NULLS LAST, lists.id"))
+    ::Books::ListsQuery.call(ranking_configuration: year_ranking)
   end
 end

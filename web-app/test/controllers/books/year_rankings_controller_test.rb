@@ -115,9 +115,20 @@ module Books
       assert_equal true, @controller.view_assigns["more_lists"]
     end
 
+    test "show does not flag more lists at exactly 10" do
+      add_year_lists(9)
+
+      get "/rankings/years/2025"
+
+      assert_response :success
+      assert_equal 10, @controller.view_assigns["ranked_lists"].size
+      assert_equal false, @controller.view_assigns["more_lists"]
+    end
+
     test "show does not flag more lists for a single list" do
       get "/rankings/years/2025"
 
+      assert_response :success
       assert_equal false, @controller.view_assigns["more_lists"]
     end
 
