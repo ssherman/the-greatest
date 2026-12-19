@@ -114,25 +114,11 @@ namespace :dynamic_lists do
   # Only global, non-primary books rankings with a nil year are touched.
   desc "Set year on global books rankings named 'The Best Books of YYYY' (idempotent)"
   task backfill_years: :environment do
-    set = 0
+    result = Services::RankingConfigurations::BackfillYears.call(config_class: Books::RankingConfiguration)
 
-    Books::RankingConfiguration.where(global: true, primary: false, year: nil).order(:id).find_each do |config|
-      year = config.name[/\bof (\d{4})\b/, 1]&.to_i
-
-      if year.nil?
-        puts "SKIP #{config.id} #{config.name.inspect}: no year in the name."
-        next
-      end
-
-      # save!(validate: false) for the same reason `adopt` does: this writes one
-      # integer and must not be aborted by an unrelated invalid column.
-      config.year = year
-      config.save!(validate: false)
-      puts "SET  #{config.id} #{config.name.inspect} year #{year}."
-      set += 1
-    end
-
-    puts "Done. Set the year on #{set} ranking(s)."
+    result.data[:skipped].each { |row| puts "SKIP #{row[:id]} #{row[:name].inspect}: #{row[:reason]}." }
+    result.data[:set].each { |row| puts "SET  #{row[:id]} #{row[:name].inspect} year #{row[:year]}." }
+    puts "Done. Set the year on #{result.data[:set].size} ranking(s)."
   end
 
   desc "Backfill years, then create a books year ranking for every missing year (newest first)"
