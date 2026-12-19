@@ -743,7 +743,7 @@ module Services
         "remove one only when its guidance clearly does not apply", "setting or clearing a field that drives a dynamic penalty",
         "a list flagged `items_need_revision` can still be `verified`", "a different order for ranked sources",
         "where a source shows them wrong", "never go below the number of voters the source names", "quote the source sentence the judgement rests on",
-        "`yearly_award` is true when the source is a recurring award or yearly list", "that edition's page is the list's source",
+        "`yearly_award` is true when the source is a recurring award (an award given again each year", "that edition's page is the list's source",
         "use `fetch_page`; if that fails too, use an archived copy", "the guidance condition the list does not meet",
         "A penalty needs a reason, not only matching words", "say in the note how this makes this list a weaker guide",
         "Do not attach a penalty for a limit that another penalty or flag on the list already charges",
@@ -974,9 +974,54 @@ module Services
     end
 
     test "the year rules appear only for a year ranking" do
-      rule = "In this year ranking, leave `num_years_covered` blank and `yearly_award` false."
+      rule = "For a list with a `covered_year`, leave `num_years_covered` blank and `yearly_award` false."
       assert_includes AgentPrompts.for_new_lists(ranking_configuration: ranking_configurations(:books_year_2025)), rule
       refute_includes AgentPrompts.for_new_lists(ranking_configuration: ranking_configurations(:books_global)), rule
+    end
+
+    test "a year ranking's new lists prompt sends covered_year and no ranking id on create" do
+      rc = ranking_configurations(:books_year_2025)
+      prompt = AgentPrompts.for_new_lists(ranking_configuration: rc)
+      assert_includes prompt, "`covered_year` 2025 (the year picks this ranking, so send no `ranking_configuration_id`)"
+      assert_includes prompt, "Never send `ranking_configuration_id` for it."
+      refute_includes prompt, "`ranking_configuration_id` #{rc.id}"
+      refute_includes prompt, "`ranking_configuration_id #{rc.id}`"
+      refute_includes prompt, "A year list never goes on the main ranking"
+    end
+
+    test "the main ranking's new lists prompt creates on the ranking id and still carries the covered_year rule" do
+      rc = ranking_configurations(:books_global)
+      prompt = AgentPrompts.for_new_lists(ranking_configuration: rc)
+      assert_includes prompt, "`ranking_configuration_id` #{rc.id} (the main ranking, and no `covered_year`)"
+      assert_includes prompt, "`covered_year` decides which ranking a list is on."
+    end
+
+    test "all three list prompts carry the covered_year rule and the range of years with a year ranking" do
+      ::Books::RankingConfiguration.create!(name: "Best of 1970", global: true, primary: false, year: 1970, algorithm_version: 1, exponent: 3.0, bonus_pool_percentage: 6.0, min_list_weight: 1)
+      ::Books::RankingConfiguration.create!(name: "Best of this year", global: true, primary: false, year: Date.current.year, algorithm_version: 1, exponent: 3.0, bonus_pool_percentage: 6.0, min_list_weight: 1)
+      [AgentPrompts.for_list_audit, AgentPrompts.for_unapproved_lists,
+        AgentPrompts.for_new_lists(ranking_configuration: ranking_configurations(:books_global))].each do |prompt|
+        assert_includes prompt, "`covered_year` decides which ranking a list is on."
+        assert_includes prompt, "from 1970 to #{Date.current.year}"
+        assert_includes prompt, "Never pass `ranking_configuration_id` for a list that has a `covered_year`"
+        assert_includes prompt, "cannot be set together"
+        assert_includes prompt, "recurring award keeps `yearly_award` true"
+      end
+    end
+
+    test "the covered_year rule renders with no year rankings at all" do
+      ::Books::RankingConfiguration.year_rankings.update_all(year: nil)
+      prompt = AgentPrompts.for_list_audit
+      assert_includes prompt, "`covered_year` decides which ranking a list is on."
+      refute_includes prompt, "from  to"
+    end
+
+    test "the research rules keep yearly_award for a recurring award and send a one-year best-of list to covered_year" do
+      rules = AgentPrompts.render_partial("list_research_rules", ranking_label: "X", voter_rule_sentence: "S")
+      assert_includes rules, "`yearly_award` is true when the source is a recurring award (an award given again each year"
+      assert_includes rules, "A best-of or favourites list for one calendar year is not an award: leave `yearly_award` false and set `covered_year` instead."
+      refute_includes rules, "recurring award or yearly list;"
+      assert_includes rules, "yearly_award, covered_year (null clears it)"
     end
 
     test "the new lists prompt carries the shared series, poets and request rules" do
@@ -1103,13 +1148,27 @@ module Services
       assert_includes prompt, "#{counts[:needs_human]} waiting for a person"
     end
 
-    test "unapproved lists prompt lists the global unarchived books rankings with their ids" do
+    test "unapproved lists prompt lists only the global unarchived rankings with no year, and decides covered_year first" do
       prompt = AgentPrompts.for_unapproved_lists
-      assert_includes prompt, "ranking_configuration_id"
       main = ranking_configurations(:books_global)
-      assert_includes prompt, "| #{main.id} | #{main.name} (the main ranking) |  |"
-      assert_includes prompt, "| #{ranking_configurations(:books_year_2025).id} | The Best Books of 2025 | 2025 |"
+      assert_includes prompt, "| #{main.id} | #{main.name} (the main ranking) |"
+      refute_includes prompt, ranking_configurations(:books_year_2025).name
+      refute_includes prompt, "| year |"
       refute_includes prompt, ranking_configurations(:books_user).name
+      assert_includes prompt, "**Decide `covered_year` first**"
+      refute_includes prompt, "Choose the ranking first"
+    end
+
+    test "unapproved lists finish step sends no ranking_configuration_id" do
+      prompt = AgentPrompts.for_unapproved_lists
+      assert_includes prompt, "Send no `ranking_configuration_id`"
+      refute_includes prompt, "leave it out for the main ranking"
+    end
+
+    test "unapproved lists prompt reports each list's covered_year and the years touched" do
+      prompt = AgentPrompts.for_unapproved_lists
+      assert_includes prompt, "its `covered_year` (or none)"
+      assert_includes prompt, "every year you set or cleared a `covered_year` for"
     end
 
     test "unapproved lists prompt tells the agent what to do when a lease is lost" do
@@ -1151,13 +1210,14 @@ module Services
         AgentPrompts.for_unapproved_lists].each { |prompt| assert_includes prompt, AgentPrompts.page_rule }
     end
 
-    test "the year-ranking rules render in both the new-lists and the unapproved-lists prompts" do
+    test "the year-list rules render in both the new-lists and the unapproved-lists prompts" do
       rule = "leave `num_years_covered` blank and `yearly_award` false."
-      assert_includes AgentPrompts.for_new_lists(ranking_configuration: ranking_configurations(:books_year_2025)), "In this year ranking, #{rule}"
+      assert_includes AgentPrompts.for_new_lists(ranking_configuration: ranking_configurations(:books_year_2025)), "For a list with a `covered_year`, #{rule}"
       prompt = AgentPrompts.for_unapproved_lists
       assert_includes prompt, rule
       assert_includes prompt, "override the research rules"
-      assert_includes prompt, "recognised by the year in its name"
+      assert_includes prompt, "When the list has a `covered_year`"
+      refute_includes prompt, "recognised by the year in its name"
       refute_includes prompt, "YYYY"
     end
 
@@ -1177,11 +1237,10 @@ module Services
       assert_includes AgentPrompts.for_new_lists(ranking_configuration: ranking_configurations(:books_global)), old
     end
 
-    test "unapproved lists prompt chooses the ranking before it fills fields" do
+    test "unapproved lists prompt decides covered_year before it fills fields" do
       prompt = AgentPrompts.for_unapproved_lists
-      assert prompt.index("**Choose the ranking first**") < prompt.index("**Research and fill**")
+      assert prompt.index("**Decide `covered_year` first**") < prompt.index("**Research and fill**")
       assert_includes prompt, "ignore the claimed list's own id"
-      assert_includes prompt, "`ranking_configuration_id` (leave it out for the main ranking)"
       refute_includes prompt, "10. **Report.**\n"
     end
 
