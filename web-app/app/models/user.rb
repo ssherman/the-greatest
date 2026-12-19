@@ -62,6 +62,10 @@ class User < ApplicationRecord
   has_many :reviewed_goodreads_imports, class_name: "Books::GoodreadsImport", foreign_key: :reviewed_by_id,
     dependent: :nullify
   has_many :book_submissions, class_name: "Books::BookSubmission", dependent: :nullify
+  has_many :merged_book_snapshots, class_name: "Books::MergeSnapshot", foreign_key: :merged_by_id,
+    dependent: :nullify
+  has_many :undone_book_snapshots, class_name: "Books::MergeSnapshot", foreign_key: :undone_by_id,
+    dependent: :nullify
   has_many :reviewed_book_submissions, class_name: "Books::BookSubmission", foreign_key: :reviewed_by_id,
     dependent: :nullify
   has_many :claimed_book_submissions, class_name: "Books::BookSubmission", foreign_key: :claimed_by_id,
