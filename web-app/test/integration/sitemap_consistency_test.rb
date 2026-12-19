@@ -8,7 +8,7 @@ require "test_helper"
 # puts it in the sitemap.
 class SitemapConsistencyTest < ActionDispatch::IntegrationTest
   EXPECTED_KEYS = {
-    books: %w[pages news books authors lists filters],
+    books: %w[pages news books authors lists filters year_rankings],
     music: %w[pages news albums songs artists album_lists song_lists categories album_categories],
     games: %w[pages news games lists categories]
   }.freeze
@@ -76,6 +76,7 @@ class SitemapConsistencyTest < ActionDispatch::IntegrationTest
     # only approved, and the sitemap lists active lists alone.
     lists(:books_list).update!(status: :active)
     lists(:games_list).update!(status: :active)
+    make_year_ranking_public(ranking_configurations(:books_year_2025))
     NewsPost.create!(domain: :games, title: "The Greatest Games Is Live", slug: "the-greatest-games-is-live",
       body: "We are live.", published_at: 1.day.ago, user: users(:admin_user))
   end

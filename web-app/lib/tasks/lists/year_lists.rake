@@ -2,7 +2,7 @@
 
 require "csv"
 
-AWARD_LIKE_NAME = /prize|award|medal|winner|shortlist|longlist|finalist/i
+AWARD_LIKE_NAME = /prize|award|medal|winner|shortlist|longlist|finalist/i unless defined?(AWARD_LIKE_NAME)
 
 namespace :lists do
   desc "Set covered_year from the year ranking a list is already on (only where it is NULL). Idempotent."
