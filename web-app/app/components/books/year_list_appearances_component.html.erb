@@ -1,0 +1,25 @@
+<div class="card bg-base-100 shadow-md scroll-mt-24" id="year-lists" data-testid="book-year-lists">
+  <div class="card-body">
+    <h2 class="card-title text-xl">Year-end lists</h2>
+    <%= render Books::YearListsExplainerComponent.new(variant: :short) %>
+    <% sections.each do |groups, collapsed| %>
+      <% if collapsed %>
+        <details>
+          <summary class="btn btn-sm btn-ghost mt-1 list-none [&::-webkit-details-marker]:hidden">Show all <%= @listings.size %> year-end lists</summary>
+      <% end %>
+      <% groups.each do |year, rows| %>
+        <h3 class="font-semibold mt-3">
+          <%= link_to "#{pluralize(total_for(year), "year-end list")} for #{year}", helpers.books_year_ranking_path(year: year), class: "link" %>
+        </h3>
+        <ul class="divide-y divide-base-300 mt-1">
+          <% rows.each do |listing| %>
+            <%= render Books::ListAppearanceRowComponent.new(listing: listing, item_count: item_count(listing)) %>
+          <% end %>
+        </ul>
+      <% end %>
+      <% if collapsed %>
+        </details>
+      <% end %>
+    <% end %>
+  </div>
+</div>

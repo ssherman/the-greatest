@@ -273,6 +273,35 @@ module Admin
         assert_response :success
         assert_includes response.body, @list.name
       end
+
+      test "updating covered_year in the admin form moves the list" do
+        sign_in_as(@admin_user, stub_auth: true)
+        @list.ranked_lists.create!(ranking_configuration: ranking_configurations(:books_global))
+
+        patch admin_books_list_path(@list), params: {books_list: {covered_year: 2025}}
+
+        assert_redirected_to admin_books_list_path(@list)
+        assert_equal [ranking_configurations(:books_year_2025).id], @list.reload.ranked_lists.pluck(:ranking_configuration_id)
+      end
+
+      test "the admin form refuses a covered_year with no year ranking" do
+        sign_in_as(@admin_user, stub_auth: true)
+
+        patch admin_books_list_path(@list), params: {books_list: {covered_year: 1971}}
+
+        assert_response :unprocessable_entity
+        assert_nil @list.reload.covered_year
+      end
+
+      test "the admin form creates a list on its covered_year ranking" do
+        sign_in_as(@admin_user, stub_auth: true)
+
+        post admin_books_lists_path, params: {books_list: {name: "Best of 2025", covered_year: 2025}}
+
+        list = ::Books::List.order(:id).last
+        assert_redirected_to admin_books_list_path(list)
+        assert_equal [ranking_configurations(:books_year_2025).id], list.ranked_lists.pluck(:ranking_configuration_id)
+      end
     end
   end
 end

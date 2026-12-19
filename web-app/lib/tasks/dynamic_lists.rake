@@ -108,4 +108,41 @@ namespace :dynamic_lists do
 
     puts "Done. Regenerated #{configs.count} configuration(s)."
   end
+
+  # Years live in the ranking's name on old rows ("The Best Books of 2024") and in
+  # nothing else, so the year ranking scope cannot see them until `year` is set.
+  # Only global, non-primary books rankings with a nil year are touched.
+  desc "Set year on global books rankings named 'The Best Books of YYYY' (idempotent)"
+  task backfill_years: :environment do
+    result = Services::RankingConfigurations::BackfillYears.call(config_class: Books::RankingConfiguration)
+
+    result.data[:skipped].each { |row| puts "SKIP #{row[:id]} #{row[:name].inspect}: #{row[:reason]}." }
+    result.data[:set].each { |row| puts "SET  #{row[:id]} #{row[:name].inspect} year #{row[:year]}." }
+    puts "Done. Set the year on #{result.data[:set].size} ranking(s)."
+  end
+
+  desc "Backfill years, then create a books year ranking for every missing year (newest first)"
+  task :create_years, [:from, :to] => :environment do |_task, args|
+    from = (args[:from].presence || 1970).to_i
+    to = (args[:to].presence || Date.current.year).to_i
+
+    Rake::Task["dynamic_lists:backfill_years"].reenable
+    Rake::Task["dynamic_lists:backfill_years"].invoke
+
+    created = 0
+    existing = 0
+    to.downto(from) do |year|
+      result = Services::RankingConfigurations::CreateYear.call(config_class: Books::RankingConfiguration, year: year)
+      if !result.success?
+        puts "FAIL #{year}: #{result.errors.to_sentence}"
+      elsif result.data[:created]
+        puts "CREATE #{year} #{result.data[:ranking_configuration].name.inspect}."
+        created += 1
+      else
+        existing += 1
+      end
+    end
+
+    puts "Done. Created #{created} ranking(s); #{existing} year(s) already had one (#{from}-#{to})."
+  end
 end

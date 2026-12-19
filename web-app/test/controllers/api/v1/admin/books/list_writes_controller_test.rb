@@ -37,6 +37,45 @@ module Api
             assert_equal [12, true, nil], [@list.number_of_voters, @list.voter_count_estimated, @list.description]
           end
 
+          test "update covered_year places the list on that year's ranking only, and null puts it back on the global one" do
+            patch_list({covered_year: 2025})
+            assert_api_response_conform(status: 200, api: :admin)
+            assert_equal 2025, json[:data][:covered_year]
+            assert_equal [ranking_configurations(:books_year_2025).id], json[:data][:rankings].map { |r| r[:id] }
+
+            patch_list({covered_year: nil})
+            assert_api_response_conform(status: 200, api: :admin)
+            assert_nil json[:data][:covered_year]
+            assert_equal [ranking_configurations(:books_global).id], json[:data][:rankings].map { |r| r[:id] }
+          end
+
+          test "update covered_year with no year ranking is 422 and writes nothing" do
+            patch_list({covered_year: 1999})
+            assert_response :unprocessable_content
+            assert_nil @list.reload.covered_year
+          end
+
+          test "create with covered_year and no ranking_configuration_id lands on that year's ranking" do
+            post_list({name: "Best of 2025", covered_year: 2025})
+            assert_api_response_conform(status: 201, api: :admin)
+            assert_equal 2025, json[:data][:covered_year]
+            assert_equal [ranking_configurations(:books_year_2025).id], json[:data][:rankings].map { |r| r[:id] }
+          end
+
+          test "create with a year ranking's id and no covered_year is 422 and writes nothing" do
+            assert_no_difference("::List.count") do
+              post_list({name: "Best of 2025", ranking_configuration_id: ranking_configurations(:books_year_2025).id})
+              assert_response :unprocessable_content
+            end
+          end
+
+          test "create with covered_year and a disagreeing ranking_configuration_id is 422 and writes nothing" do
+            assert_no_difference("::List.count") do
+              post_list({name: "Best of 2025", covered_year: 2025, ranking_configuration_id: ranking_configurations(:books_global).id})
+              assert_response :unprocessable_content
+            end
+          end
+
           test "update sets and clears voter_details and the change is reported" do
             patch_list({voter_details: "Jane Doe, critic\nJohn Roe, editor"})
             assert_api_response_conform(status: 200, api: :admin)
@@ -219,7 +258,7 @@ module Api
           end
 
           test "create writes an unapproved, marked list on the ranking with its audit open" do
-            rc = ranking_configurations(:books_year_2025)
+            rc = ranking_configurations(:books_global)
             post_list({ranking_configuration_id: rc.id, name: "Best of 2025", url: "https://example.com/b"})
             assert_api_response_conform(status: 201, api: :admin)
             list = ::Books::List.find(json[:data][:id])

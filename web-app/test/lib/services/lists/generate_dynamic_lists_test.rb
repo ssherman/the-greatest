@@ -66,6 +66,9 @@ module Services
       end
 
       test "fails when the configuration is the domain's primary configuration" do
+        # The year ranking is archived so the primary can take year 2025 without
+        # hitting the one-live-books-ranking-per-year unique index.
+        ranking_configurations(:books_year_2025).update_column(:archived, true)
         primary = ranking_configurations(:books_global)
         primary.update_columns(year: 2025, primary_mapped_list_cutoff_limit: 100)
 
@@ -124,11 +127,13 @@ module Services
         # a type" (the regenerate rake task, CreateNextYearConfiguration's
         # "most recent year" lookup), breaking unrelated tests that assume
         # books_year_2025 is the only one. This object lives only inside this
-        # test's transaction.
+        # test's transaction. Archived because the database allows one live
+        # global books ranking per year; the generator's ownership guard does not
+        # look at the archived flag.
         rival = ::Books::RankingConfiguration.create!(
           name: "Rival Best Books of 2025",
           description: "A competing year-scoped configuration for 2025 books",
-          global: true, primary: false, archived: false,
+          global: true, primary: false, archived: true,
           algorithm_version: 1, exponent: 3.0, bonus_pool_percentage: 6.0, min_list_weight: 1,
           year: 2025, primary_mapped_list_cutoff_limit: 2, secondary_mapped_list_cutoff_limit: 2,
           apply_list_dates_penalty: false, inherit_penalties: false
@@ -149,6 +154,48 @@ module Services
         rival.reload
         assert_nil rival.primary_mapped_list_id
         assert_nil rival.secondary_mapped_list_id
+      end
+
+      def empty_year(year)
+        Services::RankingConfigurations::CreateYear.call(
+          config_class: ::Books::RankingConfiguration, year: year
+        ).data[:ranking_configuration]
+      end
+
+      test "a year with no active lists creates no output lists" do
+        empty = empty_year(1999)
+
+        result = GenerateDynamicLists.call(ranking_configuration: empty, recalculate_primary: false)
+
+        assert result.success?, result.errors.inspect
+        assert result.data[:skipped]
+        assert_equal 0, result.data[:source_list_count]
+        assert_not result.data.key?(:top_list)
+        assert_equal 0, ::Books::List.where(auto_generated_year: 1999).count
+      end
+
+      test "a year that already owns output lists empties them when its lists are gone" do
+        rank(@books)
+        owned = generate.data[:top_list]
+        assert_operator owned.list_items.count, :>, 0
+        @config.ranked_items.delete_all
+
+        result = generate
+
+        assert result.success?, result.errors.inspect
+        assert_not result.data[:skipped]
+        assert_equal 0, owned.reload.list_items.count
+      end
+
+      test "generated output lists never carry covered_year" do
+        rank(@books)
+        first = generate
+        first.data[:top_list].update_column(:covered_year, 2025)
+
+        result = generate
+
+        assert_nil result.data[:top_list].reload.covered_year
+        assert_nil result.data[:overflow_list].reload.covered_year
       end
 
       test "creates both lists active on first run, named from year and cutoff" do

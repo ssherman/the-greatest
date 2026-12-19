@@ -6,6 +6,7 @@ module Api
       class AuthorBooksControllerTest < ActionDispatch::IntegrationTest
         setup do
           host! "dev-new.thegreatestbooks.org"
+          make_year_ranking_public(ranking_configurations(:books_year_2025))
           @rc = ranking_configurations(:books_global)
           @king = books_authors(:king)
           @got = books_books(:got)

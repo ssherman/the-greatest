@@ -53,11 +53,8 @@ module Services
               problems = validation_errors
               next failure(problems) if problems.any?
 
-              if @intake && @ranking_configuration_id
-                @ranking = ::Books::RankingConfiguration.find_by(id: @ranking_configuration_id)
-                refusal = ::Services::Lists::AdminCreate.refusal_for(@ranking, @ranking_configuration_id)
-                next failure([refusal]) if refusal
-              end
+              refusal = resolve_ranking
+              next failure([refusal]) if refusal
 
               pending = pending_submissions
               if @rows_match_source
@@ -68,7 +65,7 @@ module Services
               end
 
               activated = activate?(pending)
-              if @intake && activated && !@ranking_configuration_id
+              if @intake && activated && !@ranking
                 @ranking = ::Books::RankingConfiguration.default_primary
                 refusal = @ranking ? ::Services::Lists::AdminCreate.refusal_for(@ranking, @ranking.id) : "there is no main books ranking; pass ranking_configuration_id"
                 next failure([refusal]) if refusal
@@ -76,6 +73,8 @@ module Services
 
               @audit.list.update!(items_need_revision: false) if @rows_match_source && @audit.list.items_need_revision
               @audit.list.update!(status: :active, activate_after_audit: false) if activated
+              ::RankedList.find_or_create_by!(list: @audit.list, ranking_configuration: @year_ranking) if activated && @year_ranking && !@intake
+              request_year_refresh if activated && @year_ranking
               if @intake
                 ::RankedList.find_or_create_by!(list: @audit.list, ranking_configuration: @ranking) if activated
                 @audit.list.update!(::Services::WorkQueue::Lease.released.merge(activated ? {} : {needs_human_at: Time.current}))
@@ -87,12 +86,45 @@ module Services
                 field_changes: Diff.call(before: @audit.before, after: after).merge("pending_submissions" => pending),
                 status: :finished, finished_at: Time.current, lease_expires_at: nil
               )
-              Result.new(success?: true, data: {audit: @audit, activated: activated, ranking_configuration_id: (@ranking.id if activated && @intake)}, errors: [])
+              Result.new(success?: true, data: {audit: @audit, activated: activated, ranking_configuration_id: (@ranking.id if activated && @ranking)}, errors: [])
             end
           end
         end
 
         private
+
+        # A list with covered_year goes on that year's ranking and nowhere else,
+        # so an explicit ranking id must agree with it. A list without one may
+        # not be put on a year ranking by id: set covered_year instead.
+        # Returns a refusal message, or nil with @ranking (and @year_ranking) set.
+        def resolve_ranking
+          list = @audit.list
+          if list.covered_year.present?
+            @year_ranking = @ranking = ::Books::RankingConfiguration.year_ranking_for(list.covered_year)
+            return "No year ranking for #{list.covered_year}" unless @ranking
+            if @ranking_configuration_id && @ranking_configuration_id.to_s != @ranking.id.to_s
+              return "ranking_configuration_id #{@ranking_configuration_id} disagrees with covered_year #{list.covered_year}: this list belongs on the #{@ranking.name} ranking (id #{@ranking.id}); omit ranking_configuration_id"
+            end
+          elsif @intake && @ranking_configuration_id
+            @ranking = ::Books::RankingConfiguration.find_by(id: @ranking_configuration_id)
+            refusal = ::Services::Lists::AdminCreate.refusal_for(@ranking, @ranking_configuration_id)
+            return refusal if refusal
+            if @ranking.year_ranking?
+              @ranking = nil
+              return "ranking_configuration_id #{@ranking_configuration_id} is a year ranking: set covered_year on the list instead"
+            end
+          end
+          nil
+        end
+
+        # Activation changes the year ranking's list set, so it is rebuilt once
+        # the outermost transaction commits.
+        def request_year_refresh
+          year_ranking = @year_ranking
+          ActiveRecord.after_all_transactions_commit do
+            ::Services::RankingConfigurations::RequestRefresh.call(config: year_ranking)
+          end
+        end
 
         # A list create_admin_list made goes live only on a finish that says the
         # research held up: verified, every row in place, no requested book still

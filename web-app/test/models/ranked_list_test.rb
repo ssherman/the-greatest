@@ -152,4 +152,14 @@ class RankedListTest < ActiveSupport::TestCase
     assert_includes scoped, active
     refute_includes scoped, inactive
   end
+
+  test "a list with covered_year cannot go on the main ranking" do
+    list = Books::List.create!(name: "Best of 2025", covered_year: 2025)
+
+    on_main = RankedList.new(list: list, ranking_configuration: ranking_configurations(:books_global))
+    assert_not on_main.valid?
+    assert on_main.errors[:list].any?
+
+    assert RankedList.new(list: list, ranking_configuration: ranking_configurations(:books_year_2025)).valid?
+  end
 end

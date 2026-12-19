@@ -9,6 +9,7 @@
 #  auto_generated_year   :integer
 #  category_specific     :boolean
 #  claims                :integer          default(0), not null
+#  covered_year          :integer
 #  creator_specific      :boolean
 #  description           :text
 #  estimated_quality     :integer          default(0), not null
@@ -49,6 +50,7 @@
 #
 #  index_lists_on_activated_at                           (activated_at)
 #  index_lists_on_claimed_by_id                          (claimed_by_id)
+#  index_lists_on_covered_year                           (covered_year)
 #  index_lists_on_submitted_at                           (submitted_at)
 #  index_lists_on_submitted_by_id                        (submitted_by_id)
 #  index_lists_on_type_and_auto_generated_kind_and_year  (type,auto_generated_kind,auto_generated_year) UNIQUE NULLS NOT DISTINCT WHERE (auto_generated_kind IS NOT NULL)

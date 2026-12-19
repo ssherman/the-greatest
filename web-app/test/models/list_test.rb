@@ -9,6 +9,7 @@
 #  auto_generated_year   :integer
 #  category_specific     :boolean
 #  claims                :integer          default(0), not null
+#  covered_year          :integer
 #  creator_specific      :boolean
 #  description           :text
 #  estimated_quality     :integer          default(0), not null
@@ -49,6 +50,7 @@
 #
 #  index_lists_on_activated_at                           (activated_at)
 #  index_lists_on_claimed_by_id                          (claimed_by_id)
+#  index_lists_on_covered_year                           (covered_year)
 #  index_lists_on_submitted_at                           (submitted_at)
 #  index_lists_on_submitted_by_id                        (submitted_by_id)
 #  index_lists_on_type_and_auto_generated_kind_and_year  (type,auto_generated_kind,auto_generated_year) UNIQUE NULLS NOT DISTINCT WHERE (auto_generated_kind IS NOT NULL)
@@ -586,5 +588,32 @@ class ListTest < ActiveSupport::TestCase
 
     ids = Books::List.needing_a_person.where(id: [handed.id, resolved.id, waiting.id]).pluck(:id)
     assert_equal [handed.id], ids
+  end
+
+  test "covered_year and yearly_award cannot both be set" do
+    list = Books::List.new(name: "Award list", covered_year: 2025, yearly_award: true)
+
+    assert_not list.valid?
+    assert list.errors[:covered_year].any?
+  end
+
+  test "covered_year cannot be set on a generated list" do
+    %i[user_favorites year_top year_honorable_mention].each do |kind|
+      list = Books::List.new(name: "Generated #{kind}", auto_generated_kind: kind, covered_year: 2025)
+
+      assert_not list.valid?, kind.to_s
+      assert_includes list.errors[:covered_year], "cannot be set on a generated list"
+    end
+    assert Books::List.new(name: "Generated", auto_generated_kind: :year_top, auto_generated_year: 2025).valid?
+  end
+
+  test "covered_year must be an integer between 1900 and next year" do
+    [1899, Date.current.year + 2].each do |year|
+      list = Books::List.new(name: "Out of range #{year}", covered_year: year)
+      assert_not list.valid?, "#{year} should be invalid"
+      assert list.errors[:covered_year].any?
+    end
+
+    assert Books::List.new(name: "In range", covered_year: 2025).valid?
   end
 end

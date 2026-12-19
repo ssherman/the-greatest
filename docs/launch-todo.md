@@ -561,6 +561,21 @@ In order. Each step says whether it is safe now or what it waits for.
        6 GB fence with Sidekiq, so a big task such as the `FINAL=1` sync would be slow, and if the fence fills up
        the kernel kills the largest process: the task, or Sidekiq and every job it is running. The web
        container has no fence and several GB to spare.
+42. **Year rankings and year lists. Shane runs with `!`, right after the year-list-routing PR deploys.**
+    Why and how: `docs/features/year-rankings.md`. Run each in the web container, in order:
+    1. `bin/rails dynamic_lists:create_years`: sets `year` on rankings 5, 6 and 7 (2024, 2023, 2025), then
+       creates the missing years from 1970 to this year, each copied from 2025. Expect 54 created; a second
+       run creates 0. The daily job runs the same year backfill first, so it is safe if it fires before you.
+    2. `bin/rails lists:backfill_covered_year`: sets `covered_year` on the lists already on a year ranking and
+       clears their wrongly set `yearly_award` (no weight changes: year rankings ignore it). Read the SKIP and
+       FAILED lines: an award-like name, a list on two year rankings, or one also on another ranking needs a
+       person. On dev it set 133 and skipped 0.
+    3. `bin/rails "lists:year_candidates[tmp/year-list-candidates.csv]"`, then copy the file out of the
+       container. It lists single-year lists still on the main ranking or on none (198 on dev, many false
+       positives such as "Pre-2000"). Setting `covered_year` on one (admin form or `update_admin_list`) moves it.
+    4. Regenerate the years: `bin/rails "dynamic_lists:regenerate[Books::RankingConfiguration]"` runs every
+       year in order (empty years generate nothing) and then queues one refresh of the main ranking. For a
+       single year, use that ranking's **Generate Dynamic Lists** action instead.
 
 42. **Imports may match a translation (deploy note).** Nothing to run by hand: it is live from the deploy. Before a
     book is created, the finder asks an AI whether the incoming book is one of the books we hold by its author, so an

@@ -22,7 +22,7 @@ module Services
 
       FIELDS = %w[
         name description voter_details items_need_revision source source_country_origin url year_published number_of_voters
-        num_years_covered yearly_award high_quality_source category_specific location_specific
+        num_years_covered covered_year yearly_award high_quality_source category_specific location_specific
         creator_specific voter_count_estimated voter_count_unknown voter_names_unknown
         estimated_quality
       ].freeze
@@ -36,10 +36,29 @@ module Services
         before = attrs.keys.index_with { |key| list.public_send(key) }
 
         list.assign_attributes(attrs)
-        return Result.new(success?: false, data: {}, errors: list.errors.full_messages) unless list.save
+        ranking_configuration_ids = []
+        failure = nil
+        # The save and the placement are one unit: a list whose covered_year has no
+        # year ranking to go on is not saved.
+        ::List.transaction(requires_new: true) do
+          unless list.save
+            failure = list.errors.full_messages
+            raise ActiveRecord::Rollback
+          end
+
+          if list.saved_change_to_covered_year?
+            placed = PlaceByYear.call(list: list, previous_year: list.covered_year_before_last_save)
+            unless placed.success?
+              failure = placed.errors
+              raise ActiveRecord::Rollback
+            end
+            ranking_configuration_ids = placed.data[:ranking_configuration_ids]
+          end
+        end
+        return Result.new(success?: false, data: {}, errors: failure) if failure
 
         changed = before.keys.reject { |key| before[key] == list.public_send(key) }
-        Result.new(success?: true, data: {changed: changed}, errors: [])
+        Result.new(success?: true, data: {changed: changed, ranking_configuration_ids: ranking_configuration_ids}, errors: [])
       end
     end
   end

@@ -11,6 +11,7 @@ require "test_helper"
 #  auto_generated_year   :integer
 #  category_specific     :boolean
 #  claims                :integer          default(0), not null
+#  covered_year          :integer
 #  creator_specific      :boolean
 #  description           :text
 #  estimated_quality     :integer          default(0), not null
@@ -51,6 +52,7 @@ require "test_helper"
 #
 #  index_lists_on_activated_at                           (activated_at)
 #  index_lists_on_claimed_by_id                          (claimed_by_id)
+#  index_lists_on_covered_year                           (covered_year)
 #  index_lists_on_submitted_at                           (submitted_at)
 #  index_lists_on_submitted_by_id                        (submitted_by_id)
 #  index_lists_on_type_and_auto_generated_kind_and_year  (type,auto_generated_kind,auto_generated_year) UNIQUE NULLS NOT DISTINCT WHERE (auto_generated_kind IS NOT NULL)
@@ -125,6 +127,22 @@ module Books
 
       # The unresolved item is excluded from both numerator and denominator.
       assert_in_delta 100.0, @list.percentage_western, 0.001
+    end
+
+    test "covered_year needs a year ranking for that year" do
+      list = Books::List.new(name: "Best of 1971", covered_year: 1971)
+
+      assert_not list.valid?
+      assert_match(/1971/, list.errors[:covered_year].join)
+      assert Books::List.new(name: "Best of 2025", covered_year: 2025).valid?
+    end
+
+    test "the year-ranking check only runs when covered_year changes" do
+      list = Books::List.create!(name: "Best of 2025", covered_year: 2025)
+      ranking_configurations(:books_year_2025).update_column(:archived, true)
+
+      list.name = "Best of 2025, renamed"
+      assert list.save
     end
   end
 end

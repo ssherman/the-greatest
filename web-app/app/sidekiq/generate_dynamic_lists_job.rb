@@ -22,6 +22,11 @@ class GenerateDynamicListsJob
         "#{ranking_configuration_id}: #{result.errors.join(", ")}"
     end
 
+    if result.data[:skipped]
+      Rails.logger.info { "Skipped dynamic lists for #{ranking_configuration.name}: no source lists" }
+      return result
+    end
+
     Rails.logger.info {
       "Generated dynamic lists for #{ranking_configuration.name}: " \
         "#{result.data[:top_count]} top items, #{result.data[:overflow_count]} overflow items, " \
