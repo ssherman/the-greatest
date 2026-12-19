@@ -10,7 +10,8 @@
 # callers state what changed, and the sweep does not depend on it.
 #
 # The refresh request waits for the outermost commit, so a rolled-back caller
-# never enqueues one. The main ranking is never refreshed from here.
+# never enqueues one. Every year ranking whose list set changed is refreshed
+# (active lists only); the main ranking never is.
 module Services
   module Lists
     class PlaceByYear
@@ -55,18 +56,22 @@ module Services
           end
         end
 
-        request_refresh(year_ranking)
+        request_refresh(changed_ids.uniq - [main&.id])
 
         Result.new(success?: true, data: {ranking_configuration_ids: changed_ids.uniq, year_ranking: year_ranking}, errors: [])
       end
 
       private
 
-      def request_refresh(year_ranking)
-        return unless year_ranking && @list.active?
+      # Every year ranking whose list set changed, the one the list left as well
+      # as the one it joined, so neither keeps stale ranked_items.
+      def request_refresh(ranking_ids)
+        return if ranking_ids.empty? || !@list.active?
 
         ActiveRecord.after_all_transactions_commit do
-          Services::RankingConfigurations::RequestRefresh.call(config: year_ranking)
+          ::Books::RankingConfiguration.where(id: ranking_ids).find_each do |config|
+            Services::RankingConfigurations::RequestRefresh.call(config: config)
+          end
         end
       end
     end

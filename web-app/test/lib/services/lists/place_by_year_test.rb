@@ -82,6 +82,26 @@ module Services
         assert_equal [@main.id], RankedList.where(list: @list).pluck(:ranking_configuration_id)
       end
 
+      test "an active list moved between years refreshes both year rankings, never the main" do
+        y2024 = ::Books::RankingConfiguration.create!(name: "The Best Books of 2024", global: true, primary: false, archived: false, year: 2024)
+        place_on(@y2025)
+        @list.update!(status: :active, covered_year: 2024)
+        Services::RankingConfigurations::RequestRefresh.expects(:call).with(config: y2024).once
+        Services::RankingConfigurations::RequestRefresh.expects(:call).with(config: @y2025).once
+        Services::RankingConfigurations::RequestRefresh.expects(:call).with(config: @main).never
+
+        PlaceByYear.call(list: @list, previous_year: 2025)
+      end
+
+      test "an active list whose covered_year is cleared refreshes the year it left, never the main" do
+        place_on(@y2025)
+        @list.update!(status: :active, covered_year: nil)
+        Services::RankingConfigurations::RequestRefresh.expects(:call).with(config: @y2025).once
+        Services::RankingConfigurations::RequestRefresh.expects(:call).with(config: @main).never
+
+        PlaceByYear.call(list: @list, previous_year: 2025)
+      end
+
       test "placing twice is a no-op" do
         @list.update!(covered_year: 2025)
         PlaceByYear.call(list: @list, previous_year: nil)
