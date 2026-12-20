@@ -59,3 +59,38 @@ def test_load_config_rejects_threshold_out_of_range(config_file):
 def test_load_config_rejects_missing_file(tmp_path):
     with pytest.raises(ConfigError, match="not found"):
         load_config(tmp_path / "nope.toml")
+
+
+def test_config_repr_hides_token(config_file):
+    assert "secret" not in repr(load_config(config_file(BASE)))
+
+
+def test_load_config_rejects_unknown_key(config_file):
+    with pytest.raises(ConfigError, match="unknown"):
+        load_config(config_file(BASE + "bogus = 1\n"))
+
+
+def test_load_config_expands_run_root(config_file):
+    config = load_config(config_file(BASE + 'run_root = "~/runs-x"\n'))
+    assert config.run_root == Path.home() / "runs-x"
+
+
+def test_load_config_rejects_non_positive_concurrency(config_file):
+    with pytest.raises(ConfigError, match="concurrency"):
+        load_config(config_file(BASE + "concurrency = 0\n"))
+
+
+def test_load_config_rejects_wrong_typed_string_field(config_file):
+    with pytest.raises(ConfigError, match="model"):
+        load_config(config_file(BASE + "model = 5\n"))
+
+
+def test_load_config_rejects_wrong_typed_run_root(config_file):
+    with pytest.raises(ConfigError, match="run_root"):
+        load_config(config_file(BASE + "run_root = 5\n"))
+
+
+def test_load_config_rejects_directory(tmp_path):
+    tmp_path.chmod(0o700)
+    with pytest.raises(ConfigError, match="regular file"):
+        load_config(tmp_path)

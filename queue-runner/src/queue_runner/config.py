@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import stat
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -20,7 +21,7 @@ def _default_run_root() -> Path:
 @dataclass(frozen=True)
 class Config:
     site_url: str
-    token: str
+    token: str = field(repr=False)
     image: str
     concurrency: int = 4
     usage_threshold: float = 80.0
@@ -55,6 +56,10 @@ def load_config(path: Path) -> Config:
         mode = path.stat().st_mode
     except FileNotFoundError:
         raise ConfigError(f"config file not found: {path}") from None
+    except OSError as error:
+        raise ConfigError(f"cannot read {path}: {error}") from error
+    if not stat.S_ISREG(mode):
+        raise ConfigError(f"{path} is not a regular file")
     if mode & 0o077:
         raise ConfigError(
             f"{path} has permissions {mode & 0o777:03o}; it holds the site token, "
@@ -62,19 +67,26 @@ def load_config(path: Path) -> Config:
         )
     try:
         raw = tomllib.loads(path.read_text())
-    except tomllib.TOMLDecodeError as error:
+    except OSError as error:
+        raise ConfigError(f"cannot read {path}: {error}") from error
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
         raise ConfigError(f"{path} is not valid TOML: {error}") from error
 
     for required in ("site_url", "token", "image"):
         value = raw.get(required)
         if not isinstance(value, str) or not value.strip():
             raise ConfigError(f"{required} is required in {path}")
+    for name in ("model", "reasoning_effort", "memory", "codex_home_volume"):
+        if name in raw and (not isinstance(raw[name], str) or not raw[name].strip()):
+            raise ConfigError(f"{name} must be a non-empty string, got {raw[name]!r}")
 
     claims = raw.get("claims", {})
     if not isinstance(claims, dict) or not all(_in_claims_range(v) for v in claims.values()):
         raise ConfigError(f"claims values must be integers 1 to 5, got {claims!r}")
 
     if "run_root" in raw:
+        if not isinstance(raw["run_root"], str) or not raw["run_root"].strip():
+            raise ConfigError(f"run_root must be a non-empty string, got {raw['run_root']!r}")
         raw["run_root"] = Path(raw["run_root"]).expanduser()
     unknown = set(raw) - set(Config.__dataclass_fields__)
     if unknown:

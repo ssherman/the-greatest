@@ -46,8 +46,10 @@ class SiteClient:
                 params=params,
                 headers={"Authorization": f"Bearer {self._token}", "Accept": "application/json"},
             )
-        except httpx.HTTPError as error:
+        except httpx.TransportError as error:
             raise SiteUnavailable(f"site unreachable: {error}") from error
+        except httpx.HTTPError as error:
+            raise SiteError(f"request failed: {error!r}") from error
 
         status = response.status_code
         if status in (401, 403):

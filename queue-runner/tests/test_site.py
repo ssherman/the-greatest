@@ -69,3 +69,16 @@ def test_list_queues_connection_error_raises_unavailable(httpx_mock, client):
     httpx_mock.add_exception(httpx.ConnectError("down"))
     with pytest.raises(SiteUnavailable):
         client.list_queues(1, {})
+
+
+def test_list_queues_non_transport_http_error_is_plain_site_error(httpx_mock, client):
+    httpx_mock.add_exception(httpx.TooManyRedirects("loop"))
+    with pytest.raises(SiteError) as info:
+        client.list_queues(1, {})
+    assert not isinstance(info.value, SiteUnavailable)
+
+
+def test_list_queues_non_json_200_raises_site_error(httpx_mock, client):
+    httpx_mock.add_response(text="<html>oops</html>")
+    with pytest.raises(SiteError, match="unexpected response"):
+        client.list_queues(1, {})
