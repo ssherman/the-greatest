@@ -28,10 +28,17 @@ module Services
       prompts.concat(::Services::EnrichmentQueue::Registry.for_domain("books").map { Services::AgentPrompts.for_enrichment(it, single_batch: single) })
       prompts.each do |prompt|
         assert_includes prompt, "a `limit` of 7"
+        assert_equal ["7"], prompt.scan(/`limit` of (\d+)/).flatten.uniq
+        assert_includes prompt, "everything you would otherwise have reported, in full"
         refute_includes prompt, "Claim again"
         refute_includes prompt, "keep watching"
         refute_includes prompt, "sub-agents if you have them"
       end
+    end
+
+    test "the duplicates single-batch prompt states its limit before the first claim instruction" do
+      batch = Services::AgentPrompts.call(domain: "books", queue: :duplicates, single_batch: {claims: 1, batch_limit: 25, key: "duplicates"})
+      assert_operator batch.index("a `limit` of 25"), :<, batch.index("claim_duplicate_candidates")
     end
 
     test "duplicates renders the admin MCP url and the pending counts for books" do
