@@ -8,8 +8,8 @@ module Mcp
 
     def tool_named(name) = catalog.operations.find { |operation| operation.tool_name == name }
 
-    test "every admin operation but getAdminOpenapi is a tool" do
-      expected = ::Api::OpenapiDocument.operations(::Api::OpenapiDocument.raw(:admin)).map(&:operation_id) - ["getAdminOpenapi"]
+    test "every admin operation but getAdminOpenapi and listAgentQueues is a tool" do
+      expected = ::Api::OpenapiDocument.operations(::Api::OpenapiDocument.raw(:admin)).map(&:operation_id) - %w[getAdminOpenapi listAgentQueues]
 
       assert_equal 113, expected.size
       assert_equal expected.sort, catalog.operations.map(&:operation_id).sort

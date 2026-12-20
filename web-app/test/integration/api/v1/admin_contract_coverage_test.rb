@@ -741,6 +741,11 @@ module Api
         }
       ).merge(
         {
+          ["GET", "/api/v1/admin/agent_queues", "200"] => -> { get "/api/v1/admin/agent_queues", headers: bearer(READ) },
+          ["GET", "/api/v1/admin/agent_queues", "400"] => -> { get "/api/v1/admin/agent_queues?claims_per_session=6", headers: bearer(READ) },
+          ["GET", "/api/v1/admin/agent_queues", "401"] => -> { get "/api/v1/admin/agent_queues" },
+          ["GET", "/api/v1/admin/agent_queues", "403"] => -> { get "/api/v1/admin/agent_queues", headers: bearer(MEMBER) },
+          ["GET", "/api/v1/admin/agent_queues", "429"] => -> { with_exhausted_limit { get "/api/v1/admin/agent_queues", headers: bearer(READ) } },
           ["GET", "/api/v1/admin/enrichment_queues", "200"] => -> { get "/api/v1/admin/enrichment_queues", headers: bearer(READ) },
           ["GET", "/api/v1/admin/enrichment_queues", "401"] => -> { get "/api/v1/admin/enrichment_queues" },
           ["GET", "/api/v1/admin/enrichment_queues", "403"] => -> { get "/api/v1/admin/enrichment_queues", headers: bearer(MEMBER) },
