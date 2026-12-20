@@ -25,9 +25,26 @@ module Api
             json["data"].each { |row| assert_equal FIELDS.sort, row.keys.sort }
           end
 
-          test "accepts claims_per_session and per-queue claims" do
+          test "hands the parsed claims to the catalog as Integers under String keys" do
+            ::Services::AgentQueues::Catalog.expects(:call).with(domain: "books", claims: {"origin" => 3}, default_claims: 2).returns([])
             list(params: {claims_per_session: 2, claims: {origin: 3}})
             assert_response :success
+          end
+
+          test "with no parameters the catalog gets no overrides and one claim" do
+            ::Services::AgentQueues::Catalog.expects(:call).with(domain: "books", claims: {}, default_claims: 1).returns([])
+            list
+            assert_response :success
+          end
+
+          test "claims_per_session given as an array is a 400" do
+            get "/api/v1/admin/agent_queues?claims_per_session[]=2", headers: bearer(ApiTokenSecrets::ADMIN_READ)
+            assert_response :bad_request
+          end
+
+          test "a per-queue claim given as an array is a 400" do
+            get "/api/v1/admin/agent_queues?claims[origin][]=1", headers: bearer(ApiTokenSecrets::ADMIN_READ)
+            assert_response :bad_request
           end
 
           test "claims_per_session out of range is a 400" do
