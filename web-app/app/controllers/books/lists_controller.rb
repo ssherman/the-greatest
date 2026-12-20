@@ -1,5 +1,5 @@
 class Books::ListsController < PublicListsController
-  ads_eligible only: [:index, :show, :users_favorites, :year_end]
+  ads_eligible only: [:index, :show, :users_favorites]
 
   layout "books/application"
 
@@ -26,16 +26,6 @@ class Books::ListsController < PublicListsController
         .order(Arel.sql("list_items.position ASC NULLS LAST, list_items.id ASC")),
       limit: 100
     )
-  end
-
-  # The lists on the public year rankings, newest year first (see the explainer
-  # in the view). Cached and paginated like the main index.
-  def year_end
-    @query = params[:q].is_a?(String) ? params[:q].presence : nil
-
-    @pagy, @ranked_lists = pagy_path(::Books::YearListsQuery.call(query: @query), limit: 50)
-    @indexable = @query.blank? && @ranked_lists.any?
-    @item_counts = ::ListItem.where(list_id: @ranked_lists.map(&:list_id)).group(:list_id).count
   end
 
   # 302, not 301: the id is per-database, and a browser holds a 301 forever.

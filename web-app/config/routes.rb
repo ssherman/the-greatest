@@ -1287,6 +1287,11 @@ Rails.application.routes.draw do
       constraints: {year: /\d{4}/, format: /html/}
     get "rankings/years/:year/page/:page", to: "books/year_rankings#show", as: :books_year_ranking_page,
       constraints: {year: /\d{4}/, page: /\d+/, format: /html/}
+    # The lists a year ranking is built from.
+    get "rankings/years/:year/lists", to: "books/year_rankings#lists", as: :books_year_ranking_lists,
+      constraints: {year: /\d{4}/, format: /html/}
+    get "rankings/years/:year/lists/page/:page", to: "books/year_rankings#lists", as: :books_year_ranking_lists_page,
+      constraints: {year: /\d{4}/, page: /\d+/, format: /html/}
 
     # Deliberately NOT inside the (/rc/:ranking_configuration_id) scope, and
     # constrained to html, for the same reason the corrections routes are:
@@ -1305,13 +1310,10 @@ Rails.application.routes.draw do
     # the nav is written. The nav linked the legacy site's id, 463, which is
     # never migrated, so the menu item 404'd.
     get "lists/users-favorites", to: "books/lists#users_favorites", as: :books_users_favorites_list
-    # The lists on the public year rankings. Declared before lists/:id (digits
-    # only, so it could not match anyway). No rc-scoped variant: these are not a
-    # view of any one ranking configuration.
-    get "lists/year-end", to: "books/lists#year_end", as: :books_year_end_lists,
-      constraints: {format: /html/}
-    get "lists/year-end/page/:page", to: "books/lists#year_end", as: :books_year_end_lists_page,
-      constraints: {page: /\d+/, format: /html/}
+    # The year-end lists index moved to /rankings/years (each year's lists are at
+    # /rankings/years/:year/lists). Declared before lists/:id; the redirect drops
+    # any query string.
+    get "lists/year-end(/page/:page)", to: redirect("/rankings/years", status: 301)
     # The legacy site's three hand-maintained favorites lists. The generated
     # list supersedes all three (Services::BooksMigration::ListMigrator), so
     # their old URLs move permanently to it. Declared before lists/:id. Legacy

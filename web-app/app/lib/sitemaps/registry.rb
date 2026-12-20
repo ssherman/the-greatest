@@ -5,7 +5,7 @@ module Sitemaps
     PAGE_SIZE = 50_000
 
     STATIC_PATHS = {
-      books: %w[/ /authors /lists /lists/year-end /categories /countries /rankings/years],
+      books: %w[/ /authors /lists /categories /countries /rankings/years],
       # Books /rankings is deliberately absent: it renders noindex.
       music: %w[/ /albums /songs /artists /lists /albums/lists /songs/lists /rankings],
       games: %w[/ /lists /rankings]

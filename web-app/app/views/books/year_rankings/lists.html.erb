@@ -1,0 +1,38 @@
+<%
+  content_for :page_title, "#{@year_ranking.name}: the lists | The Greatest Books"
+  content_for :meta_description, "The #{pluralize(number_with_delimiter(@pagy.count), "year-end list")} we rank together to build #{@year_ranking.name}, heaviest first."
+  content_for :canonical_url, request.base_url + @canonical_path
+%>
+
+<%= render PageComponent.new(shape: :wide) do %>
+  <%= render PageHeaderComponent.new(
+        title: "#{@year_ranking.name}: the lists",
+        description: "#{pluralize(number_with_delimiter(@pagy.count), "year-end list")}, heaviest first"
+      ) %>
+
+  <%= render Books::YearListsExplainerComponent.new(variant: :short, year_ranking: @year_ranking) %>
+
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+    <% @ranked_lists.each do |ranked_list| %>
+      <%= render Lists::CardComponent.new(
+            ranked_list: ranked_list,
+            item_count: @item_counts.fetch(ranked_list.list_id, 0),
+            path: books_list_path(ranked_list.list_id),
+            noun: "books"
+          ) %>
+    <% end %>
+  </div>
+
+  <div class="flex justify-center">
+    <%== @pagy.series_nav(slots: 5) %>
+  </div>
+  <p class="text-center text-sm text-base-content/70">
+    Page <%= number_with_delimiter(@pagy.page) %> of <%= number_with_delimiter(@pagy.last) %>
+  </p>
+
+  <p class="text-center text-sm">
+    <%= link_to "See the ranked books", books_year_ranking_path(year: @year), class: "link" %>
+    &middot;
+    <%= link_to "All years", books_year_rankings_path, class: "link" %>
+  </p>
+<% end %>
