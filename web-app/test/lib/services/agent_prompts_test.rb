@@ -2,6 +2,38 @@ require "test_helper"
 
 module Services
   class AgentPromptsTest < ActiveSupport::TestCase
+    test "single-batch prompt drops the loop, the keep-watching line and the sub-agent line" do
+      type = ::Services::EnrichmentQueue::Registry.find(domain: "books", slug: "origin")
+      copy = Services::AgentPrompts.for_enrichment(type)
+      batch = Services::AgentPrompts.for_enrichment(type, single_batch: {claims: 1, batch_limit: 5, key: "origin"})
+      assert_includes copy, "Claim again"
+      assert_includes copy, "Use sub-agents if you have them"
+      refute_includes batch, "Claim again"
+      refute_includes batch, "sub-agents if you have them"
+      assert_includes batch, "Do not start sub-agents"
+      assert_includes batch, "a `limit` of 5"
+      assert_includes batch, "\"origin\""
+    end
+
+    test "single-batch prompt with several claims allows claiming again up to the limit" do
+      batch = Services::AgentPrompts.call(domain: "books", queue: :corrections, single_batch: {claims: 3, batch_limit: 10, key: "corrections"})
+      assert_includes batch, "at most 3 claims in all"
+      refute_includes batch, "keep watching"
+    end
+
+    test "every books queue prompt has a single-batch form without the loop" do
+      single = {claims: 1, batch_limit: 7, key: "q"}
+      prompts = %i[book_submissions corrections match_decisions duplicates].map { Services::AgentPrompts.call(domain: "books", queue: it, single_batch: single) }
+      prompts << Services::AgentPrompts.for_unapproved_lists(single_batch: single)
+      prompts.concat(::Services::EnrichmentQueue::Registry.for_domain("books").map { Services::AgentPrompts.for_enrichment(it, single_batch: single) })
+      prompts.each do |prompt|
+        assert_includes prompt, "a `limit` of 7"
+        refute_includes prompt, "Claim again"
+        refute_includes prompt, "keep watching"
+        refute_includes prompt, "sub-agents if you have them"
+      end
+    end
+
     test "duplicates renders the admin MCP url and the pending counts for books" do
       prompt = AgentPrompts.call(domain: :books, queue: :duplicates)
 
