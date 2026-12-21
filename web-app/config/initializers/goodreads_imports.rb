@@ -24,10 +24,11 @@ Rails.application.config.x.goodreads_imports = ActiveSupport::OrderedOptions.new
   # queue a run or send the email (it may still finish the edition it was on). A run
   # touches its import only between editions and between save batches, and one edition can wait on a
   # hung AI call for about 30 minutes (the OpenAI client's 600 s timeout,
-  # retried twice), so this sits well above that and below stuck_after. A
+  # retried twice), and can make two in a row (the finder's own, then the
+  # author list check), so this sits well above 60 and below stuck_after. A
   # slower edition would see its run taken over, and it would then count a
   # failure it did not have.
-  recover_after: 60.minutes.to_i,
+  recover_after: 90.minutes.to_i,
   # Pages one import may have in the fetch line at once, so a big import does
   # not crowd out every other member's.
   lookups_in_line: 50,

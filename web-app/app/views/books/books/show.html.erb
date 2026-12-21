@@ -11,6 +11,9 @@
     content_for :og_image, share_image
     content_for :og_image_alt, @book.title
   end
+  # Never rc-prefixed and never with a query string: the bare book page is the
+  # one to index.
+  content_for :canonical_url, request.base_url + book_path(@book.slug)
   content_for :meta_description, "Read about #{@book.title}#{" by #{author_names}" if author_names.present?}, its ranking, categories, and the best-books lists it appears on."
 %>
 
@@ -163,6 +166,7 @@
     <% end %>
 
     <%= render Books::ListAppearancesComponent.new(listings: @listings, item_counts: @list_item_counts) %>
+    <%= render Books::YearListAppearancesComponent.new(listings: @year_listings, item_counts: @list_item_counts) %>
 
     <%# Stable Turbo Stream target. It must exist even when the component renders
         nothing, or the first rating on a previously-unrated book has nothing to

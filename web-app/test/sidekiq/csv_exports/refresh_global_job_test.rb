@@ -18,12 +18,31 @@ module CsvExports
       RefreshGlobalJob.new.perform
 
       requested = ::CsvExport.pluck(:ranking_configuration_id)
-      expected = RankingConfiguration.global.active.select { |config| Registry.exportable?(config) }.map(&:id)
+      public_years = ::Books::RankingConfiguration.public_year_rankings.pluck(:id)
+      expected = RankingConfiguration.global.active.select { |config| Registry.exportable?(config) }
+        .reject { |config| config.is_a?(::Books::RankingConfiguration) && config.year_ranking? && public_years.exclude?(config.id) }.map(&:id)
       assert_includes requested, ranking_configurations(:games_global).id, "at least the games primary is requested"
       assert_equal expected.sort, requested.sort
       refute_includes requested, ranking_configurations(:books_user).id, "user-owned configurations are skipped"
       refute_includes requested, ranking_configurations(:games_secondary).id, "archived configurations are skipped"
       refute_includes requested, ranking_configurations(:books_authors_global).id, "non-exportable types are skipped"
+    end
+
+    test "an empty Books year ranking is skipped and a public one is requested" do
+      GenerateJob.stubs(:perform_async)
+      empty = ranking_configurations(:books_year_2025)
+      public_year = ::Books::RankingConfiguration.create!(name: "The Best Books of 2024", global: true, primary: false, archived: false, year: 2024)
+      list = ::Books::List.create!(name: "Best of 2024", status: :active, covered_year: 2024)
+      RankedList.create!(list: list, ranking_configuration: public_year, weight: 5)
+      RankedItem.create!(ranking_configuration: public_year, item: books_books(:war_and_peace), rank: 1, score: 1)
+      assert_not_includes ::Books::RankingConfiguration.public_year_rankings.pluck(:id), empty.id
+
+      RefreshGlobalJob.new.perform
+
+      requested = ::CsvExport.pluck(:ranking_configuration_id)
+      refute_includes requested, empty.id
+      assert_includes requested, public_year.id
+      assert_includes requested, ranking_configurations(:books_global).id
     end
 
     test "one configuration failing does not stop the others, and the run still raises" do

@@ -1,0 +1,17 @@
+<% if full? %>
+  <p class="leading-relaxed mb-4">
+    Year-end lists cover the books of a single year, like "<%= title %>".
+    We rank each year's lists together in <%= link_to title, title_path, class: "link link-primary" %>.
+    That combined ranking then counts toward the main ranking as one list, so a busy year can't crowd out the classics.
+  </p>
+  <p class="leading-relaxed">
+    <%= link_to "Browse the best books by year", helpers.books_year_rankings_path, class: "link link-primary" %>.
+  </p>
+<% else %>
+  <p class="text-base-content/80 leading-relaxed" data-testid="year-lists-explainer">
+    Year-end lists cover the books of a single year, like "<%= title %>".
+    We rank each year's lists together in <%= link_to title, title_path, class: "link" %>.
+    That combined ranking then counts toward the main ranking as one list, so a busy year can't crowd out the classics.
+    <%= link_to "How this works", "/rankings#year-end-lists", class: "link" %>.
+  </p>
+<% end %>

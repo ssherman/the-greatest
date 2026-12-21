@@ -17,6 +17,8 @@ docs:
       Scores of the author duplicate check against known answers: 31 of 35 hand-marked pairs found, 21 of 85
       dismissed pairs raised again (the target was under 9), why most of those cannot be told apart from
       titles, and the saved cases (author-duplicate-cases-2026-12-16.jsonl.gz) for scoring a changed prompt.
+      Also the check before an import creates a book: 32 of 35 known duplicates matched, none wrongly, and
+      no wrong match in 130 new books after a year rule was added.
     domains: [books]
     kind: data-quality
   - path: docs/data-quality/books-author-disagreements.md
@@ -397,8 +399,8 @@ docs:
     summary: >-
       How every `DataImporters::<Domain>::<Model>::Finder` decides whether something is already
       in the catalog: the Match contract, the four stages of FinderBase, sources, author name
-      keys, the MatchDecision tables, the audit UI, the author duplicate checks (an AI compares each
-      author's book list and raises pairs), and adding a domain.
+      keys, the MatchDecision tables, the audit UI, the author list check that looks for a translation before a book is created, the author duplicate
+      checks (an AI compares each author's book list and raises pairs), and adding a domain.
     domains: [shared]
     kind: feature
   - path: docs/features/list-audits.md
@@ -407,7 +409,8 @@ docs:
       Books-only workflow where an admin's AI agent audits each list against its source and records
       a verdict: the ListAudit queue and services, admin REST/MCP tools, penalty guidance, the
       list_audit prompt, rake tasks and research rules, plus the unapproved-lists intake queue
-      (claim, reject, skip, Return to queue and the Copy prompt buttons).
+      (claim, reject, skip, Return to queue and the Copy prompt buttons). A list's `covered_year`
+      routes it to its year ranking (see year-rankings.md).
     domains: [books]
     kind: feature
   - path: docs/features/list-submissions.md
@@ -545,7 +548,8 @@ docs:
     summary: >-
       How an admin folds a duplicate record into another: the Music Album/Artist/Song mergers,
       Games::Game::Merger, Books::Author::Merger and Books::Book::Merger, conflict-resolution
-      patterns, transaction boundary, redirects, scalar reconciliation and testing.
+      patterns, transaction boundary, redirects, scalar reconciliation, undo for book and author
+      merges (the merge snapshot and the undo_merge tool) and testing.
     domains: [music, games, books]
     kind: feature
   - path: docs/features/saved_searches.md
@@ -656,6 +660,16 @@ docs:
       deployment, and the Rails client that links books to genre and subject categories.
     domains: [books]
     kind: data-service
+  - path: docs/features/year-rankings.md
+    title: Year rankings and year-end lists
+    summary: >-
+      Books-only. `lists.covered_year` routes a single-year list to that year's ranking
+      (`Services::Lists::PlaceByYear`, called from the admin form, `update_admin_list`,
+      `create_admin_list` and the audit finish); year ranking creation for 1970 to now (rake tasks
+      and the daily job); the public-visibility rule, the `/rankings/years` and
+      `/rankings/years/:year/lists` pages and book-page group; the backfill and candidate tasks and the production rollout order.
+    domains: [books]
+    kind: feature
   - path: docs/guides/list-wizard-user-guide.md
     title: List Wizard User Guide
     summary: >-

@@ -31,6 +31,16 @@ class GenerateDynamicListsJobTest < ActiveSupport::TestCase
     GenerateDynamicListsJob.new.perform(@config.id, false)
   end
 
+  test "a skipped result is logged and does not raise" do
+    Services::Lists::GenerateDynamicLists
+      .expects(:call)
+      .returns(Services::Lists::GenerateDynamicLists::Result.new(
+        success?: true, data: {skipped: true, source_list_count: 0}, errors: []
+      ))
+
+    assert_nothing_raised { GenerateDynamicListsJob.new.perform(@config.id) }
+  end
+
   test "raises when the service fails so Sidekiq retries" do
     Services::Lists::GenerateDynamicLists
       .expects(:call)

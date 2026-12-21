@@ -33,6 +33,10 @@ class Admin::Lists::FormComponent < ViewComponent::Base
     "#{domain_config[:item_label].downcase} list"
   end
 
+  def show_covered_year_field?
+    domain_config[:extra_fields].include?(:covered_year)
+  end
+
   def show_musicbrainz_field?
     domain_config[:extra_fields].include?(:musicbrainz_series_id)
   end

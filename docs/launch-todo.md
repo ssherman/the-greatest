@@ -1,5 +1,8 @@
 # Books launch todo
 
+**For cutover day, follow `docs/launch-checklist.md`:** the short list of what is still needed, in
+order. This file keeps the background for each step.
+
 The manual steps for moving thegreatestbooks.org onto this app, in the order to run them. Nothing here
 runs on deploy. When a merge leaves a step someone has to run by hand, add it here with a pointer to
 the doc that explains it. Keep this the one list: details belong in the feature docs it points to.
@@ -561,6 +564,34 @@ In order. Each step says whether it is safe now or what it waits for.
        6 GB fence with Sidekiq, so a big task such as the `FINAL=1` sync would be slow, and if the fence fills up
        the kernel kills the largest process: the task, or Sidekiq and every job it is running. The web
        container has no fence and several GB to spare.
+42. **Year rankings and year lists. Shane runs with `!`, right after the year-list-routing PR deploys.**
+    Why and how: `docs/features/year-rankings.md`. Run each in the web container, in order:
+    1. `bin/rails dynamic_lists:create_years`: sets `year` on rankings 5, 6 and 7 (2024, 2023, 2025), then
+       creates the missing years from 1970 to this year, each copied from 2025. Expect 54 created; a second
+       run creates 0. The daily job runs the same year backfill first, so it is safe if it fires before you.
+    2. `bin/rails lists:backfill_covered_year`: sets `covered_year` on the lists already on a year ranking and
+       clears their wrongly set `yearly_award` (no weight changes: year rankings ignore it). Read the SKIP and
+       FAILED lines: an award-like name, a list on two year rankings, or one also on another ranking needs a
+       person. On dev it set 133 and skipped 0.
+    3. `bin/rails "lists:year_candidates[tmp/year-list-candidates.csv]"`, then copy the file out of the
+       container. It lists single-year lists still on the main ranking or on none (198 on dev, many false
+       positives such as "Pre-2000"). Setting `covered_year` on one (admin form or `update_admin_list`) moves it.
+    4. Regenerate the years: `bin/rails "dynamic_lists:regenerate[Books::RankingConfiguration]"` runs every
+       year in order (empty years generate nothing) and then queues one refresh of the main ranking. For a
+       single year, use that ranking's **Generate Dynamic Lists** action instead.
+
+42. **Imports may match a translation (deploy note).** Nothing to run by hand: it is live from the deploy. Before a
+    book is created, the finder asks an AI whether the incoming book is one of the books we hold by its author, so an
+    import can now match a book to an existing translation. A wrong match is recorded as a high match, so it is not in
+    Match Decisions under "Needs review". To see them, run `bin/rails "books:author_duplicates:import_matches[7]"`
+    (the number is days; the default is 7). It prints each match with the incoming book and the book it landed on. It shows
+    the newest 200 and says so when there are more, with the command that shows them all.
+    `bin/rails books:author_duplicates:status` ends with the count: `imports matched to a book we hold: N in the last 7
+    days, M in all`. To turn the step off, set `BOOKS_IMPORT_AUTHOR_LIST_CHECK=0` and restart the web and worker
+    containers; unset means on. A failed AI call creates nothing: a member's Goodreads import retries the book after
+    10 minutes, 2 hours and 22 hours, then sets it aside as "could not be matched". After a long AI outage, the books
+    of a finished import that were set aside that way come back only by uploading the file again. Details:
+    `docs/features/import-finder.md`, "The four stages".
 
 ## 5. Cutover, hostname switch, after launch
 
@@ -643,9 +674,15 @@ worker: the worker is fenced to 2 CPUs and 6 GB (section 4, step 41).
   `BOOKS_ADS_ENABLED`. If it does not answer, fix that before the switch.
 - **Issue the TLS certificate on the server before merging the hostname change.** Merging deploys. If
   nginx names a certificate that does not exist, it crash-loops, and one nginx container fronts every
-  site. The deploy job still shows green.
-- **`BOOKS_DOMAIN` lists the apex first.** `config.hosts` and the MCP transport's allowed hosts come
-  from it, and the first entry is the OAuth issuer, the base of every metadata URL and the sitemap host.
+  site. The deploy job still shows green. The hostname change names one new certificate,
+  `thegreatestbooks.org` with `www.thegreatestbooks.org`; the server's copy of
+  `deployment/scripts/generate-certs.sh` does not know it until that change deploys, so issue it by
+  hand first (`docs/launch-checklist.md`, section B).
+- **`BOOKS_DOMAIN` is the apex alone.** `config.hosts` and the MCP transport's allowed hosts come
+  from it, and it is the OAuth issuer, the base of every metadata URL and the sitemap host. nginx
+  sends `www.` and `new.` to the same path on the apex, so Rails never sees either. A comma-separated
+  list still works (the first entry is the canonical host, and cache purges cover every host), but
+  nothing needs one.
 - **Stripe, in this order** (`docs/guides/stripe-account-setup.md`, sections 7 and 11):
   1. Re-check the legacy guard just before launch.
   2. Delete legacy's webhook endpoint by hand in the Stripe Dashboard. Never run
@@ -656,10 +693,10 @@ worker: the worker is fenced to 2 CPUs and 6 GB (section 4, step 41).
 
   Reversing 4 and 5, or skipping 4, sends every legacy member a welcome email at the next 05:00 UTC sweep.
   After the deploy, check Admin, Webhook Events for `ignored` rows.
-- **Search indexing: set `BOOKS_PUBLIC_INDEXING=true`** (`sops secrets/.env.production`, merge), only
-  after thegreatestbooks.org serves this app and `BOOKS_DOMAIN` lists the apex first. Until then every
-  books page is `noindex`. Pages are edge-cached for up to 24 hours with the old tag, so purge the books
-  cache or wait a day, then check a ranked book page reads `index, follow`.
+- **Search indexing: `BOOKS_PUBLIC_INDEXING=true` ships in the hostname change itself**, before DNS
+  moves, so the apex never serves a `noindex` page to a crawler. Nobody reaches the app between that
+  deploy and the DNS change: `new.` redirects to the apex, which is still the old site. After the DNS
+  change, purge the books cache and check a ranked book page reads `index, follow`.
 - **Sitemap**, once indexing is on: `https://thegreatestbooks.org/sitemap.xml` returns 200 and
   `/robots.txt` ends with its `Sitemap:` line; purge both from the edge cache or wait 24 hours. Then
   submit `/sitemap.xml` in Google Search Console (`docs/features/sitemaps.md`).
@@ -685,8 +722,9 @@ worker: the worker is fenced to 2 CPUs and 6 GB (section 4, step 41).
 - **MCP connectors.** Tell members who connected before the switch to remove the connector and add
   `https://thegreatestbooks.org/api/mcp`: claude.ai drops `Authorization` across redirects, so a
   connector on the old hostname cannot get in.
-- **Publish the launch news post.** The draft is news post 32, "The new Greatest Books is here"
-  (`/admin/news_posts/the-new-greatest-books-is-here/edit`). Its claims, sources and how to re-measure
+- **Publish the launch news post.** News post 32, "The new Greatest Books is here"
+  (`/admin/news_posts/the-new-greatest-books-is-here/edit`). On 2026-12-20 it already carried a
+  `published_at` of 2026-12-10, so it is live on the books host, not a draft. Its claims, sources and how to re-measure
   each figure are in the private marketing repo's launch fact sheet. Run this only after
   thegreatestbooks.org serves this app, in this order:
   1. After the final sync (§5.1 step 2) and the next 05:00 UTC sweep (or `billing:reconcile_all`),

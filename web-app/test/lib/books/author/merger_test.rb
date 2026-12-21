@@ -23,6 +23,48 @@ module Books
         assert_equal [], result.errors
       end
 
+      test "a merge records a snapshot" do
+        credit_ids = [::Books::BookAuthor.create!(book: books_books(:got), author: @source, position: 9).id]
+
+        result = ::Books::Author::Merger.call(source: @source, target: @target)
+
+        assert result.success?, result.errors.inspect
+        snapshot = ::Books::MergeSnapshot.live.sole
+        assert_equal ["Books::Author", @source.id, @target.id], [snapshot.item_type, snapshot.source_id, snapshot.target_id]
+        assert_equal [@source.id, @target.id].sort, snapshot.before["books_authors"].map { |row| row["id"] }
+        assert_equal [@target.id], snapshot.after["books_authors"].map { |row| row["id"] }
+        assert_equal credit_ids.sort, (snapshot.before["books_book_authors"].map { |row| row["id"] } & credit_ids).sort
+      end
+
+      test "a snapshot that cannot be written rolls the merge back" do
+        ::Books::MergeSnapshot.stubs(:create!).raises(ActiveRecord::RecordInvalid)
+
+        result = ::Books::Author::Merger.call(source: @source, target: @target)
+
+        assert_not result.success?
+        assert ::Books::Author.exists?(@source.id)
+      end
+
+      test "the merger exposes the snapshot it wrote" do
+        merger = ::Books::Author::Merger.new(source: @source, target: @target)
+        merger.call
+
+        assert_equal ::Books::MergeSnapshot.live.sole, merger.snapshot
+      end
+
+      test "affected ranking configurations include both authors' configurations" do
+        source_config = ranking_configurations(:books_authors_global)
+        target_config = ranking_configurations(:books_authors_secondary)
+        RankedItem.create!(item: @source, ranking_configuration: source_config, rank: 1, score: 1)
+        RankedItem.create!(item: @target, ranking_configuration: target_config, rank: 2, score: 1)
+
+        merger = ::Books::Author::Merger.new(source: @source, target: @target)
+        merger.call
+
+        assert_equal [source_config.id, target_config.id].sort, merger.affected_ranking_configurations.sort
+        assert_equal [source_config.id, target_config.id].sort, ::Books::MergeSnapshot.live.sole.affected_ranking_configuration_ids.sort
+      end
+
       test "records a legacy-origin source as merged into the target, and the destroy keeps it" do
         source = ::Books::Author.create!(id: 1_003, name: "Legacy Pen Name")
 

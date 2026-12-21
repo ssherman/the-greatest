@@ -363,5 +363,52 @@ module Books
 
       assert_response :success
     end
+
+    def year_list_on_public_2025
+      year = ranking_configurations(:books_year_2025)
+      make_year_ranking_public(year)
+      list = Books::List.create!(name: "Best of 2025", status: :active, covered_year: 2025)
+      [list, RankedList.create!(list: list, ranking_configuration: year, weight: 41)]
+    end
+
+    test "the retired year-end index redirects permanently to the year rankings" do
+      ["/lists/year-end", "/lists/year-end/page/3", "/lists/year-end?q=x"].each do |path|
+        get path
+
+        assert_response :moved_permanently
+        assert_equal "/rankings/years", URI(response.headers["Location"]).path
+        assert_nil URI(response.headers["Location"]).query
+      end
+    end
+
+    test "the main index does not list year lists" do
+      list, _ = year_list_on_public_2025
+
+      get "/lists"
+      main_ids = @controller.view_assigns["ranked_lists"].map(&:list_id)
+      assert_not_includes main_ids, list.id
+      assert_includes main_ids, @list.id
+    end
+
+    test "a year list page is indexable and uses its year ranking row" do
+      list, ranked = year_list_on_public_2025
+
+      get "/lists/#{list.id}"
+
+      assert_response :success
+      assert @controller.view_assigns["indexable"]
+      assert_equal ranked, @controller.view_assigns["ranked_list"]
+      assert_equal ranked.ranking_configuration, @controller.view_assigns["year_ranking"]
+    end
+
+    test "a list on no ranking is not indexable" do
+      loose = Books::List.create!(name: "Loose", status: :active)
+
+      get "/lists/#{loose.id}"
+
+      assert_response :success
+      assert_not @controller.view_assigns["indexable"]
+      assert_nil @controller.view_assigns["year_ranking"]
+    end
   end
 end

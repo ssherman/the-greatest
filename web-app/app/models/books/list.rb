@@ -9,6 +9,7 @@
 #  auto_generated_year   :integer
 #  category_specific     :boolean
 #  claims                :integer          default(0), not null
+#  covered_year          :integer
 #  creator_specific      :boolean
 #  description           :text
 #  estimated_quality     :integer          default(0), not null
@@ -49,6 +50,7 @@
 #
 #  index_lists_on_activated_at                           (activated_at)
 #  index_lists_on_claimed_by_id                          (claimed_by_id)
+#  index_lists_on_covered_year                           (covered_year)
 #  index_lists_on_submitted_at                           (submitted_at)
 #  index_lists_on_submitted_by_id                        (submitted_by_id)
 #  index_lists_on_type_and_auto_generated_kind_and_year  (type,auto_generated_kind,auto_generated_year) UNIQUE NULLS NOT DISTINCT WHERE (auto_generated_kind IS NOT NULL)
@@ -60,6 +62,9 @@
 #
 module Books
   class List < ::List
+    validate :covered_year_has_a_year_ranking,
+      if: -> { covered_year.present? && will_save_change_to_covered_year? }
+
     # Percentage of the list's books whose country of origin carries the
     # "western" label, 0.0-100.0, or nil when the list has no resolved book
     # items -- an empty list cannot be western-biased.
@@ -79,6 +84,16 @@ module Books
         .select(:book_id)
 
       ((items.where(listable_id: western_book_ids).count.to_f / total) * 100).round(2)
+    end
+
+    private
+
+    def covered_year_has_a_year_ranking
+      return if ::Books::RankingConfiguration.year_ranking_for(covered_year)
+
+      years = ::Books::RankingConfiguration.year_rankings.pluck(:year)
+      available = years.empty? ? "none exist yet" : "year rankings exist for #{years.min}–#{years.max}"
+      errors.add(:covered_year, "has no year ranking for #{covered_year}; #{available}")
     end
   end
 end

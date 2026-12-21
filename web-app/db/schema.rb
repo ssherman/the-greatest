@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_17_164339) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_19_160526) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -531,6 +531,29 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_17_164339) do
     t.index ["book_id", "family", "value"], name: "idx_on_book_id_family_value_90ab4730d1", unique: true
     t.index ["book_id"], name: "index_books_identifier_rejections_on_book_id"
     t.index ["rejected_by_id"], name: "index_books_identifier_rejections_on_rejected_by_id"
+  end
+
+  create_table "books_merge_snapshots", force: :cascade do |t|
+    t.string "item_type", null: false
+    t.bigint "source_id", null: false
+    t.bigint "target_id", null: false
+    t.jsonb "before", default: {}, null: false
+    t.jsonb "after", default: {}, null: false
+    t.jsonb "added", default: {}, null: false
+    t.bigint "affected_ranking_configuration_ids", default: [], null: false, array: true
+    t.bigint "merged_by_id"
+    t.integer "merged_via"
+    t.datetime "undone_at"
+    t.bigint "undone_by_id"
+    t.text "undo_note"
+    t.jsonb "undo_report"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["created_at"], name: "index_books_merge_snapshots_on_created_at"
+    t.index ["item_type", "source_id"], name: "index_books_merge_snapshots_live_source", unique: true, where: "(undone_at IS NULL)"
+    t.index ["item_type", "target_id"], name: "index_books_merge_snapshots_on_item_type_and_target_id"
+    t.index ["merged_by_id"], name: "index_books_merge_snapshots_on_merged_by_id"
+    t.index ["undone_by_id"], name: "index_books_merge_snapshots_on_undone_by_id"
   end
 
   create_table "books_profiles", force: :cascade do |t|
@@ -1362,8 +1385,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_17_164339) do
     t.bigint "claimed_by_id"
     t.integer "claims", default: 0, null: false
     t.datetime "needs_human_at"
+    t.integer "covered_year"
     t.index ["activated_at"], name: "index_lists_on_activated_at"
     t.index ["claimed_by_id"], name: "index_lists_on_claimed_by_id"
+    t.index ["covered_year"], name: "index_lists_on_covered_year"
     t.index ["submitted_at"], name: "index_lists_on_submitted_at"
     t.index ["submitted_by_id"], name: "index_lists_on_submitted_by_id"
     t.index ["type", "auto_generated_kind", "auto_generated_year"], name: "index_lists_on_type_and_auto_generated_kind_and_year", unique: true, where: "(auto_generated_kind IS NOT NULL)", nulls_not_distinct: true
@@ -1848,6 +1873,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_17_164339) do
     t.index ["type", "primary"], name: "index_ranking_configurations_on_type_and_primary"
     t.index ["type", "user_id"], name: "index_ranking_configurations_on_type_and_user_id"
     t.index ["user_id"], name: "index_ranking_configurations_on_user_id"
+    t.index ["year"], name: "index_ranking_configurations_on_books_year", unique: true, where: "(((type)::text = 'Books::RankingConfiguration'::text) AND global AND (NOT archived) AND (year IS NOT NULL))"
   end
 
   create_table "recommendation_configs", force: :cascade do |t|
@@ -2146,6 +2172,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_17_164339) do
   add_foreign_key "books_goodreads_imports", "users", column: "reviewed_by_id"
   add_foreign_key "books_identifier_rejections", "books_books", column: "book_id"
   add_foreign_key "books_identifier_rejections", "users", column: "rejected_by_id"
+  add_foreign_key "books_merge_snapshots", "users", column: "merged_by_id", on_delete: :nullify
+  add_foreign_key "books_merge_snapshots", "users", column: "undone_by_id", on_delete: :nullify
   add_foreign_key "books_profiles", "users"
   add_foreign_key "books_publisher_listings", "books_publisher_titles", column: "publisher_title_id", on_delete: :nullify
   add_foreign_key "books_reading_goals", "users"

@@ -33,7 +33,8 @@ class MailDeliverySettings
     {
       address: SMTP_ADDRESS,
       port: SMTP_PORT,
-      domain: ENV.fetch("BOOKS_DOMAIN", "thegreatestbooks.org"),
+      # BOOKS_DOMAIN may hold a comma-separated list; the first is the canonical host.
+      domain: ENV.fetch("BOOKS_DOMAIN", "thegreatestbooks.org").split(",").first,
       user_name: SMTP_USER_NAME,
       password: api_key,
       authentication: :plain,

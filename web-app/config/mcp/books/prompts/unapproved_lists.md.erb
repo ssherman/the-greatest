@@ -26,22 +26,26 @@ For each list:
    - **Reject** with `reject_list` (`id` the list id, `lease_token`, `reason`, and `duplicate_of_list_id` for a duplicate) when the list is a duplicate of a list we hold, is not a books list or not a ranking of books, or is spam or a test. Say in the `reason` what you found. Never reject a list for low quality: a weak source gets penalties, not a rejection.
    - **Skip** with `skip_list` (`id` the list id, `lease_token`, `reason`) when you cannot settle it: no findable source, a page you cannot read either way, a list you cannot tell is a duplicate, or anything else that needs a person. It goes to a person. Skip rather than guess.
    - **Work it** otherwise, as in steps 6 to 9.
-6. **Choose the ranking first**, because it changes how you fill the fields. The list goes on the main ranking unless it covers one year and a year ranking for that year exists, in which case it goes on that year ranking. A one-year list with no year ranking goes on the main ranking. A list that is already on a ranking keeps it, and finishing adds the new one; name the rankings it was already on in your note. These are the rankings you can choose from (a year ranking is recognised by the year in its name when the table has no year column):
+6. **Decide `covered_year` first**, because it chooses the ranking and changes how you fill the fields. You do not choose a ranking yourself. A list that is not a one-year best-of list stays on the main ranking, which is this one:
 
 <%= ranking_table -%>
 
-7. **Research and fill** the list under the research rules below: description, `voter_details`, the voter count and its flags, the scope flags and the penalties. When the list goes on a year ranking, the year-ranking rules below override the research rules. Make each change with `update_admin_list`, `attach_list_penalty` or `detach_list_penalty` (no token), so the audit records it.
+<%= covered_year_rule -%>
+
+   A list that was already on a year ranking is moved by the server when you set or clear its `covered_year`; if the list already has a `covered_year`, check it against the source and say in your note whether you kept or changed it.
+
+7. **Research and fill** the list under the research rules below: description, `voter_details`, the voter count and its flags, the scope flags and the penalties. When the list has a `covered_year`, the year-list rules below override the research rules. Make each change with `update_admin_list`, `attach_list_penalty` or `detach_list_penalty` (no token), so the audit records it.
 8. **Rows.** The claim flags the list `items_need_revision`. Make its books match the source: every entry the source names, in the source's order, with the position the source prints (no position for an unranked list). Search the catalogue before requesting, and use `request_book` with the list id and position for a book the catalogue lacks. The series and poets rules below apply. Never tally ballots for a list: use the source's own list. Wait for every request to finish (see the request rules below).
-9. **Finish** with `finish_list_audit` (`id` the audit id, `lease_token`, `verdict`, `note`, `sources`, `ranking_configuration_id` (leave it out for the main ranking), and `rows_match_source: true` when every entry is on the list, no book request is pending and the verdict is `verified` (it needs that verdict)). Only that finish makes the list active, and the response says `activated: true`. Any other finish (an `unverifiable` verdict, rows left unfixed, a request still pending) leaves the list unapproved and hands it to a person, and the note must say what is missing. A list with no findable web source cannot finish `verified` (the finish needs an http or https source). Then report the list as described at the end, and go on to the next one.
+9. **Finish** with `finish_list_audit` (`id` the audit id, `lease_token`, `verdict`, `note`, `sources`, and `rows_match_source: true` when every entry is on the list, no book request is pending and the verdict is `verified` (it needs that verdict)). Send no `ranking_configuration_id`: a list with a `covered_year` is finished on its year's ranking, any other list on the main ranking, and a year ranking's id is refused for a list with no `covered_year`. Only that finish makes the list active, and the response says `activated: true`. Any other finish (an `unverifiable` verdict, rows left unfixed, a request still pending) leaves the list unapproved and hands it to a person, and the note must say what is missing. A list with no findable web source cannot finish `verified` (the finish needs an http or https source). Then report the list as described at the end, and go on to the next one.
 
 Before the 3 hours run out, call `renew_list_claim` (list id, `lease_token`): it extends the claim and its audit by 3 hours. Renew after any step that took long, and always before waiting on book requests. The field, penalty, row and request tools do not check the claim, so you must: if `renew_list_claim`, `finish_list_audit`, `reject_list` or `skip_list` answers 409, stop editing that list at once, because another agent may have it now. Try `claim_unapproved_lists` with its `list_id`; if that is also 409, leave the list alone and report it. An expired claim cannot be renewed. After a `release_list_audit`, do not claim that list again in the same session. If you cannot finish a list and cannot skip it, call `release_list_audit` (audit id, `lease_token`) with a note saying why.
 
 <%= research_rules -%>
 
-When a list goes on a year ranking, these rules override the research rules above:
+When the list has a `covered_year`, these rules override the research rules above:
 
 <%= year_rules -%>
-- On a year ranking, `get_admin_list`'s `weight` and `value_on_primary` describe the main ranking, not that year ranking, so a null weight is expected.
+- On a list with a `covered_year`, `get_admin_list`'s `weight` and `value_on_primary` describe the main ranking, not that year ranking, so a null weight is expected.
 
 Rows:
 
@@ -62,4 +66,4 @@ Tools:
 
 You are authorised to act without asking me. If you cannot tell something, leave that field alone and say so in the note.
 
-When you finish, report for each list its id and name, the outcome (rejected, skipped, activated, or left for a person), the ranking, its row count, and what is left undone. End by reminding me to recalculate list weights and refresh the ranking.
+When you finish, report for each list its id and name, the outcome (rejected, skipped, activated, or left for a person), its `covered_year` (or none), its row count, and what is left undone. End by listing every year you set or cleared a `covered_year` for, so I can regenerate each year's rollup into the main ranking, and by reminding me to recalculate list weights and refresh the main ranking.

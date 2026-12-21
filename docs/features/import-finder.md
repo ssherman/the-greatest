@@ -20,6 +20,7 @@ Design: `docs/superpowers/specs/2026-09-22-import-finder-redesign-design.md`.
 | `external_resolution` | a whole external response a source kept for the provider |
 | `decision` | the persisted `MatchDecision` |
 | `sources_failed` | names of sources that raised |
+| `ai_calls` | how many AI calls the finder made for this answer (the finder's own AI call and the author list call, each when made; 0 when neither was) |
 | `needs_review?` | medium or low confidence, or a fallback |
 
 `verify: true` disables every early exit (identifier hits become evidence, every source
@@ -32,6 +33,8 @@ reads `match.record`, hands the match to every provider (`populate(item, query:,
 and points the decision at a record it creates.
 
 ## The four stages (`FinderBase#call`)
+
+Books add one step between the AI and Record, the author list check (below). `FinderBase#call` runs it through the `second_look` hook, which does nothing for other finders.
 
 1. **Gather.** Each source in `candidate_sources(query)` is called; results are unioned by
    `CandidateSet` (merged by local record or by external key). A source that raises adds
@@ -68,6 +71,53 @@ and points the decision at a record it creates.
    reasoning and `same_entity_groups`. `AiSelection` turns that into a decision: a ranked
    record wins a same-entity group over an unranked pick; every group of two local records
    becomes a duplicate pair. A failed call falls back to unmatched, low, `:fallback`.
+   **Author list check** (books only, `Finder#second_look`, between the AI and Record). A translation shares
+   no words with the book we hold, so every source finds nothing and the answer would be "new". Before
+   that answer stands, the finder asks an AI whether the incoming book is one of the books we already hold
+   by its author. It runs only when the answer so far is unmatched and was not a failed AI call, and
+   never under `verify` (the Goodreads replay, rebuild and re-import tools, and the admin Re-check). It makes no call when the
+   query has no title (an identifier-only query), when we hold no person author with a matching name
+   key (placeholder and place authors do not count), or when no book of that author is left once the ones the finder's AI already turned down are taken out.
+   `Services::Books::AuthorDuplicates::IncomingBook` finds the authors (at most 30, the ones with the
+   most books) and their books (at most 400, ranked first, leaving out the books the finder's own AI was
+   shown and turned down) and asks `SameWorkInListTask`. If the AI names a book, the derivative-work check
+   (`incompatible?`: an adaptation or a guide is a different book) runs first: a book it turns down is not
+   added to the candidates at any confidence, and the answer stays "new". Otherwise the answer is:
+   - **high**: matched, high, decided by the AI, with the reason `Same work as a book we hold by this author: ...`
+     (the constant `Finder::AUTHOR_LIST_REASON`). The book is added to the candidates, or, when a source had already
+     found it, that candidate gains the author list's evidence and `author_list` among its sources. When the finder's own
+     AI had answered "none", the reason ends with `(the finder's own answer: ...)`. If that earlier "none" was
+     medium or low, the match is recorded at medium, so it stays flagged for review.
+     **The year rule:** when both first publication years are known and more than 2 apart (the finder's year-conflict rule), the answer is shown as a
+     candidate (`author_list_year_conflict` in its evidence) and never matched, whatever the confidence.
+   - **medium or low**: the book is added to the candidates and the decision stays unmatched, so the audit
+     page shows it and nothing else changes. For a list wizard row that a rule decided with no
+     candidates, the candidate makes the row's flag reason "The finder was not sure" where it read "No match found".
+   - **none named**: nothing changes.
+   - **the call fails, or the check raises**: the decision becomes a fallback (unmatched, low, `:fallback`, so the finder's answer needs review) and
+     the book is not created. An error from our own database is not turned into a fallback: it still raises. The Goodreads import and the book request take that decision out of the
+     review queue when the run fails (`ResolveEdition#supersede`, `ProcessSubmission` clearing flags), so do
+     not look for failed checks under "Needs review" for those two. The list wizard does not clear them: its failed checks stay flagged. A member's Goodreads import retries the edition after 10 minutes, 2 hours
+     and 22 hours, then sets it aside as "could not be matched". A reader's book request retries within
+     its window and then fails. The list wizard flags the row "The finder was not sure"; a row the rules found no candidates for carries that reason and "No match found".
+
+   **What it compares against.** Only catalog books of catalog authors (`Books::Book.catalog`, `Books::Author.catalog`).
+   That is stricter than the finder's own sources: a reader's unapproved (provisional) book is never the match target.
+
+   **The switch.** `BOOKS_IMPORT_AUTHOR_LIST_CHECK` (`config.x.author_duplicates.import_check_enabled`) is on unless it is `0` or
+   `false` (any case). When it is off, `second_look` returns at once: no call, no candidate, and `ai_calls` is unchanged.
+
+   **Seeing what it matched.** A wrong match shares no title words with the book, is recorded at high confidence so
+   no agent sees it, and is reused for every later import of the same Goodreads edition (the edition cache in
+   `ResolveEdition`). No tool moves an edition to another book yet. The only way to see these matches is
+   `bin/rails "books:author_duplicates:import_matches[<days>,<how many>]"` (7 days and the newest 200 by default; it prints the whole count and says when it shows fewer; `Services::Books::AuthorDuplicates::ImportMatches`).
+   It prints one block per match: the incoming title, authors and year, the book it was matched to, the
+   subject and the reason. `books:author_duplicates:status` ends with a count of them.
+
+   A high answer recorded while another source failed is capped at medium like any other high answer, so it is flagged for review.
+   A book created after an unmatched answer makes its author due for the author check (below),
+   which is what raises the pair if the book turns out to repeat one we hold.
+   Every call counts in `Match#ai_calls`; the Goodreads import adds that to its AI call count.
 4. **Record.** A `MatchDecision` is always written (a failed source caps a `high` confidence
    at `medium` so the decision is reviewed; a `certain` decision stands. A Postgres error
    inside a source raises instead of counting as a failed source.). Pairs go through
@@ -298,8 +348,8 @@ The API path is `/api/v1/admin/match_decisions` (list, show, `claim`, `skip`, `r
 
 An AI compares each author's whole book list and raises the books that look like one work as pairs
 on the duplicate queue. It replaces the old sweep, which covered only the top 100 books. The check merges nothing and
-edits nothing: it only raises pairs, and an agent or a person works them from `/admin/duplicate_candidates`. A later pull request will add a check before
-an import creates a book; it is not built yet.
+edits nothing: it only raises pairs, and an agent or a person works them from `/admin/duplicate_candidates`. The import finder
+also asks the same kind of question before it creates a book (the author list check, in "The four stages").
 
 **What a check does** (`Services::Books::AuthorDuplicates::CheckAuthor`, run by
 `Books::AuthorDuplicates::CheckAuthorJob` on the `author_duplicates` queue):
@@ -355,6 +405,8 @@ setting off:
 - `bin/rails books:author_duplicates:status` prints authors checked, authors due, and the pairs
   raised, by state, with the share of resolved pairs that were dismissed (pairs a rule raised from
   Goodreads data get their own line), and the checks failing in the last hour.
+- `bin/rails "books:author_duplicates:import_matches[<days>,<how many>]"` lists the imports the author list check matched to a book
+  we hold (see "The four stages").
 - `bin/rails books:author_duplicates:evaluate` scores the check against the saved cases with real
   AI calls (`SET=sample` or `SET=dismissed` for one set). It is a tool for tuning the prompt.
 

@@ -68,6 +68,37 @@ module Books
       assert_select "meta[property='og:image']", 0
     end
 
+    IMESSAGE_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_11_1) AppleWebKit/601.2.4 (KHTML, like Gecko) " \
+      "Version/9.0.1 Safari/601.2.4 facebookexternalhit/1.1 Facebot Twitterbot/1.0"
+    OLD_SAFARI_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_11_1) AppleWebKit/601.2.4 (KHTML, like Gecko) " \
+      "Version/9.0.1 Safari/601.2.4"
+
+    test "a link-preview fetcher gets the book page" do
+      get "/book/#{@book.slug}", headers: {"User-Agent" => IMESSAGE_UA}
+
+      assert_response :success
+    end
+
+    test "an old browser still gets the unsupported-browser page" do
+      get "/book/#{@book.slug}", headers: {"User-Agent" => OLD_SAFARI_UA}
+
+      assert_response :not_acceptable
+    end
+
+    test "the canonical link is the bare book path" do
+      get "/book/#{@book.slug}?ref=x"
+
+      assert_equal "http://dev-new.thegreatestbooks.org/book/#{@book.slug}",
+        css_select("link[rel=canonical]").first&.[]("href")
+    end
+
+    test "the canonical link drops the ranking configuration" do
+      get "/rc/#{@rc.id}/book/#{@book.slug}"
+
+      assert_equal "http://dev-new.thegreatestbooks.org/book/#{@book.slug}",
+        css_select("link[rel=canonical]").first&.[]("href")
+    end
+
     test "renders a book by slug" do
       get "/book/#{@book.slug}"
       assert_response :success
@@ -772,6 +803,72 @@ module Books
 
       ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { yield }
       count
+    end
+
+    # --- year rankings are public only once they have lists and ranked books ---
+
+    def year_paths(rc)
+      author = books_books(:war_and_peace).authors.first
+      ["/rc/#{rc.id}", "/rc/#{rc.id}/book/#{@book.slug}", "/rc/#{rc.id}/author/#{author.slug}"]
+    end
+
+    test "an empty year ranking is a 404 on the ranking, book and author pages" do
+      year = ranking_configurations(:books_year_2025)
+
+      year_paths(year).each do |path|
+        get path
+        assert_response :not_found, path
+      end
+    end
+
+    test "a year ranking with an active list but no ranked books is a 404" do
+      year = ranking_configurations(:books_year_2025)
+      RankedList.create!(ranking_configuration: year, list: lists(:books_list).tap { |l| l.update!(status: :active) })
+
+      year_paths(year).each do |path|
+        get path
+        assert_response :not_found, path
+      end
+    end
+
+    test "a year ranking with an active list and a ranked book is public" do
+      year = ranking_configurations(:books_year_2025)
+      RankedList.create!(ranking_configuration: year, list: lists(:books_list).tap { |l| l.update!(status: :active) })
+      RankedItem.create!(ranking_configuration: year, item: @book, rank: 1, score: 100)
+
+      year_paths(year).each do |path|
+        get path
+        assert_response :success, path
+      end
+    end
+
+    test "the book page separates year lists from main ranking lists" do
+      year = ranking_configurations(:books_year_2025)
+      make_year_ranking_public(year)
+      year_list = Books::List.create!(name: "Best of 2025", status: :active)
+      ListItem.create!(list: year_list, listable: @book, position: 1)
+      RankedList.create!(list: year_list, ranking_configuration: year, weight: 20)
+
+      get "/book/#{@book.slug}"
+
+      assert_response :success
+      assert_equal [year_list.id], @controller.view_assigns["year_listings"].map(&:list_id)
+      assert_not_includes @controller.view_assigns["listings"].map(&:list_id), year_list.id
+    end
+
+    test "under a public year configuration the year list shows once, in the first collection" do
+      year = ranking_configurations(:books_year_2025)
+      make_year_ranking_public(year)
+      year_list = Books::List.create!(name: "Best of 2025", status: :active)
+      ListItem.create!(list: year_list, listable: @book, position: 1)
+      RankedList.create!(list: year_list, ranking_configuration: year, weight: 20)
+
+      get "/rc/#{year.id}/book/#{@book.slug}"
+
+      assert_response :success
+      assert_includes @controller.view_assigns["listings"].map(&:list_id), year_list.id
+      assert_not_includes @controller.view_assigns["year_listings"].map(&:list_id), year_list.id
+      assert_includes @controller.view_assigns["list_item_counts"].keys, year_list.id
     end
   end
 end

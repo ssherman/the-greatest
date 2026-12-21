@@ -22,11 +22,21 @@ module Services
       Result = Struct.new(:success?, :data, :errors, keyword_init: true)
 
       def self.call(attrs:, ranking_configuration_id:, user:)
-        ranking = ::Books::RankingConfiguration.find_by(id: ranking_configuration_id)
-        refusal = refusal_for(ranking, ranking_configuration_id)
-        return failure([refusal]) if refusal
-
         attrs = attrs.to_h.stringify_keys.slice(*AdminUpdate::FIELDS)
+        year = attrs["covered_year"]
+        if year.present?
+          ranking = ::Books::RankingConfiguration.year_ranking_for(year)
+          if ranking && ranking_configuration_id.present? && ranking_configuration_id.to_i != ranking.id
+            return failure(["lists covering #{year} go on #{ranking.name} (id #{ranking.id}); leave ranking_configuration_id out"])
+          end
+        else
+          ranking = ::Books::RankingConfiguration.find_by(id: ranking_configuration_id)
+          refusal = refusal_for(ranking, ranking_configuration_id)
+          return failure([refusal]) if refusal
+          if ranking.year.present?
+            return failure(["ranking_configuration_id #{ranking_configuration_id} is a year ranking: set covered_year instead"])
+          end
+        end
         attrs["estimated_quality"] = 0 if attrs.key?("estimated_quality") && attrs["estimated_quality"].nil?
 
         result = nil

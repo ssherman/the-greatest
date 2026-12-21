@@ -7,6 +7,16 @@
 class ApplicationMailer < ActionMailer::Base
   layout "mailer"
 
+  # Turns off SendGrid click tracking for every message. With it on, SendGrid
+  # rewrites each link to http://url5480.thegreatestbooks.org/ls/click?..., a
+  # host with no TLS certificate. The apex sends HSTS with includeSubDomains,
+  # so any browser that has visited the site upgrades that link to https and
+  # refuses it -- every link in every email was dead. Nobody uses the click
+  # stats. Do not turn tracking back on unless that host is first given https.
+  # Set here as a class default, not in branded_mail, so it also covers a
+  # mailer that calls mail directly.
+  default "X-SMTPAPI" => {filters: {clicktrack: {settings: {enable: 0}}}}.to_json
+
   # A permanent SMTP failure (550 mailbox unavailable, 553 bad address) will
   # never succeed on retry, and raise_delivery_errors is on in production -- so
   # without this, one dead mailbox burns 25 Sidekiq retries over ~21 days. A

@@ -612,6 +612,20 @@ module Api
         ["POST", "/api/v1/admin/books/{id}/merge", "404"] => -> { post "/api/v1/admin/books/#{books_books(:war_and_peace).id}/merge", params: {source_id: 999_999_999}, as: :json, headers: bearer(MERGE) },
         ["POST", "/api/v1/admin/books/{id}/merge", "422"] => -> { post "/api/v1/admin/books/#{books_books(:war_and_peace).id}/merge", params: {source_id: books_books(:war_and_peace).id}, as: :json, headers: bearer(MERGE) },
         ["POST", "/api/v1/admin/books/{id}/merge", "429"] => -> { with_exhausted_limit { post "/api/v1/admin/books/#{books_books(:war_and_peace).id}/merge", params: {source_id: books_books(:crime_and_punishment).id}, as: :json, headers: bearer(MERGE) } },
+        ["POST", "/api/v1/admin/books/merge_undos", "200"] => -> {
+          source, _target = coverage_merged_books
+          post "/api/v1/admin/books/merge_undos", params: {item_type: "book", id: source.id, note: "wrong merge", dry_run: true}, as: :json, headers: bearer(MERGE)
+        },
+        ["POST", "/api/v1/admin/books/merge_undos", "400"] => -> { post "/api/v1/admin/books/merge_undos", params: {item_type: "book", id: 1}, as: :json, headers: bearer(MERGE) },
+        ["POST", "/api/v1/admin/books/merge_undos", "401"] => -> { post "/api/v1/admin/books/merge_undos", params: {item_type: "book", id: 1, note: "x"}, as: :json },
+        ["POST", "/api/v1/admin/books/merge_undos", "403"] => -> { post "/api/v1/admin/books/merge_undos", params: {item_type: "book", id: 1, note: "x"}, as: :json, headers: bearer(READ) },
+        ["POST", "/api/v1/admin/books/merge_undos", "404"] => -> { post "/api/v1/admin/books/merge_undos", params: {item_type: "book", id: 999_999_999, note: "x"}, as: :json, headers: bearer(MERGE) },
+        ["POST", "/api/v1/admin/books/merge_undos", "422"] => -> {
+          source, target = coverage_merged_books
+          target.destroy!
+          post "/api/v1/admin/books/merge_undos", params: {item_type: "book", id: source.id, note: "x"}, as: :json, headers: bearer(MERGE)
+        },
+        ["POST", "/api/v1/admin/books/merge_undos", "429"] => -> { with_exhausted_limit { post "/api/v1/admin/books/merge_undos", params: {item_type: "book", id: 1, note: "x"}, as: :json, headers: bearer(MERGE) } },
         ["POST", "/api/v1/admin/authors/{id}/merge", "200"] => -> { post "/api/v1/admin/authors/#{books_authors(:tolstoy).id}/merge", params: {source_id: books_authors(:king).id, dry_run: true}, as: :json, headers: bearer(MERGE) },
         ["POST", "/api/v1/admin/authors/{id}/merge", "400"] => -> { post "/api/v1/admin/authors/#{books_authors(:tolstoy).id}/merge", params: {source_id: "abc"}, as: :json, headers: bearer(MERGE) },
         ["POST", "/api/v1/admin/authors/{id}/merge", "401"] => -> { post "/api/v1/admin/authors/#{books_authors(:tolstoy).id}/merge", params: {source_id: books_authors(:king).id}, as: :json },
@@ -1057,6 +1071,19 @@ module Api
       # An open audit held by the admin the MERGE token belongs to.
       def coverage_audit
         ListAudit.create!(list: (list = coverage_list), before: ::Services::Lists::Audits::Snapshot.call(list), user: users(:admin_user), status: :in_progress, started_at: Time.current, lease_expires_at: 1.hour.from_now)
+      end
+
+      # A throwaway book merged into another throwaway, so the shared fixtures other
+      # exercises use stay put. Returns [source, target]; the merge has a snapshot to undo.
+      def coverage_merged_books
+        ::Books::PurgeShowPagesJob.stubs(:perform_async)
+        ::Books::ReadingGoals::PurgeCachedPagesJob.stubs(:perform_async)
+        GenerateUserFavoritesListsJob.stubs(:perform_async)
+        ::Services::RankingConfigurations::RequestRefresh.stubs(:call_for_ids)
+        source, target = 2.times.map { ::Books::Book.create!(title: "Undo Coverage #{SecureRandom.hex(4)}") }
+        result = ::Books::Book::Merger.call(source: source, target: target)
+        raise result.errors.inspect unless result.success?
+        [source, target]
       end
 
       # An unapproved list nobody holds, for the intake queue's exercises.

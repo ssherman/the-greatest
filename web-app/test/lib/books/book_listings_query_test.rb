@@ -90,5 +90,29 @@ module Books
       assert_equal [list.id], kept.map(&:list_id)
       assert_equal [@book.id], kept.map(&:listable_id)
     end
+
+    test "year_listings carries year and weight from public year rankings only" do
+      year = ranking_configurations(:books_year_2025)
+      make_year_ranking_public(year)
+      list = ::Books::List.create!(name: "Year list", status: :active)
+      ListItem.create!(list: list, listable: @book, position: 3)
+      RankedList.create!(list: list, ranking_configuration: year, weight: 33)
+      list_with("Main list", weight: 70)
+
+      rows = ::Books::BookListingsQuery.year_listings(book: @book)
+
+      assert_equal [list.id], rows.map(&:list_id)
+      assert_equal [2025, 33], [rows.first.year, rows.first.weight]
+    end
+
+    test "year_listings excludes lists on a year ranking that is not public" do
+      year = ranking_configurations(:books_year_2025)
+      RankedItem.where(ranking_configuration_id: year.id).delete_all
+      list = ::Books::List.create!(name: "Hidden year list", status: :active)
+      ListItem.create!(list: list, listable: @book, position: 1)
+      RankedList.create!(list: list, ranking_configuration: year, weight: 33)
+
+      assert_empty ::Books::BookListingsQuery.year_listings(book: @book)
+    end
   end
 end

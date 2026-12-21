@@ -868,6 +868,7 @@ Rails.application.routes.draw do
             post "series/:id/books", to: "series_books#create", constraints: {id: /\d+/}
             patch "series/:id/books/:book_id", to: "series_books#update", constraints: {id: /\d+/, book_id: /\d+/}
             delete "series/:id/books/:book_id", to: "series_books#destroy", constraints: {id: /\d+/, book_id: /\d+/}
+            post "books/merge_undos", to: "merge_undos#create"
             post "books/:id/merge", to: "book_merges#create", constraints: {id: /\d+/}
             post "authors/:id/merge", to: "author_merges#create", constraints: {id: /\d+/}
             post "books/:id/categories", to: "book_categories#create", constraints: {id: /\d+/}
@@ -1230,6 +1231,7 @@ Rails.application.routes.draw do
     # rc segment is matched and discarded.
     scope "(/rc/:ranking_configuration_id)" do
       get "books/:id", to: "books/legacy_books#show", constraints: {id: /\d+/}
+      get "books/:id/ranking_details", to: "books/legacy_books#show", constraints: {id: /\d+/}
     end
     get "items/:id", to: "books/legacy_books#show", constraints: {id: /\d+/}
 
@@ -1260,7 +1262,7 @@ Rails.application.routes.draw do
       as: :books_authors_page, constraints: {page: /\d+/}
 
     get "authors/view/:view(/page/:page)", to: redirect("/authors", status: 301)
-    get "authors/:id/all_books", to: "books/legacy_authors#show", constraints: {id: /\d+/}
+    get "authors/:id/all_books", to: "books/legacy_authors#all_books", constraints: {id: /\d+/}
     get "authors/:id", to: "books/legacy_authors#show", constraints: {id: /\d+/}
 
     # Site search. Declared above the legacy collection catch-alls further down
@@ -1280,6 +1282,19 @@ Rails.application.routes.draw do
     get "rankings/archive/:slug/page/:page", to: "books/ranking_archives#show", as: :books_ranking_archive_page,
       constraints: {page: /\d+/, format: /html/}
 
+    # One year's books, ranked from that year's lists. Html only, like the archives.
+    get "rankings/years", to: "books/year_rankings#index", as: :books_year_rankings,
+      constraints: {format: /html/}
+    get "rankings/years/:year", to: "books/year_rankings#show", as: :books_year_ranking,
+      constraints: {year: /\d{4}/, format: /html/}
+    get "rankings/years/:year/page/:page", to: "books/year_rankings#show", as: :books_year_ranking_page,
+      constraints: {year: /\d{4}/, page: /\d+/, format: /html/}
+    # The lists a year ranking is built from.
+    get "rankings/years/:year/lists", to: "books/year_rankings#lists", as: :books_year_ranking_lists,
+      constraints: {year: /\d{4}/, format: /html/}
+    get "rankings/years/:year/lists/page/:page", to: "books/year_rankings#lists", as: :books_year_ranking_lists_page,
+      constraints: {year: /\d{4}/, page: /\d+/, format: /html/}
+
     # Deliberately NOT inside the (/rc/:ranking_configuration_id) scope, and
     # constrained to html, for the same reason the corrections routes are:
     # ListSubmissionsController never calls load_ranking_configuration, so an
@@ -1297,6 +1312,10 @@ Rails.application.routes.draw do
     # the nav is written. The nav linked the legacy site's id, 463, which is
     # never migrated, so the menu item 404'd.
     get "lists/users-favorites", to: "books/lists#users_favorites", as: :books_users_favorites_list
+    # The year-end lists index moved to /rankings/years (each year's lists are at
+    # /rankings/years/:year/lists). Declared before lists/:id; the redirect drops
+    # any query string.
+    get "lists/year-end(/page/:page)", to: redirect("/rankings/years", status: 301)
     # The legacy site's three hand-maintained favorites lists. The generated
     # list supersedes all three (Services::BooksMigration::ListMigrator), so
     # their old URLs move permanently to it. Declared before lists/:id. Legacy
@@ -1324,6 +1343,23 @@ Rails.application.routes.draw do
     # Order matters: /page/1 must precede the generic /page/:page.
     root to: "books/ranked_items#index", as: :books_root
     get "ads.txt", to: "books/ads_txt#show", as: :books_ads_txt, format: false
+    # The layout links /icons/books/; these answer the clients that ask the root
+    # anyway (browsers, iOS, crawlers), about 2.5 a second at launch. Rails'
+    # redirect sends no cache header, and Rack::ETag then stamps it no-cache, so
+    # Cloudflare passed every one to origin. The explicit header lets the edge
+    # answer them; the targets are stable, undigested paths.
+    edge_cached_redirect = ->(target) {
+      redirect_app = redirect(target, status: 301)
+      ->(env) {
+        status, headers, body = redirect_app.call(env)
+        headers["cache-control"] = "public, max-age=86400"
+        [status, headers, body]
+      }
+    }
+    get "favicon.ico", to: edge_cached_redirect.call("/icons/books/favicon.ico"), format: false
+    get "apple-touch-icon.png", to: edge_cached_redirect.call("/icons/books/apple-touch-icon.png"), format: false
+    get "apple-touch-icon-precomposed.png", to: edge_cached_redirect.call("/icons/books/apple-touch-icon.png"),
+      format: false
     # CSV export (spec §9). Its own action, never a format of the cached
     # index. `format: true` makes the extension mandatory (a bare constraint
     # only restricts the optional segment, so /export alone would still route)
@@ -1505,10 +1541,20 @@ Rails.application.routes.draw do
       constraints: {collection: collection_re}
     get ":collection/the-greatest/books/page/:page", to: redirect("/%{collection}/page/%{page}", status: 301),
       constraints: {collection: collection_re, page: /\d+/}
-    get "v/:view_type/:collection", to: redirect("/%{collection}", status: 301),
-      constraints: {collection: collection_re}
-    get "v/:view_type/:collection/*rest", to: redirect("/%{collection}", status: 301),
-      constraints: {collection: collection_re}
+
+    # The legacy site's view-mode prefix. Its `scope "(/v/:view_type)"` wrapped
+    # root, paging, filters, collections, rc, rankings and lists, and its
+    # BookListViewComponent emitted only grid and table. The prefix is dropped
+    # and the rest kept (Books::LegacyViewPath). MUST stay below the
+    # v/:view_type/lists routes above, which go to their own targets; the
+    # v/:view_type/searches routes are global and declared earlier still.
+    # format: false keeps an extension (.turbo_stream) in the path rather than
+    # splitting it off and losing it.
+    get "v/:view_type", to: redirect("/", status: 301), constraints: {view_type: /grid|table/}
+    get "v/:view_type/*rest", format: false, constraints: {view_type: /grid|table/},
+      to: redirect(status: 301) { |_params, req|
+        Books::LegacyViewPath.target(path: req.path, query_string: req.query_string)
+      }
   end
 
   constraints DomainConstraint.new(Rails.application.config.domains[:games]) do

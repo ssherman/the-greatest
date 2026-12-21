@@ -103,6 +103,22 @@ module Api
             assert_equal [lists(:basic_list).id], ids
           end
 
+          test "rows carry covered_year and covered_year filters to lists with that value" do
+            lists(:basic_list).update_columns(covered_year: 2025)
+            search(covered_year: 2025)
+            assert_api_response_conform(status: 200, api: :admin)
+            assert_equal [lists(:basic_list).id], ids
+            assert_equal 2025, json[:data].first[:covered_year]
+
+            search
+            assert_nil json[:data].find { |r| r[:id] == @list.id }[:covered_year]
+          end
+
+          test "a non-integer covered_year is a 400" do
+            search(covered_year: "abc")
+            assert_response :bad_request
+          end
+
           test "items_need_revision other than true is a 400" do
             search(items_need_revision: "maybe")
             assert_response :bad_request

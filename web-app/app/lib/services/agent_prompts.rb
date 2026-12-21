@@ -44,7 +44,8 @@ module Services
       file = Rails.root.join("config", "mcp", "books", "prompts", "list_audit.md.erb")
       locals = {mcp_url: mcp_url, remaining: list ? nil : ::Services::Lists::Audits::Queue.remaining, list: list,
                 list_block: list && list_audit_block(list),
-                page_rule: page_rule,
+                page_rule: page_rule, covered_year_rule: covered_year_rule,
+                year_rules: render_partial("list_year_ranking_rules", year: nil),
                 research_rules: render_partial("list_research_rules", ranking_label: "the main ranking",
                   voter_rule_sentence: voter_rule_sentence(::Books::RankingConfiguration.default_primary, "the main ranking")),
                 series_rule: render_partial("list_series_rule"),
@@ -64,7 +65,7 @@ module Services
       file = Rails.root.join("config", "mcp", "books", "prompts", "unapproved_lists.md.erb")
       locals = {mcp_url: mcp_url, counts: ::Services::Lists::Intake::Queue.counts, list: list,
                 list_block: list && list_audit_block(list), ranking_table: ranking_table,
-                page_rule: page_rule,
+                page_rule: page_rule, covered_year_rule: covered_year_rule,
                 year_rules: render_partial("list_year_ranking_rules", year: nil),
                 **single_batch_locals(single_batch),
                 research_rules: render_partial("list_research_rules", ranking_label: "the main ranking",
@@ -77,17 +78,23 @@ module Services
       ERB.new(file.read, trim_mode: "-").result_with_hash(locals)
     end
 
-    # The rankings an agent may put a claimed list on: global, unarchived books rankings.
-    # The year column shows only where a ranking has one.
+    # The ranking an agent's list can sit on without a covered_year: the global, unarchived
+    # books rankings with no year. A year ranking is reached by setting covered_year, not
+    # by id, so it is not listed.
     def self.ranking_table
-      rankings = ::Books::RankingConfiguration.global.where(archived: false).order(:id).to_a
-      with_year = rankings.any?(&:year)
-      header = with_year ? ["| id | name | year |", "| --- | --- | --- |"] : ["| id | name |", "| --- | --- |"]
+      rankings = ::Books::RankingConfiguration.global.where(archived: false, year: nil).order(:id).to_a
       rows = rankings.map do |rc|
         name = rc.default_primary? ? "#{rc.name} (the main ranking)" : rc.name
-        with_year ? "| #{rc.id} | #{name} | #{rc.year} |" : "| #{rc.id} | #{name} |"
+        "| #{rc.id} | #{name} |"
       end
-      (header + rows).join("\n") + "\n"
+      (["| id | name |", "| --- | --- |"] + rows).join("\n") + "\n"
+    end
+
+    # The rule that tells an agent to decide covered_year, with the span of years that
+    # have a year ranking today.
+    def self.covered_year_rule
+      years = ::Books::RankingConfiguration.year_rankings
+      render_partial("list_covered_year_rule", min_year: years.minimum(:year), max_year: years.maximum(:year))
     end
 
     # The prompt for adding new lists to one ranking through create_admin_list. Nil unless
@@ -99,7 +106,8 @@ module Services
 
       file = Rails.root.join("config", "mcp", "books", "prompts", "new_lists.md.erb")
       locals = {mcp_url: mcp_url, ranking: ranking, year: ranking.year, page_rule: page_rule,
-                year_rules: ranking.year ? render_partial("list_year_ranking_rules", year: ranking.year) : "",
+                covered_year_rule: covered_year_rule,
+                year_rules: render_partial("list_year_ranking_rules", year: ranking.year),
                 research_rules: render_partial("list_research_rules", ranking_label: "this ranking",
                   voter_rule_sentence: voter_rule_sentence(ranking, "this ranking")),
                 series_rule: render_partial("list_series_rule"),
@@ -173,7 +181,7 @@ module Services
 
     def self.value_text(value) = value.nil? ? "null" : value.to_s
 
-    private_class_method :ranking_table, :list_audit_block, :weight_lines, :value_text
+    private_class_method :ranking_table, :covered_year_rule, :list_audit_block, :weight_lines, :value_text
 
     def self.mcp_url = "#{::Api::Host.base_url}/api/mcp/admin"
 

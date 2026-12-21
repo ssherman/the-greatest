@@ -164,6 +164,25 @@
           <% end %>
         </div>
 
+        <% if show_covered_year_field? %>
+          <div>
+            <%= f.label :covered_year, class: "label" do %>
+              <span class="font-semibold">Covers year</span>
+            <% end %>
+            <%= f.number_field :covered_year,
+                class: "input w-full #{list.errors[:covered_year].any? ? 'input-error' : ''}",
+                placeholder: "2025",
+                min: 1900,
+                max: Date.current.year + 1 %>
+            <p class="label text-sm">Best-of lists for one calendar year (1970 on). Leave blank for all-time lists and awards.</p>
+            <% if list.errors[:covered_year].any? %>
+              <label class="label">
+                <span class="text-error"><%= list.errors[:covered_year].first %></span>
+              </label>
+            <% end %>
+          </div>
+        <% end %>
+
         <% if show_musicbrainz_field? %>
           <div>
             <%= f.label :musicbrainz_series_id, class: "label" do %>

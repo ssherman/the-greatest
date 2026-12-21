@@ -24,6 +24,8 @@ sudo ./deployment/scripts/generate-certs.sh
   - `thegreatestmusic.org` and `www.thegreatestmusic.org`
   - `thegreatest.games` and `www.thegreatest.games`
   - `thegreatestmovies.org` and `www.thegreatestmovies.org`
+  - `thegreatestbooks.org` and `www.thegreatestbooks.org`
+  - `new.thegreatestbooks.org` (the pre-launch hostname, which now only redirects to the apex)
 - Stores certificates in `/etc/letsencrypt/live/`
 - Reloads nginx to use new certificates
 

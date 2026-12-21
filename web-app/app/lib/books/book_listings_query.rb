@@ -39,6 +39,24 @@ module Books
         .order(Arel.sql("ranked_lists.weight DESC NULLS LAST, lists.name ASC, lists.id ASC"))
     end
 
+    # The book's lists on the public year rankings, newest year first, then
+    # heaviest. Each row carries `year` and `weight` (the list's weight on its
+    # year ranking). Kept apart from .call, which is the main ranking's lists:
+    # a year list is never fed to the main ranking.
+    def self.year_listings(book:)
+      ::ListItem.where(listable: book).joins(:list)
+        .where(::Books::ListsQuery.active_list_conditions)
+        .joins(
+          "INNER JOIN ranked_lists ON ranked_lists.list_id = lists.id " \
+          "INNER JOIN ranking_configurations ON ranking_configurations.id = ranked_lists.ranking_configuration_id"
+        )
+        .where(ranking_configurations: {id: ::Books::RankingConfiguration.public_year_rankings.unscope(:order).select(:id)})
+        .preload(:list)
+        .select("list_items.*, ranking_configurations.year AS year, ranked_lists.weight AS weight")
+        .order(Arel.sql("ranking_configurations.year DESC, ranked_lists.weight DESC NULLS LAST, lists.id ASC"))
+        .to_a
+    end
+
     # {list_id => item_count} in one grouped query, counting only catalog book
     # items (rows whose listable is a Books::Book that exists and is not a
     # provisional import). A list with no such items has no key; empty input

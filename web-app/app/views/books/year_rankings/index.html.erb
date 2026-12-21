@@ -1,0 +1,31 @@
+<%
+  content_for :page_title, "Best books by year | The Greatest Books"
+  content_for :meta_description, "The best books of each year, ranked from that year's year-end lists."
+  content_for :canonical_url, request.base_url + @canonical_path
+%>
+
+<%= render PageComponent.new(shape: :narrow) do %>
+  <%= render PageHeaderComponent.new(title: "Best books by year") %>
+
+  <%= render Books::YearListsExplainerComponent.new(variant: :short) %>
+
+  <% if @year_rankings.any? %>
+    <ul class="space-y-3">
+      <% @year_rankings.each do |ranking| %>
+        <% counts = @counts.fetch(ranking.id, {}) %>
+        <li class="bg-base-100 border border-base-300 rounded-xl p-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <%= link_to ranking.name, books_year_ranking_path(year: ranking.year), class: "link text-lg font-semibold" %>
+          <span class="text-sm text-base-content/70">
+            <%= link_to pluralize(number_with_delimiter(counts.fetch(:list_count, 0)), "list"), books_year_ranking_lists_path(year: ranking.year), class: "link" %> &middot; <%= number_with_delimiter(counts.fetch(:item_count, 0)) %> books
+          </span>
+        </li>
+      <% end %>
+    </ul>
+  <% else %>
+    <p class="text-center text-base-content/70 py-16">No year rankings are ready yet.</p>
+  <% end %>
+
+  <p class="text-center">
+    <%= link_to "See the main ranking", books_root_path, class: "link" %>
+  </p>
+<% end %>

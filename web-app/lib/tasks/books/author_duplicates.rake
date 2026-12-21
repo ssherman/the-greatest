@@ -2,16 +2,6 @@
 
 namespace :books do
   namespace :author_duplicates do
-    # The 35 duplicates found by hand in the 2026-12-16 sample: [duplicate id, the book it duplicates].
-    expected_pairs = [
-      [96832, 50465], [127510, 16685], [97640, 28702], [128133, 2643], [115012, 2561], [75370, 12929],
-      [113194, 77186], [169308, 10216], [127347, 36295], [121995, 25908], [141547, 2001], [113624, 40995],
-      [177849, 2649], [27158, 25242], [25243, 61804], [177838, 61804], [127447, 97793], [127270, 25930],
-      [127429, 1571], [127577, 44025], [73901, 4446], [96843, 5797], [127268, 78948], [127608, 78822],
-      [122117, 99], [127568, 1930], [127614, 3342], [169177, 46425], [169338, 51257], [169130, 71249],
-      [177351, 46855], [177475, 133320], [125935, 9441], [115555, 9441], [169586, 25990]
-    ].freeze
-
     desc "Score the author duplicate check against the saved cases (real AI calls, one after another). Optional SET=sample or SET=dismissed"
     task evaluate: :environment do
       set = ENV["SET"].presence
@@ -19,7 +9,7 @@ namespace :books do
 
       result = Services::Books::AuthorDuplicates::Evaluate.call(
         path: Rails.root.join("../docs/data-quality/author-duplicate-cases-2026-12-16.jsonl.gz").to_s,
-        expected_pairs: expected_pairs, set: set, progress: ->(line) { puts line }
+        expected_pairs: Services::Books::AuthorDuplicates::Evaluate::EXPECTED_PAIRS, set: set, progress: ->(line) { puts line }
       )
       data = result.data
 
@@ -44,6 +34,33 @@ namespace :books do
       end
     end
 
+    desc "Score the question asked before a book is created against the saved cases (about 165 real AI calls, one after another)"
+    task evaluate_incoming: :environment do
+      result = Services::Books::AuthorDuplicates::EvaluateIncoming.call(
+        path: Rails.root.join("../docs/data-quality/author-duplicate-cases-2026-12-16.jsonl.gz").to_s,
+        expected_pairs: Services::Books::AuthorDuplicates::Evaluate::EXPECTED_PAIRS, progress: ->(line) { puts line }
+      )
+      data = result.data
+
+      puts "\nknown duplicates (asked #{data[:known][:asked]}):"
+      %i[right_high right_lower wrong_high held_by_year none].each { |name| puts "  #{name}: #{data[:known][name]}" }
+      puts "new books (asked #{data[:fresh][:asked]}):"
+      %i[matched_high matched_lower held_by_year none].each { |name| puts "  #{name}: #{data[:fresh][name]}" }
+      puts "pairs not asked, same title: #{data[:skipped_same_title]}"
+      puts "pairs not asked, not in one sample author: #{data[:unplaced].size}"
+      puts "probes whose call failed: #{data[:failed].size}"
+      if data[:failed].any?
+        puts "INCOMPLETE: #{data[:failed].size} #{"probe".pluralize(data[:failed].size)} failed, so these scores leave them out"
+        data[:failed].each { |failure| puts "- #{failure[:author]} / #{failure[:kind]} / #{failure[:title]}: #{failure[:error]}" }
+      end
+
+      puts "\nDETAILS (#{data[:details].size})" if data[:details].any?
+      data[:details].each do |row|
+        puts "- #{row[:kind]} (#{row[:author]}): incoming #{row[:incoming].inspect}, the AI named #{row[:named].inspect}, right answer #{row[:right].inspect}"
+        puts "    #{[row[:confidence], row[:reason]].compact.join(": ")}"
+      end
+    end
+
     desc "Queue duplicate checks: a count of the best due authors, or one author by slug. Works with the schedule off"
     task :check, [:target] => :environment do |_, args|
       if Services::Books::AuthorDuplicates::FailureBrake.on?
@@ -65,6 +82,29 @@ namespace :books do
       puts "enqueued #{ids.size} #{"author".pluralize(ids.size)}"
     rescue ActiveRecord::RecordNotFound
       abort usage
+    end
+
+    desc "The imports the author list check matched to a book we hold, newest first. Optional days (default 7) and how many to show (default 200)"
+    task :import_matches, [:days, :limit] => :environment do |_, args|
+      days = args[:days].presence ? Integer(args[:days], exception: false) : 7
+      limit = args[:limit].presence ? Integer(args[:limit], exception: false) : 200
+      abort "usage: books:author_duplicates:import_matches[<days>,<how many to show>]" unless days&.positive? && limit&.positive?
+
+      since = days.days.ago
+      rows = Services::Books::AuthorDuplicates::ImportMatches.call(since: since, limit: limit)
+      # The count is of every match in the period, not of the rows shown: this listing is the only
+      # place these matches are seen, so it must never look complete when it is not.
+      total = [Services::Books::AuthorDuplicates::ImportMatches.count(since: since), rows.size].max
+      puts "#{total} #{"import".pluralize(total)} matched to a book we hold in the last #{days} #{"day".pluralize(days)}"
+      if total > rows.size
+        puts "showing the newest #{rows.size}; for all of them: bin/rails \"books:author_duplicates:import_matches[#{days},#{total}]\""
+      end
+      rows.each do |row|
+        puts "\ndecision #{row[:decision_id]}, #{row[:created_at].utc.strftime("%Y-%m-%d %H:%M")} UTC, #{row[:confidence]}, #{row[:subject] || "no subject"}"
+        puts "  incoming: #{row[:incoming_title].inspect} by #{row[:incoming_authors].join(", ").presence || "?"} (#{row[:incoming_year] || "no year"})"
+        puts "  matched:  #{row[:book_title].inspect} by #{row[:book_authors].join(", ").presence || "?"} (#{row[:book_year] || "no year"}), book #{row[:book_id]}"
+        puts "  reason:   #{row[:reason]}"
+      end
     end
 
     desc "Authors checked and due, and the pairs this check raised by state"

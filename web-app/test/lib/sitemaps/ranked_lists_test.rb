@@ -53,5 +53,35 @@ module Sitemaps
       assert_equal 0, source.count
       assert_equal [], source.entries(offset: 0, limit: 10)
     end
+
+    test "include_public_years adds lists on public year rankings" do
+      year = ranking_configurations(:books_year_2025)
+      make_year_ranking_public(year)
+      year_list = ::Books::List.create!(name: "Best of 2025", status: :active)
+      RankedList.create!(list: year_list, ranking_configuration: year, weight: 10)
+      with_years = Sitemaps::RankedLists.new(key: "lists", list_class: ::Books::List,
+        ranking_configuration_class: ::Books::RankingConfiguration, path_prefix: "/lists/",
+        include_public_years: true)
+
+      assert_includes with_years.entries(offset: 0, limit: 1000).map(&:path), "/lists/#{year_list.id}"
+      assert_includes with_years.entries(offset: 0, limit: 1000).map(&:path), "/lists/#{@list.id}"
+      assert_not_includes paths, "/lists/#{year_list.id}"
+    end
+
+    test "the books registry lists year lists, and the games registry source is the plain one" do
+      year = ranking_configurations(:books_year_2025)
+      make_year_ranking_public(year)
+      year_list = ::Books::List.create!(name: "Best of 2025", status: :active)
+      RankedList.create!(list: year_list, ranking_configuration: year, weight: 10)
+
+      ::Books::PublicIndexing.stubs(:enabled?).returns(true)
+      books_paths = Sitemaps::Registry.find(:books, "lists").entries(offset: 0, limit: 1000).map(&:path)
+      assert_includes books_paths, "/lists/#{year_list.id}"
+
+      games_source = Sitemaps::Registry.find(:games, "lists")
+      assert_instance_of Sitemaps::RankedLists, games_source
+      assert_equal ::Games::List.where(id: ::Games::RankingConfiguration.default_primary.ranked_lists.select(:list_id), status: :active).count,
+        games_source.count
+    end
   end
 end

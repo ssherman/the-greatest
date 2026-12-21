@@ -32,6 +32,14 @@ class MailDeliverySettingsTest < ActiveSupport::TestCase
     end
   end
 
+  # BOOKS_DOMAIN may hold a comma-separated list (see DomainConstraint); the
+  # SMTP HELO domain is the first, canonical host.
+  test "the HELO domain is the first host when BOOKS_DOMAIN is a list" do
+    with_env("SENDGRID_API_KEY" => "SG.some-key", "BOOKS_DOMAIN" => "books.test,books-alt.test") do
+      assert_equal "books.test", MailDeliverySettings.sendgrid_smtp[:domain]
+    end
+  end
+
   test "raises when the API key is present but blank" do
     with_env("SENDGRID_API_KEY" => "   ") do
       assert_raises(MailDeliverySettings::MissingApiKey) { MailDeliverySettings.sendgrid_smtp }

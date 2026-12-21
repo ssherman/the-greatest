@@ -14,6 +14,10 @@ class Books::ListsController < PublicListsController
   def show
     @list = Books::List.where(status: :active).find_by!(id: params[:id])
     @ranked_list = @ranking_configuration.ranked_lists.find_by(list: @list)
+    # A year list sits on its public year ranking, never the main one; its page
+    # is as indexable as a main-ranking list's.
+    @ranked_list ||= year_ranked_list
+    @year_ranking = @ranked_list.ranking_configuration if @ranked_list&.ranking_configuration&.year_ranking?
     @indexable = @ranked_list.present?
 
     @pagy, @list_items = pagy_path(
@@ -34,6 +38,13 @@ class Books::ListsController < PublicListsController
   end
 
   private
+
+  def year_ranked_list
+    ::RankedList.includes(:ranking_configuration).find_by(
+      list: @list,
+      ranking_configuration_id: ::Books::RankingConfiguration.public_year_rankings.unscope(:order).select(:id)
+    )
+  end
 
   def users_favorites_list_id
     Books::List.generated_user_favorites.where(status: :active).pick(:id) ||
