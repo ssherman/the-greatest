@@ -1,0 +1,112 @@
+# frozen_string_literal: true
+
+module Services
+  module Books
+    module Authors
+      # Undoes RejectExternalLink for one decision (spec 2026-12-21): a person
+      # rejected a Wikidata or VIAF record by mistake. Restoring confirms this
+      # decision and every other decision of its finder that shares one of its
+      # banned ids (its key, and for Wikidata the `redirected_from` ids on its
+      # own ledger rows), which lifts the ban on those ids, and puts the
+      # record's own identifier back on the author as an admin write. It
+      # leaves the other finder's decisions rejected, and does not restore the
+      # facts the reject reverted; the re-run it plans re-derives them.
+      # Refused, changing nothing, when the author already holds an id of that
+      # type (one Wikidata id and one VIAF id per author) or another author
+      # holds this one.
+      class RestoreExternalLink
+        Result = Struct.new(:success?, :data, :errors, keyword_init: true)
+
+        def self.call(decision:, user:)
+          new(decision: decision, user: user).call
+        end
+
+        def initialize(decision:, user:)
+          @decision = decision
+          @user = user
+          @author = decision.subject
+        end
+
+        def call
+          refusal = refusal_reason
+          return refused(refusal, :invalid) if refusal
+          return refused("This link is not rejected.", :conflict) unless decision.verdict_rejected?
+
+          restored = nil
+          identifier = nil
+          ::ActiveRecord::Base.transaction do
+            decision.lock!
+            next unless decision.verdict_rejected?
+
+            restored = targets.each { |target| mark_restored(target) }
+            identifier = author.identifiers.create!(identifier_type: identifier_type, value: key, source: :admin)
+            # Planned inside the transaction, last, so a restore never commits
+            # without its re-run (the same reason as RejectExternalLink).
+            ::Workflows::Books::AuthorEnrichment.start(author, initiated_by: "restore_external_link",
+              options: {refresh: true}, start_after: RejectExternalLink::RERUN_DELAY.seconds.from_now, supersede: true)
+          end
+          return refused("This link is not rejected.", :conflict) if restored.nil?
+
+          Result.new(success?: true, data: {decisions: restored, identifier: identifier}, errors: [])
+        end
+
+        private
+
+        attr_reader :decision, :user, :author
+
+        def source = RejectedRecords::FINDERS[decision.finder]
+
+        def key = decision.selected_candidate&.dig("external_key").presence
+
+        def identifier_type = RejectExternalLink::OWN_IDENTIFIER.fetch(source)
+
+        def refusal_reason
+          return "Only a Wikidata or VIAF link decision can be restored." unless source
+          return "Only a decision that matched a record can be restored." unless decision.matched? && key
+          return "The author is gone." unless author.is_a?(::Books::Author)
+
+          held = author.identifiers.find_by(identifier_type: identifier_type)
+          return "The author holds #{identifier_type} #{held.value}: remove it first." if held
+
+          owner = ::Identifier.where(identifier_type: identifier_type, value: key, identifiable_type: "Books::Author")
+            .where.not(identifiable_id: author.id).first
+          "#{key} belongs to author #{owner.identifiable_id}." if owner
+        end
+
+        def refused(message, code) = Result.new(success?: false, data: {code: code}, errors: [message])
+
+        # This decision first, then the author's rejected decisions of the same
+        # finder that share a banned id with it.
+        def targets
+          pool = ::MatchDecision.verdict_rejected.where(subject: author, finder: decision.finder, outcome: :matched)
+            .order(:created_at, :id).to_a - [decision]
+          redirects = redirects_by_decision([decision] + pool)
+          own = banned_ids(decision, redirects)
+          [decision] + pool.select { |target| banned_ids(target, redirects).intersect?(own) }
+        end
+
+        def banned_ids(target, redirects)
+          ([target.selected_candidate&.dig("external_key")] + redirects.fetch(target.id, [])).compact.map(&:to_s)
+        end
+
+        # {decision_id => ["Q9", ...]}; only Wikidata ledger rows carry redirects.
+        def redirects_by_decision(list)
+          return {} unless source == "wikidata"
+
+          ::Enrichment.where(match_decision_id: list.map(&:id))
+            .each_with_object(Hash.new { |hash, id| hash[id] = [] }) do |row, map|
+              fact = row.facts["wikidata_qid"]
+              map[row.match_decision_id].concat(Array(fact["redirected_from"])) if fact.is_a?(Hash)
+            end
+        end
+
+        def mark_restored(target)
+          target.update!(verdict: :confirmed)
+          note = "Link restored."
+          note += " Earlier note: #{target.review_note}" if target.review_note.present?
+          target.review!(by: user, note: note)
+        end
+      end
+    end
+  end
+end
