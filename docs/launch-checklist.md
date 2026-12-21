@@ -192,10 +192,11 @@ in Firebase, and how the old site's own sign-in treats them is untested, so from
    Tell MCP users to re-add the connector at `https://thegreatestbooks.org/api/mcp`, and re-add your own
    admin connectors (Claude Code, Codex) at the apex: `new.` only redirects now, and a redirect drops the
    sign-in header.
-6. **One settings PR, after the jobs from step 2 have drained:** `MEMBERSHIP_EMAIL_SCOPE=all`,
-   `SIDEKIQ_CONCURRENCY=10`, and remove `GOODREADS_REIMPORT_ENABLED`. Then `bin/rails billing:reconcile_all`
-   and `bin/rails billing:verify_migration` (no active unattached memberships), and Admin, Webhook
-   Events shows no `ignored` rows.
+6. **One settings PR, after the jobs from step 2 have drained:** `MEMBERSHIP_EMAIL_SCOPE=all` and
+   `SIDEKIQ_CONCURRENCY=10`. It must merge after `billing:backfill_email_stamps` (step 1). Then
+   `bin/rails billing:reconcile_all` and `bin/rails billing:verify_migration` (no active unattached
+   memberships), and Admin, Webhook Events shows no `ignored` rows. `GOODREADS_REIMPORT_ENABLED` stays on
+   until the 11 `reimport_author` proposals are decided; it does nothing while no pass runs.
 7. **Put back what readers added on the new site. `[laptop]`** Only after the final sync. A dry run
    first; it prints how many rows it would restore and for which readers:
 
