@@ -52,10 +52,10 @@ direct_refused "HTTPS with unknown SNI"            --resolve "evil.test:443:$ORI
 direct_refused "HTTPS with correct SNI, foreign Host" --resolve "thegreatestmusic.org:443:$ORIGIN_IP" -H "Host: evil.test" "https://thegreatestmusic.org/"
 direct_refused "HTTP with forged X-Forwarded-Proto" -H "Host: thegreatestmusic.org" -H "X-Forwarded-Proto: https" "http://$ORIGIN_IP/"
 direct_refused "HTTP with unknown Host"            -H "Host: evil.test" "http://$ORIGIN_IP/"
-direct_refused "HTTP for new.thegreatestbooks.org" -H "Host: new.thegreatestbooks.org" "http://$ORIGIN_IP/"
+direct_refused "HTTP for thegreatestbooks.org"   -H "Host: thegreatestbooks.org" "http://$ORIGIN_IP/"
 
 echo "== through Cloudflare (origin must answer)"
-through_cloudflare "books API"      "https://new.thegreatestbooks.org/api/v1/books" '^401$'
+through_cloudflare "books API"      "https://thegreatestbooks.org/api/v1/books"     '^401$'
 through_cloudflare "music API path" "https://thegreatestmusic.org/api/v1/books"     '^(401|404)$'
 through_cloudflare "games API path" "https://thegreatest.games/api/v1/books"        '^(401|404)$'
 
