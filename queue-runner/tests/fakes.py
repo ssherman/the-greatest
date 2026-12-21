@@ -56,6 +56,7 @@ class FakeSession:
         self._outcome = outcome
         self._polls_left = polls_before_done
         self.stopped = False
+        self.finished = False
 
     def poll(self):
         if self._outcome is None:
@@ -63,6 +64,7 @@ class FakeSession:
         if self._polls_left > 0:
             self._polls_left -= 1
             return None
+        self.finished = True
         return self._outcome
 
     def stop(self):
@@ -97,7 +99,10 @@ class FakeAgent:
         seen = sum(1 for s in self.started if s.queue.key == spec.queue.key)
         outcome = script[min(seen, len(script) - 1)]
         self.started.append(spec)
-        session = FakeSession(spec, outcome, self.polls_before_done)
+        polls = self.polls_before_done
+        if isinstance(polls, list):
+            polls = polls[min(len(self.started) - 1, len(polls) - 1)]
+        session = FakeSession(spec, outcome, polls)
         self.sessions.append(session)
         return session
 

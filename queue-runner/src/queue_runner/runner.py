@@ -122,7 +122,10 @@ class Runner:
             else:
                 self._loop(watch)
         except KeyboardInterrupt:
-            self._halt("interrupted", "interrupted")
+            # Unlike every other stop, this kills running sessions, so it always wins the kind.
+            earlier = self._stop
+            self._stop = "interrupted" if earlier is None else f"interrupted (after: {earlier})"
+            self._stop_kind = "interrupted"
             self._stop_all()
         except BaseException:
             self._stop_all()

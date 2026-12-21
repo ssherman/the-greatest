@@ -240,13 +240,38 @@ def test_free_slots_are_refilled_while_sessions_run(tmp_path):
     )
     agent = FakeAgent({"a": [ok(claimed=0, key="a")]}, polls_before_done=30)
     runner, _, _ = make(tmp_path, site, agent, concurrency=4)
+    a_running_when_b_started = []
+    real_start = agent.start
+
+    def start(spec):
+        if spec.queue.key == "b" and not a_running_when_b_started:
+            a_running_when_b_started.append(not agent.sessions[0].finished)
+        return real_start(spec)
+
+    agent.start = start
 
     runner.run(watch=False)
 
-    keys = [s.queue.key for s in agent.started]
-    assert keys[0] == "a" and "b" in keys
-    # b was started while a's session (30 polls of 5 s) was still running
-    assert keys.index("b") == 1
+    assert a_running_when_b_started == [True]
+
+
+def test_recent_window_counts_only_young_sessions(tmp_path):
+    site = FakeSite([[queue("a", waiting=2)]] * 3 + [[queue("a", waiting=0)]])
+    agent = FakeAgent(polls_before_done=100)
+    runner, _, _ = make(tmp_path, site, agent, concurrency=4)
+    start_times = []
+    real_start = agent.start
+
+    def start(spec):
+        start_times.append(runner._elapsed[0])
+        return real_start(spec)
+
+    agent.start = start
+
+    runner.run(watch=False)
+
+    # two at once, none at the 60 s round (they may not have claimed yet), two more at 120 s
+    assert start_times == [0, 0, 120, 120]
 
 
 def test_unexpected_error_stops_running_sessions_and_propagates(tmp_path):
@@ -269,7 +294,7 @@ def test_unexpected_error_stops_running_sessions_and_propagates(tmp_path):
 
 def test_failed_start_drains_healthy_sessions(tmp_path):
     agent = FakeAgent(polls_before_done=3)
-    runner, _, _ = make(tmp_path, FakeSite([[queue("a", waiting=1)]]), agent)
+    runner, _, _ = make(tmp_path, FakeSite([[queue("a", waiting=2)]]), agent, concurrency=2)
     real_start = agent.start
 
     def start(spec):
@@ -278,13 +303,30 @@ def test_failed_start_drains_healthy_sessions(tmp_path):
         return real_start(spec)
 
     agent.start = start
-    site = FakeSite([[queue("a", waiting=1)], [queue("a", waiting=1)]])
-    runner._site = site
 
     summary = runner.run(watch=False)
 
     assert summary.stop_kind == "agent_error"
-    assert len(summary.sessions) == 1 and not agent.sessions[0].stopped
+    assert not agent.sessions[0].stopped
+    assert len(summary.sessions) == 1
+
+
+def test_interrupt_keeps_the_earlier_stop_reason_in_the_message(tmp_path):
+    limited = failed("usage limit", usage_limited=True)
+    agent = FakeAgent({"a": [limited, ok(key="a")]}, polls_before_done=[0, 1000])
+    runner, _, _ = make(tmp_path, FakeSite([[queue("a", waiting=2)]]), agent, concurrency=2)
+
+    def sleep(seconds):
+        raise KeyboardInterrupt
+
+    runner._sleep = sleep
+
+    summary = runner.run(watch=False)
+
+    assert summary.stop_kind == "interrupted"
+    assert summary.stop_reason.startswith("interrupted")
+    assert "usage limit" in summary.stop_reason
+    assert agent.sessions[1].stopped
 
 
 def test_all_queues_dropped_is_reported(tmp_path):

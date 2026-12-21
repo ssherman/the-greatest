@@ -33,6 +33,7 @@ def test_session_argv_isolates_the_session(tmp_path):
     assert "--cpus 2.0" in joined
     assert "--pids-limit 512" in joined
     assert "--label queue-runner.session=s1" in joined
+    assert f"--label queue-runner.run={tmp_path.name}" in joined
     mounts = [argv[i + 1] for i, a in enumerate(argv) if a == "-v"]
     assert mounts == [
         "queue-runner-codex:/home/agent/.codex",
