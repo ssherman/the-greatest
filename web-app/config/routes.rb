@@ -1784,6 +1784,7 @@ Rails.application.routes.draw do
 
     scope "list/:list_id", as: "list" do
       resources :list_penalties, only: [:index, :create]
+      get "ranked_lists", to: "ranked_lists#for_list", as: :ranked_lists
       resources :list_items, only: [:index, :create] do
         collection do
           delete :destroy_all

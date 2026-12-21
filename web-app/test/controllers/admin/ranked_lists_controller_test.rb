@@ -242,5 +242,71 @@ module Admin
       assert_select "a[href=?]", admin_games_ranking_configuration_path(games_config),
         text: "← Back to Ranking Configuration"
     end
+
+    # The Rankings card on the admin list page.
+
+    test "for_list renders the list's rankings frame for an admin" do
+      on_books_host
+
+      get admin_list_ranked_lists_path(lists(:books_list))
+
+      assert_response :success
+    end
+
+    test "for_list has no frame-trapped links" do
+      on_books_host
+
+      assert_no_frame_trapped_links admin_list_ranked_lists_path(lists(:books_list))
+    end
+
+    test "for_list allows a books viewer" do
+      on_books_host
+      @regular_user.domain_roles.create!(domain: :books, permission_level: :viewer)
+      sign_in_as(@regular_user, stub_auth: true)
+
+      get admin_list_ranked_lists_path(lists(:books_list))
+
+      assert_response :success
+    end
+
+    test "for_list denies a user with only a music role on a books list" do
+      on_books_host
+      @regular_user.domain_roles.create!(domain: :music, permission_level: :editor)
+      sign_in_as(@regular_user, stub_auth: true)
+
+      get admin_list_ranked_lists_path(lists(:books_list))
+
+      assert_response :redirect
+    end
+
+    test "destroy with return_to=list redraws the list's frame" do
+      on_books_host
+      ranked_list = ranked_lists(:books_ranked_list)
+
+      assert_difference "RankedList.count", -1 do
+        delete admin_ranked_list_path(ranked_list, return_to: "list"), as: :turbo_stream
+      end
+
+      assert_response :success
+      assert_turbo_stream action: :replace, target: "flash"
+      assert_turbo_stream action: :replace, target: "list_ranked_lists"
+    end
+
+    test "destroy with return_to=list as HTML redirects to the list's admin page" do
+      on_books_host
+      ranked_list = ranked_lists(:books_ranked_list)
+
+      delete admin_ranked_list_path(ranked_list, return_to: "list")
+
+      assert_redirected_to admin_books_list_path(lists(:books_list))
+    end
+
+    private
+
+    # The session cookie is per host, so switching hosts means signing in again.
+    def on_books_host
+      host! Rails.application.config.domains[:books]
+      sign_in_as(@admin_user, stub_auth: true)
+    end
   end
 end
