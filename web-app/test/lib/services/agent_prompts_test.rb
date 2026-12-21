@@ -291,9 +291,22 @@ module Services
       decisions = AgentPrompts.call(domain: :books, queue: :match_decisions)
       duplicates = AgentPrompts.call(domain: :books, queue: :duplicates)
 
-      assert_includes decisions, "or the split rule tells you to stop, change nothing and skip, saying which books or which decision stood in the way."
+      assert_includes decisions, "When the split rule tells you to stop, or less than 20 minutes remain, leave the decision unreviewed and do not skip it."
       assert_includes duplicates, "If the split rule tells you to stop, change nothing and dismiss the pair as different people, with a note saying the split is still to do."
       assert_includes duplicates, "For every author you split, list the moves as in step 7 of the split rule"
+    end
+
+    test "match decisions covers restoring a link, a newer duplicate and the narrow skip" do
+      prompt = AgentPrompts.call(domain: :books, queue: :match_decisions)
+      rule = AgentPrompts.render_partial("split_author_rule")
+
+      assert_includes prompt, "restore_match_decision_link"
+      assert_includes prompt, "does not touch the author's VIAF link"
+      assert_includes rule, "does not touch the author's VIAF link"
+      assert_not_includes prompt, "DIFFERENT, older book"
+      assert_not_includes prompt, "change nothing and skip"
+      assert_not_includes prompt, "(permanent:"
+      assert_includes prompt, "Use skip_match_decision only for a fix no tool can make"
     end
 
     test "match decisions says flagged for review and scopes its 409 to the three decision tools" do
@@ -336,7 +349,8 @@ module Services
       decisions = AgentPrompts.call(domain: :books, queue: :match_decisions)
       duplicates = AgentPrompts.call(domain: :books, queue: :duplicates)
 
-      assert_includes decisions, "change nothing and skip"
+      assert_includes decisions, "name the unplaced books in the note"
+      assert_not_includes decisions, "change nothing and skip"
       assert_includes duplicates, "leave it where it is and dismiss the pair"
     end
 
