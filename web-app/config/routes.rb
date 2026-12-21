@@ -1230,6 +1230,7 @@ Rails.application.routes.draw do
     # rc segment is matched and discarded.
     scope "(/rc/:ranking_configuration_id)" do
       get "books/:id", to: "books/legacy_books#show", constraints: {id: /\d+/}
+      get "books/:id/ranking_details", to: "books/legacy_books#show", constraints: {id: /\d+/}
     end
     get "items/:id", to: "books/legacy_books#show", constraints: {id: /\d+/}
 
@@ -1260,7 +1261,7 @@ Rails.application.routes.draw do
       as: :books_authors_page, constraints: {page: /\d+/}
 
     get "authors/view/:view(/page/:page)", to: redirect("/authors", status: 301)
-    get "authors/:id/all_books", to: "books/legacy_authors#show", constraints: {id: /\d+/}
+    get "authors/:id/all_books", to: "books/legacy_authors#all_books", constraints: {id: /\d+/}
     get "authors/:id", to: "books/legacy_authors#show", constraints: {id: /\d+/}
 
     # Site search. Declared above the legacy collection catch-alls further down
