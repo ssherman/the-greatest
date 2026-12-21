@@ -1341,6 +1341,12 @@ Rails.application.routes.draw do
     # Order matters: /page/1 must precede the generic /page/:page.
     root to: "books/ranked_items#index", as: :books_root
     get "ads.txt", to: "books/ads_txt#show", as: :books_ads_txt, format: false
+    # The layout links /icons/books/; these answer the clients that ask the root
+    # anyway (browsers, iOS, crawlers). Cloudflare caches .ico/.png 301s.
+    get "favicon.ico", to: redirect("/icons/books/favicon.ico", status: 301), format: false
+    get "apple-touch-icon.png", to: redirect("/icons/books/apple-touch-icon.png", status: 301), format: false
+    get "apple-touch-icon-precomposed.png", to: redirect("/icons/books/apple-touch-icon.png", status: 301),
+      format: false
     # CSV export (spec §9). Its own action, never a format of the cached
     # index. `format: true` makes the extension mandatory (a bare constraint
     # only restricts the optional segment, so /export alone would still route)
