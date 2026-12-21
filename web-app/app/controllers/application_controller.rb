@@ -1,6 +1,12 @@
 class ApplicationController < ActionController::Base
   # Only allow modern browsers supporting webp images, web push, badges, import maps, CSS nesting, and CSS :has.
-  allow_browser versions: :modern
+  # Link-preview fetchers are let through: the useragent gem reads iMessage's
+  # preview UA ("... Version/9.0.1 Safari/601.2.4 facebookexternalhit/1.1
+  # Facebot Twitterbot/1.0") as Safari 9, not a bot, so a shared link showed no
+  # preview. They read meta tags; the gate is about rendering, not access.
+  allow_browser versions: :modern, unless: :browser_check_exempt?
+
+  LINK_PREVIEW_AGENTS = /facebookexternalhit|Facebot|Twitterbot|Slackbot|Discordbot|LinkedInBot|WhatsApp|TelegramBot/i
 
   include ApplicationHelper
   include Pundit::Authorization
@@ -90,5 +96,9 @@ class ApplicationController < ActionController::Base
 
     gate_ranking_configuration!(ranking_config)
     instance_variable_set(instance_var, ranking_config)
+  end
+
+  def browser_check_exempt?
+    LINK_PREVIEW_AGENTS.match?(request.user_agent.to_s)
   end
 end
