@@ -1343,10 +1343,21 @@ Rails.application.routes.draw do
     root to: "books/ranked_items#index", as: :books_root
     get "ads.txt", to: "books/ads_txt#show", as: :books_ads_txt, format: false
     # The layout links /icons/books/; these answer the clients that ask the root
-    # anyway (browsers, iOS, crawlers). Cloudflare caches .ico/.png 301s.
-    get "favicon.ico", to: redirect("/icons/books/favicon.ico", status: 301), format: false
-    get "apple-touch-icon.png", to: redirect("/icons/books/apple-touch-icon.png", status: 301), format: false
-    get "apple-touch-icon-precomposed.png", to: redirect("/icons/books/apple-touch-icon.png", status: 301),
+    # anyway (browsers, iOS, crawlers), about 2.5 a second at launch. Rails'
+    # redirect sends no cache header, and Rack::ETag then stamps it no-cache, so
+    # Cloudflare passed every one to origin. The explicit header lets the edge
+    # answer them; the targets are stable, undigested paths.
+    edge_cached_redirect = ->(target) {
+      redirect_app = redirect(target, status: 301)
+      ->(env) {
+        status, headers, body = redirect_app.call(env)
+        headers["cache-control"] = "public, max-age=86400"
+        [status, headers, body]
+      }
+    }
+    get "favicon.ico", to: edge_cached_redirect.call("/icons/books/favicon.ico"), format: false
+    get "apple-touch-icon.png", to: edge_cached_redirect.call("/icons/books/apple-touch-icon.png"), format: false
+    get "apple-touch-icon-precomposed.png", to: edge_cached_redirect.call("/icons/books/apple-touch-icon.png"),
       format: false
     # CSV export (spec §9). Its own action, never a format of the cached
     # index. `format: true` makes the extension mandatory (a bare constraint
