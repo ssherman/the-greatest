@@ -155,7 +155,7 @@ The loop:
    `--watch`, wait 10 minutes and start again.
 
 One session is one short-lived container (section 4) running `codex exec` with the queue's
-prompt: JSON events on, the structured final report written to a file, no git repo needed, no stdin
+prompt: JSON events on, `--ephemeral` and `--ignore-rules` (no session files kept, no rules loaded), the structured final report written to a file, no git repo needed, no stdin
 (`< /dev/null`), and a time limit of the queue's lease plus a margin. Its event stream and final
 report are saved outside the repository, one folder per run.
 
@@ -164,8 +164,11 @@ Failures:
 - A session that exits with an error, reports a failed turn or hits its time limit counts as a
   failure. Two failures in a row on one queue drop that queue for the rest of the run, and the
   summary says so. Its rows go back to the queue when their leases lapse.
+- The shared Codex-home volume is reset at the start of every run to `auth.json` (and its lock
+  files) plus a freshly generated `config.toml`, so one session's files never reach a later one.
 - A Codex usage-limit error stops all launching at once.
-- The site answering 401 (token expired or revoked) stops the run with a message saying the token needs renewing.
+- Queues dropped for repeated failures make the run end as `all_failed`, which exits non-zero.
+- The site answering 401 (token expired or revoked) stops the run with a message saying the token needs renewing; 403 says the token lacks its scope or the request was blocked.
 
 ### 3. Usage
 
@@ -276,6 +279,10 @@ poppler-utils and libvips-tools, non-root user `agent` (uid 10001), `CODEX_HOME=
 6. **Structured report: passes.** `--output-schema <schema> -o <file>` wrote a valid report with
    the six fields. Fixtures: `session_ok.jsonl`, `session_ok.report.json`. The usage-limit
    fixture `session_usage_limit.jsonl` is crafted from the documented message, not observed.
+
+Review follow-up: exec cannot ask for approval, so `[mcp_servers.admin]` carries
+`default_tools_approval_mode = "approve"`. Only non-destructive tools (list, claim) were checked
+hands-on; the destructive-tool path is verified on the first attended run, with a dry-run merge.
 
 Also found: the scratch folder is mounted into a container running as uid 10001, so the runner
 must create it writable by that user (a bind-mount folder Docker creates is owned by root and the

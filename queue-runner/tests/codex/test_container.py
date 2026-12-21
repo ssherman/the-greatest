@@ -42,10 +42,13 @@ def test_session_argv_isolates_the_session(tmp_path):
     envs = [argv[i + 1] for i, a in enumerate(argv) if a == "-e"]
     assert envs == ["QUEUE_RUNNER_SITE_TOKEN"]
     image = argv.index("img:1")
-    assert argv[image + 1 : image + 5] == ["codex", "exec", "--json", "--skip-git-repo-check"]
+    assert argv[image + 1 : image + 5] == ["sh", "-c", 'umask 000; exec "$@"', "sh"]
+    assert argv[image + 5 : image + 9] == ["codex", "exec", "--json", "--skip-git-repo-check"]
+    for flag in ("--ephemeral", "--ignore-rules", "--no-subagents"):
+        assert flag in argv
     assert "--dangerously-bypass-approvals-and-sandbox" in argv
     assert argv[argv.index("-m") + 1] == "gpt-6.3-astra"
-    assert 'model_reasoning_effort="high"' in argv
+    assert not any("model_reasoning_effort" in a for a in argv)
     assert argv[argv.index("--output-schema") + 1] == "/work/report_schema.json"
     assert argv[argv.index("-o") + 1] == "/work/report.json"
     assert argv[-1] == "Do the queue."
@@ -78,7 +81,14 @@ def test_codex_config_toml_has_mcp_and_no_subagents():
     assert parsed["mcp_servers"]["admin"] == {
         "url": "https://thegreatestbooks.org/api/mcp/admin",
         "bearer_token_env_var": "QUEUE_RUNNER_SITE_TOKEN",
+        "default_tools_approval_mode": "approve",
     }
+
+
+def test_codex_config_toml_carries_the_reasoning_effort():
+    parsed = tomllib.loads(codex_config_toml(make_cfg(reasoning_effort="medium")))
+
+    assert parsed["model_reasoning_effort"] == "medium"
 
 
 def test_codex_config_toml_escapes_the_site_url():
@@ -86,4 +96,4 @@ def test_codex_config_toml_escapes_the_site_url():
 
     parsed = tomllib.loads(codex_config_toml(cfg))
 
-    assert list(parsed) == ["features", "agents", "mcp_servers"]
+    assert list(parsed) == ["model_reasoning_effort", "features", "agents", "mcp_servers"]

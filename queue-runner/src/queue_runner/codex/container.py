@@ -57,10 +57,13 @@ def session_argv(cfg: Config, spec: SessionSpec) -> list[str]:
         "-v", f"{scratch_dir(spec)}:/work",
         "-e", TOKEN_ENV,  # by name only: the value comes from session_env, never argv
         cfg.image,
+        # umask 000: files the container (uid 10001) writes in the scratch folder stay deletable
+        # by the host owner. "$@" keeps the prompt out of the shell's parsing.
+        "sh", "-c", 'umask 000; exec "$@"', "sh",
         "codex", "exec", "--json", "--skip-git-repo-check",
         "--dangerously-bypass-approvals-and-sandbox",
+        "--ephemeral", "--ignore-rules", "--no-subagents",
         "-m", cfg.model,
-        "-c", f'model_reasoning_effort="{cfg.reasoning_effort}"',
         "--output-schema", f"/work/{SCHEMA_NAME}",
         "-o", f"/work/{REPORT_NAME}",
         spec.queue.prompt,
@@ -74,6 +77,8 @@ def session_env(spec: SessionSpec) -> dict[str, str]:
 
 def codex_config_toml(cfg: Config) -> str:
     return (
+        f"model_reasoning_effort = {json.dumps(cfg.reasoning_effort)}\n"
+        "\n"
         "[features]\n"
         "multi_agent_v2 = false\n"
         "\n"
@@ -83,4 +88,6 @@ def codex_config_toml(cfg: Config) -> str:
         "[mcp_servers.admin]\n"
         f"url = {json.dumps(cfg.site_url.rstrip('/') + '/api/mcp/admin')}\n"
         f'bearer_token_env_var = "{TOKEN_ENV}"\n'
+        # exec has no one to approve a tool call; without this destructive tools are cancelled
+        'default_tools_approval_mode = "approve"\n'
     )

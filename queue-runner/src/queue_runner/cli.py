@@ -18,6 +18,7 @@ from queue_runner.summary import format_summary, local_time
 
 DEFAULT_CONFIG = Path("~/.config/queue-runner/config.toml")
 DOCKER_DIR = Path(__file__).resolve().parents[2] / "docker"
+# all_failed (queues dropped for repeated failures) is deliberately not here: it exits 1
 OK_STOPS = {"done", "all_dropped", "usage_threshold", "interrupted"}
 CONFIG_OPTION = typer.Option(DEFAULT_CONFIG, "--config", help="Path to the config file.")
 

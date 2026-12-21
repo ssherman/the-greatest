@@ -34,7 +34,7 @@ def test_cli_run_uses_config_overrides(config_file, tmp_path):
 
 def test_cli_run_exit_codes(config_file):
     expected = {
-        "done": 0, "all_dropped": 0, "usage_threshold": 0, "interrupted": 0,
+        "done": 0, "all_dropped": 0, "usage_threshold": 0, "interrupted": 0, "all_failed": 1,
         "auth": 1, "agent_error": 1, "usage_limited": 1,
     }  # fmt: skip
     for kind, code in expected.items():

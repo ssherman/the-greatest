@@ -94,3 +94,30 @@ def test_load_config_rejects_directory(tmp_path):
     tmp_path.chmod(0o700)
     with pytest.raises(ConfigError, match="regular file"):
         load_config(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "books.example.test",
+        "ftp://books.example.test",
+        "http://books.example.test",
+        "https://",
+        "https://books.example.test/api",
+        "https://books.example.test/?a=1",
+        "https://user:pw@books.example.test",
+        "https://books.example.test:bad",
+    ],
+)
+def test_load_config_rejects_bad_site_urls(config_file, url):
+    body = BASE.replace("https://books.example.test", url)
+    with pytest.raises(ConfigError, match="site_url"):
+        load_config(config_file(body))
+
+
+@pytest.mark.parametrize(
+    "url", ["https://books.example.test/", "https://books.example.test", "http://localhost:3000"]
+)
+def test_load_config_accepts_good_site_urls(config_file, url):
+    body = BASE.replace("https://books.example.test", url)
+    assert load_config(config_file(body)).site_url == url

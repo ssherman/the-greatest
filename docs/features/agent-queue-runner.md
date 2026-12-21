@@ -50,29 +50,30 @@ One session is one container running `codex exec` (JSON events, structured final
 
 Image built from `queue-runner/docker/Dockerfile`: a pinned Codex CLI, curl, Python 3, poppler (PDF to text) and libvips tools, running as a non-root user (uid 10001). One container per session, removed when it ends (a shared container would let one session read another's environment, and its memory cap would apply to all sessions together).
 
-- **Mounts:** the Codex-home named volume, only at `/home/agent/.codex` (login and config), and the session's scratch folder at `/work`. No repository, no home directory, no host environment files. The scratch folder is created writable by uid 10001; Docker would otherwise create it owned by root.
+- **Mounts:** the Codex-home named volume, only at `/home/agent/.codex` (login and config), and the session's scratch folder at `/work`. No repository, no home directory, no host environment files. The scratch folder is created writable by uid 10001 (Docker would otherwise create it owned by root), and `codex exec` runs under `umask 000` so what the container writes there stays deletable by the host owner.
 - **Limits per container:** memory (swap equal, so no swapping), CPUs and a process cap (defaults 4g, 2 CPUs, 512 pids), so a runaway session is killed alone.
 - **Sub-agents off:** the config the runner writes into the volume sets `[agents] enabled = false` and `[features] multi_agent_v2 = false` (the older `multi_agent` key is deprecated and makes every session warn; do not set it). The prompt also says not to start them.
-- **MCP:** `[mcp_servers.admin]` points at `<site_url>/api/mcp/admin`, with the bearer token read from the `QUEUE_RUNNER_SITE_TOKEN` environment variable. The token is passed to the container by name, so it is never in a command line, the image or the volume. Approvals are bypassed; the container is the boundary.
+- **MCP:** `[mcp_servers.admin]` points at `<site_url>/api/mcp/admin`, with the bearer token read from the `QUEUE_RUNNER_SITE_TOKEN` environment variable. The token is passed to the container by name, so it is never in a command line, the image or the volume. Approvals are bypassed; the container is the boundary. `default_tools_approval_mode = "approve"` under `[mcp_servers.admin]` stops `codex exec` cancelling destructive admin tools (merges, rejects, untags) that it cannot ask anyone to approve. Only non-destructive tools were checked hands-on; the destructive path is verified on the first attended run with a dry-run merge.
+- **The volume is reset every run.** Sessions share the volume, so anything one session wrote there (AGENTS.md, skills, rules, history, logs) would reach later ones. At the start of each run `prepare` deletes everything in the volume except `auth.json` (and its `auth*.lock` files) and writes a fresh `config.toml`; `codex exec` also runs with `--ephemeral` (no session files kept; events come from `--json` stdout) and `--ignore-rules`. Reasoning effort and sub-agent settings live in that generated `config.toml` (`-c model_reasoning_effort` is deprecated); `--no-subagents` is passed as well.
 - **Shared login.** Concurrent sessions share one Codex login in the volume. Four concurrent containers stayed signed in during the proof, but no token refresh happened during it, so the first real runs are the refresh test. A lost login shows up as failed sessions.
 
 ## The site token
 
 One token, scope `books:admin:merge` (which includes write and read), minted at `/developers/tokens` with an expiry (admin tokens require one). It lives only in the runner's config file, mode 600; the runner refuses a config that others can read. A write-only token for some queues was considered and dropped: the queues that carry the most public text need merging anyway, so the split protected little. Limiting each queue to its own tools on the server is the real answer and is not built.
 
-When the site answers 401 or 403 the run stops with a message that the token needs renewing.
+When the site answers 401 the run stops with a message that the token is missing, wrong or expired and needs renewing. A 403 stops it with a different message: the token lacks `books:admin:merge`, or the request was blocked (with a short snippet of the response).
 
 ## The scheduler
 
 `scheduler.next_launches` is pure; `Runner` drives it.
 
 - A **lower queue starts only when every queue above it reports 0 waiting**. A queue that has work but needs no more sessions right now (its sessions are already running) still holds the lower queues back. Sessions already running may overlap a queue change.
-- Per queue, at most `ceil(waiting / batch_limit)` sessions, minus that queue's sessions launched less than 120 seconds ago (they may not have claimed their rows yet, so `waiting` still counts them), capped by free slots (concurrency, default 4).
+- Per queue, at most `ceil(waiting / (batch_limit * claims))` sessions, where `claims` is the queue's claims per session (its `[claims]` override, else `default_claims`), minus that queue's sessions launched less than 120 seconds ago (they may not have claimed their rows yet, so `waiting` still counts them), capped by free slots (concurrency, default 4).
 - A launch round runs when a session ends and also every 60 seconds while slots are free.
 - **Failures:** a session that exits non-zero, reports a failed turn or times out is a failure. Two in a row on one queue drop that queue for the rest of the run. Two sessions in a row on a queue that claimed nothing drop it for the current pass only (a `--watch` run tries it again next pass).
 - **Site:** a 5xx, 429 or network error is retried after 30, 60 and 120 seconds, then the run stops.
 - **Usage:** unreadable three times in a row stops the run. A usage-limit error from Codex stops all launching at once.
-- **Stop kinds**, in the summary's "Stopped" line: done, all queues dropped, usage threshold, usage limit, token rejected, site unavailable or erroring, usage unreadable, agent or folder error, interrupted. Ctrl-C kills the running sessions and always wins as the kind. Done, all dropped, usage threshold and interrupted exit 0; the rest exit 1.
+- **Stop kinds**, in the summary's "Stopped" line: done, all queues dropped, usage threshold, usage limit, token rejected, site unavailable or erroring, usage unreadable, agent or folder error, interrupted. Ctrl-C kills the running sessions and always wins as the kind. "All queues dropped" splits in two: when every queue with work was dropped only for claiming nothing it is a normal stop (exit 0); when any was dropped for repeated failures the kind is `all_failed` and the run exits 1. Done, all dropped, usage threshold and interrupted exit 0; the rest exit 1.
 
 ## Usage
 
@@ -102,7 +103,7 @@ summary.txt                  the end-of-run summary
    image = "queue-runner:latest"
    ```
 
-   Optional keys: `concurrency` (4), `usage_threshold` (80), `default_claims` (1), `[claims]` per-queue overrides, `model`, `reasoning_effort`, `codex_home_volume`, `memory`, `cpus`, `pids_limit`, `run_root`, `watch_interval_s` (600). Unknown keys are an error.
+   Optional keys: `concurrency` (4), `usage_threshold` (80), `default_claims` (1), `[claims]` per-queue overrides, `model`, `reasoning_effort`, `codex_home_volume`, `memory`, `cpus`, `pids_limit`, `run_root`, `watch_interval_s` (600). `site_url` must be an absolute `https://` address (`http://` only for localhost) with no path beyond an optional `/`. Unknown keys are an error.
 3. `queue-runner build-image`.
 4. `queue-runner login`: Codex device-code sign-in, stored in the Codex-home volume. ChatGPT's Security Settings must allow device-code sign-in for Codex.
 5. `queue-runner usage`: prints the weekly usage and the reset time; a quick check that the login works.

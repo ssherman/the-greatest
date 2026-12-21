@@ -24,6 +24,13 @@ from queue_runner.config import Config
 DEADLINE_MARGIN_MINUTES = 10
 PREPARE_TIMEOUT_S = 120
 STDERR_TAIL = 400
+# Everything in the shared volume except the login (and its lock files) is dropped, so nothing a
+# session wrote (AGENTS.md, skills, rules, history) reaches a later one. Never touches auth.json.
+RESET_AND_WRITE_CONFIG = (
+    "set -e; cd /home/agent/.codex; "
+    "find . -mindepth 1 -maxdepth 1 ! -name auth.json ! -name 'auth*.lock' -exec rm -rf {} +; "
+    "cat > config.toml"
+)
 
 
 class AgentError(Exception):
@@ -120,12 +127,12 @@ class CodexAgent:
         self._monotonic = monotonic
 
     def prepare(self) -> None:
-        """Write the Codex config into the Codex-home volume; mounted only at its final path."""
+        """Reset the Codex-home volume to the login plus a fresh config."""
         argv = [
             "docker", "run", "--rm", "-i",
             "-v", f"{self._cfg.codex_home_volume}:/home/agent/.codex",
             self._cfg.image,
-            "sh", "-c", 'cat > /home/agent/.codex/config.toml',
+            "sh", "-c", RESET_AND_WRITE_CONFIG,
         ]  # fmt: skip
         try:
             result = self._run(

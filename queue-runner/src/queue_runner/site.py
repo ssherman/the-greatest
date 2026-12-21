@@ -14,7 +14,7 @@ class SiteError(Exception):
 
 
 class SiteAuthError(SiteError):
-    """401 or 403: the token is missing, wrong, or lacks the scope."""
+    """401 (token missing, wrong or expired) or 403 (scope missing or request blocked)."""
 
 
 class SiteUnavailable(SiteError):
@@ -52,8 +52,15 @@ class SiteClient:
             raise SiteError(f"request failed: {error!r}") from error
 
         status = response.status_code
-        if status in (401, 403):
-            raise SiteAuthError(f"site answered {status}: check the token and its scope")
+        if status == 401:
+            raise SiteAuthError(
+                "site answered 401: the token is missing, wrong or expired; renew it"
+            )
+        if status == 403:
+            raise SiteAuthError(
+                "site answered 403: the token lacks books:admin:merge, or the request was "
+                f"blocked ({self._detail(response)[:200]})"
+            )
         if status == 429 or status >= 500:
             raise SiteUnavailable(f"site answered {status}")
         if status != 200:

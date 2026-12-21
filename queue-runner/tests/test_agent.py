@@ -59,6 +59,12 @@ def test_prepare_writes_config_into_the_codex_volume():
     assert argv[:4] == ["docker", "run", "--rm", "-i"]
     assert "queue-runner-codex:/home/agent/.codex" in argv
     assert "mcp_servers.admin" in kwargs["input"]
+    script = argv[argv.index("-c") + 1]
+    assert "cd /home/agent/.codex" in script
+    assert "! -name auth.json" in script and "! -name 'auth*.lock'" in script
+    assert "-mindepth 1 -maxdepth 1" in script and "rm -rf" in script
+    assert script.rstrip().endswith("cat > config.toml")
+    assert "rm -rf /home" not in script and "auth.json -" not in script
     assert "secret" not in " ".join(argv) + kwargs["input"]
 
 

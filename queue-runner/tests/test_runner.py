@@ -167,11 +167,15 @@ def test_zero_claim_drop_clears_on_next_watch_pass(tmp_path):
 
 
 def test_site_auth_error_stops_run(tmp_path):
-    runner, _, _ = make(tmp_path, FakeSite([SiteAuthError("403")]), FakeAgent())
+    runner, _, _ = make(
+        tmp_path,
+        FakeSite([SiteAuthError("site answered 401: ... renew it")]),
+        FakeAgent(),
+    )
 
     summary = runner.run(watch=False)
 
-    assert "token" in summary.stop_reason and "renew" in summary.stop_reason
+    assert "rejected the token" in summary.stop_reason and "renew" in summary.stop_reason
     assert summary.stop_kind == "auth"
 
 
@@ -336,8 +340,16 @@ def test_all_queues_dropped_is_reported(tmp_path):
 
     summary = runner.run(watch=False)
 
-    assert summary.stop_kind == "all_dropped"
+    assert summary.stop_kind == "all_failed"
     assert "dropped" in summary.stop_reason
+
+
+def test_queues_dropped_only_for_claiming_nothing_stay_all_dropped(tmp_path):
+    agent = FakeAgent({"a": [ok(claimed=0, key="a")]})
+    site = FakeSite([[queue("a", waiting=9)]] * 6)
+    runner, _, _ = make(tmp_path, site, agent, concurrency=1)
+
+    assert runner.run(watch=False).stop_kind == "all_dropped"
 
 
 def test_interrupt_stops_sessions_and_summarises(tmp_path):

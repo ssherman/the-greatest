@@ -6,6 +6,7 @@ import stat
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
 CLAIMS_RANGE = (1, 5)
 
@@ -45,6 +46,24 @@ def _in_claims_range(value) -> bool:
     )
 
 
+def _check_site_url(value: str) -> None:
+    try:
+        parts = urlsplit(value.strip())
+        host = parts.hostname
+        parts.port  # noqa: B018 - raises ValueError on a bad port
+    except ValueError as error:
+        raise ConfigError(f"site_url is not a valid URL: {value!r}") from error
+    local = host in ("localhost", "127.0.0.1", "::1")
+    if parts.scheme != "https" and not (parts.scheme == "http" and local):
+        raise ConfigError(
+            f"site_url must start with https:// (http:// only for localhost): {value!r}"
+        )
+    if not host or parts.username or parts.password:
+        raise ConfigError(f"site_url must be a plain host address, got {value!r}")
+    if parts.path not in ("", "/") or parts.query or parts.fragment:
+        raise ConfigError(f"site_url must have no path, query or fragment, got {value!r}")
+
+
 def _positive(name: str, value, kind=int) -> None:
     if isinstance(value, bool) or not isinstance(value, kind) or value <= 0:
         raise ConfigError(f"{name} must be a positive number, got {value!r}")
@@ -76,6 +95,7 @@ def load_config(path: Path) -> Config:
         value = raw.get(required)
         if not isinstance(value, str) or not value.strip():
             raise ConfigError(f"{required} is required in {path}")
+    _check_site_url(raw["site_url"])
     for name in ("model", "reasoning_effort", "memory", "codex_home_volume"):
         if name in raw and (not isinstance(raw[name], str) or not raw[name].strip()):
             raise ConfigError(f"{name} must be a non-empty string, got {raw[name]!r}")

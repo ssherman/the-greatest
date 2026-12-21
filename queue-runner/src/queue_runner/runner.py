@@ -24,8 +24,8 @@ MAX_ZERO_CLAIMS = 2
 ROUND_INTERVAL_S = 60  # re-check the site this often while slots are free
 RECENT_LAUNCH_S = 120  # a session this young may not have claimed its rows yet
 
-# stop_kind values: done, all_dropped, usage_threshold, usage_limited, auth, site_unavailable,
-# site_error, usage_unavailable, agent_error, folder_error, interrupted
+# stop_kind values: done, all_dropped, all_failed, usage_threshold, usage_limited, auth,
+# site_unavailable, site_error, usage_unavailable, agent_error, folder_error, interrupted
 
 
 @dataclass
@@ -220,7 +220,9 @@ class Runner:
             if (now - self._started_at[session_id]).total_seconds() < RECENT_LAUNCH_S:
                 recent[session.queue_key] = recent.get(session.queue_key, 0) + 1
         dropped = set(self._memory.run_dropped) | set(self._memory.pass_dropped)
-        picks = next_launches(queues, recent, dropped, slots)
+        picks = next_launches(
+            queues, recent, dropped, slots, self._cfg.default_claims, self._cfg.claims
+        )
         launched = False
         for queue in picks:
             spec = SessionSpec(
@@ -242,6 +244,14 @@ class Runner:
         with_work = {q.key for q in queues if q.waiting > 0}
         if with_work and with_work <= dropped:
             names = ", ".join(sorted(with_work))
+            failed = with_work & set(self._memory.run_dropped)
+            if failed:
+                return _Round(
+                    "idle",
+                    f"every queue with work was dropped ({names}); failed: "
+                    f"{', '.join(sorted(failed))}",
+                    "all_failed",
+                )
             return _Round("idle", f"every queue with work was dropped ({names})", "all_dropped")
         return _Round("idle")
 
@@ -269,9 +279,7 @@ class Runner:
             try:
                 return self._site.list_queues(self._cfg.default_claims, self._cfg.claims)
             except SiteAuthError as error:
-                self._halt(
-                    "auth", f"the site rejected the token ({error}); the token needs renewing"
-                )
+                self._halt("auth", f"the site rejected the token: {error}")
                 return None
             except SiteUnavailable as error:
                 if delay is None:

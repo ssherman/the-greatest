@@ -38,11 +38,18 @@ def test_list_queues_sends_claims_params(httpx_mock, client):
     assert httpx_mock.get_request().url.query == b"claims_per_session=1&claims%5Borigin%5D=3"
 
 
-@pytest.mark.parametrize("status", [401, 403])
-def test_list_queues_auth_failures_raise_auth_error(httpx_mock, client, status):
-    httpx_mock.add_response(status_code=status, json={"error": "no"})
-    with pytest.raises(SiteAuthError):
+def test_list_queues_401_says_renew_the_token(httpx_mock, client):
+    httpx_mock.add_response(status_code=401, json={"error": "no"})
+    with pytest.raises(SiteAuthError, match="expired; renew it"):
         client.list_queues(1, {})
+
+
+def test_list_queues_403_names_the_scope_and_snippets_the_body(httpx_mock, client):
+    httpx_mock.add_response(status_code=403, text="blocked " + "x" * 500)
+    with pytest.raises(SiteAuthError, match="lacks books:admin:merge") as info:
+        client.list_queues(1, {})
+    assert "renew it" not in str(info.value)
+    assert "blocked" in str(info.value) and len(str(info.value)) < 400
 
 
 @pytest.mark.parametrize("status", [429, 503])
