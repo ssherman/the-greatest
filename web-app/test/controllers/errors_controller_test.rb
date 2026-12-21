@@ -45,6 +45,15 @@ class ErrorsControllerTest < ActionDispatch::IntegrationTest
     assert_match(/no-store/, response.headers["Cache-Control"])
   end
 
+  test "an old browser on an unknown path gets a 404" do
+    host! host_for(:books)
+
+    get "/no-such-page-anywhere",
+      headers: {"User-Agent" => "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/99.0.4844.51 Safari/537.36"}
+
+    assert_response :not_found
+  end
+
   test "a missing record is a 404 in the site layout" do
     host! host_for(:books)
 

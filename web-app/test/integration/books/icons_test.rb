@@ -13,6 +13,35 @@ module Books
       assert_equal "application/manifest+json", response.media_type
     end
 
+    test "the root favicon redirects to the books favicon" do
+      get "/favicon.ico"
+
+      assert_response :moved_permanently
+      assert response.location.end_with?("/icons/books/favicon.ico"), response.location
+    end
+
+    test "the root apple-touch icon redirects to the books one" do
+      get "/apple-touch-icon.png"
+
+      assert_response :moved_permanently
+      assert response.location.end_with?("/icons/books/apple-touch-icon.png"), response.location
+    end
+
+    test "the precomposed apple-touch icon redirects to the books one" do
+      get "/apple-touch-icon-precomposed.png"
+
+      assert_response :moved_permanently
+      assert response.location.end_with?("/icons/books/apple-touch-icon.png"), response.location
+    end
+
+    test "the books favicon redirect does not answer on the music host" do
+      host! Rails.application.config.domains[:music].to_s.split(",").first
+
+      get "/favicon.ico"
+
+      assert_response :not_found
+    end
+
     test "every icon the web manifest lists is served" do
       get "/icons/books/site.webmanifest"
       icons = JSON.parse(response.body).fetch("icons")
