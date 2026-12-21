@@ -301,6 +301,40 @@ module Admin
       assert_redirected_to admin_books_list_path(lists(:books_list))
     end
 
+    # Only for_list authorizes against the list's domain. A list_id smuggled onto
+    # any other action must not let a user pick which domain they are checked in.
+
+    test "destroy ignores an injected list_id from another domain" do
+      ranked_list = RankedList.create!(ranking_configuration: @album_config, list: @album_list)
+      @regular_user.domain_roles.create!(domain: :books, permission_level: :editor)
+      sign_in_as(@regular_user, stub_auth: true)
+
+      assert_no_difference "RankedList.count" do
+        delete admin_ranked_list_path(ranked_list, list_id: lists(:books_list).id), as: :turbo_stream
+      end
+      assert_response :redirect
+    end
+
+    test "create ignores an injected list_id from another domain" do
+      @regular_user.domain_roles.create!(domain: :books, permission_level: :editor)
+      sign_in_as(@regular_user, stub_auth: true)
+
+      assert_no_difference "RankedList.count" do
+        post admin_ranking_configuration_ranked_lists_path(@album_config, list_id: lists(:books_list).id),
+          params: {ranked_list: {list_id: @album_list.id}}, as: :turbo_stream
+      end
+      assert_response :redirect
+    end
+
+    test "index ignores an injected list_id from another domain" do
+      @regular_user.domain_roles.create!(domain: :books, permission_level: :viewer)
+      sign_in_as(@regular_user, stub_auth: true)
+
+      get admin_ranking_configuration_ranked_lists_path(@album_config, list_id: lists(:books_list).id)
+
+      assert_response :redirect
+    end
+
     private
 
     # The session cookie is per host, so switching hosts means signing in again.

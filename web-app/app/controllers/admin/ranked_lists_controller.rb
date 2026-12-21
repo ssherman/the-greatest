@@ -129,9 +129,11 @@ class Admin::RankedListsController < Admin::BaseController
   end
 
   # The list-scoped load authorizes against the list's domain; everything else
-  # against the ranking configuration's.
+  # against the ranking configuration's. Keyed on the action, not on whether a
+  # list_id is present: any request can carry a list_id, and honouring it on
+  # create/destroy/index would let a user choose the domain they are checked in.
   def domain_for_auth
-    if params[:list_id].present?
+    if action_name == "for_list"
       list = List.find_by(id: params[:list_id])
       return list && Admin::DomainRouting.domain_for(list)&.to_s
     end
