@@ -85,6 +85,20 @@ module Books
       assert_response :not_acceptable
     end
 
+    test "the canonical link is the bare book path" do
+      get "/book/#{@book.slug}?ref=x"
+
+      assert_equal "http://dev-new.thegreatestbooks.org/book/#{@book.slug}",
+        css_select("link[rel=canonical]").first&.[]("href")
+    end
+
+    test "the canonical link drops the ranking configuration" do
+      get "/rc/#{@rc.id}/book/#{@book.slug}"
+
+      assert_equal "http://dev-new.thegreatestbooks.org/book/#{@book.slug}",
+        css_select("link[rel=canonical]").first&.[]("href")
+    end
+
     test "renders a book by slug" do
       get "/book/#{@book.slug}"
       assert_response :success
