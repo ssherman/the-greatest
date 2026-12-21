@@ -36,6 +36,7 @@ class RunSummary:
     usage_end: Usage | None  # the last usage read, final if it could be read, else the last seen
     stop_reason: str
     stop_kind: str = "done"
+    run_dir: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,9 @@ class RunState:
     completed: int
     dropped: dict[str, str]
     usage: Usage | None
+    finished: int = 0
+    skipped: int = 0
+    failed: int = 0
 
 
 class Display(Protocol):
@@ -98,7 +102,7 @@ class Runner:
 
     def run(self, watch: bool) -> RunSummary:
         self._run_dir = self._cfg.run_root / self._clock().strftime("%Y%m%d-%H%M%S")
-        self._summary = RunSummary([], {}, None, None, "")
+        self._summary = RunSummary([], {}, None, None, "", run_dir=self._run_dir)
         self._running: dict[str, tuple[SessionSpec, RunningSession]] = {}
         self._started_at: dict[str, datetime] = {}
         self._last_round: datetime | None = None
@@ -333,6 +337,8 @@ class Runner:
             return None
 
     def _push_state(self) -> None:
+        outcomes = [outcome for _, outcome in self._summary.sessions]
+        reports = [o.report for o in outcomes if o.report is not None and not o.failed]
         self._display.update(
             RunState(
                 run_dir=self._run_dir,
@@ -341,5 +347,8 @@ class Runner:
                 completed=len(self._summary.sessions),
                 dropped={**self._memory.run_dropped, **self._memory.pass_dropped},
                 usage=self._usage,
+                finished=sum(r.finished for r in reports),
+                skipped=sum(r.skipped for r in reports),
+                failed=sum(1 for o in outcomes if o.failed),
             )
         )
