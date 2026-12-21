@@ -139,6 +139,14 @@ docs:
       admin pin and hide, and adding a store.
     domains: [books]
     kind: feature
+  - path: docs/features/agent-queue-runner.md
+    title: Agent queue runner
+    summary: >-
+      queue-runner/, the command that works the books agent queues with one short Codex session
+      per batch, each in its own container. Covers the queue endpoint and order, claims per
+      session, the single merge-scope token, scheduler rules, usage gate, run folder and setup.
+    domains: [books]
+    kind: feature
   - path: docs/features/ai_agents.md
     title: AI Agents
     summary: >-

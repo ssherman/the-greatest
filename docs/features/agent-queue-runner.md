@@ -1,0 +1,117 @@
+# Agent queue runner
+
+Design: `docs/superpowers/specs/2026-12-19-agent-queue-runner-design.md` (its "Findings" section records what was proved on the pinned Codex version).
+
+A command on the owner's machine, `queue-runner/` (a sibling of `web-app/` and `data-sources/`), that works the books agent queues without anyone pressing Copy prompt. It asks the site which queues have work, starts one short Codex session per batch in its own container, keeps a few going at once in priority order, watches the Codex plan's usage, and stops when the queues are empty or usage reaches a threshold. Python, `uv`, tests in `queue-runner/tests/`. Code is the source of truth; this page is the map.
+
+The queues themselves are unchanged and still lease their rows, so parallel sessions never share work and a crashed session's rows return to the queue when the lease lapses. The runner keeps no queue of its own and never keeps its own copy of a prompt: every session gets the prompt the site returns at that moment.
+
+## Why sessions run in containers
+
+Queue items include text written by the public (corrections, book submissions, list submissions). A session started next to the owner's files could read everything the owner's account can read. Each session therefore runs in a container that holds only what the session needs. The network is open, because research uses curl on arbitrary bookshops, archives and PDFs, so what a session can reach is bounded by what is inside the container: the Codex login and the site token.
+
+## The endpoint
+
+`GET /api/v1/admin/agent_queues` (books host, scope `books:admin:read`; `Api::V1::Admin::Books::AgentQueuesController`, `Services::AgentQueues::Catalog`). It claims nothing. For each queue, in work order: `key`, `label`, `waiting` (what a claim would hand out now, the number the Copy prompt counts), `lease_minutes`, `batch_limit` and `prompt`. It is a REST endpoint only, not an MCP tool.
+
+Query: `claims_per_session` (1 to 5, default 1) and `claims[<key>]` (1 to 5, known keys only) for per-queue overrides. A bad value is a 400.
+
+The `prompt` is the queue's Copy prompt in its single-batch form: claim at the queue's batch size, work every row, claim again only up to the session's claim limit, no keep-watching, no sub-agents, and end with a structured report. Everything else (rules, tools) is the Copy prompt's text unchanged, and the Copy prompts on the admin pages do not change.
+
+### Queue order
+
+The order is defined once, in `Catalog::KEYS`:
+
+| # | Queue | Batch | Lease |
+|---|---|---|---|
+| 1 | book submissions | 10 | 30 min |
+| 2 | corrections | 10 | 30 min |
+| 3 | unapproved lists | 1 | 180 min |
+| 4 | match decisions | 10 | 60 min |
+| 5 | duplicates | 25 | 60 min |
+| 6 | book facts | 5 | 30 min |
+| 7 | fact check | 5 | 30 min |
+| 8 | author facts | 5 | 30 min |
+| 9 | origin | 5 | 30 min |
+| 10 | categories | 5 | 30 min |
+| 11 | cover | 5 | 30 min |
+
+Why: book submissions, corrections and unapproved lists have few rows and create or fix books the later queues read. Match decisions come next because rejecting a link re-runs an author's link step and can create duplicate pairs. Duplicates follow, since merges shrink every later queue. Book facts fill year, language and description and are web-verified evidence for origin. Fact check's candidates exclude books with an open book facts row, and some are queued by book facts conflicts. Author facts fill the author countries that origin reads. Origin then categories follow the launch checklist's order, and covers come last. List audits, repair verdicts and series are not leased queues and are not listed. Batch sizes are the sizes the Copy prompts already recommend: 5 for the enrichment queues, whose items each need research inside a 30 minute lease.
+
+## Sessions
+
+One session is one container running `codex exec` (JSON events, structured final report, no git repo, no stdin) with the queue's prompt, the configured model and reasoning effort (defaults `gpt-6.3-astra`, `high`). Its time limit is the queue's lease times its claims plus 10 minutes; past that the container is removed and the session counts as a failure.
+
+**Claims per session.** Default 1, range 1 to 5, overridable per queue in the config (`[claims]`). The default is one because a short session is not much dearer than a long one, and a long one is what crashed WSL2. From the owner's Codex history (324 queue sessions, November and December 2026): every tool call re-sends the whole conversation, so a long session pays for the 30k-token prompt on every turn as well. Median input tokens per finished row were 131k for one-claim sessions and 115k for sessions of 11 or more claims, about 14% apart, and the long sessions peaked near 220k tokens of context, where compaction starts. Every summary lists input tokens per row per queue, so the setting can be raised for a queue whose numbers justify it.
+
+**The report.** Codex's `--output-schema` makes every session end with one JSON object: the queue key, rows claimed, finished, skipped (handed to a person or closed as skipped), unfinished, and a short note. The runner's totals come from it.
+
+### The container
+
+Image built from `queue-runner/docker/Dockerfile`: a pinned Codex CLI, curl, Python 3, poppler (PDF to text) and libvips tools, running as a non-root user (uid 10001). One container per session, removed when it ends (a shared container would let one session read another's environment, and its memory cap would apply to all sessions together).
+
+- **Mounts:** the Codex-home named volume, only at `/home/agent/.codex` (login and config), and the session's scratch folder at `/work`. No repository, no home directory, no host environment files. The scratch folder is created writable by uid 10001; Docker would otherwise create it owned by root.
+- **Limits per container:** memory (swap equal, so no swapping), CPUs and a process cap (defaults 4g, 2 CPUs, 512 pids), so a runaway session is killed alone.
+- **Sub-agents off:** the config the runner writes into the volume sets `[agents] enabled = false` and `[features] multi_agent_v2 = false` (the older `multi_agent` key is deprecated and makes every session warn; do not set it). The prompt also says not to start them.
+- **MCP:** `[mcp_servers.admin]` points at `<site_url>/api/mcp/admin`, with the bearer token read from the `QUEUE_RUNNER_SITE_TOKEN` environment variable. The token is passed to the container by name, so it is never in a command line, the image or the volume. Approvals are bypassed; the container is the boundary.
+- **Shared login.** Concurrent sessions share one Codex login in the volume. Four concurrent containers stayed signed in during the proof, but no token refresh happened during it, so the first real runs are the refresh test. A lost login shows up as failed sessions.
+
+## The site token
+
+One token, scope `books:admin:merge` (which includes write and read), minted at `/developers/tokens` with an expiry (admin tokens require one). It lives only in the runner's config file, mode 600; the runner refuses a config that others can read. A write-only token for some queues was considered and dropped: the queues that carry the most public text need merging anyway, so the split protected little. Limiting each queue to its own tools on the server is the real answer and is not built.
+
+When the site answers 401 or 403 the run stops with a message that the token needs renewing.
+
+## The scheduler
+
+`scheduler.next_launches` is pure; `Runner` drives it.
+
+- A **lower queue starts only when every queue above it reports 0 waiting**. A queue that has work but needs no more sessions right now (its sessions are already running) still holds the lower queues back. Sessions already running may overlap a queue change.
+- Per queue, at most `ceil(waiting / batch_limit)` sessions, minus that queue's sessions launched less than 120 seconds ago (they may not have claimed their rows yet, so `waiting` still counts them), capped by free slots (concurrency, default 4).
+- A launch round runs when a session ends and also every 60 seconds while slots are free.
+- **Failures:** a session that exits non-zero, reports a failed turn or times out is a failure. Two in a row on one queue drop that queue for the rest of the run. Two sessions in a row on a queue that claimed nothing drop it for the current pass only (a `--watch` run tries it again next pass).
+- **Site:** a 5xx, 429 or network error is retried after 30, 60 and 120 seconds, then the run stops.
+- **Usage:** unreadable three times in a row stops the run. A usage-limit error from Codex stops all launching at once.
+- **Stop kinds**, in the summary's "Stopped" line: done, all queues dropped, usage threshold, usage limit, token rejected, site unavailable or erroring, usage unreadable, agent or folder error, interrupted. Ctrl-C kills the running sessions and always wins as the kind. Done, all dropped, usage threshold and interrupted exit 0; the rest exit 1.
+
+## Usage
+
+Before each launch round the runner reads the plan's limits through `codex app-server` (`account/rateLimits/read`, documented; the `rate_limits` lines in session files are not). Pro has only a weekly window. At or above the threshold (default 80%, `usage_threshold` or `--threshold`) nothing more launches. Once the window is used up Codex spends purchased credits automatically, and the threshold keeps the runner from ever getting there unless the owner raises it. The status line and summary show the percentage and the reset time, and a usage stop says that topping up credits or waiting are the two ways on.
+
+## Run output
+
+Outside the repository, under `run_root` (default `~/queue-runner/runs`), one folder per run named `<YYYYMMDD-HHMMSS>`:
+
+```
+<n>-<queue>.jsonl            Codex's event stream
+<n>-<queue>.stderr           the container's stderr
+<n>-<queue>-scratch/         mounted as /work; holds report.json (the structured report)
+summary.txt                  the end-of-run summary
+```
+
+`<n>` counts sessions from 1. The summary lists usage at the start and end, the stop reason, dropped queues, one line per session (rows finished, skipped, unfinished, or the failure, and the report path) and input tokens per row per queue.
+
+## Setup
+
+1. Mint a token at `/developers/tokens` with scope `books:admin:merge` and an expiry.
+2. Write `~/.config/queue-runner/config.toml` and `chmod 600` it:
+
+   ```toml
+   site_url = "https://thegreatestbooks.org"
+   token = "tg_..."
+   image = "queue-runner:latest"
+   ```
+
+   Optional keys: `concurrency` (4), `usage_threshold` (80), `default_claims` (1), `[claims]` per-queue overrides, `model`, `reasoning_effort`, `codex_home_volume`, `memory`, `cpus`, `pids_limit`, `run_root`, `watch_interval_s` (600). Unknown keys are an error.
+3. `queue-runner build-image`.
+4. `queue-runner login`: Codex device-code sign-in, stored in the Codex-home volume. ChatGPT's Security Settings must allow device-code sign-in for Codex.
+5. `queue-runner usage`: prints the weekly usage and the reset time; a quick check that the login works.
+6. First run, attended: `queue-runner run --concurrency 1`. Watch one session per queue type finish, read its report, then raise the concurrency.
+
+From `queue-runner/`: `uv sync --locked`, then `uv run queue-runner ...`. `run --watch` keeps checking every `watch_interval_s` instead of exiting when the queues are empty.
+
+## Not built
+
+Claude Code or other agents (the agent sits behind a small protocol, so a second one is a local addition), running always-on on the home server, filling queues (fill stays on the admin page), per-queue tool limits on the server, notifications and run history.
+
+Tests: `uv run pytest` in `queue-runner/` (fake agent and fake site: ordering, concurrency, usage stop, drops, 401 stop); the endpoint's Rails tests are in `test/controllers/api/v1/admin/books/agent_queues_controller_test.rb`. CI runs the `queue-runner` job (`uv sync --locked`, ruff, pytest).
