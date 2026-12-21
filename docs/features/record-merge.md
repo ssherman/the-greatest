@@ -256,6 +256,11 @@ schedules them, but because `RefreshJob` requests them when the books primary la
 legacy sync never brings a merged-away legacy book or author back. See
 `docs/features/books-legacy-sync.md`.
 
+The old site's addresses (`/books/<id>`, `/items/<id>`, `/books/<id>/ranking_details`,
+`/authors/<id>`, `/authors/<id>/all_books`) follow these rows to the survivor
+(`Books::LegacyRecordLookup`), so a merge does not break an indexed legacy URL. A deleted
+record's address is a 404.
+
 ## Undo (books)
 
 A book or author merge can be reversed. Inside the merge transaction, `Books::Book::Merger` and

@@ -204,6 +204,21 @@ expect_http "B3 HTTPS without a client cert gets $no_cert (ssl_verify_client mod
   --resolve "$music:$https_port:127.0.0.1" "https://$music:$https_port/"
 expect_http "B4 HTTP with forged X-Forwarded-Proto only redirects (proxy branch gone)" 301 \
   -H "Host: $music" -H "X-Forwarded-Proto: https" "http://127.0.0.1:$http_port/"
+# B13-B15: the books hostnames. The apex reaches Rails. www and the pre-launch new. host
+# answer with a redirect to the same path and query on the apex, and never reach Rails.
+books="thegreatestbooks.org"
+expect_http "B13 books apex reaches the upstream" 200 -k \
+  --cert "$work/client.pem" --key "$work/client.key" \
+  --resolve "$books:$https_port:127.0.0.1" -H "CF-Connecting-IP: 203.0.113.9" "https://$books:$https_port/"
+n=14
+for sub in www new; do
+  got=$(curl -sk -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 10 \
+    --cert "$work/client.pem" --key "$work/client.key" \
+    --resolve "$sub.$books:$https_port:127.0.0.1" "https://$sub.$books:$https_port/book/x?y=1")
+  if [ "$got" = "301 https://$books/book/x?y=1" ]; then pass "B$n $sub.$books redirects to the apex, path and query kept"
+  else fail "B$n $sub.$books redirects to the apex, path and query kept" "got [$got]"; fi
+  n=$((n + 1))
+done
 expect_exit "B5 HTTPS with unknown SNI is still rejected" "35" -k --resolve "evil.test:$https_port:127.0.0.1" "https://evil.test:$https_port/"
 expect_exit "B6 HTTP with unknown Host is still refused"  "52 56" -H "Host: evil.test" "http://127.0.0.1:$http_port/"
 expect_exit "B7 HTTPS correct SNI but foreign Host is refused" "52 56 92 http:421" -k --resolve "$music:$https_port:127.0.0.1" -H "Host: evil.test" "https://$music:$https_port/"

@@ -115,6 +115,19 @@ address back into the log — and at DEBUG it dumps the entire encoded message, 
 flipping it to `debug` during an incident starts writing full email bodies to the container logs;
 know that before reaching for it, not after.
 
+### Click tracking is off
+
+`ApplicationMailer` sets a default `X-SMTPAPI` header on every message,
+`{"filters":{"clicktrack":{"settings":{"enable":0}}}}`, which tells SendGrid not to rewrite links.
+With tracking on, SendGrid turns each link into `http://url5480.thegreatestbooks.org/ls/click?...`.
+That host has no TLS certificate, and since the books launch the apex sends HSTS with
+`includeSubDomains`. Any browser that has visited the site then upgrades the tracking link to https
+and blocks it, so every link in every email was dead. Nobody uses the click stats.
+
+Click tracking is also switched off in the SendGrid dashboard (Settings → Tracking → Click
+Tracking). The header is what keeps it off if that account setting is ever turned back on. Don't
+enable tracking again unless the tracking host gets https first.
+
 ## The queue trap — that didn't materialize
 
 `deliver_later` doesn't send mail directly; it enqueues `ActionMailer::MailDeliveryJob` through

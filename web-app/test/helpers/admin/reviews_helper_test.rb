@@ -19,6 +19,17 @@ module Admin
       assert_includes cross_domain_review_url(@review), "/admin/reviews/#{@review.id}"
     end
 
+    # config.domains values may hold a comma-separated list (see DomainConstraint);
+    # the link uses the first, canonical host.
+    test "cross_domain_review_url uses the first host of a list" do
+      original = Rails.application.config.domains[:books]
+      Rails.application.config.domains[:books] = "books.test,books-alt.test"
+
+      assert_equal "http://books.test/admin/reviews/#{@review.id}", cross_domain_review_url(@review)
+    ensure
+      Rails.application.config.domains[:books] = original
+    end
+
     # The test above runs under ActionView::TestCase's default request (host
     # "test.host", plain http, port 80), so request.port_string is always "" there
     # and the comment's claim that a non-default port shows up in the generated

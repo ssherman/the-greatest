@@ -15,6 +15,21 @@ module Reviews
       with_purge_token { PurgeCachedPageJob.new.perform("Books::Book", @book.id) }
     end
 
+    # config.domains values may hold a comma-separated list (see DomainConstraint).
+    test "purges the book url on every host the books domain lists" do
+      original = Rails.application.config.domains[:books]
+      Rails.application.config.domains[:books] = "books.test,books-alt.test"
+      service = mock("purge_service")
+      service.expects(:purge_urls)
+        .with(:books, ["https://books.test/book/#{@book.slug}", "https://books-alt.test/book/#{@book.slug}"])
+        .returns({success: true})
+      Cloudflare::PurgeService.expects(:new).returns(service)
+
+      with_purge_token { PurgeCachedPageJob.new.perform("Books::Book", @book.id) }
+    ensure
+      Rails.application.config.domains[:books] = original
+    end
+
     # Without this guard every review write on a developer machine raises,
     # because Cloudflare::Configuration#initialize demands the token.
     #

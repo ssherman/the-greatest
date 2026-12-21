@@ -29,7 +29,8 @@ module Admin
       domain = ::Reviews::Registry.domain_for_type(review.reviewable_type)
       return nil if domain.nil?
 
-      host = Rails.application.config.domains[domain.to_sym]
+      # config.domains values may hold a comma-separated list; the first is the canonical host.
+      host = Rails.application.config.domains[domain.to_sym].to_s.split(",").first
       return nil if host.blank?
 
       "#{request.protocol}#{host}#{request.port_string}#{path}"

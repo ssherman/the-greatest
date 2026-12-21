@@ -139,6 +139,35 @@ module Books
       assert_response :moved_permanently
     end
 
+    test "a legacy view-type filter url drops the prefix and keeps the query string" do
+      get "/v/table/the-greatest/repatriation,memoir/books?ref=x"
+      assert_response :moved_permanently
+      assert_redirected_to "http://dev-new.thegreatestbooks.org/the-greatest/repatriation,memoir/books?ref=x"
+    end
+
+    test "the bare legacy view-type root redirects to the root" do
+      get "/v/grid"
+      assert_response :moved_permanently
+      assert_redirected_to "/"
+    end
+
+    test "a legacy view-type collection url keeps its filter" do
+      get "/v/table/women/the-greatest/satire/books"
+      assert_response :moved_permanently
+      assert_redirected_to "/women/the-greatest/satire/books"
+    end
+
+    test "a legacy view-type url keeps a format extension in the path" do
+      get "/v/table/the-greatest/fiction/books/page/2.turbo_stream"
+      assert_response :moved_permanently
+      assert_redirected_to "/the-greatest/fiction/books/page/2.turbo_stream"
+    end
+
+    test "a view type the old site never had is not redirected" do
+      get "/v/list/the-greatest/fiction/books"
+      assert_response :not_found
+    end
+
     test "a collection index does not N+1 over its books" do
       # A bound checked against the default setup's single rendered book can't
       # tell a fixed preload from a per-row N+1 -- both look like "8 queries"
