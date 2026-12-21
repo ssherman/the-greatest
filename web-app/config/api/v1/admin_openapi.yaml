@@ -1122,13 +1122,16 @@ paths:
       x-mcp:
         destructive: true
         description: >-
-          Rejects a matched Wikidata or VIAF link as the wrong person. This deletes the author's
-          identifier from that record, reverts the facts it wrote, rejects every decision of the same record
-          and starts the author's enrichment again; undo it with restore_match_decision_link. Rejecting a Wikidata link does not touch the author's VIAF link, so check that one separately. `note` is optional. Returns the
-          decision, the ids of every decision rejected with it, and what was reverted. Send the `lease_token`
-          from claim_match_decisions for a decision you claimed; a decision you did not claim needs none, so
-          you can undo a wrong link you meet elsewhere. A 409 means the decision is not yours to settle: another worker holds it, or your `lease_token` does not match, or it was already rejected; drop it and move on (a decision nobody holds needs no `lease_token`, but one you send must match). A 422 means the decision is not a matched
-          Wikidata or VIAF link.
+          Rejects a matched Wikidata or VIAF link as the wrong person. This deletes the author's identifier from that
+          record, reverts the facts it wrote, rejects every decision of the same record and starts the author's
+          enrichment again; undo it with restore_match_decision_link. Rejecting a VIAF link also rejects the Wikidata
+          link it brought in; rejecting a Wikidata link does not touch the author's VIAF link, so check that one
+          separately. `note` is optional. Returns the decision, the ids of every decision rejected with it, and what
+          was reverted. Send the `lease_token` from claim_match_decisions for a decision you claimed; a decision you
+          did not claim needs none, so you can undo a wrong link you meet elsewhere. A 409 means the decision is not
+          yours to settle: another worker holds it, or your `lease_token` does not match, or it was already rejected;
+          drop it and move on (a decision nobody holds needs no `lease_token`, but one you send must match). A 422
+          means the decision is not a matched Wikidata or VIAF link.
       parameters:
         - $ref: "#/components/parameters/id"
       requestBody:
