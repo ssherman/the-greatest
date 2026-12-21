@@ -136,6 +136,7 @@ class Runner:
             self._stop = "interrupted" if earlier is None else f"interrupted (after: {earlier})"
             self._stop_kind = "interrupted"
             self._stop_all()
+            self._append_reason("the final Codex-home check was skipped")
         except BaseException:
             self._stop_all()
             raise
@@ -290,7 +291,16 @@ class Runner:
     def _end_check(self) -> None:
         if self._stop_kind in ("tampered", "check_unavailable"):
             return
-        self._checked()
+        try:
+            problems = self._agent.check()
+        except CheckUnavailable as error:
+            self._append_reason(f"the final Codex-home check could not run: {error}")
+            return
+        if problems:
+            self._tampered(problems)
+
+    def _append_reason(self, note: str) -> None:
+        self._stop = f"{self._stop or 'finished'}; {note}"
 
     def _tampered(self, problems: list[str]) -> None:
         """Stop everything and reset the volume; this stop outranks every other reason."""

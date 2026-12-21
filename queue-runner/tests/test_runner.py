@@ -163,7 +163,7 @@ def test_zero_claim_drop_clears_on_next_watch_pass(tmp_path):
 
     assert 600 in sleeps_seen
     assert len(agent.started) >= 3
-    assert summary.stop_reason == "interrupted"
+    assert summary.stop_reason == "interrupted; the final Codex-home check was skipped"
 
 
 def test_site_auth_error_stops_run(tmp_path):
@@ -364,7 +364,7 @@ def test_interrupt_stops_sessions_and_summarises(tmp_path):
 
     summary = runner.run(watch=False)
 
-    assert summary.stop_reason == "interrupted"
+    assert summary.stop_reason.startswith("interrupted")
     assert summary.stop_kind == "interrupted"
     assert len(agent.sessions) == 2
     assert all(s.stopped for s in agent.sessions)
@@ -487,3 +487,14 @@ def test_unreadable_check_twice_then_readable_launches(tmp_path):
 
     assert len(agent.started) == 1
     assert summary.stop_kind == "done"
+
+
+def test_unreadable_final_check_is_added_to_the_reason(tmp_path):
+    agent = FakeAgent(checks=[[], CheckUnavailable("docker is down")])
+    site = FakeSite([[queue("a", waiting=1)], [queue("a", waiting=0)]])
+    runner, _, _ = make(tmp_path, site, agent)
+
+    summary = runner.run(watch=False)
+
+    assert summary.stop_kind == "done"
+    assert "the final Codex-home check could not run: docker is down" in summary.stop_reason

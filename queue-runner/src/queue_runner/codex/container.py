@@ -53,7 +53,8 @@ def session_argv(cfg: Config, spec: SessionSpec) -> list[str]:
         "--pids-limit", str(cfg.pids_limit),
         "--label", f"queue-runner.session={spec.session_id}",
         "--label", f"queue-runner.run={spec.run_dir.name}",
-        "-v", f"{cfg.codex_home_volume}:/home/agent/.codex",
+        "-v", f"{cfg.codex_home_volume}:{CODEX_HOME}",
+        *placeholder_mounts(),
         "-v", f"{scratch_dir(spec)}:/work",
         "-e", TOKEN_ENV,  # by name only: the value comes from session_env, never argv
         cfg.image,
@@ -97,6 +98,7 @@ def codex_overrides(cfg: Config) -> list[str]:
         "features.memories=false",
         "features.hooks=false",
         "features.plugins=false",
+        "features.apps=false",  # its caches under the Codex home carry model-visible text
         f"mcp_servers.admin.url={json.dumps(_mcp_url(cfg))}",
         f'mcp_servers.admin.bearer_token_env_var="{TOKEN_ENV}"',
         # exec has no one to approve a tool call; without this destructive tools are cancelled
@@ -104,29 +106,63 @@ def codex_overrides(cfg: Config) -> list[str]:
     ]
 
 
+CODEX_HOME = "/home/agent/.codex"
 # Top-level names in the Codex home that Codex 0.179.0 loads into a session (instructions,
-# skills, prompts, plugins, hooks, rules); a session must never leave one behind. Checked against
-# 0.179.0 only: re-check this list whenever the pinned Codex version changes. Anything starting
-# with "memor" (the memories feature) is watched as well.
-WATCHED_NAMES = frozenset(
-    {"AGENTS.md", "AGENTS.override.md", "skills", "prompts", "plugins", "hooks", "rules"}
-)
+# skills, prompts, plugins, hooks, rules, memories). Sessions get read-only empty mounts over
+# them (placeholder_mounts), and the check fails on any that holds content. Checked against
+# 0.179.0 only: re-check this list, and the files below, whenever the pinned Codex version
+# changes. Names starting with "memor" (any case) are watched as well.
+PLACEHOLDER_FILES = ("AGENTS.md", "AGENTS.override.md")
+PLACEHOLDER_DIRS = ("skills", "prompts", "rules", "hooks", "plugins", "memories")
+WATCHED_NAMES = frozenset(PLACEHOLDER_FILES + PLACEHOLDER_DIRS)
 WATCHED_PREFIX = "memor"
+# Files every session writes legitimately that carry model-visible text, so a presence check
+# cannot police them: the model catalog cache (mounted over with /dev/null, so the server's
+# fresh catalog is still fetched but nothing persists) and the apps feature's caches
+# (cache/codex_apps_tools, codex-apps-tools-cache.json, codex-app-directory-cache.json; the
+# feature is turned off). The first attended run must confirm the model still resolves with
+# models_cache.json unreadable.
+MODELS_CACHE = f"{CODEX_HOME}/models_cache.json"
 CHECK_SEPARATOR = "--"
-# Prints the config hash, a separator, then the top-level names. Reads only; no deletion.
+# Prints the config hash; a separator; "name<TAB>type<TAB>size" per top-level entry; a separator;
+# the top-level directories that have children. Reads only.
 CHECK_SCRIPT = (
-    "cd /home/agent/.codex && { sha256sum config.toml 2>/dev/null || echo MISSING; "
-    f"echo {CHECK_SEPARATOR}; ls -A; }}"
+    f"cd {CODEX_HOME} && {{ sha256sum config.toml 2>/dev/null || echo MISSING; "
+    f"echo {CHECK_SEPARATOR}; "
+    "find . -mindepth 1 -maxdepth 1 -printf '%f\\t%y\\t%s\\n'; "
+    f"echo {CHECK_SEPARATOR}; "
+    "find . -mindepth 2 -maxdepth 2 -printf '%h\\n'; }"
 )
+
+
+def placeholder_mounts() -> list[str]:
+    """Read-only empty mounts over the watched names, so a session cannot plant them."""
+    args: list[str] = []
+    for name in PLACEHOLDER_FILES:
+        args += ["-v", f"/dev/null:{CODEX_HOME}/{name}:ro"]
+    for name in PLACEHOLDER_DIRS:
+        args += ["--mount", f"type=tmpfs,dst={CODEX_HOME}/{name},tmpfs-size=1k,readonly"]
+    args += ["-v", f"/dev/null:{MODELS_CACHE}:ro"]
+    return args
+
+
+def _is_watched(name: str) -> bool:
+    lowered = name.lower()
+    return lowered in {n.lower() for n in WATCHED_NAMES} or lowered.startswith(WATCHED_PREFIX)
 
 
 def integrity_problems(output: str, expected_hash: str) -> list[str]:
-    """What changed in the Codex home, from the check container's output. Raises ValueError."""
+    """What changed in the Codex home, from the check container's output. Raises ValueError.
+
+    A watched name is fine when it is an empty directory, an empty file or a device (the shapes
+    a placeholder mount can leave behind); anything with content, or a link, is a problem.
+    """
     lines = output.splitlines()
-    if CHECK_SEPARATOR not in lines:
+    if lines.count(CHECK_SEPARATOR) != 2:
         raise ValueError(f"unexpected check output: {output[:200]!r}")
-    split = lines.index(CHECK_SEPARATOR)
-    head, names = lines[:split], lines[split + 1 :]
+    first = lines.index(CHECK_SEPARATOR)
+    second = lines.index(CHECK_SEPARATOR, first + 1)
+    head, entries, parents = lines[:first], lines[first + 1 : second], lines[second + 1 :]
     if len(head) != 1:
         raise ValueError(f"unexpected check output: {output[:200]!r}")
     problems = []
@@ -134,8 +170,23 @@ def integrity_problems(output: str, expected_hash: str) -> list[str]:
         problems.append("config.toml is missing")
     elif head[0].split()[0] != expected_hash:
         problems.append("config.toml changed")
-    watched = [n for n in names if n in WATCHED_NAMES or n.startswith(WATCHED_PREFIX)]
-    problems.extend(f"{name} appeared" for name in sorted(watched))
+    with_children = {p.removeprefix("./") for p in parents}
+    bad = []
+    for entry in entries:
+        parts = entry.rsplit("\t", 2)
+        if len(parts) != 3 or not parts[2].isdigit():
+            raise ValueError(f"unexpected check output: {entry[:200]!r}")
+        name, kind, size = parts[0], parts[1], int(parts[2])
+        if not _is_watched(name):
+            continue
+        empty = (
+            (kind == "d" and name not in with_children)
+            or (kind == "f" and size == 0)
+            or kind == "c"
+        )
+        if not empty:
+            bad.append(name)
+    problems.extend(f"{name} appeared" for name in sorted(bad))
     return problems
 
 

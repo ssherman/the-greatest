@@ -40,10 +40,20 @@ def test_session_argv_isolates_the_session(tmp_path):
     assert "--label queue-runner.session=s1" in joined
     assert f"--label queue-runner.run={tmp_path.name}" in joined
     mounts = [argv[i + 1] for i, a in enumerate(argv) if a == "-v"]
+    home = "/home/agent/.codex"
     assert mounts == [
         "queue-runner-codex:/home/agent/.codex",
+        f"/dev/null:{home}/AGENTS.md:ro",
+        f"/dev/null:{home}/AGENTS.override.md:ro",
+        f"/dev/null:{home}/models_cache.json:ro",
         f"{tmp_path}/s1-scratch:/work",
     ]
+    tmpfs = [argv[i + 1] for i, a in enumerate(argv) if a == "--mount"]
+    assert tmpfs == [
+        f"type=tmpfs,dst={home}/{name},tmpfs-size=1k,readonly"
+        for name in ("skills", "prompts", "rules", "hooks", "plugins", "memories")
+    ]
+    assert "features.apps=false" in argv
     envs = [argv[i + 1] for i, a in enumerate(argv) if a == "-e"]
     assert envs == ["QUEUE_RUNNER_SITE_TOKEN"]
     image = argv.index("img:1")
@@ -124,6 +134,7 @@ def test_session_argv_ignores_the_shared_config_and_passes_every_setting(tmp_pat
         "features.memories",
         "features.hooks",
         "features.plugins",
+        "features.apps",
         "agents.enabled",
         "check_for_update_on_startup",
         "mcp_servers.admin.url",
@@ -141,7 +152,7 @@ def test_overrides_are_valid_toml_with_the_expected_values():
 
     assert parsed["model_reasoning_effort"] == "medium"
     assert parsed["features"] == {
-        "multi_agent_v2": False, "memories": False, "hooks": False, "plugins": False
+        "multi_agent_v2": False, "memories": False, "hooks": False, "plugins": False, "apps": False
     }  # fmt: skip
     assert parsed["agents"] == {"enabled": False}
     assert parsed["check_for_update_on_startup"] is False
@@ -164,43 +175,69 @@ def test_codex_config_toml_turns_off_update_checks():
 GOOD = "a" * 64
 
 
-def test_integrity_passes_on_the_expected_hash_and_only_unwatched_names():
-    output = f"{GOOD}  config.toml\n--\nauth.json\nauth.lock\nlogs_2.sqlite\n"
+def output(entries=(("auth.json", "f", 100),), parents=(), config=f"{GOOD}  config.toml"):
+    rows = "".join(f"{n}\t{k}\t{z}\n" for n, k, z in entries)
+    return f"{config}\n--\n{rows}--\n" + "".join(f"./{p}\n" for p in parents)
 
-    assert integrity_problems(output, GOOD) == []
+
+def test_integrity_passes_on_the_expected_hash_and_only_unwatched_names():
+    entries = (("auth.json", "f", 9), ("auth.lock", "f", 0), ("logs_2.sqlite", "f", 5))
+
+    assert integrity_problems(output(entries), GOOD) == []
+
+
+def test_integrity_accepts_empty_placeholders():
+    entries = [(n, "f", 0) for n in ("AGENTS.md", "AGENTS.override.md")]
+    entries += [(n, "d", 4096) for n in ("skills", "prompts", "rules", "hooks", "plugins")]
+    entries += [("memories", "d", 4096), ("AGENTS.md", "c", 0)]
+
+    assert integrity_problems(output(entries), GOOD) == []
 
 
 def test_integrity_fails_on_a_changed_config():
-    problems = integrity_problems(f"{'b' * 64}  config.toml\n--\nauth.json\n", GOOD)
-
-    assert problems == ["config.toml changed"]
+    assert integrity_problems(output(config=f"{'b' * 64}  config.toml"), GOOD) == [
+        "config.toml changed"
+    ]
 
 
 def test_integrity_fails_on_a_missing_config():
-    assert integrity_problems("MISSING\n--\nauth.json\n", GOOD) == ["config.toml is missing"]
+    assert integrity_problems(output(config="MISSING"), GOOD) == ["config.toml is missing"]
 
 
 @pytest.mark.parametrize("name", sorted(WATCHED_NAMES))
-def test_integrity_fails_on_each_watched_name(name):
-    problems = integrity_problems(f"{GOOD}  config.toml\n--\nauth.json\n{name}\n", GOOD)
+def test_integrity_fails_on_each_watched_name_with_content(name):
+    is_dir = name in ("skills", "prompts", "rules", "hooks", "plugins", "memories")
+    entry = (name, "d", 4096) if is_dir else (name, "f", 12)
+    parents = [name] if is_dir else []
 
-    assert problems == [f"{name} appeared"]
+    assert integrity_problems(output([entry], parents), GOOD) == [f"{name} appeared"]
 
 
-@pytest.mark.parametrize("name", ["memories", "memory", "memory_summary.md"])
-def test_integrity_fails_on_anything_named_memor(name):
-    assert integrity_problems(f"{GOOD}  config.toml\n--\n{name}\n", GOOD) == [f"{name} appeared"]
+def test_integrity_fails_on_a_non_empty_file_where_a_directory_belongs():
+    assert integrity_problems(output([("skills", "f", 3)]), GOOD) == ["skills appeared"]
+
+
+def test_integrity_fails_on_a_symlink_placeholder():
+    assert integrity_problems(output([("AGENTS.md", "l", 9)]), GOOD) == ["AGENTS.md appeared"]
+
+
+@pytest.mark.parametrize("name", ["memories", "memory", "Memory_summary.md", "MEMORIES"])
+def test_integrity_fails_on_anything_named_memor_with_content(name):
+    assert integrity_problems(output([(name, "f", 4)]), GOOD) == [f"{name} appeared"]
 
 
 def test_integrity_reports_every_problem():
-    output = f"{'c' * 64}  config.toml\n--\nskills\nAGENTS.md\n"
+    entries = [("skills", "d", 4096), ("AGENTS.md", "f", 3)]
+    text = output(entries, ["skills"], config=f"{'c' * 64}  config.toml")
 
-    assert integrity_problems(output, GOOD) == [
+    assert integrity_problems(text, GOOD) == [
         "config.toml changed", "AGENTS.md appeared", "skills appeared"
     ]  # fmt: skip
 
 
-@pytest.mark.parametrize("output", ["", "garbage", "no separator\nauth.json\n"])
-def test_integrity_rejects_unreadable_output(output):
+@pytest.mark.parametrize(
+    "text", ["", "garbage", "no separator\nauth.json\n", f"{GOOD}  config.toml\n--\nx\n"]
+)
+def test_integrity_rejects_unreadable_output(text):
     with pytest.raises(ValueError):
-        integrity_problems(output, GOOD)
+        integrity_problems(text, GOOD)

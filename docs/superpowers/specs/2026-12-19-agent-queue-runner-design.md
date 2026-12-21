@@ -211,15 +211,19 @@ session's environment, and memory and CPU caps would apply to all sessions toget
   setting as a `-c key=value` override from the runner's config. The generated `config.toml` stays
   for login and the usage reader only.
 - **Integrity check (owner decision, after review).** The volume cannot be read-only or per-session
-  (see Findings 7), so the runner verifies it. Before every session start and at the end of the
-  run, a short tokenless container prints the sha256 of `config.toml` and the volume's top-level
-  names. The runner fails the check when the hash differs from what it wrote, or when `AGENTS.md`,
-  `AGENTS.override.md`, `skills`, `prompts`, `plugins`, `hooks`, `rules` or a `memor*` name exists.
-  On failure it stops every session, resets the volume and ends the run as `tampered`, naming the
-  change and the sessions that ran since the last passing check. If the check cannot run, nothing
-  launches; three failures in a row end the run as `check_unavailable`. Residual risk: a file
-  Codex reads that is not on the watched list; the list is checked against 0.179.0 and is
-  re-checked on every version bump. Codex cannot self-upgrade in the container.
+  (see Findings 7), so the runner prevents and verifies. Every session container mounts read-only
+  empty placeholders over `AGENTS.md`, `AGENTS.override.md`, `skills`, `prompts`, `rules`, `hooks`,
+  `plugins` and `memories`, and `/dev/null` over `models_cache.json` (the apps feature is off). Before
+  every session start and at the end of the run, a short container (volume read-only, no network, no
+  token) prints the sha256 of `config.toml` and the top-level names with type and size. The check
+  fails when the hash differs from what the runner wrote, or when a watched name (or any `memor*`
+  name, any case) holds content; empty placeholders pass. On failure it stops every session, resets
+  the volume and ends the run as `tampered`, naming the change and the sessions that ran since the
+  last passing check. If the check cannot run, nothing launches; three failures in a row end the run
+  as `check_unavailable`. The check sees the home only when it runs. Residual risk: a file Codex
+  reads that is on no list; the lists are checked against 0.179.0 and re-checked on every version
+  bump, including `models_cache.json` and the apps caches. The first attended run confirms the
+  model resolves with `models_cache.json` unreadable. Codex cannot self-upgrade in the container.
 
 **One site token.** The owner mints one personal token at `/developers/tokens` with
 `books:admin:merge` (which includes write and read) and an expiry (admin tokens require one). The

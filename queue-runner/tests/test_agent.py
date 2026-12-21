@@ -184,8 +184,9 @@ def test_cleanup_filters_on_the_run_folder(tmp_path):
     assert f"label=queue-runner.run={tmp_path.name}" in ps
 
 
-def check_output(config_hash, names=("auth.json",)):
-    return f"{config_hash}  config.toml\n--\n" + "\n".join(names) + "\n"
+def check_output(config_hash, names=("auth.json",), parents=()):
+    rows = "".join(f"{n}\tf\t5\n" for n in names)
+    return f"{config_hash}  config.toml\n--\n{rows}--\n" + "".join(f"./{p}\n" for p in parents)
 
 
 def prepared_agent(rec):
@@ -209,8 +210,9 @@ def test_check_runs_a_tokenless_container_mounting_only_the_codex_volume():
     assert argv[:3] == ["docker", "run", "--rm"]
     assert "--name" in argv and argv[argv.index("--name") + 1].startswith("queue-runner-check-")
     assert [argv[i + 1] for i, a in enumerate(argv) if a == "-v"] == [
-        "queue-runner-codex:/home/agent/.codex"
+        "queue-runner-codex:/home/agent/.codex:ro"
     ]
+    assert argv[argv.index("--network") + 1] == "none"
     assert "-e" not in argv and "secret" not in " ".join(argv)
     assert "img:1" in argv
     script = argv[argv.index("-c") + 1]

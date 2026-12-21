@@ -169,9 +169,9 @@ class CodexAgent:
         if self._expected_hash is None:
             raise CheckUnavailable("the Codex home has not been prepared")
         argv = [
-            "docker", "run", "--rm",
+            "docker", "run", "--rm", "--network", "none",
             "--name", f"queue-runner-check-{uuid.uuid4().hex[:12]}",
-            "-v", f"{self._cfg.codex_home_volume}:/home/agent/.codex",
+            "-v", f"{self._cfg.codex_home_volume}:/home/agent/.codex:ro",
             self._cfg.image,
             "sh", "-c", CHECK_SCRIPT,
         ]  # fmt: skip
