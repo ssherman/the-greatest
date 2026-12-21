@@ -1,0 +1,249 @@
+import pytest
+
+from fakes import FakeAgent, FakeSite, RecordingDisplay, failed, ok, queue, usage
+from queue_runner.agent import AgentError
+from queue_runner.codex.usage import UsageUnavailable
+from queue_runner.config import Config
+from queue_runner.runner import Runner
+from queue_runner.site import SiteAuthError, SiteUnavailable
+
+
+def make(tmp_path, site, agent, **cfg):
+    cfg = Config(
+        site_url="https://x.test", token="tok", image="img", run_root=tmp_path / "runs", **cfg
+    )
+    sleeps = []
+    display = RecordingDisplay()
+    runner = Runner(cfg, site, agent, display, sleep=sleeps.append)
+    return runner, sleeps, display
+
+
+def test_run_drains_and_exits(tmp_path):
+    site = FakeSite([[queue("a", waiting=2)], [queue("a", waiting=0)]])
+    agent = FakeAgent()
+    runner, _, display = make(tmp_path, site, agent)
+
+    summary = runner.run(watch=False)
+
+    assert agent.prepared == 1
+    assert [s.session_id for s in agent.started] == ["1-a", "2-a"]
+    assert all(s.token == "tok" for s in agent.started)
+    assert len(summary.sessions) == 2
+    assert summary.stop_reason == "no work waiting"
+    assert summary.usage_start == usage() and summary.usage_end == usage()
+    run_dir = agent.started[0].run_dir
+    assert run_dir.parent == tmp_path / "runs" and run_dir.is_dir()
+    assert display.states
+
+
+def test_run_stops_when_prepare_fails(tmp_path):
+    agent = FakeAgent(prepare_error=AgentError("no volume"))
+    runner, _, _ = make(tmp_path, FakeSite([[queue()]]), agent)
+
+    summary = runner.run(watch=False)
+
+    assert agent.started == []
+    assert "no volume" in summary.stop_reason
+
+
+@pytest.mark.parametrize(
+    ("used", "launches"), [(79.9, 1), (80.0, 0)], ids=["below-threshold", "at-threshold"]
+)
+def test_usage_threshold_blocks_launches(tmp_path, used, launches):
+    agent = FakeAgent(usages=[usage(used)])
+    runner, _, _ = make(tmp_path, FakeSite([[queue(waiting=1)], [queue(waiting=0)]]), agent)
+
+    summary = runner.run(watch=False)
+
+    assert len(agent.started) == launches
+    if not launches:
+        assert "threshold" in summary.stop_reason
+
+
+def test_usage_limited_outcome_stops_launching(tmp_path):
+    limited = failed("usage limit", usage_limited=True)
+    agent = FakeAgent({"a": [limited]})
+    runner, _, _ = make(tmp_path, FakeSite([[queue("a", waiting=9)]]), agent, concurrency=1)
+
+    summary = runner.run(watch=False)
+
+    assert len(agent.started) == 1
+    assert "usage limit" in summary.stop_reason
+
+
+def test_usage_limited_without_failure_still_stops(tmp_path):
+    outcome = ok()
+    outcome = type(outcome)(**{**outcome.__dict__, "usage_limited": True})
+    agent = FakeAgent({"a": [outcome]})
+    runner, _, _ = make(tmp_path, FakeSite([[queue("a", waiting=9)]]), agent, concurrency=1)
+
+    runner.run(watch=False)
+
+    assert len(agent.started) == 1
+
+
+def test_two_failures_drop_queue(tmp_path):
+    agent = FakeAgent({"a": [failed()]})
+    both = [queue("a", waiting=9), queue("b", waiting=1)]
+    site = FakeSite([both, both, both, [queue("a", waiting=9), queue("b", waiting=0)]])
+    runner, _, _ = make(tmp_path, site, agent, concurrency=1)
+
+    summary = runner.run(watch=False)
+
+    keys = [s.queue.key for s in agent.started]
+    assert keys[:2] == ["a", "a"]
+    assert "a" in summary.dropped
+    assert "b" in keys
+    assert keys.count("a") == 2
+
+
+def test_success_resets_failure_count(tmp_path):
+    agent = FakeAgent({"a": [failed(), ok(), failed(), ok()]})
+    site = FakeSite([[queue("a", waiting=9)]] * 4 + [[queue("a", waiting=0)]])
+    runner, _, _ = make(tmp_path, site, agent, concurrency=1)
+
+    summary = runner.run(watch=False)
+
+    assert summary.dropped == {}
+    assert len(agent.started) == 4
+
+
+def test_zero_claims_twice_drops_queue(tmp_path):
+    agent = FakeAgent({"a": [ok(claimed=0, key="a")]})
+    site = FakeSite([[queue("a", waiting=9)]])
+    runner, _, _ = make(tmp_path, site, agent, concurrency=1)
+
+    summary = runner.run(watch=False)
+
+    assert len(agent.started) == 2
+    assert "a" in summary.dropped
+
+
+def test_failed_session_does_not_count_as_zero_claim(tmp_path):
+    agent = FakeAgent({"a": [failed(), ok(claimed=0, key="a"), failed()]})
+    site = FakeSite([[queue("a", waiting=9)]])
+    runner, _, _ = make(tmp_path, site, agent, concurrency=1)
+
+    runner.run(watch=False)
+
+    # failed, zero, failed (2nd failure of a different streak) -> failure count is 1, 0, 1
+    assert len(agent.started) >= 4
+
+
+def test_zero_claim_drop_clears_on_next_watch_pass(tmp_path):
+    agent = FakeAgent({"a": [ok(claimed=0, key="a"), ok(claimed=0, key="a"), ok(key="a")]})
+    site = FakeSite([[queue("a", waiting=9)]] * 4 + [[queue("a", waiting=0)]])
+    runner, sleeps, _ = make(tmp_path, site, agent, concurrency=1, watch_interval_s=600)
+    sleeps_seen = []
+
+    def sleep(seconds):
+        sleeps_seen.append(seconds)
+        if seconds == 600 and len(agent.started) >= 3:
+            raise KeyboardInterrupt
+
+    runner._sleep = sleep
+
+    summary = runner.run(watch=True)
+
+    assert 600 in sleeps_seen
+    assert len(agent.started) >= 3
+    assert summary.stop_reason == "interrupted"
+
+
+def test_site_auth_error_stops_run(tmp_path):
+    runner, _, _ = make(tmp_path, FakeSite([SiteAuthError("403")]), FakeAgent())
+
+    summary = runner.run(watch=False)
+
+    assert "token" in summary.stop_reason and "renew" in summary.stop_reason
+
+
+def test_site_unavailable_retries_then_stops(tmp_path):
+    site = FakeSite([SiteUnavailable("down")])
+    runner, sleeps, _ = make(tmp_path, site, FakeAgent())
+
+    summary = runner.run(watch=False)
+
+    assert sleeps == [30, 60, 120]
+    assert len(site.calls) == 4
+    assert "unavailable" in summary.stop_reason
+
+
+def test_site_unavailable_recovers(tmp_path):
+    site = FakeSite([SiteUnavailable("down"), [queue(waiting=1)], [queue(waiting=0)]])
+    agent = FakeAgent()
+    runner, sleeps, _ = make(tmp_path, site, agent)
+
+    runner.run(watch=False)
+
+    assert sleeps == [30]
+    assert len(agent.started) == 1
+
+
+def test_usage_unreadable_blocks_launches(tmp_path):
+    agent = FakeAgent(usages=[UsageUnavailable("nope")])
+    runner, sleeps, _ = make(tmp_path, FakeSite([[queue(waiting=3)]]), agent)
+
+    summary = runner.run(watch=False)
+
+    assert agent.started == []
+    assert len(agent.usage_calls) >= 3
+    assert "usage" in summary.stop_reason
+    assert summary.usage_start is None
+
+
+def test_usage_unreadable_twice_then_readable_launches(tmp_path):
+    agent = FakeAgent(usages=[UsageUnavailable("x"), UsageUnavailable("x"), usage()])
+    runner, _, _ = make(tmp_path, FakeSite([[queue(waiting=1)], [queue(waiting=0)]]), agent)
+
+    runner.run(watch=False)
+
+    assert len(agent.started) == 1
+
+
+def test_concurrency_limits_running_sessions(tmp_path):
+    agent = FakeAgent(polls_before_done=2)
+    site = FakeSite([[queue("a", waiting=5)]] * 3 + [[queue("a", waiting=0)]])
+    runner, _, _ = make(tmp_path, site, agent, concurrency=2)
+
+    runner.run(watch=False)
+
+    assert len(agent.started) >= 2
+    assert [s.session_id for s in agent.started[:2]] == ["1-a", "2-a"]
+
+
+def test_interrupt_stops_sessions_and_summarises(tmp_path):
+    agent = FakeAgent(polls_before_done=1000)
+    site = FakeSite([[queue("a", waiting=2)]])
+    runner, _, _ = make(tmp_path, site, agent, concurrency=2)
+
+    def sleep(seconds):
+        raise KeyboardInterrupt
+
+    runner._sleep = sleep
+
+    summary = runner.run(watch=False)
+
+    assert summary.stop_reason == "interrupted"
+    assert len(agent.sessions) == 2
+    assert all(s.stopped for s in agent.sessions)
+    assert summary.sessions == []
+
+
+def test_watch_sleeps_then_runs_again(tmp_path):
+    site = FakeSite([[queue("a", waiting=0)], [queue("a", waiting=1)], [queue("a", waiting=0)]])
+    agent = FakeAgent()
+    runner, _, _ = make(tmp_path, site, agent, watch_interval_s=600)
+    seen = []
+
+    def sleep(seconds):
+        seen.append(seconds)
+        if len(seen) == 2:
+            raise KeyboardInterrupt
+
+    runner._sleep = sleep
+
+    runner.run(watch=True)
+
+    assert seen == [600, 600]
+    assert len(agent.started) == 1
