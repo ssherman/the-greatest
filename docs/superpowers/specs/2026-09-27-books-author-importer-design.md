@@ -566,9 +566,7 @@ decision of the same finder that selected the same record for this author, and i
 rejected with it. A rejected VIAF run also takes every Wikidata decision that matched the Wikidata id
 the VIAF run stamped, directly or through a Wikidata redirect the ledger recorded as `redirected_from`,
 regardless of when the decision was recorded -- once the record is banned for this author, every
-decision that ever chose it has to go. It runs the other way too: rejecting a Wikidata decision also
-rejects every matched, unrejected VIAF decision whose cluster names that Wikidata item as its own link,
-one hop, never chased further. The record's own id and its Wikipedia article link are removed whoever
+decision that ever chose it has to go. The record's own id and its Wikipedia article link are removed whoever
 added them, even when the run found them already set, since they name the rejected record itself; a
 superseded id a Wikidata merge run kept held alongside the canonical one (`ApplyWikidata`'s
 `redirected_from`) is removed the same way. An AI run that used the record as evidence is reverted too,
@@ -581,6 +579,8 @@ evidence reaches the AI step. A deprecated AI description no longer counts as pr
 completeness check and the "already set" checks look past it. Legacy Wikipedia descriptions the
 rejected run deprecated go back to normal rank, since the rank before isn't recorded and the re-run
 judges them again.)*
+
+*(Amended 2026-12-21: the Wikidata-to-VIAF direction is removed; see 2026-12-21-author-link-reject-fixes-design.md.)*
 
 ### 13. Backfill and the legacy Wikipedia cleanup
 

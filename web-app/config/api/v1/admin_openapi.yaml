@@ -1116,15 +1116,15 @@ paths:
     post:
       operationId: rejectMatchDecisionLink
       security: [{bearerAuth: ["books:admin:merge"]}]
-      summary: Reject a Wikidata or VIAF link (permanent)
+      summary: Reject a Wikidata or VIAF link
       description: |
-        Says a matched Wikidata or VIAF record is not this author. PERMANENTLY removes the identifier that record wrote (and a superseded one kept beside it), reverts the facts the link's runs applied, reverts and deprecates AI results that used it, marks this decision and every decision of the same record rejected and reviewed, and runs the author's Wikidata step again. The same decisions a person rejects on the admin page. `note` is appended to the decision's review note. A decision an agent holds needs the `lease_token` of its claim; one nobody holds needs none, but a token that is sent must match. A held decision with a missing or wrong token, and one already rejected, are 409. Refused (422) for decisions that are not matched Wikidata or VIAF links. Requires `books:admin:merge`, and the token's owner must be allowed to delete authors.
+        Says a matched Wikidata or VIAF record is not this author. Removes the identifier that record wrote (and a superseded one kept beside it), reverts the facts the link's runs applied, reverts and deprecates AI results that used it, marks this decision and every decision of the same record rejected and reviewed, and runs the author's Wikidata step again. Rejecting a Wikidata link does not touch the author's VIAF link, so check that one separately; rejecting a VIAF link also rejects the Wikidata link it brought in. Undo it with restore_match_decision_link. The same decisions a person rejects on the admin page. `note` is appended to the decision's review note. A decision an agent holds needs the `lease_token` of its claim; one nobody holds needs none, but a token that is sent must match. A held decision with a missing or wrong token, and one already rejected, are 409. Refused (422) for decisions that are not matched Wikidata or VIAF links. Requires `books:admin:merge`, and the token's owner must be allowed to delete authors.
       x-mcp:
         destructive: true
         description: >-
-          Rejects a matched Wikidata or VIAF link as the wrong person. This permanently deletes the author's
+          Rejects a matched Wikidata or VIAF link as the wrong person. This deletes the author's
           identifier from that record, reverts the facts it wrote, rejects every decision of the same record
-          and starts the author's enrichment again; it cannot be undone. `note` is optional. Returns the
+          and starts the author's enrichment again; undo it with restore_match_decision_link. Rejecting a Wikidata link does not touch the author's VIAF link, so check that one separately. `note` is optional. Returns the
           decision, the ids of every decision rejected with it, and what was reverted. Send the `lease_token`
           from claim_match_decisions for a decision you claimed; a decision you did not claim needs none, so
           you can undo a wrong link you meet elsewhere. A 409 means the decision is not yours to settle: another worker holds it, or your `lease_token` does not match, or it was already rejected; drop it and move on (a decision nobody holds needs no `lease_token`, but one you send must match). A 422 means the decision is not a matched

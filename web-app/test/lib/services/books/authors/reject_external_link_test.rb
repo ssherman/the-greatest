@@ -144,7 +144,7 @@ module Services
           assert_nil @author.death_year
         end
 
-        test "rejecting a Wikidata decision also rejects a VIAF decision whose cluster links to the same Wikidata item" do
+        test "rejecting a Wikidata decision leaves a VIAF decision whose cluster names the same Wikidata item" do
           wikidata = decision(ResolveWikidata.name, "Q9")
           viaf = viaf_decision("5391", qid: "Q9")
           ledger(EnrichFromViaf::KIND, viaf, "viaf" => filled("5391"), "gender" => filled("female"))
@@ -155,11 +155,10 @@ module Services
 
           result = reject(wikidata)
 
-          assert_equal [wikidata, viaf], result.data[:decisions]
-          assert viaf.reload.verdict_rejected?
-          @author.reload
-          assert_not @author.identifiers.exists?(identifier_type: "books_author_viaf")
-          assert_nil @author.gender
+          assert_equal [wikidata], result.data[:decisions]
+          assert_nil viaf.reload.verdict
+          assert @author.reload.identifiers.exists?(identifier_type: "books_author_viaf", value: "5391")
+          assert_equal "female", @author.gender
           assert_nil other_viaf.reload.verdict
         end
 
@@ -241,7 +240,7 @@ module Services
           assert_nil @author.reload.death_year
         end
 
-        test "rejecting a Wikidata decision also rejects a VIAF decision linked to a sibling the sweep reached" do
+        test "rejecting a Wikidata decision leaves a VIAF decision linked to a sibling the sweep reached" do
           z = decision(ResolveWikidata.name, "Q1", created_at: 2.days.ago)
           y = decision(ResolveWikidata.name, "Q2", created_at: 1.day.ago)
           ledger(EnrichFromWikidata::KIND, y, "wikidata_qid" => filled("Q2", redirected_from: ["Q1"]))
@@ -256,11 +255,11 @@ module Services
 
           assert z.reload.verdict_rejected?
           assert y.reload.verdict_rejected?
-          assert v.reload.verdict_rejected?
-          assert_includes result.data[:decisions], v
+          assert_nil v.reload.verdict
+          assert_not_includes result.data[:decisions], v
           @author.reload
-          assert_not @author.identifiers.exists?(identifier_type: "books_author_viaf")
-          assert_nil @author.gender
+          assert @author.identifiers.exists?(identifier_type: "books_author_viaf", value: "5391")
+          assert_equal "female", @author.gender
           assert_nil unrelated_viaf.reload.verdict
         end
 
