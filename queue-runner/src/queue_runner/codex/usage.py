@@ -8,6 +8,7 @@ import queue
 import subprocess
 import threading
 import time
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -54,12 +55,13 @@ def parse_rate_limits(response: dict) -> Usage:
     raise UsageUnavailable("no weekly rate limit window in the response")
 
 
-def usage_argv(cfg: Config) -> list[str]:
+def usage_argv(cfg: Config, name: str) -> list[str]:
     return [
         "docker", "run", "--rm", "-i",
         "--memory", cfg.memory,
         "--memory-swap", cfg.memory,
         "--pids-limit", str(cfg.pids_limit),
+        "--name", name,
         "--label", "queue-runner.usage=1",
         "-v", f"{cfg.codex_home_volume}:/home/agent/.codex",
         cfg.image,
@@ -107,10 +109,21 @@ def _pump(stream, sink) -> None:
         sink(None)
 
 
-def read_usage(cfg: Config, popen=subprocess.Popen, timeout_s: float = TIMEOUT_S) -> Usage:
+def _stderr_tail(thread: threading.Thread, stderr_lines: list[str]) -> str:
+    thread.join(timeout=1.0)
+    return "".join(s for s in list(stderr_lines) if s)[-STDERR_TAIL:].strip()
+
+
+def read_usage(
+    cfg: Config,
+    popen=subprocess.Popen,
+    timeout_s: float = TIMEOUT_S,
+    cleanup=subprocess.run,
+) -> Usage:
+    name = f"queue-runner-usage-{uuid.uuid4().hex[:12]}"
     try:
         proc = popen(
-            usage_argv(cfg),
+            usage_argv(cfg, name),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -121,8 +134,11 @@ def read_usage(cfg: Config, popen=subprocess.Popen, timeout_s: float = TIMEOUT_S
 
     lines: queue.Queue = queue.Queue()
     stderr_lines: list[str] = []
-    for stream, sink in ((proc.stdout, lines.put), (proc.stderr, stderr_lines.append)):
-        threading.Thread(target=_pump, args=(stream, sink), daemon=True).start()
+    threading.Thread(target=_pump, args=(proc.stdout, lines.put), daemon=True).start()
+    stderr_thread = threading.Thread(
+        target=_pump, args=(proc.stderr, stderr_lines.append), daemon=True
+    )
+    stderr_thread.start()
     deadline = time.monotonic() + timeout_s
     try:
         _send(proc, {"id": 1, "method": "initialize", "params": {"clientInfo": CLIENT_INFO}})
@@ -131,16 +147,23 @@ def read_usage(cfg: Config, popen=subprocess.Popen, timeout_s: float = TIMEOUT_S
         _send(proc, {"id": 2, "method": "account/rateLimits/read"})
         result = _await_response(lines, 2, deadline)
         return parse_rate_limits(result)
-    except UsageUnavailable as error:
-        tail = "".join(s for s in stderr_lines if s)[-STDERR_TAIL:].strip()
-        if tail:
-            raise UsageUnavailable(f"{error}; stderr: {tail}") from error
-        raise
-    except OSError as error:
-        raise UsageUnavailable(f"could not talk to codex app-server: {error}") from error
+    except (UsageUnavailable, OSError) as error:
+        message = (
+            str(error)
+            if isinstance(error, UsageUnavailable)
+            else f"could not talk to codex app-server: {error}"
+        )
+        tail = _stderr_tail(stderr_thread, stderr_lines)
+        raise UsageUnavailable(f"{message}; stderr: {tail}" if tail else message) from error
     finally:
         with contextlib.suppress(OSError):
             proc.stdin.close()
         proc.kill()
         with contextlib.suppress(subprocess.SubprocessError):
             proc.wait(timeout=10)
+        for stream in (proc.stdout, proc.stderr):
+            with contextlib.suppress(OSError, ValueError):
+                stream.close()
+        # Killing the docker CLI does not stop a wedged container; remove it by name.
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            cleanup(["docker", "rm", "-f", name], capture_output=True, timeout=30)
