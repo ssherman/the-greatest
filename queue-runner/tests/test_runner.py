@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from fakes import FakeAgent, FakeSite, RecordingDisplay, failed, ok, queue, usage
-from queue_runner.agent import AgentError
+from queue_runner.agent import AgentError, CheckUnavailable
 from queue_runner.codex.usage import UsageUnavailable
 from queue_runner.config import Config
 from queue_runner.runner import Runner
@@ -388,3 +388,102 @@ def test_watch_sleeps_then_runs_again(tmp_path):
 
     assert seen == [600, 600]
     assert len(agent.started) == 1
+
+
+def test_failed_check_stops_everything_resets_and_names_the_sessions(tmp_path):
+    agent = FakeAgent(polls_before_done=99, checks=[[], ["config.toml changed"]])
+    site = FakeSite([[queue("a", waiting=5)]])
+    runner, _, _ = make(tmp_path, site, agent, concurrency=2)
+
+    summary = runner.run(watch=False)
+
+    assert [s.session_id for s in agent.started] == ["1-a"]
+    assert agent.sessions[0].stopped
+    assert agent.prepared == 2  # the start of the run, then the reset
+    assert summary.stop_kind == "tampered"
+    assert "config.toml changed" in summary.stop_reason
+    assert "1-a" in summary.stop_reason
+
+
+def test_failed_check_names_sessions_finished_since_the_last_passing_check(tmp_path):
+    agent = FakeAgent(checks=[[], ["skills appeared"]])
+    site = FakeSite([[queue("a", waiting=5)]])
+    runner, _, _ = make(tmp_path, site, agent, concurrency=1)
+
+    summary = runner.run(watch=False)
+
+    assert [s.session_id for s in agent.started] == ["1-a"]
+    assert summary.stop_kind == "tampered"
+    assert "1-a" in summary.stop_reason and "skills appeared" in summary.stop_reason
+    assert agent.prepared == 2
+
+
+def test_a_passing_check_clears_the_sessions_that_came_before_it(tmp_path):
+    agent = FakeAgent(checks=[[], [], ["AGENTS.md appeared"]])
+    site = FakeSite([[queue("a", waiting=5)]])
+    runner, _, _ = make(tmp_path, site, agent, concurrency=1)
+
+    summary = runner.run(watch=False)
+
+    assert [s.session_id for s in agent.started] == ["1-a", "2-a"]
+    assert "2-a" in summary.stop_reason and "1-a" not in summary.stop_reason
+
+
+def test_the_end_of_run_check_catches_the_last_sessions(tmp_path):
+    agent = FakeAgent(checks=[[], ["hooks appeared"]])
+    site = FakeSite([[queue("a", waiting=1)], [queue("a", waiting=0)]])
+    runner, _, _ = make(tmp_path, site, agent)
+
+    summary = runner.run(watch=False)
+
+    assert len(agent.started) == 1
+    assert len(agent.check_calls) == 2
+    assert agent.prepared == 2
+    assert summary.stop_kind == "tampered"
+    assert "1-a" in summary.stop_reason and "hooks appeared" in summary.stop_reason
+
+
+def test_a_clean_run_checks_before_each_start_and_at_the_end(tmp_path):
+    agent = FakeAgent()
+    site = FakeSite([[queue("a", waiting=2)], [queue("a", waiting=0)]])
+    runner, _, _ = make(tmp_path, site, agent)
+
+    summary = runner.run(watch=False)
+
+    assert len(agent.check_calls) == 3
+    assert agent.prepared == 1
+    assert summary.stop_kind == "done"
+
+
+def test_tampering_wins_over_an_earlier_stop_reason(tmp_path):
+    agent = FakeAgent(usages=[usage(79.0), usage(85.0)], checks=[[], ["plugins appeared"]])
+    site = FakeSite([[queue("a", waiting=1)]])
+    runner, _, _ = make(tmp_path, site, agent)
+
+    summary = runner.run(watch=False)
+
+    assert summary.stop_kind == "tampered"
+
+
+def test_unreadable_check_blocks_launches_and_stops_after_three(tmp_path):
+    agent = FakeAgent(checks=[CheckUnavailable("docker is down")])
+    runner, _, _ = make(tmp_path, FakeSite([[queue(waiting=3)]]), agent)
+
+    summary = runner.run(watch=False)
+
+    assert agent.started == []
+    assert len(agent.check_calls) == 3
+    assert summary.stop_kind == "check_unavailable"
+    assert "docker is down" in summary.stop_reason
+    assert agent.prepared == 1
+
+
+def test_unreadable_check_twice_then_readable_launches(tmp_path):
+    agent = FakeAgent(checks=[CheckUnavailable("x"), CheckUnavailable("x"), []])
+    site = FakeSite([[queue(waiting=1)]] * 3 + [[queue(waiting=0)]])
+    runner, _, _ = make(tmp_path, site, agent)
+
+    summary = runner.run(watch=False)
+
+    assert len(agent.started) == 1
+    assert summary.stop_kind == "done"

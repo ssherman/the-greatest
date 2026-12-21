@@ -75,13 +75,16 @@ class FakeAgent:
     """`outcomes` maps a queue key to a list of outcomes (the last repeats)."""
 
     def __init__(
-        self, outcomes=None, usages=None, polls_before_done=0, prepare_error=None, start_error=None
-    ):
+        self, outcomes=None, usages=None, polls_before_done=0, prepare_error=None, start_error=None,
+        checks=None,
+    ):  # fmt: skip
         self.outcomes = outcomes or {}
         self.usages = usages or [usage()]
         self.polls_before_done = polls_before_done
         self.prepare_error = prepare_error
         self.start_error = start_error
+        self.checks = checks or [[]]  # per call: a problem list, or an exception to raise
+        self.check_calls = []
         self.prepared = 0
         self.started = []
         self.sessions = []
@@ -108,6 +111,9 @@ class FakeAgent:
 
     def read_usage(self):
         return _next(self.usages, self.usage_calls)
+
+    def check(self):
+        return _next(self.checks, self.check_calls)
 
 
 @dataclass

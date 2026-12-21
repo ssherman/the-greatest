@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import subprocess
 import time
+import uuid
 from dataclasses import replace
 from pathlib import Path
 from typing import Protocol
 
 from queue_runner.codex.container import (
+    CHECK_SCRIPT,
     SessionSpec,
     codex_config_toml,
+    integrity_problems,
     prepare_scratch,
     report_path,
     session_argv,
@@ -23,6 +27,7 @@ from queue_runner.config import Config
 
 DEADLINE_MARGIN_MINUTES = 10
 PREPARE_TIMEOUT_S = 120
+CHECK_TIMEOUT_S = 60
 STDERR_TAIL = 400
 # Everything in the shared volume except the login (and its lock files) is dropped, so nothing a
 # session wrote (AGENTS.md, skills, rules, history) reaches a later one. Never touches auth.json.
@@ -35,6 +40,10 @@ RESET_AND_WRITE_CONFIG = (
 
 class AgentError(Exception):
     """The agent could not be prepared or a session could not be launched."""
+
+
+class CheckUnavailable(Exception):
+    """The integrity check could not run or its output could not be read."""
 
 
 class RunningSession(Protocol):
@@ -52,6 +61,10 @@ class Agent(Protocol):
     def start(self, spec: SessionSpec) -> RunningSession: ...
 
     def read_usage(self) -> Usage: ...
+
+    def check(self) -> list[str]:
+        """What changed in the Codex home since prepare(); raises CheckUnavailable."""
+        ...
 
 
 class CodexSession:
@@ -125,6 +138,7 @@ class CodexAgent:
         self._popen = popen
         self._run = run
         self._monotonic = monotonic
+        self._expected_hash: str | None = None
 
     def prepare(self) -> None:
         """Reset the Codex-home volume to the login plus a fresh config."""
@@ -134,10 +148,11 @@ class CodexAgent:
             self._cfg.image,
             "sh", "-c", RESET_AND_WRITE_CONFIG,
         ]  # fmt: skip
+        config = codex_config_toml(self._cfg)
         try:
             result = self._run(
                 argv,
-                input=codex_config_toml(self._cfg),
+                input=config,
                 capture_output=True,
                 text=True,
                 timeout=PREPARE_TIMEOUT_S,
@@ -147,6 +162,30 @@ class CodexAgent:
         if result.returncode != 0:
             tail = (result.stderr or "").strip()[-STDERR_TAIL:]
             raise AgentError(f"could not write the Codex config: {tail}")
+        self._expected_hash = hashlib.sha256(config.encode()).hexdigest()
+
+    def check(self) -> list[str]:
+        """Compare the shared Codex home with what prepare() wrote, in a tokenless container."""
+        if self._expected_hash is None:
+            raise CheckUnavailable("the Codex home has not been prepared")
+        argv = [
+            "docker", "run", "--rm",
+            "--name", f"queue-runner-check-{uuid.uuid4().hex[:12]}",
+            "-v", f"{self._cfg.codex_home_volume}:/home/agent/.codex",
+            self._cfg.image,
+            "sh", "-c", CHECK_SCRIPT,
+        ]  # fmt: skip
+        try:
+            result = self._run(argv, capture_output=True, text=True, timeout=CHECK_TIMEOUT_S)
+        except (OSError, subprocess.SubprocessError) as error:
+            raise CheckUnavailable(f"could not run the integrity check: {error}") from error
+        if result.returncode != 0:
+            tail = (result.stderr or "").strip()[-STDERR_TAIL:]
+            raise CheckUnavailable(f"the integrity check failed: {tail}")
+        try:
+            return integrity_problems(result.stdout or "", self._expected_hash)
+        except ValueError as error:
+            raise CheckUnavailable(str(error)) from error
 
     def start(self, spec: SessionSpec) -> CodexSession:
         files = []

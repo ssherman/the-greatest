@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Protocol
 
-from queue_runner.agent import Agent, AgentError, RunningSession
+from queue_runner.agent import Agent, AgentError, CheckUnavailable, RunningSession
 from queue_runner.codex.container import SessionSpec
 from queue_runner.codex.events import SessionOutcome
 from queue_runner.codex.usage import Usage, UsageUnavailable
@@ -19,13 +19,15 @@ from queue_runner.site import QueueInfo, SiteAuthError, SiteError, SiteUnavailab
 POLL_INTERVAL_S = 5
 SITE_RETRY_DELAYS_S = (30, 60, 120)
 MAX_USAGE_FAILURES = 3
+MAX_CHECK_FAILURES = 3
 MAX_QUEUE_FAILURES = 2
 MAX_ZERO_CLAIMS = 2
 ROUND_INTERVAL_S = 60  # re-check the site this often while slots are free
 RECENT_LAUNCH_S = 120  # a session this young may not have claimed its rows yet
 
 # stop_kind values: done, all_dropped, all_failed, usage_threshold, usage_limited, auth,
-# site_unavailable, site_error, usage_unavailable, agent_error, folder_error, interrupted
+# site_unavailable, site_error, usage_unavailable, check_unavailable, tampered, agent_error,
+# folder_error, interrupted
 
 
 @dataclass
@@ -111,6 +113,8 @@ class Runner:
         self._queues: list[QueueInfo] = []
         self._usage: Usage | None = None
         self._usage_failures = 0
+        self._check_failures = 0
+        self._exposed: list[str] = []  # sessions that ran since the last passing check
         self._stop: str | None = None
         self._stop_kind = "done"
         try:
@@ -125,6 +129,7 @@ class Runner:
                 self._halt("agent_error", f"agent could not be prepared: {error}")
             else:
                 self._loop(watch)
+                self._end_check()
         except KeyboardInterrupt:
             # Unlike every other stop, this kills running sessions, so it always wins the kind.
             earlier = self._stop
@@ -225,6 +230,10 @@ class Runner:
         )
         launched = False
         for queue in picks:
+            if not self._checked():
+                if launched:
+                    return _Round("launched")
+                return _Round("stopped" if self._stop is not None else "retry")
             spec = SessionSpec(
                 f"{self._counter + 1}-{queue.key}", queue, self._cfg.token, self._run_dir
             )
@@ -238,6 +247,7 @@ class Runner:
             launched = True
             self._running[spec.session_id] = (spec, session)
             self._started_at[spec.session_id] = now
+            self._exposed.append(spec.session_id)
             self._display.message(f"started {spec.session_id}")
         if picks:
             return _Round("launched")
@@ -254,6 +264,49 @@ class Runner:
                 )
             return _Round("idle", f"every queue with work was dropped ({names})", "all_dropped")
         return _Round("idle")
+
+    def _checked(self) -> bool:
+        """True when the Codex home is as prepare() left it and a session may start."""
+        try:
+            problems = self._agent.check()
+        except CheckUnavailable as error:
+            self._check_failures += 1
+            self._display.message(
+                f"cannot check the Codex home ({self._check_failures}/3): {error}"
+            )
+            if self._check_failures >= MAX_CHECK_FAILURES:
+                self._halt(
+                    "check_unavailable",
+                    f"the Codex home check failed {self._check_failures} times in a row: {error}",
+                )
+            return False
+        self._check_failures = 0
+        if problems:
+            self._tampered(problems)
+            return False
+        self._exposed = list(self._running)
+        return True
+
+    def _end_check(self) -> None:
+        if self._stop_kind in ("tampered", "check_unavailable"):
+            return
+        self._checked()
+
+    def _tampered(self, problems: list[str]) -> None:
+        """Stop everything and reset the volume; this stop outranks every other reason."""
+        sessions = list(dict.fromkeys([*self._exposed, *self._running]))
+        self._stop_all()
+        reset = ""
+        try:
+            self._agent.prepare()
+        except AgentError as error:
+            reset = f"; the reset failed: {error}"
+        self._stop = (
+            f"the Codex home changed ({', '.join(problems)}); sessions that had run since the "
+            f"last passing check: {', '.join(sessions) or 'none'}; the volume was reset{reset}"
+        )
+        self._stop_kind = "tampered"
+        self._display.message(f"stopping: {self._stop}")
 
     def _read_usage(self) -> Usage | None:
         try:

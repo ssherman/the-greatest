@@ -62,8 +62,11 @@ def session_argv(cfg: Config, spec: SessionSpec) -> list[str]:
         "sh", "-c", 'umask 000; exec "$@"', "sh",
         "codex", "exec", "--json", "--skip-git-repo-check",
         "--dangerously-bypass-approvals-and-sandbox",
-        "--ephemeral", "--ignore-rules", "--no-subagents",
+        # The shared config.toml is writable by a session, so no session reads it: every setting
+        # arrives as an override below instead.
+        "--ephemeral", "--ignore-rules", "--ignore-user-config", "--no-subagents",
         "-m", cfg.model,
+        *[arg for item in codex_overrides(cfg) for arg in ("-c", item)],
         "--output-schema", f"/work/{SCHEMA_NAME}",
         "-o", f"/work/{REPORT_NAME}",
         spec.queue.prompt,
@@ -75,9 +78,72 @@ def session_env(spec: SessionSpec) -> dict[str, str]:
     return {**os.environ, TOKEN_ENV: spec.token}
 
 
+def _mcp_url(cfg: Config) -> str:
+    return cfg.site_url.rstrip("/") + "/api/mcp/admin"
+
+
+def codex_overrides(cfg: Config) -> list[str]:
+    """Every setting a session needs, as `key=value` for `codex exec -c`; each is valid TOML.
+
+    `-c` is marked deprecated in Codex 0.179.0 (it prefers config.toml) but works on the pinned
+    version. Re-check it when the pin moves: this is the one place the settings are listed.
+    """
+    return [
+        f"model_reasoning_effort={json.dumps(cfg.reasoning_effort)}",
+        "features.multi_agent_v2=false",
+        "agents.enabled=false",
+        "check_for_update_on_startup=false",
+        # State Codex could carry from one session into the next through the shared home.
+        "features.memories=false",
+        "features.hooks=false",
+        "features.plugins=false",
+        f"mcp_servers.admin.url={json.dumps(_mcp_url(cfg))}",
+        f'mcp_servers.admin.bearer_token_env_var="{TOKEN_ENV}"',
+        # exec has no one to approve a tool call; without this destructive tools are cancelled
+        'mcp_servers.admin.default_tools_approval_mode="approve"',
+    ]
+
+
+# Top-level names in the Codex home that Codex 0.179.0 loads into a session (instructions,
+# skills, prompts, plugins, hooks, rules); a session must never leave one behind. Checked against
+# 0.179.0 only: re-check this list whenever the pinned Codex version changes. Anything starting
+# with "memor" (the memories feature) is watched as well.
+WATCHED_NAMES = frozenset(
+    {"AGENTS.md", "AGENTS.override.md", "skills", "prompts", "plugins", "hooks", "rules"}
+)
+WATCHED_PREFIX = "memor"
+CHECK_SEPARATOR = "--"
+# Prints the config hash, a separator, then the top-level names. Reads only; no deletion.
+CHECK_SCRIPT = (
+    "cd /home/agent/.codex && { sha256sum config.toml 2>/dev/null || echo MISSING; "
+    f"echo {CHECK_SEPARATOR}; ls -A; }}"
+)
+
+
+def integrity_problems(output: str, expected_hash: str) -> list[str]:
+    """What changed in the Codex home, from the check container's output. Raises ValueError."""
+    lines = output.splitlines()
+    if CHECK_SEPARATOR not in lines:
+        raise ValueError(f"unexpected check output: {output[:200]!r}")
+    split = lines.index(CHECK_SEPARATOR)
+    head, names = lines[:split], lines[split + 1 :]
+    if len(head) != 1:
+        raise ValueError(f"unexpected check output: {output[:200]!r}")
+    problems = []
+    if head[0] == "MISSING":
+        problems.append("config.toml is missing")
+    elif head[0].split()[0] != expected_hash:
+        problems.append("config.toml changed")
+    watched = [n for n in names if n in WATCHED_NAMES or n.startswith(WATCHED_PREFIX)]
+    problems.extend(f"{name} appeared" for name in sorted(watched))
+    return problems
+
+
 def codex_config_toml(cfg: Config) -> str:
+    """Written by prepare() for login and the usage reader; sessions ignore it."""
     return (
         f"model_reasoning_effort = {json.dumps(cfg.reasoning_effort)}\n"
+        "check_for_update_on_startup = false\n"
         "\n"
         "[features]\n"
         "multi_agent_v2 = false\n"
@@ -86,7 +152,7 @@ def codex_config_toml(cfg: Config) -> str:
         "enabled = false\n"
         "\n"
         "[mcp_servers.admin]\n"
-        f"url = {json.dumps(cfg.site_url.rstrip('/') + '/api/mcp/admin')}\n"
+        f"url = {json.dumps(_mcp_url(cfg))}\n"
         f'bearer_token_env_var = "{TOKEN_ENV}"\n'
         # exec has no one to approve a tool call; without this destructive tools are cancelled
         'default_tools_approval_mode = "approve"\n'

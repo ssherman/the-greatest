@@ -90,3 +90,10 @@ def test_format_summary_omits_unknown_usage_parts():
     assert "Codex weekly 41%" in text
     assert "→" not in text and "resets" not in text
     assert "Codex weekly" not in format_summary(make([], usage_start=None, usage_end=None))
+
+
+def test_format_summary_prints_the_tampered_reason():
+    reason = "Codex home changed (skills appeared); sessions 1-a, 2-b"
+    text = format_summary(make([], stop_reason=reason, stop_kind="tampered"))
+
+    assert f"Stopped: {reason}" in text

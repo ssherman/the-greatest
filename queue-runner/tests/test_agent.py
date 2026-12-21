@@ -4,8 +4,8 @@ import subprocess
 import pytest
 
 from fakes import queue
-from queue_runner.agent import AgentError, CodexAgent
-from queue_runner.codex.container import SessionSpec, report_path, scratch_dir
+from queue_runner.agent import AgentError, CheckUnavailable, CodexAgent
+from queue_runner.codex.container import SessionSpec, codex_config_toml, report_path, scratch_dir
 from queue_runner.config import Config
 
 
@@ -182,3 +182,93 @@ def test_cleanup_filters_on_the_run_folder(tmp_path):
 
     ps = " ".join(rec.run_calls[0][0])
     assert f"label=queue-runner.run={tmp_path.name}" in ps
+
+
+def check_output(config_hash, names=("auth.json",)):
+    return f"{config_hash}  config.toml\n--\n" + "\n".join(names) + "\n"
+
+
+def prepared_agent(rec):
+    agent = CodexAgent(make_cfg(), popen=rec.popen, run=rec.run)
+    agent.prepare()
+    rec.run_calls.clear()
+    return agent
+
+
+def test_check_runs_a_tokenless_container_mounting_only_the_codex_volume():
+    import hashlib
+
+    rec = Recorder(stdout="")
+    agent = prepared_agent(rec)
+    good = hashlib.sha256(codex_config_toml(make_cfg()).encode()).hexdigest()
+    rec.result = subprocess.CompletedProcess([], 0, check_output(good), "")
+
+    assert agent.check() == []
+
+    argv, _ = rec.run_calls[0]
+    assert argv[:3] == ["docker", "run", "--rm"]
+    assert "--name" in argv and argv[argv.index("--name") + 1].startswith("queue-runner-check-")
+    assert [argv[i + 1] for i, a in enumerate(argv) if a == "-v"] == [
+        "queue-runner-codex:/home/agent/.codex"
+    ]
+    assert "-e" not in argv and "secret" not in " ".join(argv)
+    assert "img:1" in argv
+    script = argv[argv.index("-c") + 1]
+    assert "sha256sum" in script and "rm" not in script.split()
+
+
+def test_check_reports_a_changed_config_and_a_planted_file():
+    rec = Recorder()
+    agent = prepared_agent(rec)
+    rec.result = subprocess.CompletedProcess([], 0, check_output("f" * 64, ["skills"]), "")
+
+    assert agent.check() == ["config.toml changed", "skills appeared"]
+
+
+def test_check_names_are_unique_per_call():
+    rec = Recorder()
+    agent = prepared_agent(rec)
+    rec.result = subprocess.CompletedProcess([], 0, check_output("f" * 64), "")
+    agent.check()
+    agent.check()
+
+    names = [a[0][a[0].index("--name") + 1] for a in rec.run_calls]
+    assert len(set(names)) == 2
+
+
+def test_check_before_prepare_is_unavailable():
+    agent = CodexAgent(make_cfg(), popen=Recorder().popen, run=Recorder().run)
+
+    with pytest.raises(CheckUnavailable):
+        agent.check()
+
+
+@pytest.mark.parametrize("returncode", [1, 125])
+def test_check_docker_failure_is_unavailable(returncode):
+    rec = Recorder()
+    agent = prepared_agent(rec)
+    rec.result = subprocess.CompletedProcess([], returncode, "", "docker broke")
+
+    with pytest.raises(CheckUnavailable, match="docker broke"):
+        agent.check()
+
+
+def test_check_unreadable_output_is_unavailable():
+    rec = Recorder()
+    agent = prepared_agent(rec)
+    rec.result = subprocess.CompletedProcess([], 0, "nonsense", "")
+
+    with pytest.raises(CheckUnavailable):
+        agent.check()
+
+
+def test_check_oserror_is_unavailable():
+    rec = Recorder()
+    agent = prepared_agent(rec)
+
+    def boom(*a, **k):
+        raise FileNotFoundError("docker")
+
+    agent._run = boom
+    with pytest.raises(CheckUnavailable):
+        agent.check()

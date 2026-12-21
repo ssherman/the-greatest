@@ -165,7 +165,8 @@ Failures:
   failure. Two failures in a row on one queue drop that queue for the rest of the run, and the
   summary says so. Its rows go back to the queue when their leases lapse.
 - The shared Codex-home volume is reset at the start of every run to `auth.json` (and its lock
-  files) plus a freshly generated `config.toml`, so one session's files never reach a later one.
+  files) plus a freshly generated `config.toml`, and checked before every session start and at the
+  end of the run (section 4). A failed check stops the run as `tampered`.
 - A Codex usage-limit error stops all launching at once.
 - Queues dropped for repeated failures make the run end as `all_failed`, which exits non-zero.
 - The site answering 401 (token expired or revoked) stops the run with a message saying the token needs renewing; 403 says the token lacks its scope or the request was blocked.
@@ -205,7 +206,20 @@ session's environment, and memory and CPU caps would apply to all sessions toget
   fallback is a lock the runner holds around Codex's token refresh, or a separate login per slot.
 - **Codex config:** sub-agents switched off (the prompt also says not to start them), the admin MCP
   server configured by URL with its bearer token read from an environment variable, approvals not
-  requested (the container is the boundary).
+  requested (the container is the boundary). A session can write to the shared volume, so no
+  session reads its `config.toml`: each runs `codex exec --ignore-user-config` and gets every
+  setting as a `-c key=value` override from the runner's config. The generated `config.toml` stays
+  for login and the usage reader only.
+- **Integrity check (owner decision, after review).** The volume cannot be read-only or per-session
+  (see Findings 7), so the runner verifies it. Before every session start and at the end of the
+  run, a short tokenless container prints the sha256 of `config.toml` and the volume's top-level
+  names. The runner fails the check when the hash differs from what it wrote, or when `AGENTS.md`,
+  `AGENTS.override.md`, `skills`, `prompts`, `plugins`, `hooks`, `rules` or a `memor*` name exists.
+  On failure it stops every session, resets the volume and ends the run as `tampered`, naming the
+  change and the sessions that ran since the last passing check. If the check cannot run, nothing
+  launches; three failures in a row end the run as `check_unavailable`. Residual risk: a file
+  Codex reads that is not on the watched list; the list is checked against 0.179.0 and is
+  re-checked on every version bump. Codex cannot self-upgrade in the container.
 
 **One site token.** The owner mints one personal token at `/developers/tokens` with
 `books:admin:merge` (which includes write and read) and an expiry (admin tokens require one). The
@@ -279,6 +293,12 @@ poppler-utils and libvips-tools, non-root user `agent` (uid 10001), `CODEX_HOME=
 6. **Structured report: passes.** `--output-schema <schema> -o <file>` wrote a valid report with
    the six fields. Fixtures: `session_ok.jsonl`, `session_ok.report.json`. The usage-limit
    fixture `session_usage_limit.jsonl` is crafted from the documented message, not observed.
+
+7. **Why one shared, writable Codex home.** Codex 0.179.0 saves the login by writing a temp file
+   and renaming it over `$CODEX_HOME/auth.json`, and serialises refreshes with
+   `$CODEX_HOME/auth.lock`. A single-file mount breaks the rename, and per-session copies race on
+   refresh, so every session shares one directory. `codex exec --ignore-user-config` skips
+   `config.toml` (auth still uses `CODEX_HOME`); `-c` is deprecated in 0.179.0 but works.
 
 Review follow-up: exec cannot ask for approval, so `[mcp_servers.admin]` carries
 `default_tools_approval_mode = "approve"`. Only non-destructive tools (list, claim) were checked
