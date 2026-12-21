@@ -14,9 +14,12 @@ class Books::PurgeShowPagesJob
     # Cloudflare::Configuration raises without it: every development machine and CI.
     return if ENV["CLOUDFLARE_CACHE_PURGE_TOKEN"].blank?
 
-    host = Rails.application.config.domains[:books]
-    urls = ::Books::Book.where(id: book_ids).where.not(slug: nil).pluck(:slug).map { |slug| "https://#{host}/book/#{slug}" } +
-      ::Books::Author.where(id: author_ids).where.not(slug: nil).pluck(:slug).map { |slug| "https://#{host}/author/#{slug}" }
+    # config.domains values may hold a comma-separated list (see DomainConstraint), and each
+    # host caches its own copy of a page.
+    hosts = Rails.application.config.domains[:books].to_s.split(",").reject(&:blank?)
+    paths = ::Books::Book.where(id: book_ids).where.not(slug: nil).pluck(:slug).map { |slug| "/book/#{slug}" } +
+      ::Books::Author.where(id: author_ids).where.not(slug: nil).pluck(:slug).map { |slug| "/author/#{slug}" }
+    urls = paths.flat_map { |path| hosts.map { |host| "https://#{host}#{path}" } }
     return if urls.empty?
 
     urls.each_slice(::Books::ReadingGoals::PurgeCachedPagesJob::MAX_URLS_PER_REQUEST) do |batch|

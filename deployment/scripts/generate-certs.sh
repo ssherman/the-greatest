@@ -25,6 +25,7 @@ DOMAINS=(
     "thegreatestmusic.org;www.thegreatestmusic.org;admin@thegreatestmusic.org"
     "thegreatest.games;www.thegreatest.games;admin@thegreatest.games"
     "thegreatestmovies.org;www.thegreatestmovies.org;admin@thegreatestmovies.org"
+    "thegreatestbooks.org;www.thegreatestbooks.org;admin@thegreatestbooks.org"
     "new.thegreatestbooks.org;;admin@thegreatestbooks.org"
 )
 

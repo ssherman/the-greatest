@@ -1,5 +1,8 @@
 # Books launch todo
 
+**For cutover day, follow `docs/launch-checklist.md`:** the short list of what is still needed, in
+order. This file keeps the background for each step.
+
 The manual steps for moving thegreatestbooks.org onto this app, in the order to run them. Nothing here
 runs on deploy. When a merge leaves a step someone has to run by hand, add it here with a pointer to
 the doc that explains it. Keep this the one list: details belong in the feature docs it points to.
@@ -671,9 +674,15 @@ worker: the worker is fenced to 2 CPUs and 6 GB (section 4, step 41).
   `BOOKS_ADS_ENABLED`. If it does not answer, fix that before the switch.
 - **Issue the TLS certificate on the server before merging the hostname change.** Merging deploys. If
   nginx names a certificate that does not exist, it crash-loops, and one nginx container fronts every
-  site. The deploy job still shows green.
-- **`BOOKS_DOMAIN` lists the apex first.** `config.hosts` and the MCP transport's allowed hosts come
-  from it, and the first entry is the OAuth issuer, the base of every metadata URL and the sitemap host.
+  site. The deploy job still shows green. The hostname change names one new certificate,
+  `thegreatestbooks.org` with `www.thegreatestbooks.org`; the server's copy of
+  `deployment/scripts/generate-certs.sh` does not know it until that change deploys, so issue it by
+  hand first (`docs/launch-checklist.md`, section B).
+- **`BOOKS_DOMAIN` is the apex alone.** `config.hosts` and the MCP transport's allowed hosts come
+  from it, and it is the OAuth issuer, the base of every metadata URL and the sitemap host. nginx
+  sends `www.` and `new.` to the same path on the apex, so Rails never sees either. A comma-separated
+  list still works (the first entry is the canonical host, and cache purges cover every host), but
+  nothing needs one.
 - **Stripe, in this order** (`docs/guides/stripe-account-setup.md`, sections 7 and 11):
   1. Re-check the legacy guard just before launch.
   2. Delete legacy's webhook endpoint by hand in the Stripe Dashboard. Never run
@@ -684,10 +693,10 @@ worker: the worker is fenced to 2 CPUs and 6 GB (section 4, step 41).
 
   Reversing 4 and 5, or skipping 4, sends every legacy member a welcome email at the next 05:00 UTC sweep.
   After the deploy, check Admin, Webhook Events for `ignored` rows.
-- **Search indexing: set `BOOKS_PUBLIC_INDEXING=true`** (`sops secrets/.env.production`, merge), only
-  after thegreatestbooks.org serves this app and `BOOKS_DOMAIN` lists the apex first. Until then every
-  books page is `noindex`. Pages are edge-cached for up to 24 hours with the old tag, so purge the books
-  cache or wait a day, then check a ranked book page reads `index, follow`.
+- **Search indexing: `BOOKS_PUBLIC_INDEXING=true` ships in the hostname change itself**, before DNS
+  moves, so the apex never serves a `noindex` page to a crawler. Nobody reaches the app between that
+  deploy and the DNS change: `new.` redirects to the apex, which is still the old site. After the DNS
+  change, purge the books cache and check a ranked book page reads `index, follow`.
 - **Sitemap**, once indexing is on: `https://thegreatestbooks.org/sitemap.xml` returns 200 and
   `/robots.txt` ends with its `Sitemap:` line; purge both from the edge cache or wait 24 hours. Then
   submit `/sitemap.xml` in Google Search Console (`docs/features/sitemaps.md`).
@@ -713,8 +722,9 @@ worker: the worker is fenced to 2 CPUs and 6 GB (section 4, step 41).
 - **MCP connectors.** Tell members who connected before the switch to remove the connector and add
   `https://thegreatestbooks.org/api/mcp`: claude.ai drops `Authorization` across redirects, so a
   connector on the old hostname cannot get in.
-- **Publish the launch news post.** The draft is news post 32, "The new Greatest Books is here"
-  (`/admin/news_posts/the-new-greatest-books-is-here/edit`). Its claims, sources and how to re-measure
+- **Publish the launch news post.** News post 32, "The new Greatest Books is here"
+  (`/admin/news_posts/the-new-greatest-books-is-here/edit`). On 2026-12-20 it already carried a
+  `published_at` of 2026-12-10, so it is live on the books host, not a draft. Its claims, sources and how to re-measure
   each figure are in the private marketing repo's launch fact sheet. Run this only after
   thegreatestbooks.org serves this app, in this order:
   1. After the final sync (§5.1 step 2) and the next 05:00 UTC sweep (or `billing:reconcile_all`),
