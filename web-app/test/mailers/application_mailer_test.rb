@@ -11,6 +11,14 @@ class ApplicationMailerTest < ActionMailer::TestCase
         format.html { render html: "<p>probe body</p>".html_safe, layout: "mailer" }
       end
     end
+
+    # Calls mail directly, skipping branded_mail, to prove the click-tracking
+    # header does not depend on a subclass going through the helper.
+    def direct
+      mail(to: "reader@example.org", subject: "Direct", from: "noreply@example.org") do |format|
+        format.text { render plain: "direct" }
+      end
+    end
   end
 
   test "sets the from-address from the domain it was given" do
@@ -145,5 +153,29 @@ class ApplicationMailerTest < ActionMailer::TestCase
         end
       end
     end
+  end
+
+  test "disables SendGrid click tracking on branded mail" do
+    with_env("MAIL_FROM_ADDRESS" => "noreply@example.org") do
+      assert_click_tracking_disabled ProbeMailer.probe(domain: :books)
+    end
+  end
+
+  test "disables SendGrid click tracking on mail that bypasses branded_mail" do
+    assert_click_tracking_disabled ProbeMailer.direct
+  end
+
+  test "disables SendGrid click tracking on a real mailer subclass" do
+    with_env("MAIL_FROM_ADDRESS" => "noreply@example.org") do
+      assert_click_tracking_disabled SystemMailer.smoke_test(domain: :books, to: "reader@example.org")
+    end
+  end
+
+  private
+
+  def assert_click_tracking_disabled(mail)
+    header = mail.header["X-SMTPAPI"]
+    assert header, "expected an X-SMTPAPI header"
+    assert_equal 0, JSON.parse(header.value).dig("filters", "clicktrack", "settings", "enable")
   end
 end
