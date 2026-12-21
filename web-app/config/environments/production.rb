@@ -28,8 +28,9 @@ Rails.application.configure do
   config.action_mailer.perform_caching = false
   # Each mailer sets its own host from MailBranding, because the right host
   # depends on which site the mail is about. This default only backstops a
-  # mailer that forgets.
-  config.action_mailer.default_url_options = {host: ENV.fetch("BOOKS_DOMAIN", "thegreatestbooks.org"), protocol: "https"}
+  # mailer that forgets. BOOKS_DOMAIN may hold a comma-separated list; the first
+  # is the canonical host.
+  config.action_mailer.default_url_options = {host: ENV.fetch("BOOKS_DOMAIN", "thegreatestbooks.org").split(",").first, protocol: "https"}
 
   # Cache assets for far-future expiry since they are all digest stamped.
   config.public_file_server.headers = {"cache-control" => "public, max-age=#{1.year.to_i}"}

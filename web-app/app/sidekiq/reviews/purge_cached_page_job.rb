@@ -14,10 +14,10 @@ module Reviews
 
     # Reviewable types that have a public, cached page worth purging, mapped to the
     # domain whose cache holds that page. The ONE source of truth for "is this type
-    # purgeable" -- canonical_url dispatches on the domain this hash resolved rather
+    # purgeable" -- canonical_urls dispatches on the domain this hash resolved rather
     # than re-checking reviewable_type itself, so a second entry added here without a
-    # matching branch in canonical_url raises loudly (caught by any test that exercises
-    # it) instead of silently resolving a domain and then returning nil forever.
+    # matching branch in canonical_urls raises loudly (caught by any test that exercises
+    # it) instead of silently resolving a domain and then returning nothing forever.
     PURGEABLE = {"Books::Book" => :books}.freeze
 
     def perform(reviewable_type, reviewable_id)
@@ -28,25 +28,28 @@ module Reviews
       # every development machine and CI. Check before constructing anything.
       return if ENV["CLOUDFLARE_CACHE_PURGE_TOKEN"].blank?
 
-      url = canonical_url(domain, reviewable_id)
-      return if url.nil?
+      urls = canonical_urls(domain, reviewable_id)
+      return if urls.empty?
 
-      result = Cloudflare::PurgeService.new.purge_urls(domain, [url])
-      Rails.logger.info "Reviews::PurgeCachedPageJob purged #{url}: #{result[:success]}"
+      result = Cloudflare::PurgeService.new.purge_urls(domain, urls)
+      Rails.logger.info "Reviews::PurgeCachedPageJob purged #{urls.join(", ")}: #{result[:success]}"
       result
     end
 
     private
 
-    def canonical_url(domain, reviewable_id)
+    # One URL per host: config.domains values may hold a comma-separated list (see
+    # DomainConstraint), and each host caches its own copy of the page.
+    def canonical_urls(domain, reviewable_id)
       case domain
       when :books
         book = ::Books::Book.find_by(id: reviewable_id)
-        return nil if book.nil? || book.slug.blank?
+        return [] if book.nil? || book.slug.blank?
 
-        "https://#{Rails.application.config.domains[:books]}/book/#{book.slug}"
+        Rails.application.config.domains[:books].to_s.split(",").reject(&:blank?)
+          .map { |host| "https://#{host}/book/#{book.slug}" }
       else
-        raise ArgumentError, "Reviews::PurgeCachedPageJob: no canonical_url branch for domain #{domain.inspect}"
+        raise ArgumentError, "Reviews::PurgeCachedPageJob: no canonical_urls branch for domain #{domain.inspect}"
       end
     end
   end
