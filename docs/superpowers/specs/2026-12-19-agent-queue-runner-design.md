@@ -246,6 +246,45 @@ version that will be pinned:
 
 If 1 or 2 fails, the design changes before anything else is built.
 
+### Findings (2026-12-21, Codex CLI 0.179.0)
+
+Pinned version: **Codex CLI 0.179.0**, image based on `node:24-bookworm-slim` with curl, Python 3,
+poppler-utils and libvips-tools, non-root user `agent` (uid 10001), `CODEX_HOME=/home/agent/.codex`.
+
+1. **MCP without approval: passes.** `codex exec --json --skip-git-repo-check
+   --dangerously-bypass-approvals-and-sandbox -m gpt-6.3-astra -c model_reasoning_effort="..."`
+   with stdin from `/dev/null` called `list_enrichment_queues` and `claim_enrichment_items` (on an
+   empty queue) to completion. MCP config: `[mcp_servers.admin] url = "<site>/api/mcp/admin"`,
+   `bearer_token_env_var = "QUEUE_RUNNER_SITE_TOKEN"`. The books site is now
+   `https://thegreatestbooks.org`; `new.thegreatestbooks.org` answers 301 there, and neither the
+   MCP client nor the site client should rely on following it.
+2. **Shared login: passes, refresh not observed.** Three rounds of four concurrent containers on one
+   Codex-home volume all completed; `auth.json` did not change, so no token refresh happened during
+   the check. The first real runs are the refresh test; the runner's failure and usage-unreadable
+   rules are what catch a lost login.
+3. **Usage: passes.** `codex app-server` over stdio JSON-RPC: `initialize` (with `clientInfo`),
+   the `initialized` notification, then `account/rateLimits/read` returns
+   `result.rateLimits.primary` with `usedPercent`, `windowDurationMins` (10080) and `resetsAt`
+   (epoch seconds), plus `credits.hasCredits`, `planType` and `rateLimitReachedType`. It also
+   lists `rateLimitResetCredits` (free full resets the account holds). Fixture:
+   `queue-runner/tests/fixtures/rate_limits.json`.
+4. **Sub-agents off: passes.** `[agents] enabled = false` with `[features] multi_agent_v2 = false`.
+   (`[features] multi_agent` is deprecated and makes every session emit a warning item; do not set
+   it.) Asked to start sub-agents, the model reported that `spawn_agent` is missing.
+5. **Memory cap: passes.** `--memory 512m --memory-swap 512m`: the container that over-allocated
+   exited 137 and the one beside it finished normally.
+6. **Structured report: passes.** `--output-schema <schema> -o <file>` wrote a valid report with
+   the six fields. Fixtures: `session_ok.jsonl`, `session_ok.report.json`. The usage-limit
+   fixture `session_usage_limit.jsonl` is crafted from the documented message, not observed.
+
+Also found: the scratch folder is mounted into a container running as uid 10001, so the runner
+must create it writable by that user (a bind-mount folder Docker creates is owned by root and the
+session cannot write its report). `codex exec` prints "Reading additional input from stdin" to
+stderr even with stdin closed; it is harmless. Event items seen: `error` (with `severity`
+`warning`), `mcp_tool_call` (`server`, `tool`, `status`, `error`), `tool_call`, `agent_message`;
+`turn.completed.usage` has `input_tokens`, `cached_input_tokens`, `output_tokens`,
+`reasoning_output_tokens`.
+
 ## Left to the builder
 
 - How the single-batch form is produced from the existing templates, as long as the Copy prompt
