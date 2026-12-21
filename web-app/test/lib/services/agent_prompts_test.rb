@@ -301,12 +301,14 @@ module Services
       rule = AgentPrompts.render_partial("split_author_rule")
 
       assert_includes prompt, "restore_match_decision_link"
+      assert_includes prompt, "DIFFERENT book (older or newer)"
+      assert_includes prompt, "Rejecting a VIAF link also rejects the Wikidata link its run brought in."
       assert_includes prompt, "does not touch the author's VIAF link"
       assert_includes rule, "does not touch the author's VIAF link"
       assert_not_includes prompt, "DIFFERENT, older book"
       assert_not_includes prompt, "change nothing and skip"
       assert_not_includes prompt, "(permanent:"
-      assert_includes prompt, "Use skip_match_decision only for a fix no tool can make"
+      assert_includes prompt, "Use skip_match_decision only when a tool keeps refusing a write you have decided on"
     end
 
     test "match decisions says flagged for review and scopes its 409 to the three decision tools" do
