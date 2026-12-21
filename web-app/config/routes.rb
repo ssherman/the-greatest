@@ -1522,10 +1522,20 @@ Rails.application.routes.draw do
       constraints: {collection: collection_re}
     get ":collection/the-greatest/books/page/:page", to: redirect("/%{collection}/page/%{page}", status: 301),
       constraints: {collection: collection_re, page: /\d+/}
-    get "v/:view_type/:collection", to: redirect("/%{collection}", status: 301),
-      constraints: {collection: collection_re}
-    get "v/:view_type/:collection/*rest", to: redirect("/%{collection}", status: 301),
-      constraints: {collection: collection_re}
+
+    # The legacy site's view-mode prefix. Its `scope "(/v/:view_type)"` wrapped
+    # root, paging, filters, collections, rc, rankings and lists, and its
+    # BookListViewComponent emitted only grid and table. The prefix is dropped
+    # and the rest kept (Books::LegacyViewPath). MUST stay below the
+    # v/:view_type/lists routes above, which go to their own targets; the
+    # v/:view_type/searches routes are global and declared earlier still.
+    # format: false keeps an extension (.turbo_stream) in the path rather than
+    # splitting it off and losing it.
+    get "v/:view_type", to: redirect("/", status: 301), constraints: {view_type: /grid|table/}
+    get "v/:view_type/*rest", format: false, constraints: {view_type: /grid|table/},
+      to: redirect(status: 301) { |_params, req|
+        Books::LegacyViewPath.target(path: req.path, query_string: req.query_string)
+      }
   end
 
   constraints DomainConstraint.new(Rails.application.config.domains[:games]) do
