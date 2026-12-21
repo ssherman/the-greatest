@@ -34,6 +34,18 @@ module Books
       assert response.location.end_with?("/icons/books/apple-touch-icon.png"), response.location
     end
 
+    # Without an explicit header, Rack::ETag stamps the redirect no-cache and
+    # Cloudflare sends every request (about 2.5 a second at launch) to origin.
+    %w[/favicon.ico /apple-touch-icon.png /apple-touch-icon-precomposed.png].each do |path|
+      test "the #{path} redirect can be edge cached" do
+        get path
+
+        assert_response :moved_permanently
+        assert_equal "public, max-age=86400", response.headers["Cache-Control"]
+        assert_nil response.headers["Set-Cookie"], "a cookie would stop the edge caching it"
+      end
+    end
+
     test "the books favicon redirect does not answer on the music host" do
       host! Rails.application.config.domains[:music].to_s.split(",").first
 
