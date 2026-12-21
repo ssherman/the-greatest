@@ -59,22 +59,41 @@ class CodexSession:
         self._events = spec.run_dir / f"{spec.session_id}.jsonl"
 
     def poll(self) -> SessionOutcome | None:
-        if self._proc.poll() is not None:
+        code = self._proc.poll()
+        if code is not None:
             self._close()
-            return parse_session(self._events, report_path(self._spec))
+            outcome = parse_session(self._events, report_path(self._spec))
+            if code != 0 and not outcome.failed:
+                outcome = replace(
+                    outcome, failed=True, error=f"container exited with status {code}"
+                )
+            return self._with_stderr(outcome)
         if self._agent._monotonic() < self._deadline:
             return None
         self.stop()
         outcome = parse_session(self._events, report_path(self._spec))
         minutes = round((self._deadline - self._started_at) / 60)
-        return replace(outcome, failed=True, error=f"timed out after {minutes} minutes")
+        timed_out = replace(outcome, failed=True, error=f"timed out after {minutes} minutes")
+        return self._with_stderr(timed_out)
+
+    def _with_stderr(self, outcome: SessionOutcome) -> SessionOutcome:
+        if not outcome.failed:
+            return outcome
+        try:
+            data = (self._events.with_suffix(".stderr")).read_bytes()[-STDERR_TAIL:]
+        except OSError:
+            return outcome
+        tail = data.decode(errors="replace").strip()
+        if not tail:
+            return outcome
+        return replace(outcome, error=f"{outcome.error}; stderr: {tail}")
 
     def stop(self) -> None:
         with contextlib.suppress(OSError):
             self._proc.kill()
         with contextlib.suppress(OSError, subprocess.SubprocessError):
             self._proc.wait(timeout=10)
-        self._agent._remove_containers(self.session_id)
+        self._agent._remove_containers(self._spec)
         self._close()
 
     def _close(self) -> None:
@@ -152,11 +171,23 @@ class CodexAgent:
         claims = self._cfg.claims.get(spec.queue.key, self._cfg.default_claims)
         return (spec.queue.lease_minutes * claims + DEADLINE_MARGIN_MINUTES) * 60
 
-    def _remove_containers(self, session_id: str) -> None:
-        """Killing the docker CLI does not stop its container; remove it by label."""
+    def _remove_containers(self, spec: SessionSpec) -> None:
+        """Killing the docker CLI does not stop its container; remove it by label.
+
+        The run folder name is part of the filter so a leftover from an earlier run with the same
+        session id is never matched.
+        """
         with contextlib.suppress(OSError, subprocess.SubprocessError):
             listed = self._run(
-                ["docker", "ps", "-aq", "--filter", f"label=queue-runner.session={session_id}"],
+                [
+                    "docker",
+                    "ps",
+                    "-aq",
+                    "--filter",
+                    f"label=queue-runner.session={spec.session_id}",
+                    "--filter",
+                    f"label=queue-runner.run={spec.run_dir.name}",
+                ],  # fmt: skip
                 capture_output=True,
                 text=True,
                 timeout=30,

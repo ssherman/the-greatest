@@ -148,3 +148,31 @@ def test_stop_kills_and_removes_the_container(tmp_path):
 
     assert rec.proc.killed
     assert ["docker", "rm", "-f", "abc123"] in [c[0] for c in rec.run_calls]
+
+
+def test_nonzero_exit_fails_even_with_a_report(tmp_path):
+    rec = Recorder()
+    spec = make_spec(tmp_path)
+    session = CodexAgent(make_cfg(), popen=rec.popen, run=rec.run).start(spec)
+    (tmp_path / "1-author_facts.jsonl").write_text(json.dumps({"type": "turn.completed"}) + "\n")
+    report_path(spec).write_text(
+        json.dumps(
+            {"queue": "q", "claimed": 1, "finished": 1, "skipped": 0, "unfinished": 0, "note": ""}
+        )
+    )
+    (tmp_path / "1-author_facts.stderr").write_text("docker: out of memory\n")
+    rec.proc.returncode = 137
+
+    outcome = session.poll()
+
+    assert outcome.failed and "137" in outcome.error and "out of memory" in outcome.error
+
+
+def test_cleanup_filters_on_the_run_folder(tmp_path):
+    rec = Recorder(stdout="")
+    session = CodexAgent(make_cfg(), popen=rec.popen, run=rec.run).start(make_spec(tmp_path))
+
+    session.stop()
+
+    ps = " ".join(rec.run_calls[0][0])
+    assert f"label=queue-runner.run={tmp_path.name}" in ps

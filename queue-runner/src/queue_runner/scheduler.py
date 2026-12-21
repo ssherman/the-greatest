@@ -8,9 +8,12 @@ from queue_runner.site import QueueInfo
 
 
 def next_launches(
-    queues: list[QueueInfo], running: dict[str, int], dropped: set[str], free_slots: int
+    queues: list[QueueInfo], recent: dict[str, int], dropped: set[str], free_slots: int
 ) -> list[QueueInfo]:
     """The first queue in list order that has work, repeated once per session it can still use.
+
+    `waiting` already excludes rows that running sessions have claimed, so only sessions launched
+    recently (they may not have claimed yet) are subtracted; `recent` counts those per queue.
 
     A lower queue is never returned while a higher one has work waiting, even when the higher one
     needs nothing more right now: its sessions are already running and the lower queue waits.
@@ -19,6 +22,6 @@ def next_launches(
         if queue.waiting <= 0 or queue.key in dropped:
             continue
         batches = math.ceil(queue.waiting / max(queue.batch_limit, 1))
-        count = min(free_slots, batches - running.get(queue.key, 0))
+        count = min(free_slots, batches - recent.get(queue.key, 0))
         return [queue] * max(count, 0)
     return []

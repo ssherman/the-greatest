@@ -21,6 +21,11 @@ SITE_RETRY_DELAYS_S = (30, 60, 120)
 MAX_USAGE_FAILURES = 3
 MAX_QUEUE_FAILURES = 2
 MAX_ZERO_CLAIMS = 2
+ROUND_INTERVAL_S = 60  # re-check the site this often while slots are free
+RECENT_LAUNCH_S = 120  # a session this young may not have claimed its rows yet
+
+# stop_kind values: done, all_dropped, usage_threshold, usage_limited, auth, site_unavailable,
+# site_error, usage_unavailable, agent_error, folder_error, interrupted
 
 
 @dataclass
@@ -28,8 +33,9 @@ class RunSummary:
     sessions: list[tuple[SessionSpec, SessionOutcome]]
     dropped: dict[str, str]
     usage_start: Usage | None
-    usage_end: Usage | None
+    usage_end: Usage | None  # the last usage read, final if it could be read, else the last seen
     stop_reason: str
+    stop_kind: str = "done"
 
 
 @dataclass(frozen=True)
@@ -62,6 +68,7 @@ class _Round:
 
     status: str  # launched | idle | blocked | retry | stopped
     detail: str = ""
+    kind: str = "done"
 
 
 @dataclass
@@ -93,28 +100,46 @@ class Runner:
         self._run_dir = self._cfg.run_root / self._clock().strftime("%Y%m%d-%H%M%S")
         self._summary = RunSummary([], {}, None, None, "")
         self._running: dict[str, tuple[SessionSpec, RunningSession]] = {}
+        self._started_at: dict[str, datetime] = {}
+        self._last_round: datetime | None = None
         self._counter = 0
         self._memory = _Pass()
         self._queues: list[QueueInfo] = []
         self._usage: Usage | None = None
         self._usage_failures = 0
         self._stop: str | None = None
+        self._stop_kind = "done"
         try:
             self._run_dir.mkdir(parents=True, exist_ok=True)
-            self._agent.prepare()
-            self._loop(watch)
-        except AgentError as error:
-            self._stop = self._stop or f"agent error: {error}"
-            self._stop_all()
         except OSError as error:
-            self._stop = self._stop or f"cannot use run folder {self._run_dir}: {error}"
+            self._halt("folder_error", f"cannot use run folder {self._run_dir}: {error}")
+            return self._finish()
+        try:
+            try:
+                self._agent.prepare()
+            except AgentError as error:
+                self._halt("agent_error", f"agent could not be prepared: {error}")
+            else:
+                self._loop(watch)
         except KeyboardInterrupt:
-            self._stop = "interrupted"
+            self._halt("interrupted", "interrupted")
             self._stop_all()
+        except BaseException:
+            self._stop_all()
+            raise
+        return self._finish()
+
+    def _finish(self) -> RunSummary:
         self._summary.stop_reason = self._stop or "finished"
+        self._summary.stop_kind = self._stop_kind
         self._summary.dropped = {**self._memory.run_dropped, **self._memory.pass_dropped}
-        self._summary.usage_end = self._final_usage()
+        self._summary.usage_end = self._final_usage() or self._usage
         return self._summary
+
+    def _halt(self, kind: str, reason: str) -> None:
+        if self._stop is None:
+            self._stop = reason
+            self._stop_kind = kind
 
     # -- loop ------------------------------------------------------------------------------
 
@@ -126,8 +151,14 @@ class Runner:
             launched = False
             round_ = _Round("idle")
             slots = self._cfg.concurrency - len(self._running)
-            if self._stop is None and slots > 0 and (changed or not self._running):
+            now = self._clock()
+            due = (
+                self._last_round is None
+                or (now - self._last_round).total_seconds() >= ROUND_INTERVAL_S
+            )
+            if self._stop is None and slots > 0 and (changed or due or not self._running):
                 changed = False
+                self._last_round = now
                 round_ = self._launch_round(slots)
                 launched = round_.status == "launched"
             self._push_state()
@@ -139,7 +170,7 @@ class Runner:
                 if round_.status == "retry":
                     self._sleep(POLL_INTERVAL_S)
                 elif not watch:
-                    self._stop = round_.detail or "no work waiting"
+                    self._halt(round_.kind, round_.detail or "no work waiting")
                     return
                 else:
                     self._display.message(
@@ -170,25 +201,42 @@ class Runner:
                 "blocked",
                 f"usage at {usage.used_percent:.1f}% is at or above the "
                 f"{self._cfg.usage_threshold:.1f}% threshold",
+                "usage_threshold",
             )
         queues = self._fetch_queues()
         if queues is None:
             return _Round("stopped")
         self._queues = queues
-        running_by_queue: dict[str, int] = {}
-        for _, session in self._running.values():
-            running_by_queue[session.queue_key] = running_by_queue.get(session.queue_key, 0) + 1
+        now = self._clock()
+        recent: dict[str, int] = {}
+        for session_id, (_, session) in self._running.items():
+            if (now - self._started_at[session_id]).total_seconds() < RECENT_LAUNCH_S:
+                recent[session.queue_key] = recent.get(session.queue_key, 0) + 1
         dropped = set(self._memory.run_dropped) | set(self._memory.pass_dropped)
-        picks = next_launches(queues, running_by_queue, dropped, slots)
+        picks = next_launches(queues, recent, dropped, slots)
+        launched = False
         for queue in picks:
-            self._counter += 1
             spec = SessionSpec(
-                f"{self._counter}-{queue.key}", queue, self._cfg.token, self._run_dir
+                f"{self._counter + 1}-{queue.key}", queue, self._cfg.token, self._run_dir
             )
-            session = self._agent.start(spec)
+            try:
+                session = self._agent.start(spec)
+            except AgentError as error:
+                # Healthy sessions keep running; only launching stops.
+                self._halt("agent_error", f"could not start {spec.session_id}: {error}")
+                return _Round("launched" if launched else "stopped")
+            self._counter += 1
+            launched = True
             self._running[spec.session_id] = (spec, session)
+            self._started_at[spec.session_id] = now
             self._display.message(f"started {spec.session_id}")
-        return _Round("launched" if picks else "idle")
+        if picks:
+            return _Round("launched")
+        with_work = {q.key for q in queues if q.waiting > 0}
+        if with_work and with_work <= dropped:
+            names = ", ".join(sorted(with_work))
+            return _Round("idle", f"every queue with work was dropped ({names})", "all_dropped")
+        return _Round("idle")
 
     def _read_usage(self) -> Usage | None:
         try:
@@ -197,7 +245,10 @@ class Runner:
             self._usage_failures += 1
             self._display.message(f"cannot read usage ({self._usage_failures}/3): {error}")
             if self._usage_failures >= MAX_USAGE_FAILURES:
-                self._stop = f"usage unreadable {self._usage_failures} times in a row: {error}"
+                self._halt(
+                    "usage_unavailable",
+                    f"usage unreadable {self._usage_failures} times in a row: {error}",
+                )
             return None
         self._usage_failures = 0
         self._usage = usage
@@ -211,16 +262,18 @@ class Runner:
             try:
                 return self._site.list_queues(self._cfg.default_claims, self._cfg.claims)
             except SiteAuthError as error:
-                self._stop = f"the site rejected the token ({error}); the token needs renewing"
+                self._halt(
+                    "auth", f"the site rejected the token ({error}); the token needs renewing"
+                )
                 return None
             except SiteUnavailable as error:
                 if delay is None:
-                    self._stop = f"site unavailable after retries: {error}"
+                    self._halt("site_unavailable", f"site unavailable after retries: {error}")
                     return None
                 self._display.message(f"site unavailable ({error}); retrying in {delay}s")
                 self._sleep(delay)
             except SiteError as error:
-                self._stop = f"site error: {error}"
+                self._halt("site_error", f"site error: {error}")
                 return None
         return None
 
@@ -234,6 +287,7 @@ class Runner:
                 continue
             finished = True
             del self._running[session_id]
+            self._started_at.pop(session_id, None)
             self._summary.sessions.append((spec, outcome))
             self._record(spec.queue.key, outcome)
         return finished
@@ -241,7 +295,7 @@ class Runner:
     def _record(self, key: str, outcome: SessionOutcome) -> None:
         memory = self._memory
         if outcome.usage_limited:
-            self._stop = self._stop or "Codex usage limit reached"
+            self._halt("usage_limited", "Codex usage limit reached")
         if outcome.failed:
             memory.failures[key] = memory.failures.get(key, 0) + 1
             if memory.failures[key] >= MAX_QUEUE_FAILURES and key not in memory.run_dropped:

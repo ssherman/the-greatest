@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta
+
 import pytest
 
 from fakes import FakeAgent, FakeSite, RecordingDisplay, failed, ok, queue, usage
@@ -13,8 +15,18 @@ def make(tmp_path, site, agent, **cfg):
         site_url="https://x.test", token="tok", image="img", run_root=tmp_path / "runs", **cfg
     )
     sleeps = []
+    elapsed = [0.0]
+
+    def sleep(seconds):
+        sleeps.append(seconds)
+        elapsed[0] += seconds
+
+    def clock():
+        return datetime(2026, 12, 20, 9, 0, 0) + timedelta(seconds=elapsed[0])
+
     display = RecordingDisplay()
-    runner = Runner(cfg, site, agent, display, sleep=sleeps.append)
+    runner = Runner(cfg, site, agent, display, sleep=sleep, clock=clock)
+    runner._elapsed = elapsed
     return runner, sleeps, display
 
 
@@ -30,6 +42,7 @@ def test_run_drains_and_exits(tmp_path):
     assert all(s.token == "tok" for s in agent.started)
     assert len(summary.sessions) == 2
     assert summary.stop_reason == "no work waiting"
+    assert summary.stop_kind == "done"
     assert summary.usage_start == usage() and summary.usage_end == usage()
     run_dir = agent.started[0].run_dir
     assert run_dir.parent == tmp_path / "runs" and run_dir.is_dir()
@@ -58,6 +71,8 @@ def test_usage_threshold_blocks_launches(tmp_path, used, launches):
     assert len(agent.started) == launches
     if not launches:
         assert "threshold" in summary.stop_reason
+        assert summary.stop_kind == "usage_threshold"
+        assert summary.usage_end == usage(used)
 
 
 def test_usage_limited_outcome_stops_launching(tmp_path):
@@ -69,6 +84,7 @@ def test_usage_limited_outcome_stops_launching(tmp_path):
 
     assert len(agent.started) == 1
     assert "usage limit" in summary.stop_reason
+    assert summary.stop_kind == "usage_limited"
 
 
 def test_usage_limited_without_failure_still_stops(tmp_path):
@@ -156,6 +172,7 @@ def test_site_auth_error_stops_run(tmp_path):
     summary = runner.run(watch=False)
 
     assert "token" in summary.stop_reason and "renew" in summary.stop_reason
+    assert summary.stop_kind == "auth"
 
 
 def test_site_unavailable_retries_then_stops(tmp_path):
@@ -167,6 +184,7 @@ def test_site_unavailable_retries_then_stops(tmp_path):
     assert sleeps == [30, 60, 120]
     assert len(site.calls) == 4
     assert "unavailable" in summary.stop_reason
+    assert summary.stop_kind == "site_unavailable"
 
 
 def test_site_unavailable_recovers(tmp_path):
@@ -187,7 +205,8 @@ def test_usage_unreadable_blocks_launches(tmp_path):
     summary = runner.run(watch=False)
 
     assert agent.started == []
-    assert len(agent.usage_calls) >= 3
+    assert len(agent.usage_calls) == 3
+    assert summary.stop_kind == "usage_unavailable"
     assert "usage" in summary.stop_reason
     assert summary.usage_start is None
 
@@ -203,13 +222,80 @@ def test_usage_unreadable_twice_then_readable_launches(tmp_path):
 
 def test_concurrency_limits_running_sessions(tmp_path):
     agent = FakeAgent(polls_before_done=2)
-    site = FakeSite([[queue("a", waiting=5)]] * 3 + [[queue("a", waiting=0)]])
-    runner, _, _ = make(tmp_path, site, agent, concurrency=2)
+    site = FakeSite([[queue("a", waiting=9)]] * 6 + [[queue("a", waiting=0)]])
+    runner, _, display = make(tmp_path, site, agent, concurrency=3)
 
     runner.run(watch=False)
 
-    assert len(agent.started) >= 2
-    assert [s.session_id for s in agent.started[:2]] == ["1-a", "2-a"]
+    assert max(len(state.running) for state in display.states) == 3
+
+
+def test_free_slots_are_refilled_while_sessions_run(tmp_path):
+    site = FakeSite(
+        [
+            [queue("a", waiting=1), queue("b", waiting=50)],
+            [queue("a", waiting=0), queue("b", waiting=50)],
+            [queue("a", waiting=0), queue("b", waiting=0)],
+        ]
+    )
+    agent = FakeAgent({"a": [ok(claimed=0, key="a")]}, polls_before_done=30)
+    runner, _, _ = make(tmp_path, site, agent, concurrency=4)
+
+    runner.run(watch=False)
+
+    keys = [s.queue.key for s in agent.started]
+    assert keys[0] == "a" and "b" in keys
+    # b was started while a's session (30 polls of 5 s) was still running
+    assert keys.index("b") == 1
+
+
+def test_unexpected_error_stops_running_sessions_and_propagates(tmp_path):
+    agent = FakeAgent(polls_before_done=1000)
+    runner, _, display = make(tmp_path, FakeSite([[queue("a", waiting=2)]]), agent, concurrency=2)
+    original = display.update
+
+    def update(state):
+        original(state)
+        if state.running:
+            raise RuntimeError("display broke")
+
+    display.update = update
+
+    with pytest.raises(RuntimeError, match="display broke"):
+        runner.run(watch=False)
+
+    assert agent.sessions and all(s.stopped for s in agent.sessions)
+
+
+def test_failed_start_drains_healthy_sessions(tmp_path):
+    agent = FakeAgent(polls_before_done=3)
+    runner, _, _ = make(tmp_path, FakeSite([[queue("a", waiting=1)]]), agent)
+    real_start = agent.start
+
+    def start(spec):
+        if agent.started:
+            raise AgentError("docker gone")
+        return real_start(spec)
+
+    agent.start = start
+    site = FakeSite([[queue("a", waiting=1)], [queue("a", waiting=1)]])
+    runner._site = site
+
+    summary = runner.run(watch=False)
+
+    assert summary.stop_kind == "agent_error"
+    assert len(summary.sessions) == 1 and not agent.sessions[0].stopped
+
+
+def test_all_queues_dropped_is_reported(tmp_path):
+    agent = FakeAgent({"a": [failed()]})
+    site = FakeSite([[queue("a", waiting=9)]] * 5)
+    runner, _, _ = make(tmp_path, site, agent, concurrency=1)
+
+    summary = runner.run(watch=False)
+
+    assert summary.stop_kind == "all_dropped"
+    assert "dropped" in summary.stop_reason
 
 
 def test_interrupt_stops_sessions_and_summarises(tmp_path):
@@ -225,6 +311,7 @@ def test_interrupt_stops_sessions_and_summarises(tmp_path):
     summary = runner.run(watch=False)
 
     assert summary.stop_reason == "interrupted"
+    assert summary.stop_kind == "interrupted"
     assert len(agent.sessions) == 2
     assert all(s.stopped for s in agent.sessions)
     assert summary.sessions == []

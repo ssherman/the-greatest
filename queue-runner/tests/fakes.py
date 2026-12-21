@@ -37,11 +37,14 @@ def _next(script, calls):
 class FakeSite:
     """`script` items are returned in order (the last repeats); exceptions are raised."""
 
+    MAX_CALLS = 60  # a regression that loops forever fails here instead of hanging
+
     def __init__(self, script):
         self.script = script
         self.calls = []
 
     def list_queues(self, default_claims, claims):
+        assert len(self.calls) < self.MAX_CALLS, "site polled too often: the run did not stop"
         return _next(self.script, self.calls)
 
 
@@ -69,11 +72,14 @@ class FakeSession:
 class FakeAgent:
     """`outcomes` maps a queue key to a list of outcomes (the last repeats)."""
 
-    def __init__(self, outcomes=None, usages=None, polls_before_done=0, prepare_error=None):
+    def __init__(
+        self, outcomes=None, usages=None, polls_before_done=0, prepare_error=None, start_error=None
+    ):
         self.outcomes = outcomes or {}
         self.usages = usages or [usage()]
         self.polls_before_done = polls_before_done
         self.prepare_error = prepare_error
+        self.start_error = start_error
         self.prepared = 0
         self.started = []
         self.sessions = []
@@ -85,6 +91,8 @@ class FakeAgent:
             raise self.prepare_error
 
     def start(self, spec):
+        if self.start_error:
+            raise self.start_error
         script = self.outcomes.get(spec.queue.key, [ok(key=spec.queue.key)])
         seen = sum(1 for s in self.started if s.queue.key == spec.queue.key)
         outcome = script[min(seen, len(script) - 1)]

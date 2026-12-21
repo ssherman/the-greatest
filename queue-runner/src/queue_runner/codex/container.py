@@ -52,6 +52,7 @@ def session_argv(cfg: Config, spec: SessionSpec) -> list[str]:
         "--cpus", str(cfg.cpus),
         "--pids-limit", str(cfg.pids_limit),
         "--label", f"queue-runner.session={spec.session_id}",
+        "--label", f"queue-runner.run={spec.run_dir.name}",
         "-v", f"{cfg.codex_home_volume}:/home/agent/.codex",
         "-v", f"{scratch_dir(spec)}:/work",
         "-e", TOKEN_ENV,  # by name only: the value comes from session_env, never argv

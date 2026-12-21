@@ -23,6 +23,11 @@ def test_next_launches_caps_by_batches_and_slots():
     assert keys(next_launches([queue("a", waiting=5, batch_limit=2)], {}, set(), 2)) == ["a"] * 2
     assert keys(next_launches([queue("a", waiting=5, batch_limit=2)], {"a": 2}, set(), 10)) == ["a"]
     assert next_launches([queue("a", waiting=5, batch_limit=2)], {"a": 3}, set(), 10) == []
+
+
+def test_only_recent_sessions_are_subtracted():
+    # three long-running sessions are not in `recent`: waiting already excludes what they claimed
+    assert keys(next_launches([queue("a", waiting=2, batch_limit=2)], {}, set(), 4)) == ["a"]
     assert next_launches([queue("a", waiting=5)], {}, set(), 0) == []
 
 
