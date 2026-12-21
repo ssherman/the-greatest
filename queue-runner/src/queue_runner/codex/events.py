@@ -75,6 +75,7 @@ def _error_text(event: dict) -> str | None:
 def parse_session(events_path: Path, report_path: Path) -> SessionOutcome:
     totals = {"input_tokens": 0, "cached_input_tokens": 0, "output_tokens": 0}
     completed = False
+    turn_failed = False
     errors: list[str] = []
     for event in _read_events(events_path):
         kind = event.get("type")
@@ -87,15 +88,18 @@ def parse_session(events_path: Path, report_path: Path) -> SessionOutcome:
                     if isinstance(value, int) and not isinstance(value, bool):
                         totals[name] += value
         elif kind in ("turn.failed", "error"):
+            turn_failed = turn_failed or kind == "turn.failed"
             errors.append(_error_text(event) or f"{kind} event")
         # Items of type "error" are warnings from Codex itself; they never fail a session.
 
     usage_limited = any("usage limit" in text.lower() for text in errors)
     report = _read_report(report_path)
-    if errors:
-        error = errors[-1]
+    # A top-level error event can precede a turn that still finishes and reports; only a failed
+    # turn, no completed turn, or no valid report makes the session a failure.
+    if turn_failed:
+        error = errors[-1] if errors else "turn failed"
     elif not completed:
-        error = "session ended without a completed turn"
+        error = errors[-1] if errors else "session ended without a completed turn"
     elif report is None:
         error = "report file missing or invalid"
     else:

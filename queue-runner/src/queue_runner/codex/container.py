@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from queue_runner.codex.report_schema import REPORT_SCHEMA_PATH
@@ -20,8 +21,8 @@ REPORT_NAME = "report.json"
 class SessionSpec:
     session_id: str
     queue: QueueInfo
-    token: str = ""
-    run_dir: Path = Path(".")
+    token: str = field(repr=False)
+    run_dir: Path
 
 
 def scratch_dir(spec: SessionSpec) -> Path:
@@ -79,6 +80,6 @@ def codex_config_toml(cfg: Config) -> str:
         "enabled = false\n"
         "\n"
         "[mcp_servers.admin]\n"
-        f'url = "{cfg.site_url.rstrip("/")}/api/mcp/admin"\n'
+        f"url = {json.dumps(cfg.site_url.rstrip('/') + '/api/mcp/admin')}\n"
         f'bearer_token_env_var = "{TOKEN_ENV}"\n'
     )

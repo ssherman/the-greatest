@@ -85,3 +85,36 @@ def test_no_completed_turn_is_failure(tmp_path):
 
     assert outcome.failed
     assert not outcome.usage_limited
+
+
+def test_error_event_before_a_completed_turn_with_report_is_not_failed(tmp_path):
+    events = tmp_path / "e.jsonl"
+    error = {"type": "error", "message": "stream hiccup, retrying"}
+    done = {
+        "type": "turn.completed",
+        "usage": {"input_tokens": 1, "cached_input_tokens": 0, "output_tokens": 1},
+    }
+    events.write_text(json.dumps(error) + "\n" + json.dumps(done) + "\n")
+
+    outcome = parse_session(events, FIXTURES / "session_ok.report.json")
+
+    assert not outcome.failed
+    assert not outcome.usage_limited
+
+
+def test_missing_events_file_is_failure(tmp_path):
+    outcome = parse_session(tmp_path / "nope.jsonl", FIXTURES / "session_ok.report.json")
+
+    assert outcome.failed
+    assert outcome.input_tokens == 0
+
+
+def test_turn_failed_without_usage_limit_text(tmp_path):
+    events = tmp_path / "e.jsonl"
+    events.write_text('{"type":"turn.failed","error":{"message":"model overloaded"}}\n')
+
+    outcome = parse_session(events, FIXTURES / "session_ok.report.json")
+
+    assert outcome.failed
+    assert not outcome.usage_limited
+    assert outcome.error == "model overloaded"

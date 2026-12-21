@@ -1,4 +1,5 @@
 import stat
+import tomllib
 from pathlib import Path
 
 from queue_runner.codex.container import (
@@ -64,12 +65,24 @@ def test_prepare_scratch_is_writable_by_the_container_user(tmp_path):
     assert (scratch / "report_schema.json").exists()
 
 
-def test_codex_config_toml_has_mcp_and_no_subagents():
-    text = codex_config_toml(make_cfg())
+def test_session_spec_repr_hides_the_token(tmp_path):
+    assert "secret-token" not in repr(make_spec(tmp_path))
 
-    assert 'url = "https://thegreatestbooks.org/api/mcp/admin"' in text
-    assert 'bearer_token_env_var = "QUEUE_RUNNER_SITE_TOKEN"' in text
-    assert "[mcp_servers.admin]" in text
-    assert "multi_agent_v2 = false" in text
-    assert "enabled = false" in text
-    assert "multi_agent =" not in text
+
+def test_codex_config_toml_has_mcp_and_no_subagents():
+    parsed = tomllib.loads(codex_config_toml(make_cfg()))
+
+    assert parsed["features"] == {"multi_agent_v2": False}
+    assert parsed["agents"] == {"enabled": False}
+    assert parsed["mcp_servers"]["admin"] == {
+        "url": "https://thegreatestbooks.org/api/mcp/admin",
+        "bearer_token_env_var": "QUEUE_RUNNER_SITE_TOKEN",
+    }
+
+
+def test_codex_config_toml_escapes_the_site_url():
+    cfg = Config(site_url='https://x.test/"\nevil = 1', token="t", image="i")
+
+    parsed = tomllib.loads(codex_config_toml(cfg))
+
+    assert list(parsed) == ["features", "agents", "mcp_servers"]
