@@ -118,6 +118,50 @@ module Services
           assert RejectedRecords.new(@author.reload).include?(:wikidata, "Q9")
         end
 
+        test "restores a pre-merge decision and the same-key sibling its newer decision swept" do
+          older = decision(ResolveWikidata.name, "Q1")
+          merged = decision(ResolveWikidata.name, "Q2")
+          plain = decision(ResolveWikidata.name, "Q2")
+          ledger(EnrichFromWikidata::KIND, merged, "wikidata_qid" => filled("Q2", redirected_from: ["Q1"]))
+          assert reject(older).success?
+          assert [older, merged, plain].all? { |target| target.reload.verdict_rejected? }
+
+          assert restore(older.reload).success?
+
+          assert [older, merged, plain].all? { |target| target.reload.verdict_confirmed? }
+          bans = RejectedRecords.new(@author.reload)
+          assert_not bans.include?(:wikidata, "Q1")
+          assert_not bans.include?(:wikidata, "Q2")
+        end
+
+        test "restores a plain decision, the redirecting sibling and the older decision it names" do
+          older = decision(ResolveWikidata.name, "Q1")
+          plain = decision(ResolveWikidata.name, "Q2")
+          merged = decision(ResolveWikidata.name, "Q2")
+          ledger(EnrichFromWikidata::KIND, merged, "wikidata_qid" => filled("Q2", redirected_from: ["Q1"]))
+          assert reject(plain).success?
+          assert [older, merged, plain].all? { |target| target.reload.verdict_rejected? }
+
+          assert restore(plain.reload).success?
+
+          assert [older, merged, plain].all? { |target| target.reload.verdict_confirmed? }
+          bans = RejectedRecords.new(@author.reload)
+          assert_not bans.include?(:wikidata, "Q1")
+          assert_not bans.include?(:wikidata, "Q2")
+        end
+
+        test "a confirmed decision whose author holds its key is a conflict, not an invalid" do
+          target = viaf_decision("5391", qid: "Q0")
+          hold(:books_author_viaf, "5391")
+          ::Workflows::Books::AuthorEnrichment.expects(:start).never
+
+          result = restore(target)
+
+          refute result.success?
+          assert_equal :conflict, result.data[:code]
+          assert_equal 1, @author.identifiers.count
+        end
+
         test "refuses a decision that is not rejected" do
           target = viaf_decision("5391", qid: "Q0")
           ::Workflows::Books::AuthorEnrichment.expects(:start).never

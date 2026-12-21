@@ -28,15 +28,19 @@ module Services
         end
 
         def call
-          refusal = refusal_reason
-          return refused(refusal, :invalid) if refusal
-          return refused("This link is not rejected.", :conflict) unless decision.verdict_rejected?
+          code, message = refusal
+          return refused(message, code) if code
 
           restored = nil
           identifier = nil
+          failure = nil
           ::ActiveRecord::Base.transaction do
             decision.lock!
-            next unless decision.verdict_rejected?
+            @author = decision.subject
+            # Checked again under the lock: a concurrent restore may have
+            # won, and two ids of one type must never be held.
+            failure = refusal
+            next if failure.first
 
             restored = targets.each { |target| mark_restored(target) }
             identifier = author.identifiers.create!(identifier_type: identifier_type, value: key, source: :admin)
@@ -45,7 +49,7 @@ module Services
             ::Workflows::Books::AuthorEnrichment.start(author, initiated_by: "restore_external_link",
               options: {refresh: true}, start_after: RejectExternalLink::RERUN_DELAY.seconds.from_now, supersede: true)
           end
-          return refused("This link is not rejected.", :conflict) if restored.nil?
+          return refused(failure.last, failure.first) if failure&.first
 
           Result.new(success?: true, data: {decisions: restored, identifier: identifier}, errors: [])
         end
@@ -60,29 +64,44 @@ module Services
 
         def identifier_type = RejectExternalLink::OWN_IDENTIFIER.fetch(source)
 
-        def refusal_reason
-          return "Only a Wikidata or VIAF link decision can be restored." unless source
-          return "Only a decision that matched a record can be restored." unless decision.matched? && key
-          return "The author is gone." unless author.is_a?(::Books::Author)
+        # [code, message], or [nil, nil] when the restore may go ahead.
+        def refusal
+          return [:invalid, "Only a Wikidata or VIAF link decision can be restored."] unless source
+          return [:invalid, "Only a decision that matched a record can be restored."] unless decision.matched? && key
+          return [:conflict, "This link is not rejected."] unless decision.verdict_rejected?
+          return [:invalid, "The author is gone."] unless author.is_a?(::Books::Author)
 
           held = author.identifiers.find_by(identifier_type: identifier_type)
-          return "The author holds #{identifier_type} #{held.value}: remove it first." if held
+          return [:invalid, "The author holds #{identifier_type} #{held.value}: remove it first."] if held
 
           owner = ::Identifier.where(identifier_type: identifier_type, value: key, identifiable_type: "Books::Author")
             .where.not(identifiable_id: author.id).first
-          "#{key} belongs to author #{owner.identifiable_id}." if owner
+          return [:invalid, "#{key} belongs to author #{owner.identifiable_id}."] if owner
+
+          [nil, nil]
         end
 
         def refused(message, code) = Result.new(success?: false, data: {code: code}, errors: [message])
 
-        # This decision first, then the author's rejected decisions of the same
-        # finder that share a banned id with it.
+        # This decision first, then the closure over the author's rejected
+        # decisions of the same finder: any whose banned ids meet the set
+        # gathered so far joins it and adds its own ids, until nothing new
+        # joins. The reject sweeps at least this wide, so every id it banned
+        # for the item is lifted.
         def targets
           pool = ::MatchDecision.verdict_rejected.where(subject: author, finder: decision.finder, outcome: :matched)
             .order(:created_at, :id).to_a - [decision]
           redirects = redirects_by_decision([decision] + pool)
-          own = banned_ids(decision, redirects)
-          [decision] + pool.select { |target| banned_ids(target, redirects).intersect?(own) }
+          ids = banned_ids(decision, redirects).to_set
+          joined = []
+          loop do
+            found = (pool - joined).select { |target| banned_ids(target, redirects).any? { |id| ids.include?(id) } }
+            break if found.empty?
+
+            joined.concat(found)
+            found.each { |target| ids.merge(banned_ids(target, redirects)) }
+          end
+          [decision] + joined
         end
 
         def banned_ids(target, redirects)
