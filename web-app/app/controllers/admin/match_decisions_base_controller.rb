@@ -11,10 +11,10 @@
 class Admin::MatchDecisionsBaseController < Admin::BaseController
   include Admin::DomainScopedAuth
 
-  before_action :set_decision, only: [:show, :review, :recheck, :reject, :return_to_queue]
+  before_action :set_decision, only: [:show, :review, :recheck, :reject, :restore, :return_to_queue]
   before_action :require_domain_write!, only: [:review, :recheck, :return_to_queue]
   # A reject removes what a link wrote, so it takes the merge action's gate.
-  before_action :require_domain_delete!, only: [:reject]
+  before_action :require_domain_delete!, only: [:reject, :restore]
 
   OUTCOMES = Services::MatchDecisions::Filter::OUTCOMES
   CONFIDENCES = Services::MatchDecisions::Filter::CONFIDENCES
@@ -26,7 +26,7 @@ class Admin::MatchDecisionsBaseController < Admin::BaseController
   PER_PAGE = 50
 
   helper_method :filter_params, :decisions_index_path, :decision_path, :entries, :entry_for,
-    :review_decision_path, :recheck_decision_path, :reject_decision_path, :return_to_queue_decision_path,
+    :review_decision_path, :recheck_decision_path, :reject_decision_path, :restore_decision_path, :return_to_queue_decision_path,
     :ai_chat_path_for
 
   def index
@@ -102,6 +102,23 @@ class Admin::MatchDecisionsBaseController < Admin::BaseController
     result = entry.reject_service_class.call(decision: @decision, user: current_user)
     if result.success?
       redirect_to decision_path(@decision), notice: reject_notice(result.data)
+    else
+      redirect_to decision_path(@decision), alert: result.errors.to_sentence
+    end
+  end
+
+  # Restore link: the undo of a reject, with the reject's gate. Only the
+  # books routes define it.
+  def restore
+    entry = entry_for(@decision)
+    unless entry&.rejectable?
+      redirect_to decision_path(@decision), alert: "Restore is not available for #{entry&.label&.downcase || @decision.finder} decisions."
+      return
+    end
+
+    result = ::Services::Books::Authors::RestoreExternalLink.call(decision: @decision, user: current_user)
+    if result.success?
+      redirect_to decision_path(@decision), notice: "Link restored. The author's enrichment runs again."
     else
       redirect_to decision_path(@decision), alert: result.errors.to_sentence
     end
@@ -208,5 +225,9 @@ class Admin::MatchDecisionsBaseController < Admin::BaseController
 
   def reject_decision_path(decision)
     public_send(:"reject_#{route_prefix}match_decision_path", decision)
+  end
+
+  def restore_decision_path(decision)
+    public_send(:"restore_#{route_prefix}match_decision_path", decision)
   end
 end

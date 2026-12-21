@@ -1073,6 +1073,7 @@ Rails.application.routes.draw do
           post :review
           post :recheck
           post :reject
+          post :restore
           post :return_to_queue
         end
       end
