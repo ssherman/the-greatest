@@ -23,4 +23,13 @@ class ErrorsController < ApplicationController
     @indexable = false
     render status: :not_found, formats: [:html]
   end
+
+  private
+
+  # A dead URL is a 404 for every client. Without this an old user agent got the
+  # unsupported-browser 406 instead, hiding the 404 from crawlers posing as old
+  # Chrome.
+  def browser_check_exempt?
+    true
+  end
 end

@@ -68,6 +68,23 @@ module Books
       assert_select "meta[property='og:image']", 0
     end
 
+    IMESSAGE_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_11_1) AppleWebKit/601.2.4 (KHTML, like Gecko) " \
+      "Version/9.0.1 Safari/601.2.4 facebookexternalhit/1.1 Facebot Twitterbot/1.0"
+    OLD_SAFARI_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_11_1) AppleWebKit/601.2.4 (KHTML, like Gecko) " \
+      "Version/9.0.1 Safari/601.2.4"
+
+    test "a link-preview fetcher gets the book page" do
+      get "/book/#{@book.slug}", headers: {"User-Agent" => IMESSAGE_UA}
+
+      assert_response :success
+    end
+
+    test "an old browser still gets the unsupported-browser page" do
+      get "/book/#{@book.slug}", headers: {"User-Agent" => OLD_SAFARI_UA}
+
+      assert_response :not_acceptable
+    end
+
     test "renders a book by slug" do
       get "/book/#{@book.slug}"
       assert_response :success
