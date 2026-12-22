@@ -32,7 +32,8 @@ The owner wants this in place before the runner's first real run, so no findings
   `merge_author` and the book-author tools).
 - Proposed field values from agents. Agent-filed corrections are notes only; the corrections agent
   makes the change with the existing tools, as it already does for reader notes.
-- Any change to the queue runner. Corrections already sits second in the runner's work order.
+- Any change to the queue runner's scheduling. Corrections already sits second in its work order.
+  (The sweep adds one read-only export command to it.)
 - Music and games.
 
 ## Anti-goals
@@ -154,6 +155,32 @@ The single-batch rule, the report contract and the existing reader-facing rules 
 The corrections index row and show page display "Agent (<queue>)" for agent-filed corrections in
 place of the filer's email, and a small `agent` badge on the row. No new filter.
 
+### The backlog sweep (added 2026-12-22, owner: "yes")
+
+Agents have already left hundreds of findings in notes nobody acted on. A rough count on the
+development copy (2026-12-14): 178 enrichment item notes and 79 correction resolution notes mention
+a catalogue problem, duplicate-pair notes match far more loosely, and 36 of 555 local Codex sessions
+ended by listing issues "worth reviewing separately". Once `file_correction` is deployed, a one-off
+sweep turns them into corrections:
+
+1. **Export from production (read-only).** `bin/rails books:corrections:findings_backlog` writes
+   JSONL to stdout, one line per agent note that mentions a catalogue problem: source table and id,
+   the book id (and author id where the row is about an author, with one of their book ids), the
+   note, and its date. Sources: `enrichment_requests.note`, `corrections.resolution_notes`,
+   `duplicate_candidates.resolution_note` and `needs_human_reason`, `match_decisions.needs_human_reason`.
+   A broad keyword pattern (one constant, documented) keeps the volume down; the agent does the real
+   triage. Rows whose book no longer exists are left out. No writes.
+2. **Export from local Codex sessions.** `queue-runner findings-from-sessions [--since DATE]` writes
+   JSONL of the final report of each local Codex session (`~/.codex/sessions`) that lists catalogue
+   issues left for review, with the session date and the report text. Read-only.
+3. **Triage.** A Copy prompt `findings_backlog` (served like the other prompts; listed in
+   `Services::AgentPrompts`, not a queue in the catalog): for each line, check the current data, skip
+   anything already fixed or not supported by sources, and call `file_correction` with
+   `queue: "findings_backlog"` for the rest; report counts filed, skipped as fixed, skipped as
+   unsupported. The owner runs it in Codex in an empty folder holding only the two export files
+   (not the repository). `findings_backlog` joins the allowed `queue` values.
+4. **Fix.** The corrections queue, worked by the queue runner, fixes what was filed.
+
 ## Left to the builder
 
 - Exact validation messages, the appended-note separator format, migration timestamp.
@@ -173,6 +200,8 @@ place of the filer's email, and a small `agent` badge on the row. No new filter.
   description error; no other prompt text changes.
 - Admin views: agent rows show the agent label (behaviour, by data attribute).
 - E2E: none needed beyond existing corrections specs, unless the admin view change breaks one.
+- Backlog: the rake task is read-only, filters by the pattern, skips missing books, emits valid JSONL
+  (tested with fixtures); the sessions export parses fixture session files; the backlog prompt renders.
 - Docs: `docs/features/mcp-server.md` (the corrections queue section and the tool list),
   `docs/features/agent-queue-runner.md` (one paragraph: findings are filed as corrections), the
   corrections feature doc if one exists, and `docs/manifest.yml` summaries if they change.
