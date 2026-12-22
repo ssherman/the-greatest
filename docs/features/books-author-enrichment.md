@@ -301,6 +301,15 @@ a matching heading, then no year conflict, then the most contributing libraries,
 holds the same person as two clusters (one heavily catalogued, one nearly empty), and the AI is
 told to prefer the more-catalogued one rather than treat that as a tie.
 
+**A cluster naming a rejected Wikidata item.** A cluster found only by name search whose own
+Wikidata link is a Wikidata item rejected for this author is dropped as the same rejected person. The
+author's held VIAF id is exempt, whatever its source: a wrong Wikidata item reached through the held
+cluster's pointer says the pointer or the item is wrong, not the VIAF record, so a Wikidata reject (or a
+VIAF restore) does not make the next forced run lose the VIAF evidence. Only the VIAF id's own reject
+drops a held cluster (spec 2026-12-21-author-link-reject-fixes-design.md). A VIAF restore
+(`RestoreExternalLink`) starts its re-run at the VIAF step (`start_at: "viaf"`): a run from the top
+skips VIAF whenever the Wikidata step matches, so the VIAF facts the reject reverted would never come back.
+
 **A cluster VIAF no longer serves** (a 404, or a withdrawn/abandoned record) is dropped as a
 candidate rather than ending the run; it is recorded on the candidate and in `sources_failed`,
 which caps what would otherwise be a `high`-confidence verdict (matched or unmatched) at `medium`
@@ -542,11 +551,11 @@ the AI step as evidence. A rejected VIAF run also takes every Wikidata decision 
 Wikidata id the VIAF run stamped, whether that decision's own selected key is that id directly or a
 Wikidata merge later moved it on and the ledger recorded the original as `redirected_from` -- a
 decision pulled in this way is rejected regardless of when it was recorded, since once the record is
-banned for this author (`RejectedRecords`) every decision that ever chose it has to go. It runs the
-other way too (increment 5): rejecting a Wikidata decision also rejects every matched, unrejected VIAF
-decision whose cluster names that Wikidata item as its own link -- a VIAF cluster that links to a
-rejected Wikidata item is the same rejected person, one hop, never chased further. Either direction
-reverts what the swept-in decision's own run applied, just as if it had been rejected directly.
+banned for this author (`RejectedRecords`) every decision that ever chose it has to go. It does not
+run the other way: rejecting a Wikidata decision leaves every VIAF decision alone, because a Wikidata
+link reached through the VIAF record that turns out wrong says the Wikidata item is wrong, not the VIAF
+record (spec 2026-12-21-author-link-reject-fixes-design.md). A swept-in decision's own run is reverted
+just as if it had been rejected directly.
 
 **What is removed.** For each rejected run, `RevertFacts` undoes what its ledger row recorded:
 identifiers it stamped, years and gender still holding the value it wrote, alternate names and

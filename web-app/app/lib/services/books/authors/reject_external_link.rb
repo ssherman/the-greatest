@@ -5,19 +5,19 @@ module Services
     module Authors
       # The Reject link action on the audit page (spec §12): a person says a
       # Wikidata or VIAF record is not this author. A reject bans the person,
-      # not only the one record, so it runs both ways (increment 5 Group A).
+      # not only the one record (increment 5 Group A).
       # Rejected together: this decision, every other decision of its finder
       # that selected the same record for the author, and, for a VIAF
       # record, every Wikidata decision that matched the Wikidata id its run
       # stamped -- directly, or through a Wikidata redirect the ledger
       # recorded as `redirected_from` -- regardless of when that decision was
-      # recorded. The other way: rejecting a Wikidata decision also rejects
-      # every VIAF decision whose cluster names that Wikidata id as its own
-      # link, one hop, never chased further. For each, what its run applied
-      # is reverted (RevertFacts, only this author's own era -- Group B) and
-      # the record's own id and Wikipedia link are removed, whoever added
-      # them; a superseded id a Wikidata merge run kept held alongside the
-      # canonical one goes too.
+      # recorded. A Wikidata reject leaves VIAF decisions alone: a Wikidata
+      # link reached through the VIAF record that turns out wrong says the
+      # Wikidata item is wrong, not the VIAF record (spec 2026-12-21). For
+      # each decision rejected, what its run applied is reverted (RevertFacts,
+      # only this author's own era -- Group B) and the record's own id and
+      # Wikipedia link are removed, whoever added them; a superseded id a
+      # Wikidata merge run kept held alongside the canonical one goes too.
       # The AI runs that used a rejected record are reverted too, and the AI
       # description is deprecated when one of them wrote it. The decisions
       # are marked rejected and reviewed, and the Wikidata step runs again,
@@ -94,29 +94,11 @@ module Services
           if source == "viaf"
             list = same_record(decision.finder, key_of(decision)).map { |target| [target, source, key_of(target)] }
             qids = list.flat_map { |target, _source, _key| stamped_qids(target) }.uniq
-            wikidata_decisions, = wikidata_decisions_for(qids)
-            return list + wikidata_decisions.map { |target| [target, "wikidata", key_of(target)] }
+            return list + wikidata_decisions_for(qids).map { |target| [target, "wikidata", key_of(target)] }
           end
 
           ids = ([key_of(decision)] + redirected_from(decision)).compact.uniq
-          wikidata_decisions, wikidata_ids = wikidata_decisions_for(ids)
-          wikidata_targets = pin_first(wikidata_decisions, decision).map { |target| [target, source, key_of(target)] }
-          wikidata_targets + viaf_decisions_linked_to(wikidata_ids).map { |target| [target, "viaf", key_of(target)] }
-        end
-
-        # A VIAF cluster whose own Wikidata link is one of these rejected
-        # Wikidata ids is the same rejected person (Group A): the cascade
-        # runs one hop, Wikidata to VIAF, matching on the candidate's own
-        # evidence rather than a ledger row, since the link is VIAF's own
-        # record of the person, not something ApplyViaf stamped. No further
-        # recursion from here -- a VIAF decision swept in this way does not
-        # itself pull in more Wikidata decisions.
-        def viaf_decisions_linked_to(ids)
-          return [] if ids.empty?
-
-          ::MatchDecision.where(subject: author, finder: ResolveViaf.name, outcome: :matched)
-            .order(:created_at, :id).reject(&:verdict_rejected?)
-            .select { |target| ids.include?(target.selected_candidate&.dig("evidence", "wikidata_qid")) }
+          pin_first(wikidata_decisions_for(ids), decision).map { |target| [target, source, key_of(target)] }
         end
 
         def same_record(finder, key)
@@ -144,16 +126,8 @@ module Services
         # siblings (another decision sharing its exact key, with no redirect
         # of its own) are swept in too -- the same "same key" rule decision 1
         # already applies to the decision being rejected directly.
-        #
-        # Returns `[decisions, ids]`: the swept decisions, and the full
-        # Wikidata id set they ultimately stand for -- each one's own key
-        # plus its own entries in the `redirects` map already loaded here.
-        # That second value is the FINAL target set a Wikidata->VIAF cascade
-        # has to match against, which can be wider than the `ids` this method
-        # was called with once the sweep reaches a sibling through its own
-        # redirect.
         def wikidata_decisions_for(ids)
-          return [[], []] if ids.empty?
+          return [] if ids.empty?
 
           pool = ::MatchDecision.where(subject: author, finder: ResolveWikidata.name, outcome: :matched)
             .order(:created_at, :id).reject(&:verdict_rejected?)
@@ -167,9 +141,7 @@ module Services
           ids = (ids + seeded).uniq
           reached = pool.select { |target| redirects.fetch(target.id, []).intersect?(ids) }.map { |target| key_of(target) }
           expanded = (ids + reached).compact.uniq
-          decisions = pool.select { |target| expanded.include?(key_of(target)) || redirects.fetch(target.id, []).intersect?(ids) }
-          final_ids = decisions.flat_map { |target| [key_of(target)] + redirects.fetch(target.id, []) }.compact.uniq
-          [decisions, final_ids]
+          pool.select { |target| expanded.include?(key_of(target)) || redirects.fetch(target.id, []).intersect?(ids) }
         end
 
         # {decision_id => ["Q9", ...]}, one query for every decision in `pool`.
