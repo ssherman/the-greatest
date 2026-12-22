@@ -11,33 +11,46 @@
     <%= render PanelComponent.new do %>
       <%# The password inputs have no name attribute on purpose: a form submitted
           before the JavaScript connects would otherwise put them in the URL. %>
-      <form class="flex flex-col gap-4" data-testid="change-password-form">
+      <form class="flex flex-col gap-4"
+            data-testid="change-password-form"
+            data-controller="books--change-password"
+            data-action="submit->books--change-password#submit"
+            data-books--change-password-email-value="<%= @account_email %>"
+            data-books--change-password-firebase-src-value="<%= asset_path("firebase-auth.js") %>">
         <p class="[overflow-wrap:anywhere]">Changing the password for <strong><%= @account_email %></strong>.</p>
         <%# Tells password managers which saved login to update. %>
         <input type="text" class="hidden" autocomplete="username" value="<%= @account_email %>" readonly tabindex="-1" aria-hidden="true">
 
         <fieldset class="fieldset">
           <label for="current-password" class="fieldset-legend">Current password</label>
-          <input id="current-password" type="password" class="input w-full" autocomplete="current-password" required>
+          <input id="current-password" type="password" class="input w-full" autocomplete="current-password" required
+                 data-books--change-password-target="currentPassword">
         </fieldset>
 
         <fieldset class="fieldset">
           <label for="new-password" class="fieldset-legend">New password</label>
           <div class="flex gap-2">
             <input id="new-password" type="password" class="input w-full" autocomplete="new-password"
-                   minlength="6" required aria-describedby="new-password-help">
-            <button type="button" class="btn btn-ghost" aria-controls="new-password">Show</button>
+                   minlength="6" required aria-describedby="new-password-help"
+                   data-books--change-password-target="newPassword">
+            <button type="button" class="btn btn-ghost" aria-controls="new-password"
+                    data-books--change-password-target="visibilityButton"
+                    data-action="books--change-password#toggleVisibility">Show</button>
           </div>
           <p id="new-password-help" class="text-sm text-base-content/70">At least 6 characters.</p>
         </fieldset>
 
         <div>
-          <button type="submit" class="btn btn-primary">Change password</button>
+          <button type="submit" class="btn btn-primary" disabled
+                  data-books--change-password-target="submitButton">Change password</button>
+          <div role="status" aria-live="polite" data-books--change-password-target="message"></div>
         </div>
 
         <p class="text-sm">
           Forgot your current password?
-          <button type="button" class="link link-primary">Email me a reset link</button>
+          <button type="button" class="link link-primary"
+                  data-books--change-password-target="resetButton"
+                  data-action="books--change-password#sendReset">Email me a reset link</button>
         </p>
       </form>
     <% end %>

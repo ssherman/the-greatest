@@ -162,7 +162,7 @@ docs:
     summary: >-
       Firebase sign-in (Google, Apple, Facebook, X, email/password) exchanged for a server-tracked
       Rails session: JWT validation, the sessions table and tg_session cookie, provider conflict
-      check, account selection when rows share a uid (and its cleanup task), sign-out, and the frontend Stimulus controllers and singleton JS services.
+      check, account selection when rows share a uid (and its cleanup task), sign-out, the books change-password page, and the frontend Stimulus controllers and singleton JS services.
     domains: [shared]
     kind: feature
   - path: docs/features/book-covers.md
