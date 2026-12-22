@@ -72,6 +72,15 @@ dump reader (isal, orjson, pyyaml) for the Wikidata data service
 (`docs/features/wikidata-data-service.md`); its own image installs it,
 the OL and fetcher images never do.
 
+## The queue runner (`queue-runner/`)
+
+Python in `queue-runner/` at the project root, a **sibling of `web-app/` and `data-sources/`**, runs
+the books agent queues with short Codex sessions, each in its own container. Run Python commands
+from `queue-runner/` (`uv sync --locked`, `uv run pytest`, `uv run ruff check .`,
+`uv run ruff format --check .`; CI runs the same in its `queue-runner` job). It talks to the site
+through `GET /api/v1/admin/agent_queues` and holds one `books:admin:merge` token in its own config
+file, never in the repository. See `docs/features/agent-queue-runner.md`.
+
 ## The development database is not disposable
 
 **`bin/refresh-dev-db.sh` restores the whole production dump, books included.** It runs
