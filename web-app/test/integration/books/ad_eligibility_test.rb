@@ -56,7 +56,7 @@ module Books
       sign_in_as(users(:regular_user), stub_auth: true)
       # /membership/thanks re-reads Stripe for a user with a customer id.
       Services::Billing::ReconcileCustomer.stubs(:call)
-      ["/members", "/membership/thanks", "/my/profile", "/my/reading-goals", "/my/goodreads-import",
+      ["/members", "/membership/thanks", "/my/profile", "/my/password", "/my/reading-goals", "/my/goodreads-import",
         "/recommendations"].each { |path| assert_no_ad_marker path }
     end
 
