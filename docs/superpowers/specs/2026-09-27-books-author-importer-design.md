@@ -578,9 +578,11 @@ rejected record's id is never stamped on that author again, by any step, so `Fac
 the author's own runs recorded, so none of those ids is stamped or selected again either. A run whose
 decision was rejected stops counting as processed, and `MatchedRecords` ignores it too, so no rejected
 evidence reaches the AI step. A deprecated AI description no longer counts as present, so the AI step's
-completeness check and the "already set" checks look past it. Legacy Wikipedia descriptions the
-rejected run deprecated go back to normal rank, since the rank before isn't recorded and the re-run
+completeness check and the "already set" checks look past it. Legacy Wikipedia descriptions the rejected
+run deprecated go back to normal rank, since the rank before isn't recorded and the re-run
 judges them again.)*
+
+*(Amended 2026-12-21: the Wikidata-to-VIAF direction is removed; see 2026-12-21-author-link-reject-fixes-design.md.)*
 
 ### 13. Backfill and the legacy Wikipedia cleanup
 

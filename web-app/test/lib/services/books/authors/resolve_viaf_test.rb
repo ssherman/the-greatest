@@ -363,7 +363,38 @@ module Services
             decided_by: :rule, verdict: :rejected, candidates: [{"external_key" => key}], selected_index: 1)
         end
 
-        test "a cluster whose Wikidata link is a Wikidata item rejected for this author is not matched" do
+        test "a held id whose cluster names a rejected Wikidata item still matches by identifier" do
+          reject_for(@author, "Q9", finder: ResolveWikidata.name)
+          @author.identifiers.create!(identifier_type: :books_author_viaf, value: "5391")
+          client = FakeViafClient.new(people: {"5391" => willingham(wikidata: "Q9")})
+
+          result = resolve(client)
+
+          assert_equal [:matched, "identifier"], [result.data[:outcome], result.data[:decision].decided_by]
+        end
+
+        test "an admin-set held id whose cluster names a rejected Wikidata item still matches by identifier" do
+          reject_for(@author, "Q9", finder: ResolveWikidata.name)
+          @author.identifiers.create!(identifier_type: :books_author_viaf, value: "5391", source: :admin)
+          client = FakeViafClient.new(people: {"5391" => willingham(wikidata: "Q9")})
+
+          result = resolve(client)
+
+          assert_equal [:matched, "identifier"], [result.data[:outcome], result.data[:decision].decided_by]
+        end
+
+        test "a held id that is itself rejected is still dropped when its cluster names a rejected item" do
+          reject_for(@author, "Q9", finder: ResolveWikidata.name)
+          reject_for(@author, "5391")
+          @author.identifiers.create!(identifier_type: :books_author_viaf, value: "5391", source: :admin)
+          client = FakeViafClient.new(people: {"5391" => willingham(wikidata: "Q9")})
+
+          result = resolve(client)
+
+          assert_not_equal :matched, result.data[:outcome]
+        end
+
+        test "a name-search cluster whose Wikidata link is a Wikidata item rejected for this author is not matched" do
           reject_for(@author, "Q9", finder: ResolveWikidata.name)
           client = FakeViafClient.new(
             suggestions: {"Stacy Willingham" => [viaf_suggestion("5391", "Stacy Willingham 1991–")]},

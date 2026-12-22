@@ -167,13 +167,18 @@ module Services
           # A redirect can land on a cluster rejected for this author (spec
           # §12) — but only once Person#viaf_id names the surviving cluster
           # rather than the id requested (docs/features/viaf-api-client.md).
-          # A cluster whose own Wikidata link is a Wikidata item rejected for
-          # this author is the same rejected person too (increment 5 Group
-          # A): a VIAF reject bans the person, not only the one record, so
-          # the ban has to reach a cluster through its Wikidata link as well
+          # A cluster found only by name search, whose own Wikidata link is a
+          # Wikidata item rejected for this author, is the same rejected
+          # person too: the ban reaches it through its Wikidata link as well
           # as its own VIAF id. The rule path reads a cluster through this
-          # same method, so it is covered too.
-          candidate.unavailable = "rejected" if @rejected.include?(:viaf, candidate.person.viaf_id) || rejected_wikidata_link?(candidate.person)
+          # same method, so it is covered too. The author's held VIAF id is
+          # exempt, whatever its source: a Wikidata item that is wrong for
+          # the author, reached through the held cluster's Wikidata pointer,
+          # says the pointer or the item is wrong, not the VIAF record
+          # (docs/superpowers/specs/2026-12-21-author-link-reject-fixes-design.md
+          # §1-2). Only the VIAF id's own reject drops a held cluster.
+          candidate.unavailable = "rejected" if @rejected.include?(:viaf, candidate.person.viaf_id) ||
+            (!candidate.sources.include?("held_id") && rejected_wikidata_link?(candidate.person))
           candidate
         rescue ::Viaf::Exceptions::NotFoundError, ::Viaf::Exceptions::AbandonedRecordError => e
           candidate.unavailable = e.class.name.demodulize

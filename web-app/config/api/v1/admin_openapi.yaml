@@ -1116,19 +1116,22 @@ paths:
     post:
       operationId: rejectMatchDecisionLink
       security: [{bearerAuth: ["books:admin:merge"]}]
-      summary: Reject a Wikidata or VIAF link (permanent)
+      summary: Reject a Wikidata or VIAF link
       description: |
-        Says a matched Wikidata or VIAF record is not this author. PERMANENTLY removes the identifier that record wrote (and a superseded one kept beside it), reverts the facts the link's runs applied, reverts and deprecates AI results that used it, marks this decision and every decision of the same record rejected and reviewed, and runs the author's Wikidata step again. The same decisions a person rejects on the admin page. `note` is appended to the decision's review note. A decision an agent holds needs the `lease_token` of its claim; one nobody holds needs none, but a token that is sent must match. A held decision with a missing or wrong token, and one already rejected, are 409. Refused (422) for decisions that are not matched Wikidata or VIAF links. Requires `books:admin:merge`, and the token's owner must be allowed to delete authors.
+        Says a matched Wikidata or VIAF record is not this author. Removes the identifier that record wrote (and a superseded one kept beside it), reverts the facts the link's runs applied, reverts and deprecates AI results that used it, marks this decision and every decision of the same record rejected and reviewed, and runs the author's Wikidata step again. Rejecting a Wikidata link does not touch the author's VIAF link, so check that one separately; rejecting a VIAF link also rejects the Wikidata link it brought in. Undo it with restore_match_decision_link. The same decisions a person rejects on the admin page. `note` is appended to the decision's review note. A decision an agent holds needs the `lease_token` of its claim; one nobody holds needs none, but a token that is sent must match. A held decision with a missing or wrong token, and one already rejected, are 409. Refused (422) for decisions that are not matched Wikidata or VIAF links. Requires `books:admin:merge`, and the token's owner must be allowed to delete authors.
       x-mcp:
         destructive: true
         description: >-
-          Rejects a matched Wikidata or VIAF link as the wrong person. This permanently deletes the author's
-          identifier from that record, reverts the facts it wrote, rejects every decision of the same record
-          and starts the author's enrichment again; it cannot be undone. `note` is optional. Returns the
-          decision, the ids of every decision rejected with it, and what was reverted. Send the `lease_token`
-          from claim_match_decisions for a decision you claimed; a decision you did not claim needs none, so
-          you can undo a wrong link you meet elsewhere. A 409 means the decision is not yours to settle: another worker holds it, or your `lease_token` does not match, or it was already rejected; drop it and move on (a decision nobody holds needs no `lease_token`, but one you send must match). A 422 means the decision is not a matched
-          Wikidata or VIAF link.
+          Rejects a matched Wikidata or VIAF link as the wrong person. This deletes the author's identifier from that
+          record, reverts the facts it wrote, rejects every decision of the same record and starts the author's
+          enrichment again; undo it with restore_match_decision_link. Rejecting a VIAF link also rejects the Wikidata
+          link it brought in; rejecting a Wikidata link does not touch the author's VIAF link, so check that one
+          separately. `note` is optional. Returns the decision, the ids of every decision rejected with it, and what
+          was reverted. Send the `lease_token` from claim_match_decisions for a decision you claimed; a decision you
+          did not claim needs none, so you can undo a wrong link you meet elsewhere. A 409 means the decision is not
+          yours to settle: another worker holds it, or your `lease_token` does not match, or it was already rejected;
+          drop it and move on (a decision nobody holds needs no `lease_token`, but one you send must match). A 422
+          means the decision is not a matched Wikidata or VIAF link.
       parameters:
         - $ref: "#/components/parameters/id"
       requestBody:
@@ -1157,6 +1160,63 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AdminMatchDecisionRejectLink"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/v1/admin/match_decisions/{id}/restore_link:
+    x-domain: books
+    post:
+      operationId: restoreMatchDecisionLink
+      security: [{bearerAuth: ["books:admin:merge"]}]
+      summary: Restore a rejected Wikidata or VIAF link
+      description: |
+        Undoes reject_match_decision_link for one decision: marks it and its same-record siblings confirmed, puts the identifier back on the author and starts the author's enrichment again. `note` is appended to the decision's review note. Takes no lease token. A decision that is not rejected is 409. Refused (422) when the author already holds another id of that type (remove it first), another author holds this one, or the decision is not a matched Wikidata or VIAF link. Requires `books:admin:merge`, and the token's owner must be allowed to delete authors.
+      x-mcp:
+        description: >-
+          Undoes reject_match_decision_link for one decision: marks it and its same-record siblings confirmed, puts the
+          identifier back on the author and starts the author's enrichment again. Use it only for a link you have
+          shown is this author. Refused (422) when the author already holds another id of that type (remove it
+          first) or another author holds this one; a 409 means the decision is not rejected. Takes no lease_token.
+          `note` is optional. Returns the decision, the ids of every decision restored with it, and the identifier.
+      parameters:
+        - $ref: "#/components/parameters/id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MatchDecisionRestoreLinkRequest"
+      responses:
+        "200":
+          description: The restored decision and the identifier put back.
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+            X-RateLimit-Daily-Limit:
+              $ref: "#/components/headers/X-RateLimit-Daily-Limit"
+            X-RateLimit-Daily-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Daily-Remaining"
+            X-RateLimit-Daily-Reset:
+              $ref: "#/components/headers/X-RateLimit-Daily-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminMatchDecisionRestoreLink"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -8061,6 +8121,29 @@ components:
               items: {type: string}
             descriptions_deprecated:
               type: integer
+    MatchDecisionRestoreLinkRequest:
+      type: object
+      properties:
+        note:
+          type: [string, "null"]
+          maxLength: 1000
+          description: Appended to the decision's review note. Optional.
+    AdminMatchDecisionRestoreLink:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [decision, restored, identifier]
+          properties:
+            decision:
+              $ref: "#/components/schemas/AdminMatchDecision"
+            restored:
+              type: array
+              description: Ids of every decision restored, this one included.
+              items: {type: integer}
+            identifier:
+              $ref: "#/components/schemas/AdminIdentifier"
     MatchDecisionSkipRequest:
       type: object
       required: [reason]

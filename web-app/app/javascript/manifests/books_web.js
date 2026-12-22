@@ -16,6 +16,9 @@ application.register("books--book-submissions", Books__BookSubmissionsController
 import Books__CategorySearchController from "../controllers/books/category_search_controller"
 application.register("books--category-search", Books__CategorySearchController)
 
+import Books__ChangePasswordController from "../controllers/books/change_password_controller"
+application.register("books--change-password", Books__ChangePasswordController)
+
 import Books__DropdownCloseController from "../controllers/books/dropdown_close_controller"
 application.register("books--dropdown-close", Books__DropdownCloseController)
 

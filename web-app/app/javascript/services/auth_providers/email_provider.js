@@ -2,7 +2,8 @@ import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   sendPasswordResetEmail,
-  sendEmailVerification
+  sendEmailVerification,
+  updatePassword
 } from 'firebase/auth'
 import firebaseAuthService from '../firebase_auth_service.js'
 
@@ -87,6 +88,20 @@ class EmailProvider {
       console.error('Password reset error:', error)
       throw error
     }
+  }
+
+  // Change the password of someone who is already signed in to Rails.
+  //
+  // It signs in to Firebase again rather than using its remembered user:
+  // Firebase and the Rails session forget people independently, updatePassword
+  // needs a recent sign-in, and this is what checks the current password.
+  //
+  // Deliberately not signIn(): that posts to /auth/sign_in, which would replace
+  // the Rails session, and dispatches auth:success, which reloads the page.
+  async changePassword(email, currentPassword, newPassword) {
+    const auth = firebaseAuthService.getAuth()
+    const { user } = await signInWithEmailAndPassword(auth, email, currentPassword)
+    await updatePassword(user, newPassword)
   }
 
   // Resend verification email to current user

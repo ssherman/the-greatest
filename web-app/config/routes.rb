@@ -796,6 +796,7 @@ Rails.application.routes.draw do
             post "match_decisions/:id/skip", to: "match_decisions#skip", constraints: {id: /\d+/}
             post "match_decisions/:id/review", to: "match_decisions#review", constraints: {id: /\d+/}
             post "match_decisions/:id/reject_link", to: "match_decisions#reject_link", constraints: {id: /\d+/}
+            post "match_decisions/:id/restore_link", to: "match_decisions#restore_link", constraints: {id: /\d+/}
             get "repair_verdicts", to: "repair_verdicts#index"
             post "repair_verdicts/bulk_approve", to: "repair_verdicts#bulk_approve"
             get "repair_verdicts/:id", to: "repair_verdicts#show", constraints: {id: /\d+/}
@@ -915,6 +916,7 @@ Rails.application.routes.draw do
     get "my/profile/settings", to: "books/my/profiles#settings", as: :books_my_profile_settings
     patch "my/profile/settings", to: "books/my/profiles#update_settings"
     get "my/profile/preview", to: "books/my/profiles#preview", as: :books_my_profile_preview
+    get "my/password", to: "books/my/passwords#show", as: :books_my_password
     get "profiles/:id", to: "books/profiles#show", as: :books_profile, constraints: {id: /\d+/}, format: false
     get "my/reading-goals", to: "books/my/reading_goals#index", as: :books_my_reading_goals
     get "my/reading-goals/new", to: "books/my/reading_goals#new", as: :new_books_my_reading_goal
@@ -1074,6 +1076,7 @@ Rails.application.routes.draw do
           post :review
           post :recheck
           post :reject
+          post :restore
           post :return_to_queue
         end
       end

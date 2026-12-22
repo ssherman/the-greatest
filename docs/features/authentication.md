@@ -97,6 +97,17 @@ sequenceDiagram
     end
 ```
 
+### Changing a password
+
+`GET /my/password` (books only, linked as "Change password" in the account menu) lets a signed-in reader change their password. It is a private, uncached page with no write action: the browser changes the password in Firebase and Rails never receives it.
+
+- Someone whose `external_provider` is a social provider sees "You sign in with Google, so there's no password to change here." Everyone else, including rows with no provider recorded, gets the form. `external_provider` is the method last used to sign in.
+- `EmailProvider#changePassword` signs in to Firebase with the current password, then calls `updatePassword`. It does not use `signIn()`, which posts to `/auth/sign_in` and would replace the Rails session.
+- The address comes from `provider_data["password"]["email"]`, falling back to `users.email`, because `users.email` is not rewritten on sign-in.
+- The password inputs have no `name` and the button is disabled until the Stimulus controller connects, so a password cannot end up in the URL.
+- "Email me a reset link" uses the same reset email as the sign-in widget.
+- Other devices stay signed in after a change or a reset: Rails sessions are not told about either.
+
 ### Accounts that share a uid
 
 `auth_uid` is not unique in the database: rows copied in from the legacy site can carry a uid that belongs to a different account. `UserAuthenticationService` therefore picks one row deterministically when several person rows hold the uid:
@@ -201,11 +212,12 @@ token for any account.
 |------|---------|
 | `app/javascript/services/firebase_auth_service.js` | Central auth orchestrator (singleton). Initializes Firebase, manages auth state listeners, sends JWT to backend, dispatches custom events (`auth:success`, `auth:error`, `auth:signout`). Its `signOut()` signs Firebase out, POSTs `/auth/sign_out` (ending the Rails session) and dispatches `auth:signout`; the logout button does not use it (see the sign-out flow) |
 | `app/javascript/services/auth_providers/oauth_provider.js` | One class for every OAuth provider (singleton). Builds the Firebase provider from a registry entry — `PROVIDER_FACTORIES` maps `firebase_id` to constructor, scopes are added from config — and initiates `signInWithRedirect()` |
-| `app/javascript/services/auth_providers/email_provider.js` | Email/password provider (singleton). Handles sign-up, sign-in, password reset, email verification. Maps Firebase error codes to user-friendly messages |
+| `app/javascript/services/auth_providers/email_provider.js` | Email/password provider (singleton). Handles sign-up, sign-in, password change, password reset, email verification. Maps Firebase error codes to user-friendly messages |
 | `app/javascript/services/auth_handlers/redirect_handler.js` | Handles OAuth redirect results on page load (singleton). Processes redirect auth result, handles account conflict errors |
 | `app/javascript/services/firebase_loader.js` | Injects the `firebase-auth` bundle's `<script>` tag on demand and memoises the load at module scope. Also holds the pending-redirect and pending-verification markers that decide whether Firebase must load eagerly |
 | `app/javascript/services/session_cookie.js` | `signedInUid()` reads `tg_uid`; `clearUidCookie()` deletes it. The widget's only signed-in signal |
 | `app/javascript/controllers/authentication_controller.js` | Stimulus controller for the auth UI. Manages multi-step email flow, the OAuth buttons (one `signInWithOauth` action, provider id from a Stimulus param), navbar login/logout toggle (rendered from `tg_uid`), modal open/close, provider conflict detection. Reaches Firebase only through its `this.firebase()` accessor (see JS Bundling below) |
+| `app/javascript/controllers/books/change_password_controller.js` | Stimulus controller for `/my/password`. Loads the Firebase bundle on submit and shows the result |
 
 ### Frontend (ViewComponent)
 
@@ -218,6 +230,7 @@ token for any account.
 
 | File | Purpose |
 |------|---------|
+| `app/controllers/books/my/passwords_controller.rb` | The `/my/password` page: decides between the change-password form and the social-provider message. GET only |
 | `app/controllers/auth_controller.rb` | Auth endpoints: `sign_in` (validate JWT, create session), `sign_out` (end this browser's session), `check_provider` (detect OAuth conflicts). Skips CSRF for JSON requests |
 | `app/controllers/concerns/session_authentication.rb` | `current_user`, session start/end/renewal and the two cookies. Included by `ApplicationController`; `Admin::BaseController` renews on every admin request |
 | `app/models/session.rb` | The `sessions` row and the lifetime constants (`IDLE_TIMEOUT`, `MAX_LIFETIME`, `RENEW_AFTER`) |
