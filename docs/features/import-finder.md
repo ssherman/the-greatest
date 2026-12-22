@@ -104,8 +104,9 @@ Books add one step between the AI and Record, the author list check (below). `Fi
    **What it compares against.** Only catalog books of catalog authors (`Books::Book.catalog`, `Books::Author.catalog`).
    That is stricter than the finder's own sources: a reader's unapproved (provisional) book is never the match target.
 
-   **The switch.** `BOOKS_IMPORT_AUTHOR_LIST_CHECK` (`config.x.author_duplicates.import_check_enabled`) is on unless it is `0` or
-   `false` (any case). When it is off, `second_look` returns at once: no call, no candidate, and `ai_calls` is unchanged.
+   **The switch.** `BOOKS_IMPORT_AUTHOR_LIST_CHECK` (`config.x.author_duplicates.import_check_enabled`) is off unless it is `1` or
+   `true` (any case), and it is off in production for good since 2026-12-22: on live imports most of its matches
+   were wrong (`docs/data-quality/author-duplicate-checks.md`, "What happened in production"). When it is off, `second_look` returns at once: no call, no candidate, and `ai_calls` is unchanged.
 
    **Seeing what it matched.** A wrong match shares no title words with the book, is recorded at high confidence so
    no agent sees it, and is reused for every later import of the same Goodreads edition (the edition cache in

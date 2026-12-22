@@ -10,6 +10,8 @@ module DataImporters
         SEARCH = ::Search::Books::Search::BookByTitleAndAuthors
 
         def setup
+          # The author list check is off unless production opts in; these tests cover it switched on.
+          Rails.application.config.x.author_duplicates.stubs(:import_check_enabled).returns(true)
           client = ::Books::OpenLibrary::Client.new(
             config: ::Books::OpenLibrary::Configuration.new(base_url: BASE_URL),
             breaker: ::Books::OpenLibrary::CircuitBreaker.new(

@@ -176,6 +176,7 @@ module Services
         end
 
         test "a translation the author list names high is the book we hold, and no book is created" do
+          Rails.application.config.x.author_duplicates.stubs(:import_check_enabled).returns(true)
           war_and_peace = books_books(:war_and_peace)
           ::Services::Books::AuthorDuplicates::IncomingBook.stubs(:call).returns(
             ::Services::Books::AuthorDuplicates::IncomingBook::Result.new(success?: true, errors: [], data: {

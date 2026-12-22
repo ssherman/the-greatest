@@ -17,8 +17,9 @@ docs:
       Scores of the author duplicate check against known answers: 31 of 35 hand-marked pairs found, 21 of 85
       dismissed pairs raised again (the target was under 9), why most of those cannot be told apart from
       titles, and the saved cases (author-duplicate-cases-2026-12-16.jsonl.gz) for scoring a changed prompt.
-      Also the check before an import creates a book: 32 of 35 known duplicates matched, none wrongly, and
-      no wrong match in 130 new books after a year rule was added.
+      Also the check before an import creates a book: its test scores (32 of 35 known duplicates matched, no
+      wrong match in 130 new books), then what happened in production, where 32 of its 55 matches were
+      wrong, why the tests missed it, how three models compare on the real cases, and why it is off for good.
     domains: [books]
     kind: data-quality
   - path: docs/data-quality/books-author-disagreements.md

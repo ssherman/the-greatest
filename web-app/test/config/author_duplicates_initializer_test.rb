@@ -18,15 +18,15 @@ class AuthorDuplicatesInitializerTest < ActiveSupport::TestCase
     config.author_duplicates.import_check_enabled = saved
   end
 
-  test "the import check is on when the variable is unset or anything but 0 or false" do
-    [nil, "1", "true", "", "yes"].each do |raw|
-      reload_with(raw) { |enabled| assert_equal true, enabled, "for #{raw.inspect}" }
+  test "the import check is off when the variable is unset or anything but 1 or true" do
+    [nil, "", "0", "false", "yes", "on"].each do |raw|
+      reload_with(raw) { |enabled| assert_equal false, enabled, "for #{raw.inspect}" }
     end
   end
 
-  test "0 and false, in any case, turn it off" do
-    %w[0 false FALSE False].each do |raw|
-      reload_with(raw) { |enabled| assert_equal false, enabled, "for #{raw.inspect}" }
+  test "1 and true, in any case, turn it on" do
+    %w[1 true TRUE True].each do |raw|
+      reload_with(raw) { |enabled| assert_equal true, enabled, "for #{raw.inspect}" }
     end
   end
 end

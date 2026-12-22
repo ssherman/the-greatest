@@ -300,6 +300,7 @@ module Services
         end
 
         test "a translation the author list names is linked to the book we hold, and counts its one AI call" do
+          Rails.application.config.x.author_duplicates.stubs(:import_check_enabled).returns(true)
           ::Services::Books::AuthorDuplicates::IncomingBook.stubs(:call).returns(
             ::Services::Books::AuthorDuplicates::IncomingBook::Result.new(success?: true, errors: [], data: {
               asked: true, book: @war_and_peace, confidence: "high", reason: "Italian title of the novel.", ai_chat: ai_chats(:general_chat)
@@ -316,6 +317,7 @@ module Services
         end
 
         test "an author list call that raises is a failed match too: it counts its call and leaves nothing to review" do
+          Rails.application.config.x.author_duplicates.stubs(:import_check_enabled).returns(true)
           ::Services::Books::AuthorDuplicates::IncomingBook.stubs(:call).raises(RuntimeError, "OpenAI 429")
           edition = goodreads_edition(title: "Guerra e pace", primary_author: "Leo Tolstoy")
 
@@ -329,6 +331,7 @@ module Services
         end
 
         test "a failed author list call is a failed match: it raises, counts its call and leaves nothing to review" do
+          Rails.application.config.x.author_duplicates.stubs(:import_check_enabled).returns(true)
           ::Services::Books::AuthorDuplicates::IncomingBook.stubs(:call).returns(
             ::Services::Books::AuthorDuplicates::IncomingBook::Result.new(success?: false, errors: ["boom"], data: {asked: true})
           )

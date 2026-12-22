@@ -321,12 +321,16 @@ Do not add a `FIREBASE_PROJECT_ID` entry back here or to any `.env` file.
 - **Used By**: Sidekiq
 
 #### BOOKS_IMPORT_AUTHOR_LIST_CHECK
-- **Description**: The kill switch for the author list check in the books importer (`docs/features/import-finder.md`,
+- **Description**: Turns on the author list check in the books importer (`docs/features/import-finder.md`,
   "The four stages"). Before a book is created, the finder asks an AI whether the incoming book is one of the books we
-  hold by its author. On unless this is `0` or `false` (any case); unset means on. Off: the finder makes no such call
+  hold by its author. Off unless this is `1` or `true` (any case); unset means off. Off: the finder makes no such call
   and answers as it did before the check existed. Restart the web and Sidekiq containers after changing it.
-- **Default**: on
-- **Required**: No. Production: `0` since 2026-12-21. In its first two days about half of its 55 matches were wrong, mostly new releases requested without a year that the AI took for retitled editions of older books. Leave it off until that is fixed.
+- **Default**: off
+- **Required**: No. Production: `0`. It ran from 2026-12-19 to 2026-12-22 and 32 of its 55 matches were wrong, mostly
+  new releases requested without a year that the AI took for retitled editions of older books. Off for good by the
+  owner's decision on 2026-12-22: the author duplicate check finds the same duplicates after the book is created, and
+  an agent verifies each one. Do not turn it on without new measurements
+  (`docs/data-quality/author-duplicate-checks.md`, "What happened in production").
 - **Used By**: Sidekiq (imports, book requests and the list wizard all match in jobs)
 
 #### BOOKS_ADS_ENABLED
