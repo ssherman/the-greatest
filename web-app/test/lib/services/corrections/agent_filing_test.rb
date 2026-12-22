@@ -42,6 +42,16 @@ module Services
         assert_includes first.notes, "(book_facts)"
       end
 
+      # A concurrent claim or resolve cannot be staged in a transactional test, so this pins the
+      # mechanism: the candidate row is selected and locked in one statement, skipping a row
+      # someone else holds, and the lock lasts until the append is written.
+      test "locks the correction it appends to when selecting it" do
+        file
+        assert_queries_match(/FROM "corrections".*FOR UPDATE SKIP LOCKED/m) do
+          assert file(notes: "A second finding about the same book here.").data[:appended]
+        end
+      end
+
       test "does not append to needs_human" do
         first = file.data[:correction]
         first.update!(status: :needs_human)

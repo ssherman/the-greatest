@@ -49,7 +49,14 @@ module Services
             errors: ["a correction on this book is under a live lease"])
         end
 
-        existing = ::Services::WorkQueue::Lease.unleased(scope.pending.agent).order(:id).last
+        # The book lock does not cover the correction row: a claim (FOR UPDATE SKIP LOCKED) or a
+        # resolve/reject/skip (lock!) can act on it between this read and the append. Locking it in
+        # the same statement closes that gap: a row someone else holds is skipped (the finding
+        # gets a new row), and Postgres re-checks pending and unleased against any newer
+        # committed version, so a row closed meanwhile is never appended to. The lock is held
+        # to the end of the book's transaction, so a claim cannot take the row mid-append.
+        existing = ::Services::WorkQueue::Lease.unleased(scope.pending.agent)
+          .order(id: :desc).lock("FOR UPDATE SKIP LOCKED").first
         if existing
           combined = [existing.notes, "", "--- #{Date.current.iso8601} (#{@queue || "manual"}) ---", block].join("\n")
           if combined.length <= ::Correction::MAX_NOTES_LENGTH
