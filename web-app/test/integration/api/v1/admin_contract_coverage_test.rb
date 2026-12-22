@@ -851,6 +851,21 @@ module Api
           ["POST", "/api/v1/admin/book_submissions", "404"] => -> { post "/api/v1/admin/book_submissions", params: {method: "isbn", isbn: "9780140449136", list_id: 999999999}, as: :json, headers: bearer(MERGE) },
           ["POST", "/api/v1/admin/book_submissions", "422"] => -> { post "/api/v1/admin/book_submissions", params: {method: "isbn", isbn: "not an isbn"}, as: :json, headers: bearer(MERGE) },
           ["POST", "/api/v1/admin/book_submissions", "429"] => -> { with_exhausted_limit { post "/api/v1/admin/book_submissions", as: :json, headers: bearer(MERGE) } },
+          ["POST", "/api/v1/admin/corrections", "200"] => -> {
+            ::Services::Corrections::AgentFiling.call(book: books_books(:war_and_peace), notes: "A first finding that is long enough.", sources: ["https://example.com/a"], queue: "book_facts", user: users(:admin_user))
+            post "/api/v1/admin/corrections", params: correction_filing, as: :json, headers: bearer(MERGE)
+          },
+          ["POST", "/api/v1/admin/corrections", "201"] => -> { post "/api/v1/admin/corrections", params: correction_filing.merge(book_id: books_books(:crime_and_punishment).id), as: :json, headers: bearer(MERGE) },
+          ["POST", "/api/v1/admin/corrections", "400"] => -> { post "/api/v1/admin/corrections", params: correction_filing.merge(queue: "bogus"), as: :json, headers: bearer(MERGE) },
+          ["POST", "/api/v1/admin/corrections", "401"] => -> { post "/api/v1/admin/corrections", as: :json },
+          ["POST", "/api/v1/admin/corrections", "403"] => -> { post "/api/v1/admin/corrections", as: :json, headers: bearer(READ) },
+          ["POST", "/api/v1/admin/corrections", "404"] => -> { post "/api/v1/admin/corrections", params: correction_filing.merge(book_id: 999_999_999), as: :json, headers: bearer(MERGE) },
+          ["POST", "/api/v1/admin/corrections", "409"] => -> {
+            correction_row
+            post "/api/v1/admin/corrections", params: correction_filing, as: :json, headers: bearer(MERGE)
+          },
+          ["POST", "/api/v1/admin/corrections", "422"] => -> { post "/api/v1/admin/corrections", params: correction_filing.merge(notes: "short"), as: :json, headers: bearer(MERGE) },
+          ["POST", "/api/v1/admin/corrections", "429"] => -> { with_exhausted_limit { post "/api/v1/admin/corrections", as: :json, headers: bearer(MERGE) } },
           ["POST", "/api/v1/admin/corrections/claims", "200"] => -> {
             correction_row(leased: false)
             post "/api/v1/admin/corrections/claims", params: {limit: 1}, as: :json, headers: bearer(MERGE)
@@ -953,6 +968,10 @@ module Api
       end
 
       CORRECTION_TOKEN = "correction-lease-1"
+
+      def correction_filing
+        {book_id: books_books(:war_and_peace).id, notes: "The subtitle is wrong per the publisher.", sources: ["https://example.com/a"], queue: "book_facts"}
+      end
 
       # A pending books correction proposing a new year, leased the way a claim leases it.
       def correction_row(leased: true)

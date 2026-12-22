@@ -12,6 +12,8 @@
 #  notes            :text
 #  resolution_notes :text
 #  resolved_at      :datetime
+#  source           :integer          default(0), not null
+#  source_queue     :string
 #  status           :integer          default("pending"), not null
 #  submitter_ip     :string
 #  created_at       :datetime         not null

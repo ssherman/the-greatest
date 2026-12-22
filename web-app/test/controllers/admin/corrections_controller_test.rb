@@ -17,6 +17,27 @@ module Admin
       row_values("data-correction-id").map(&:to_i)
     end
 
+    test "index marks an agent row and hides the filer's email" do
+      correction = corrections(:war_and_peace_pending)
+      correction.update_columns(source: 1, source_queue: "origin")
+      get admin_books_corrections_path
+
+      row = css_select("[data-testid=correction-row][data-correction-id='#{correction.id}']").first
+      assert_equal "agent", row["data-source"]
+      assert_not_includes row.text, users(:regular_user).email
+      assert_includes row_values("data-source"), "reader"
+    end
+
+    test "show marks an agent row and hides the filer's email" do
+      correction = corrections(:war_and_peace_pending)
+      correction.update_columns(source: 1, source_queue: nil)
+      get admin_books_correction_path(correction)
+
+      assert_response :success
+      assert_not_includes response.body, users(:regular_user).email
+      assert_select "[data-testid=correction-source][data-source=agent]"
+    end
+
     test "index defaults to pending" do
       get admin_books_corrections_path
 

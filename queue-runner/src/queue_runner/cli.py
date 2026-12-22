@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 from dataclasses import replace
+from datetime import date, datetime
 from pathlib import Path
 
 import typer
@@ -13,6 +15,7 @@ from queue_runner.codex.container import placeholder_mounts
 from queue_runner.codex.usage import UsageUnavailable
 from queue_runner.config import Config, ConfigError, load_config
 from queue_runner.display import RichDisplay
+from queue_runner.findings import extract_findings
 from queue_runner.runner import Runner
 from queue_runner.site import SiteClient
 from queue_runner.summary import format_summary, local_time
@@ -124,3 +127,21 @@ def usage(config: Path = CONFIG_OPTION) -> None:
     if reading.resets_at:
         line += f", resets {local_time(reading.resets_at)}"
     typer.echo(line)
+
+
+@app.command("findings-from-sessions")
+def findings_from_sessions(
+    since: datetime | None = typer.Option(
+        None, "--since", formats=["%Y-%m-%d"], help="Only sessions on or after YYYY-MM-DD."
+    ),
+    sessions_dir: Path = typer.Option(
+        Path("~/.codex/sessions"), "--sessions-dir", help="Where Codex keeps its session files."
+    ),
+) -> None:
+    """Print, as JSON lines, the final reports of sessions that list catalogue problems."""
+    directory = sessions_dir.expanduser()
+    if not directory.is_dir():
+        raise _fail(f"no sessions folder at {directory}", 2)
+    since_day: date | None = since.date() if since else None
+    for finding in extract_findings(directory, since_day):
+        typer.echo(json.dumps(finding))

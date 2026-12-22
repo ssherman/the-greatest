@@ -434,8 +434,8 @@ docs:
     summary: >-
       The Rails-hosted MCP server (`/api/mcp` and `/api/mcp/admin`): tools generated from x-mcp
       OpenAPI operations, Mcp::Catalog, scope filtering, OAuth sign-in, and the admin queues for
-      corrections, duplicates, match decisions, repair verdicts, enrichment, series and the
-      unapproved lists queue.
+      corrections (including agent-filed ones and the findings backlog sweep), duplicates, match
+      decisions, repair verdicts, enrichment, series and the unapproved lists queue.
     domains: [books]
     kind: feature
   - path: docs/features/membership-billing.md
