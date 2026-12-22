@@ -363,6 +363,81 @@ module Api
             assert_equal "Match decision #{done.id} is already rejected, so there is nothing left to undo: move on.", json[:detail]
           end
 
+          def restore_link(id, body = {}, token: ApiTokenSecrets::ADMIN)
+            post "/api/v1/admin/match_decisions/#{id}/restore_link", params: body, as: :json, headers: bearer(token)
+          end
+
+          def rejected_link_decision
+            stub_workflow_dispatch
+            author = books_authors(:tolstoy)
+            author.identifiers.create!(identifier_type: "books_author_wikidata_qid", value: "Q7243")
+            decision = link_decision
+            assert ::Services::Books::Authors::RejectExternalLink.call(decision: decision, user: users(:admin_user)).success?
+            decision.reload
+          end
+
+          test "restore_link restores a rejected link and returns the identifier" do
+            decision = rejected_link_decision
+            assert_not books_authors(:tolstoy).identifiers.exists?(identifier_type: "books_author_wikidata_qid", value: "Q7243")
+
+            restore_link(decision.id)
+            assert_api_response_conform(status: 200, api: :admin)
+
+            assert books_authors(:tolstoy).identifiers.exists?(identifier_type: "books_author_wikidata_qid", value: "Q7243")
+            assert decision.reload.verdict_confirmed?
+            assert_includes json[:data][:restored], decision.id
+            assert_equal decision.id, json[:data][:decision][:id]
+            assert_equal "Q7243", json[:data][:identifier][:value]
+          end
+
+          test "restore_link appends the note to the review note" do
+            decision = rejected_link_decision
+            restore_link(decision.id, {note: "Checked: it is him."})
+            assert_api_response_conform(status: 200, api: :admin)
+
+            assert decision.reload.review_note.end_with?(" \u2014 Checked: it is him.")
+          end
+
+          test "restore_link is 409 for a decision that is not rejected" do
+            stub_workflow_dispatch
+            decision = link_decision
+            restore_link(decision.id)
+            assert_api_response_conform(status: 409, api: :admin)
+            assert_nil decision.reload.verdict
+          end
+
+          test "restore_link is 422 when the author holds another id of that type, with the detail" do
+            decision = rejected_link_decision
+            books_authors(:tolstoy).identifiers.create!(identifier_type: "books_author_wikidata_qid", value: "Q999")
+
+            restore_link(decision.id)
+            assert_api_response_conform(status: 422, api: :admin)
+            assert json[:detail].present?
+            assert decision.reload.verdict_rejected?
+          end
+
+          test "restore_link is 422 for a decision that is not a link decision" do
+            restore_link(@low.id)
+            assert_api_response_conform(status: 422, api: :admin)
+          end
+
+          test "restore_link needs the merge scope and a books delete role" do
+            decision = rejected_link_decision
+            restore_link(decision.id, {}, token: ApiTokenSecrets::ADMIN_READ)
+            assert_api_response_conform(status: 403, api: :admin)
+
+            ::Books::AuthorPolicy.any_instance.stubs(:destroy?).returns(false)
+            restore_link(decision.id)
+            assert_api_response_conform(status: 403, api: :admin)
+            assert_equal "forbidden", json[:code]
+            assert decision.reload.verdict_rejected?
+          end
+
+          test "restore_link is 404 outside the books queue" do
+            restore_link(@music.id)
+            assert_api_response_conform(status: 404, api: :admin)
+          end
+
           test "reject_link needs the merge scope and a books delete role, and a bad note is a 400" do
             decision = link_decision
             reject_link(decision.id, {}, token: ApiTokenSecrets::ADMIN_READ)

@@ -795,12 +795,14 @@ Rails.application.routes.draw do
             post "match_decisions/:id/skip", to: "match_decisions#skip", constraints: {id: /\d+/}
             post "match_decisions/:id/review", to: "match_decisions#review", constraints: {id: /\d+/}
             post "match_decisions/:id/reject_link", to: "match_decisions#reject_link", constraints: {id: /\d+/}
+            post "match_decisions/:id/restore_link", to: "match_decisions#restore_link", constraints: {id: /\d+/}
             get "repair_verdicts", to: "repair_verdicts#index"
             post "repair_verdicts/bulk_approve", to: "repair_verdicts#bulk_approve"
             get "repair_verdicts/:id", to: "repair_verdicts#show", constraints: {id: /\d+/}
             post "repair_verdicts/:id/approve", to: "repair_verdicts#approve", constraints: {id: /\d+/}
             post "repair_verdicts/:id/reject", to: "repair_verdicts#reject", constraints: {id: /\d+/}
             post "repair_verdicts/:id/correct", to: "repair_verdicts#correct", constraints: {id: /\d+/}
+            get "agent_queues", to: "agent_queues#index"
             get "enrichment_queues", to: "enrichment_queues#index"
             get "enrichment_queues/:type", to: "enrichment_queues#show", constraints: {type: /[a-z_]+/}
             post "enrichment_queues/:type/claims", to: "enrichment_queues#claim", constraints: {type: /[a-z_]+/}
@@ -1073,6 +1075,7 @@ Rails.application.routes.draw do
           post :review
           post :recheck
           post :reject
+          post :restore
           post :return_to_queue
         end
       end
@@ -1785,6 +1788,7 @@ Rails.application.routes.draw do
 
     scope "list/:list_id", as: "list" do
       resources :list_penalties, only: [:index, :create]
+      get "ranked_lists", to: "ranked_lists#for_list", as: :ranked_lists
       resources :list_items, only: [:index, :create] do
         collection do
           delete :destroy_all

@@ -19,7 +19,11 @@
 
     <% if entry&.rejectable? && current_user_can_delete? && decision.matched? && decision.selected_candidate && !decision.verdict_rejected? %>
       <%= button_to "Reject link", reject_decision_path(decision), method: :post, class: "btn btn-error btn-sm",
-            form: {data: {testid: "reject-form", turbo_confirm: "Reject this link? What it wrote on the author is removed, any linked Wikidata or VIAF decision for the same person is rejected with it, any AI description written from it is deprecated, and the author's Wikidata step runs again."}} %>
+            form: {data: {testid: "reject-form", turbo_confirm: "Reject this link? What it wrote on the author is removed, a rejected VIAF link also rejects the Wikidata link it brought in, a rejected Wikidata link leaves the VIAF link alone, any AI description written from it is deprecated, and the author's Wikidata step runs again."}} %>
+    <% end %>
+    <% if entry&.rejectable? && current_user_can_delete? && decision.matched? && decision.selected_candidate && decision.verdict_rejected? %>
+      <%= button_to "Restore link", restore_decision_path(decision), method: :post, class: "btn btn-sm",
+            form: {data: {testid: "restore-form", turbo_confirm: "Restore this link? The identifier goes back on the author, this decision is marked confirmed, and the author's enrichment runs again."}} %>
     <% end %>
 
     <% if current_user_can_delete? && decision.unmatched? && decision.record && entry&.mergeable? %>

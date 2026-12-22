@@ -320,6 +320,14 @@ module Api
         ["POST", "/api/v1/admin/match_decisions/{id}/reject_link", "409"] => -> { post "/api/v1/admin/match_decisions/#{link_decision.tap { it.update!(verdict: :rejected) }.id}/reject_link", as: :json, headers: bearer(MERGE) },
         ["POST", "/api/v1/admin/match_decisions/{id}/reject_link", "422"] => -> { post "/api/v1/admin/match_decisions/#{link_decision(outcome: :unmatched).id}/reject_link", as: :json, headers: bearer(MERGE) },
         ["POST", "/api/v1/admin/match_decisions/{id}/reject_link", "429"] => -> { with_exhausted_limit { post "/api/v1/admin/match_decisions/#{link_decision.id}/reject_link", as: :json, headers: bearer(MERGE) } },
+        ["POST", "/api/v1/admin/match_decisions/{id}/restore_link", "200"] => -> { post "/api/v1/admin/match_decisions/#{rejected_link_decision.id}/restore_link", params: {note: "Checked."}, as: :json, headers: bearer(MERGE) },
+        ["POST", "/api/v1/admin/match_decisions/{id}/restore_link", "400"] => -> { post "/api/v1/admin/match_decisions/#{rejected_link_decision.id}/restore_link", params: {note: ["x"]}, as: :json, headers: bearer(MERGE) },
+        ["POST", "/api/v1/admin/match_decisions/{id}/restore_link", "401"] => -> { post "/api/v1/admin/match_decisions/#{link_decision.id}/restore_link", as: :json },
+        ["POST", "/api/v1/admin/match_decisions/{id}/restore_link", "403"] => -> { post "/api/v1/admin/match_decisions/#{link_decision.id}/restore_link", as: :json, headers: bearer(READ) },
+        ["POST", "/api/v1/admin/match_decisions/{id}/restore_link", "404"] => -> { post "/api/v1/admin/match_decisions/999999999/restore_link", as: :json, headers: bearer(MERGE) },
+        ["POST", "/api/v1/admin/match_decisions/{id}/restore_link", "409"] => -> { post "/api/v1/admin/match_decisions/#{link_decision.id}/restore_link", as: :json, headers: bearer(MERGE) },
+        ["POST", "/api/v1/admin/match_decisions/{id}/restore_link", "422"] => -> { post "/api/v1/admin/match_decisions/#{link_decision(outcome: :unmatched).tap { it.update!(verdict: :rejected) }.id}/restore_link", as: :json, headers: bearer(MERGE) },
+        ["POST", "/api/v1/admin/match_decisions/{id}/restore_link", "429"] => -> { with_exhausted_limit { post "/api/v1/admin/match_decisions/#{link_decision.id}/restore_link", as: :json, headers: bearer(MERGE) } },
         ["GET", "/api/v1/admin/categories", "200"] => -> { get "/api/v1/admin/categories?q=nov", headers: bearer(READ) },
         ["GET", "/api/v1/admin/categories", "400"] => -> { get "/api/v1/admin/categories?status=bogus", headers: bearer(READ) },
         ["GET", "/api/v1/admin/categories", "401"] => -> { get "/api/v1/admin/categories" },
@@ -755,6 +763,11 @@ module Api
         }
       ).merge(
         {
+          ["GET", "/api/v1/admin/agent_queues", "200"] => -> { get "/api/v1/admin/agent_queues", headers: bearer(READ) },
+          ["GET", "/api/v1/admin/agent_queues", "400"] => -> { get "/api/v1/admin/agent_queues?claims_per_session=6", headers: bearer(READ) },
+          ["GET", "/api/v1/admin/agent_queues", "401"] => -> { get "/api/v1/admin/agent_queues" },
+          ["GET", "/api/v1/admin/agent_queues", "403"] => -> { get "/api/v1/admin/agent_queues", headers: bearer(MEMBER) },
+          ["GET", "/api/v1/admin/agent_queues", "429"] => -> { with_exhausted_limit { get "/api/v1/admin/agent_queues", headers: bearer(READ) } },
           ["GET", "/api/v1/admin/enrichment_queues", "200"] => -> { get "/api/v1/admin/enrichment_queues", headers: bearer(READ) },
           ["GET", "/api/v1/admin/enrichment_queues", "401"] => -> { get "/api/v1/admin/enrichment_queues" },
           ["GET", "/api/v1/admin/enrichment_queues", "403"] => -> { get "/api/v1/admin/enrichment_queues", headers: bearer(MEMBER) },
@@ -1002,6 +1015,13 @@ module Api
           verdict.decided_by = :rule
           verdict.payload = {"source_id" => books_books(:crime_and_punishment).id, "target_id" => books_books(:war_and_peace).id}
         end
+      end
+
+      def rejected_link_decision
+        decision = link_decision
+        books_authors(:tolstoy).identifiers.find_or_create_by!(identifier_type: "books_author_wikidata_qid", value: "Q7243")
+        assert ::Services::Books::Authors::RejectExternalLink.call(decision: decision, user: users(:admin_user)).success?
+        decision.reload
       end
 
       def link_decision(outcome: :matched)

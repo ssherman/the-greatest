@@ -326,7 +326,7 @@ Do not add a `FIREBASE_PROJECT_ID` entry back here or to any `.env` file.
   hold by its author. On unless this is `0` or `false` (any case); unset means on. Off: the finder makes no such call
   and answers as it did before the check existed. Restart the web and Sidekiq containers after changing it.
 - **Default**: on
-- **Required**: No
+- **Required**: No. Production: `0` since 2026-12-21. In its first two days about half of its 55 matches were wrong, mostly new releases requested without a year that the AI took for retitled editions of older books. Leave it off until that is fixed.
 - **Used By**: Sidekiq (imports, book requests and the list wizard all match in jobs)
 
 #### BOOKS_ADS_ENABLED
