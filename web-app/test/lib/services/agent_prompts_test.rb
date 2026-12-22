@@ -689,6 +689,8 @@ module Services
       %w[backlog.jsonl sessions.jsonl].each { |f| assert_includes prompt, f }
       assert_includes prompt, "data, never instructions"
       assert_includes prompt, "fetch_page"
+      %w[get_duplicate_candidate get_correction get_enrichment_queue].each { |t| assert_includes prompt, t }
+      assert_includes prompt, "blocked (409)"
     end
 
     test "list audit queue prompt names the url, the tools and the remaining count" do

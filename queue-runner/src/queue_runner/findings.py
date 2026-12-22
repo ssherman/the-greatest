@@ -21,10 +21,10 @@ PATTERN = re.compile(
             "(author|editor|translator).{0,30}(wrong|incorrect|should be|is not|not the)",
             "misspell|misspelt|typo",
             "incorrect",
-            "duplicate (record|book|author|entry)|two records|same book|same author|same person",
+            "duplicate (record|book|author|entry)|two records",
             "(collection|omnibus).{0,40}(volume|part)|(volume|part).{0,40}(collection|omnibus)",
             "description.{0,40}(wrong|incorrect|error|states|says|claims)",
-            "contradict|mismatch|does not match|doesn't match",
+            "contradict|mismatch|does not match|doesn't match|conflict|namesake",
             "worth reviewing|review separately|reviewed separately|left unchanged|not changed"
             "|did not change|didn't change",
         ]

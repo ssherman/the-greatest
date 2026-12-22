@@ -19,19 +19,22 @@ module Services
         "(author|editor|translator).{0,30}(wrong|incorrect|should be|is not|not the)",
         "misspell|misspelt|typo",
         "incorrect",
-        "duplicate (record|book|author|entry)|two records|same book|same author|same person",
+        "duplicate (record|book|author|entry)|two records",
         "(collection|omnibus).{0,40}(volume|part)|(volume|part).{0,40}(collection|omnibus)",
         "description.{0,40}(wrong|incorrect|error|states|says|claims)",
-        "contradict|mismatch|does not match|doesn't match",
+        "contradict|mismatch|does not match|doesn't match|conflict|namesake",
         "worth reviewing|review separately|reviewed separately|left unchanged|not changed|did not change|didn't change"
       ].join("|").freeze
 
-      # [model, note columns, how the row reaches its record]
+      # [table, model, note column, how the row reaches its record, rows to read]
+      # A merged duplicate's resolution_note is the merge rationale, never an unfixed finding.
+      ALL = ->(model) { model.all }
       SOURCES = [
-        ["enrichment_requests", ::EnrichmentRequest, %i[note], :enrichable],
-        ["corrections", ::Correction, %i[resolution_notes], :correctable],
-        ["duplicate_candidates", ::DuplicateCandidate, %i[resolution_note needs_human_reason], :duplicate],
-        ["match_decisions", ::MatchDecision, %i[needs_human_reason], :subject]
+        ["enrichment_requests", ::EnrichmentRequest, :note, :enrichable, ALL],
+        ["corrections", ::Correction, :resolution_notes, :correctable, ALL],
+        ["duplicate_candidates", ::DuplicateCandidate, :resolution_note, :duplicate, ->(model) { model.where.not(status: :merged) }],
+        ["duplicate_candidates", ::DuplicateCandidate, :needs_human_reason, :duplicate, ALL],
+        ["match_decisions", ::MatchDecision, :needs_human_reason, :subject, ALL]
       ].freeze
 
       def self.each_line(&block) = new.each_line(&block)
@@ -39,15 +42,13 @@ module Services
       def each_line
         return enum_for(:each_line) unless block_given?
 
-        SOURCES.each do |source, model, columns, link|
-          columns.each do |column|
-            model.where("#{model.table_name}.#{column} ~* ?", PATTERN).find_each do |row|
-              book_id, author_id = locate(row, link)
-              next unless book_id
+        SOURCES.each do |source, model, column, link, rows|
+          rows.call(model).where("#{model.table_name}.#{column} ~* ?", PATTERN).find_each do |row|
+            book_id, author_id = locate(row, link)
+            next unless book_id
 
-              yield({source: "#{source}.#{column}", id: row.id, book_id: book_id, author_id: author_id,
-                     note: row[column], at: row.updated_at&.iso8601})
-            end
+            yield({source: "#{source}.#{column}", id: row.id, book_id: book_id, author_id: author_id,
+                   note: row[column], at: row.updated_at&.iso8601})
           end
         end
       end

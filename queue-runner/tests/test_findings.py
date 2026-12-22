@@ -1,11 +1,12 @@
 import json
+import re
 from datetime import date
 from pathlib import Path
 
 from typer.testing import CliRunner
 
 from queue_runner import cli
-from queue_runner.findings import extract_findings
+from queue_runner.findings import PATTERN, extract_findings
 
 SESSIONS = Path(__file__).parent / "fixtures" / "sessions"
 
@@ -47,3 +48,11 @@ def test_cli_fails_on_a_missing_folder(tmp_path):
         cli.app, ["findings-from-sessions", "--sessions-dir", str(tmp_path / "nope")]
     )
     assert result.exit_code == 2
+
+
+def test_pattern_matches_the_ruby_constant():
+    ruby = Path(__file__).parents[2] / "web-app/app/lib/services/corrections/findings_backlog.rb"
+    text = ruby.read_text()
+    block = text[text.index("PATTERN = [") : text.index('].join("|")')]
+    parts = re.findall(r'^\s*"(.*)",?$', block, re.MULTILINE)
+    assert "|".join(parts) == PATTERN.pattern

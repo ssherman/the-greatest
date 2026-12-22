@@ -53,6 +53,22 @@ module Services
         assert_nil line_for("enrichment_requests.note", quiet.id)
       end
 
+      test "does not export the merge rationale of a merged duplicate" do
+        a, b = [@book.id, @other.id].sort
+        merged = DuplicateCandidate.create!(item_type: "Books::Book", item_a_id: a, item_b_id: b, source: :human,
+          status: :merged, resolution_note: "Wrong author listed on one record; same book, merged.")
+
+        assert_nil line_for("duplicate_candidates.resolution_note", merged.id)
+      end
+
+      test "exports conflict and namesake notes" do
+        conflict = EnrichmentRequest.create!(enrichable: @book, kind: "books.origin", reason: "missing", note: "The year conflicts with the identified work.")
+        namesake = EnrichmentRequest.create!(enrichable: @author, kind: "books.author", reason: "missing", note: "Appears to be a namesake.")
+
+        assert line_for("enrichment_requests.note", conflict.id)
+        assert line_for("enrichment_requests.note", namesake.id)
+      end
+
       test "writes nothing" do
         EnrichmentRequest.create!(enrichable: @book, kind: "books.origin", reason: "missing", note: "Wrong year")
 
