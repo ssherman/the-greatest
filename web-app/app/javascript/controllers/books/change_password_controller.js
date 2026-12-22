@@ -57,6 +57,12 @@ export default class extends Controller {
     this.showNewPassword(this.newPasswordTarget.type === "password")
   }
 
+  // Turbo blanks password inputs in the page copy it keeps for Back. A revealed
+  // password is a text input, so it has to be covered before the copy is made.
+  hideNewPassword() {
+    this.showNewPassword(false)
+  }
+
   showNewPassword(visible) {
     this.newPasswordTarget.type = visible ? "text" : "password"
     this.visibilityButtonTarget.textContent = visible ? "Hide" : "Show"

@@ -14,7 +14,7 @@
       <form class="flex flex-col gap-4"
             data-testid="change-password-form"
             data-controller="books--change-password"
-            data-action="submit->books--change-password#submit"
+            data-action="submit->books--change-password#submit turbo:before-cache@document->books--change-password#hideNewPassword"
             data-books--change-password-email-value="<%= @account_email %>"
             data-books--change-password-firebase-src-value="<%= asset_path("firebase-auth.js") %>">
         <p class="[overflow-wrap:anywhere]">Changing the password for <strong><%= @account_email %></strong>.</p>

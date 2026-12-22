@@ -159,6 +159,22 @@ test.describe('Change password', () => {
     await form(page).getByRole('button', { name: 'Hide' }).click();
     await expect(next(page)).toHaveAttribute('type', 'password');
   });
+
+  // Turbo blanks password inputs in the copy it keeps for Back, but a revealed
+  // password is a text input, which it would keep.
+  test('a revealed password is gone after leaving and coming back', async ({ page }) => {
+    await page.goto('/my/password');
+    await next(page).fill('half-typed-secret');
+    await form(page).getByRole('button', { name: 'Show' }).click();
+
+    await page.locator('nav.navbar .navbar-start a[href="/"]').click();
+    await expect(page).toHaveURL(/\.org\/$/);
+    await page.goBack();
+
+    await expect(submit(page)).toBeEnabled();
+    await expect(next(page)).toHaveAttribute('type', 'password');
+    await expect(next(page)).toHaveValue('');
+  });
 });
 
 test.describe('Change password without JavaScript', () => {
