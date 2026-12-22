@@ -1293,5 +1293,63 @@ module Services
       assert_includes prompt, "There is 1 list waiting"
       refute_includes prompt, "There are 1 lists"
     end
+
+    FILING_RULE_MARK = "Call `file_correction` once per book"
+    SINGLE = {claims: 1, batch_limit: 5, key: "q"}.freeze
+
+    test "queue prompts carry the filing rule with their own queue key, Copy and single-batch" do
+      %w[book_submissions duplicates match_decisions series].each do |key|
+        [nil, SINGLE].each do |single|
+          prompt = AgentPrompts.call(domain: "books", queue: key.to_sym, single_batch: single)
+          assert_includes prompt, FILING_RULE_MARK, key
+          assert_includes prompt, "Pass `queue: \"#{key}\"`", key
+        end
+      end
+      [nil, SINGLE].each do |single|
+        prompt = AgentPrompts.for_unapproved_lists(single_batch: single)
+        assert_includes prompt, "Pass `queue: \"unapproved_lists\"`"
+      end
+      assert_includes AgentPrompts.for_list_audit, "Pass `queue: \"list_audit\"`"
+    end
+
+    test "enrichment prompts carry the filing rule with their own slug, Copy and single-batch" do
+      slugs = %w[author_facts book_facts categories cover fact_check origin]
+      types = ::Services::EnrichmentQueue::Registry.for_domain("books")
+      assert_equal slugs.sort, types.map(&:slug).sort
+      types.each do |type|
+        [nil, SINGLE].each do |single|
+          prompt = AgentPrompts.for_enrichment(type, single_batch: single)
+          assert_includes prompt, FILING_RULE_MARK, type.slug
+          assert_includes prompt, "Pass `queue: \"#{type.slug}\"`", type.slug
+        end
+      end
+    end
+
+    test "the new lists prompt carries the filing rule" do
+      ranking = ::Books::RankingConfiguration.global.where(archived: false, year: nil).first
+      assert_includes AgentPrompts.for_new_lists(ranking_configuration: ranking), "Pass `queue: \"new_lists\"`"
+    end
+
+    test "repair verdict, author verdict and row move prompts do not carry the filing rule" do
+      %i[repair_verdicts author_verdicts row_moves].each do |queue|
+        refute_includes AgentPrompts.call(domain: "books", queue: queue), "file_correction", queue.to_s
+      end
+    end
+
+    test "the corrections prompt has the agent-filed section and its own rule, not the shared one" do
+      [nil, SINGLE].each do |single|
+        prompt = AgentPrompts.call(domain: "books", queue: :corrections, single_batch: single)
+        assert_includes prompt, "Some corrections were filed by another agent"
+        assert_includes prompt, "fix those books too in this session"
+        assert_includes prompt, "`file_correction` with `queue: \"corrections\"`"
+        refute_includes prompt, "do not fix it here"
+        refute_includes prompt, FILING_RULE_MARK
+      end
+    end
+
+    test "the book facts prompt files contradicted summaries instead of reporting them" do
+      type = ::Services::EnrichmentQueue::Registry.find(domain: "books", slug: "book_facts")
+      refute_includes AgentPrompts.for_enrichment(type), "report the book, the specific error"
+    end
   end
 end

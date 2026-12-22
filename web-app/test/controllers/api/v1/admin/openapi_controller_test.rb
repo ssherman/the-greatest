@@ -16,6 +16,16 @@ module Api
           assert_match(/no-store/, response.headers["Cache-Control"])
         end
 
+        test "the fileCorrection queue enum matches the keys the service accepts" do
+          get "/api/v1/admin/openapi.json", headers: bearer(ApiTokenSecrets::ADMIN_READ)
+          document = response.parsed_body
+          operation = document["paths"]["/api/v1/admin/corrections"].values.find { it["operationId"] == "fileCorrection" }
+          ref = operation.dig("requestBody", "content", "application/json", "schema", "$ref")
+          schema = document.dig("components", "schemas", ref.split("/").last)
+          enum = schema.dig("properties", "queue", "enum")
+          assert_equal ::Services::Corrections::AgentFiling::QUEUE_KEYS.sort, enum.sort
+        end
+
         test "refuses a public read token and no token" do
           get "/api/v1/admin/openapi.json", headers: bearer(ApiTokenSecrets::MEMBER)
           assert_api_response_conform(status: 403, api: :admin)
