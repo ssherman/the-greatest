@@ -802,6 +802,7 @@ Rails.application.routes.draw do
             post "repair_verdicts/:id/approve", to: "repair_verdicts#approve", constraints: {id: /\d+/}
             post "repair_verdicts/:id/reject", to: "repair_verdicts#reject", constraints: {id: /\d+/}
             post "repair_verdicts/:id/correct", to: "repair_verdicts#correct", constraints: {id: /\d+/}
+            get "agent_queues", to: "agent_queues#index"
             get "enrichment_queues", to: "enrichment_queues#index"
             get "enrichment_queues/:type", to: "enrichment_queues#show", constraints: {type: /[a-z_]+/}
             post "enrichment_queues/:type/claims", to: "enrichment_queues#claim", constraints: {type: /[a-z_]+/}
@@ -1786,6 +1787,7 @@ Rails.application.routes.draw do
 
     scope "list/:list_id", as: "list" do
       resources :list_penalties, only: [:index, :create]
+      get "ranked_lists", to: "ranked_lists#for_list", as: :ranked_lists
       resources :list_items, only: [:index, :create] do
         collection do
           delete :destroy_all

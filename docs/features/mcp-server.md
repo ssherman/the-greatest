@@ -269,6 +269,8 @@ None is destructive, and the five are exempt from "dry run, then ask": the agent
 
 The page's Copy prompt per type (`config/mcp/books/prompts/enrichment/origin.md.erb`, `categories.md.erb`, `book_facts.md.erb`, `author_facts.md.erb` and `fact_check.md.erb`, rendered by `Services::AgentPrompts.for_enrichment`) carries the loop, the type's judgment rules (shared with the paid model through the task's `RULES`, or `FACT_RULES` and `DESCRIPTION_RULES`, constants) and the confidence guidance. E2E: `e2e/tests/books/admin/enrichment-queues.spec.ts`.
 
+The queue runner (`docs/features/agent-queue-runner.md`) works these queues without the Copy prompts. It reads `GET /api/v1/admin/agent_queues` (a REST endpoint, not an MCP tool), which lists every leased queue in work order with its waiting count and a single-batch variant of its prompt.
+
 ## Series
 
 Nine admin tools clean up the book series that the Goodreads enrichment created (`Services::Books::GoodreadsEnrichment::ApplySeries`), so the public site can later show "Book 3 of ..." on a book's page. The admin series pages and the API call the same services under `Services::Books::SeriesEdits`, so the rules cannot drift. Spec: `docs/superpowers/specs/2026-11-14-admin-mcp-series-design.md`.

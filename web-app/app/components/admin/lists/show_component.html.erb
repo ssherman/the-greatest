@@ -336,6 +336,18 @@
         </div>
       </div>
 
+      <div class="card bg-base-100 shadow-xl">
+        <div class="card-body">
+          <h2 class="card-title mb-4">Rankings</h2>
+          <%= helpers.turbo_frame_tag Admin::Lists::RankingsComponent::FRAME_ID, loading: :lazy,
+              src: admin_list_ranked_lists_path(list) do %>
+            <div class="flex justify-center py-8">
+              <span class="loading loading-spinner loading-lg"></span>
+            </div>
+          <% end %>
+        </div>
+      </div>
+
       <% if list.items_json.present? %>
         <div class="card bg-base-100 shadow-xl">
           <div class="card-body">

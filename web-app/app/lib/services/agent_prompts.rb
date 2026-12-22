@@ -18,20 +18,23 @@ module Services
     }.freeze
     BOOK_FINDER = "DataImporters::Books::Book::Finder"
 
-    def self.call(domain:, queue:)
-      new(domain: domain, queue: queue).call
+    # single_batch is nil for the Copy prompt, which works a whole queue. The queue runner
+    # passes {claims:, batch_limit:, key:} instead, and gets the prompt for one session: claim
+    # one batch (up to `claims` of them), no loop, no watching, no sub-agents, and a JSON report.
+    def self.call(domain:, queue:, single_batch: nil)
+      new(domain: domain, queue: queue, single_batch: single_batch).call
     end
 
     # The copy prompt for one enrichment queue type, rendered from
     # config/mcp/<domain>/prompts/enrichment/<slug>.md.erb. The type's own
     # prompt_locals carry what the file shares with the paid task (its rules).
     # Nil when the type has no prompt file.
-    def self.for_enrichment(type)
+    def self.for_enrichment(type, single_batch: nil)
       file = Rails.root.join("config", "mcp", type.domain, "prompts", "enrichment", "#{type.slug}.md.erb")
       return unless file.exist?
 
       locals = {mcp_url: mcp_url, page_rule: page_rule, type: type.slug, label: type.label,
-                pending: ::EnrichmentRequest.for_kind(type.kind).pending.count}
+                pending: ::EnrichmentRequest.for_kind(type.kind).pending.count}.merge(single_batch_locals(single_batch))
       ERB.new(file.read).result_with_hash(locals.merge(type.prompt_locals))
     end
 
@@ -58,12 +61,13 @@ module Services
     # The queue prompt for unapproved books lists, worked through claim_unapproved_lists.
     # With a list, it works that one list and shows its current state, as the one-list audit
     # prompt does; without, it works the queue.
-    def self.for_unapproved_lists(list: nil)
+    def self.for_unapproved_lists(list: nil, single_batch: nil)
       file = Rails.root.join("config", "mcp", "books", "prompts", "unapproved_lists.md.erb")
       locals = {mcp_url: mcp_url, counts: ::Services::Lists::Intake::Queue.counts, list: list,
                 list_block: list && list_audit_block(list), ranking_table: ranking_table,
                 page_rule: page_rule, covered_year_rule: covered_year_rule,
                 year_rules: render_partial("list_year_ranking_rules", year: nil),
+                **single_batch_locals(single_batch),
                 research_rules: render_partial("list_research_rules", ranking_label: "the main ranking",
                   voter_rule_sentence: voter_rule_sentence(::Books::RankingConfiguration.default_primary, "the main ranking"),
                   status_rule: UNAPPROVED_STATUS_RULE),
@@ -117,6 +121,13 @@ module Services
     # prompts and the five queue prompts that say "your own web search"): a page the agent's
     # own fetch cannot open is read through fetch_page before the agent skips or guesses.
     def self.page_rule = render_partial("page_reading_rule").strip
+
+    # The locals every queue template takes: the single_batch hash (nil for the Copy prompt)
+    # and the rule that replaces the template's loop, watching and sub-agent lines.
+    def self.single_batch_locals(single_batch)
+      rule = single_batch ? render_partial("single_batch_rule", **single_batch.slice(:claims, :batch_limit, :key)).strip : nil
+      {single_batch: single_batch, single_batch_rule: rule}
+    end
 
     # A rule block the list prompts share, from config/mcp/books/prompts/_<name>.md.erb.
     def self.render_partial(name, **locals)
@@ -174,11 +185,12 @@ module Services
 
     def self.mcp_url = "#{::Api::Host.base_url}/api/mcp/admin"
 
-    def initialize(domain:, queue:)
+    def initialize(domain:, queue:, single_batch: nil)
       raise ArgumentError, "unknown queue #{queue.inspect}" unless QUEUES.include?(queue.to_sym)
 
       @domain = domain.to_s
       @queue = queue.to_sym
+      @single_batch = single_batch
     end
 
     def call
@@ -187,7 +199,8 @@ module Services
       ERB.new(file.read).result_with_hash(
         {mcp_url: self.class.mcp_url, page_rule: self.class.page_rule,
          split_rule: self.class.render_partial("split_author_rule").strip,
-         translator_rule: self.class.render_partial("translator_rule").strip}.merge(counts)
+         translator_rule: self.class.render_partial("translator_rule").strip}
+          .merge(self.class.single_batch_locals(@single_batch)).merge(counts)
       )
     end
 

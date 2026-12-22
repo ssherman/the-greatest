@@ -1556,6 +1556,57 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /api/v1/admin/agent_queues:
+    x-domain: books
+    get:
+      operationId: listAgentQueues
+      security: [{bearerAuth: ["books:admin:read"]}]
+      summary: List the agent queues in work order
+      description: |
+        Every books agent queue in the order a runner should work them. Each row has `key`, `label`, `waiting` (how many rows wait), `lease_minutes` (how long a claim is held), `batch_limit` (the claim size) and `prompt` (the queue's single-batch prompt). `claims_per_session` (1 to 5, default 1) sets how many claims the prompts allow in one session, and `claims[<key>]` (1 to 5) overrides it for one queue. An unknown key or a value out of range is 400. Requires `books:admin:read`.
+      parameters:
+        - name: claims_per_session
+          in: query
+          required: false
+          description: How many claims each prompt allows in one session. An integer from 1 to 5; default 1.
+          schema: {type: integer, minimum: 1, maximum: 5, default: 1}
+        - name: claims
+          in: query
+          required: false
+          style: deepObject
+          explode: true
+          description: Per-queue override of claims_per_session, as `claims[<key>]=<1..5>`.
+          schema:
+            type: object
+            additionalProperties: {type: integer, minimum: 1, maximum: 5}
+      responses:
+        "200":
+          description: The queues, in work order.
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+            X-RateLimit-Daily-Limit:
+              $ref: "#/components/headers/X-RateLimit-Daily-Limit"
+            X-RateLimit-Daily-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Daily-Remaining"
+            X-RateLimit-Daily-Reset:
+              $ref: "#/components/headers/X-RateLimit-Daily-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminAgentQueueCollection"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /api/v1/admin/enrichment_queues:
     x-domain: books
     get:
@@ -8196,6 +8247,24 @@ components:
             skipped_ids:
               type: array
               items: {type: integer}
+    AdminAgentQueue:
+      type: object
+      required: [key, label, waiting, lease_minutes, batch_limit, prompt]
+      properties:
+        key: {type: string}
+        label: {type: string}
+        waiting: {type: integer, description: How many rows wait in the queue.}
+        lease_minutes: {type: integer, description: How long a claim is held.}
+        batch_limit: {type: integer, description: The claim size.}
+        prompt: {type: string, description: The queue's single-batch prompt.}
+    AdminAgentQueueCollection:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminAgentQueue"
     AdminEnrichmentQueue:
       type: object
       required: [type, kind, label, version, counts]

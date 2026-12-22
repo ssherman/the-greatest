@@ -52,7 +52,7 @@ Action → Pundit Policy (e.g., Music::AlbumPolicy)
           └─ manage? → Only global_admin or domain_admin
 ```
 
-**Important**: Domain-scoped users can ONLY access controllers within their domain namespace, plus a handful of global controllers that derive the domain from the record being operated on instead of from the hostname: `Admin::ListItemsController` and `Admin::ListPenaltiesController` (hand-rolled `authenticate_admin!`, domain from the list's STI type) and `Admin::RankedListsController`, `Admin::RankedItemsController`, `Admin::PenaltyApplicationsController` (via `Admin::DomainScopedAuth#domain_for_auth`, domain from the ranking configuration through `Admin::DomainRouting.domain_for`, restricted to domains that actually have an admin). They cannot access truly global controllers like `Admin::PenaltiesController`.
+**Important**: Domain-scoped users can ONLY access controllers within their domain namespace, plus a handful of global controllers that derive the domain from the record being operated on instead of from the hostname: `Admin::ListItemsController` and `Admin::ListPenaltiesController` (hand-rolled `authenticate_admin!`, domain from the list's STI type) and `Admin::RankedListsController`, `Admin::RankedItemsController`, `Admin::PenaltyApplicationsController` (via `Admin::DomainScopedAuth#domain_for_auth`, domain from the ranking configuration through `Admin::DomainRouting.domain_for`, restricted to domains that actually have an admin; the one exception is `Admin::RankedListsController#for_list`, the Rankings card on the admin list page, which takes the domain from the list in `params[:list_id]`). They cannot access truly global controllers like `Admin::PenaltiesController`.
 
 ### Key Components
 
