@@ -38,6 +38,14 @@ module Services
       ERB.new(file.read).result_with_hash(locals.merge(type.prompt_locals))
     end
 
+    # The prompt that triages the findings backlog: two JSONL files in the agent's working
+    # folder (rake books:corrections:findings_backlog and queue-runner findings-from-sessions)
+    # whose lines are checked and, when still real, filed with file_correction.
+    def self.for_findings_backlog
+      file = Rails.root.join("config", "mcp", "books", "prompts", "findings_backlog.md.erb")
+      ERB.new(file.read).result_with_hash(mcp_url: mcp_url, page_rule: page_rule)
+    end
+
     # The list audit prompt. With a list, it audits that one list and shows its
     # current state (what get_admin_list returns); without, it works the queue.
     def self.for_list_audit(list: nil)
