@@ -191,6 +191,10 @@ module Books
         line = "--- #{Date.current.iso8601} moved from book #{source_book.id} by merge ---"
         moved.each do |correction|
           notes = [correction.notes, line].compact_blank.join("\n")
+          # update_columns skips the notes length validation, and folded rows can sit at the
+          # cap: an over-long row could never be resolved, rejected or skipped. Keep the
+          # notes as they are when the line does not fit.
+          notes = correction.notes if notes.length > ::Correction::MAX_NOTES_LENGTH
           correction.update_columns(correctable_id: target_book.id, notes: notes, updated_at: Time.current)
         end
         @stats[:agent_corrections] = moved.size

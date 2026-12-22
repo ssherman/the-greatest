@@ -984,6 +984,18 @@ module Books
         assert_empty Correction.where(id: [reader.id, resolved.id, rejected.id])
       end
 
+      test "a moved agent correction already at the notes cap keeps its notes and can still be resolved" do
+        full = "x" * Correction::MAX_NOTES_LENGTH
+        correction = Correction.create!(correctable: @source, source: :agent, notes: full, status: :pending)
+
+        ::Books::Book::Merger.call(source: @source, target: @target)
+
+        correction.reload
+        assert_equal [@target.id, Correction::MAX_NOTES_LENGTH], [correction.correctable_id, correction.notes.length]
+        assert correction.valid?
+        assert correction.update!(status: :resolved)
+      end
+
       test "undoing a merge puts a moved agent correction back on the source, once" do
         correction = Correction.create!(correctable: @source, source: :agent, notes: "Wrong year", status: :pending)
         resolved = Correction.create!(correctable: @source, source: :agent, notes: "done", status: :resolved)
