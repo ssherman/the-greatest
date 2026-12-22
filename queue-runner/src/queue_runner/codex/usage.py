@@ -12,6 +12,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from queue_runner.codex.container import placeholder_mounts
 from queue_runner.config import Config
 
 WEEK_MINUTES = 10080
@@ -64,6 +65,7 @@ def usage_argv(cfg: Config, name: str) -> list[str]:
         "--name", name,
         "--label", "queue-runner.usage=1",
         "-v", f"{cfg.codex_home_volume}:/home/agent/.codex",
+        *placeholder_mounts(),
         cfg.image,
         "codex", "app-server",
     ]  # fmt: skip

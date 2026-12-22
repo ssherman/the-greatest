@@ -6,6 +6,7 @@ import pytest
 
 from queue_runner.codex.container import (
     WATCHED_NAMES,
+    ListingError,
     SessionSpec,
     codex_config_toml,
     codex_overrides,
@@ -175,9 +176,10 @@ def test_codex_config_toml_turns_off_update_checks():
 GOOD = "a" * 64
 
 
-def output(entries=(("auth.json", "f", 100),), parents=(), config=f"{GOOD}  config.toml"):
-    rows = "".join(f"{n}\t{k}\t{z}\n" for n, k, z in entries)
-    return f"{config}\n--\n{rows}--\n" + "".join(f"./{p}\n" for p in parents)
+def output(entries=(("auth.json", "f", 100),), parents=(), config=f"{GOOD}  config.toml", ok=True):
+    rows = "".join(f"E\0{n}\0{k}\0{z}\0" for n, k, z in entries)
+    rows += "".join(f"P\0./{p}\0" for p in parents)
+    return f"{config}\n{rows}" + ("OK\0" if ok else "")
 
 
 def test_integrity_passes_on_the_expected_hash_and_only_unwatched_names():
@@ -221,6 +223,32 @@ def test_integrity_fails_on_a_symlink_placeholder():
     assert integrity_problems(output([("AGENTS.md", "l", 9)]), GOOD) == ["AGENTS.md appeared"]
 
 
+@pytest.mark.parametrize(
+    "name", ["memories_1.sqlite", "memories_12.sqlite-wal", "memories_3.sqlite-shm"]
+)
+def test_integrity_accepts_codexs_own_memories_state_store(name):
+    assert integrity_problems(output([(name, "f", 4096)]), GOOD) == []
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "memories_1.sqlite.bak",
+        "Memories_1.sqlite",
+        "memories_x.sqlite",
+        "memories_1.sqlite-journal",
+    ],
+)
+def test_integrity_fails_on_lookalikes_of_the_memories_state_store(name):
+    assert integrity_problems(output([(name, "f", 4096)]), GOOD) == [f"{name} appeared"]
+
+
+def test_integrity_handles_names_with_newlines_and_tabs():
+    assert integrity_problems(output([("a\nskills\tb", "f", 3), ("x\n", "d", 1)]), GOOD) == []
+    assert integrity_problems(output([("AGENTS.md\n", "f", 3)]), GOOD) == []
+    assert integrity_problems(output([("memory\nx", "f", 3)]), GOOD) == ["memory\nx appeared"]
+
+
 @pytest.mark.parametrize("name", ["memories", "memory", "Memory_summary.md", "MEMORIES"])
 def test_integrity_fails_on_anything_named_memor_with_content(name):
     assert integrity_problems(output([(name, "f", 4)]), GOOD) == [f"{name} appeared"]
@@ -236,8 +264,16 @@ def test_integrity_reports_every_problem():
 
 
 @pytest.mark.parametrize(
-    "text", ["", "garbage", "no separator\nauth.json\n", f"{GOOD}  config.toml\n--\nx\n"]
+    "text",
+    [
+        "",
+        "garbage",
+        f"{GOOD}  config.toml\nE\0skills\0d\0",  # no OK: the listing failed part way
+        f"{GOOD}  config.toml\nE\0skills\0OK\0",  # a truncated record
+        f"{GOOD}  config.toml\nZ\0x\0OK\0",
+        output([("x", "f", "big")]),
+    ],
 )
-def test_integrity_rejects_unreadable_output(text):
-    with pytest.raises(ValueError):
+def test_integrity_rejects_an_incomplete_listing(text):
+    with pytest.raises(ListingError):
         integrity_problems(text, GOOD)

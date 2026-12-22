@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from queue_runner.codex.container import placeholder_mounts
 from queue_runner.codex.usage import UsageUnavailable, parse_rate_limits, read_usage, usage_argv
 from queue_runner.config import Config
 
@@ -59,6 +60,7 @@ def test_usage_argv_is_bounded_and_mounts_only_the_codex_home():
         "--name", "usage-1",
         "--label", "queue-runner.usage=1",
         "-v", "queue-runner-codex:/home/agent/.codex",
+        *placeholder_mounts(),
         "img:1", "codex", "app-server",
     ]  # fmt: skip
 

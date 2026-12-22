@@ -212,7 +212,7 @@ session's environment, and memory and CPU caps would apply to all sessions toget
   for login and the usage reader only.
 - **Integrity check (owner decision, after review).** The volume cannot be read-only or per-session
   (see Findings 7), so the runner prevents and verifies. Every session container mounts read-only
-  empty placeholders over `AGENTS.md`, `AGENTS.override.md`, `skills`, `prompts`, `rules`, `hooks`,
+  empty placeholders (a tiny tmpfs for directories; also on the usage reader and login containers) over `AGENTS.md`, `AGENTS.override.md`, `skills`, `prompts`, `rules`, `hooks`,
   `plugins` and `memories`, and `/dev/null` over `models_cache.json` (the apps feature is off). Before
   every session start and at the end of the run, a short container (volume read-only, no network, no
   token) prints the sha256 of `config.toml` and the top-level names with type and size. The check
@@ -223,7 +223,7 @@ session's environment, and memory and CPU caps would apply to all sessions toget
   as `check_unavailable`. The check sees the home only when it runs. Residual risk: a file Codex
   reads that is on no list; the lists are checked against 0.179.0 and re-checked on every version
   bump, including `models_cache.json` and the apps caches. The first attended run confirms the
-  model resolves with `models_cache.json` unreadable. Codex cannot self-upgrade in the container.
+  model resolves with `models_cache.json` unreadable (a model catalog fetch with the cache masked is expected, not yet shown). Codex's own `memories_<n>.sqlite` store is accepted by exact pattern; an unreadable listing counts as tampering. Codex cannot self-upgrade in the container.
 
 **One site token.** The owner mints one personal token at `/developers/tokens` with
 `books:admin:merge` (which includes write and read) and an expiry (admin tokens require one). The

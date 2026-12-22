@@ -9,6 +9,7 @@ from pathlib import Path
 import typer
 
 from queue_runner.agent import AgentError, CodexAgent
+from queue_runner.codex.container import placeholder_mounts
 from queue_runner.codex.usage import UsageUnavailable
 from queue_runner.config import Config, ConfigError, load_config
 from queue_runner.display import RichDisplay
@@ -74,6 +75,7 @@ def _volume_argv(cfg: Config, *args: str, interactive: bool = False) -> list[str
     return [
         "docker", "run", "--rm", *flags,
         "-v", f"{cfg.codex_home_volume}:/home/agent/.codex",
+        *placeholder_mounts(),
         cfg.image, *args,
     ]  # fmt: skip
 

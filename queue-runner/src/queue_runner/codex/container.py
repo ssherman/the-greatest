@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -124,15 +125,23 @@ WATCHED_PREFIX = "memor"
 # models_cache.json unreadable.
 MODELS_CACHE = f"{CODEX_HOME}/models_cache.json"
 CHECK_SEPARATOR = "--"
-# Prints the config hash; a separator; "name<TAB>type<TAB>size" per top-level entry; a separator;
-# the top-level directories that have children. Reads only.
+# Prints the config hash line, then NUL-separated records: "E name type size" for each top-level
+# entry, "P ./dir" for each directory with children, and a final "OK" only if both listings
+# succeeded. NULs keep any file name unambiguous. Reads only. It always exits 0, so a failed
+# listing shows as a missing "OK" (tampering), not as a failed container (unavailable).
 CHECK_SCRIPT = (
     f"cd {CODEX_HOME} && {{ sha256sum config.toml 2>/dev/null || echo MISSING; "
-    f"echo {CHECK_SEPARATOR}; "
-    "find . -mindepth 1 -maxdepth 1 -printf '%f\\t%y\\t%s\\n'; "
-    f"echo {CHECK_SEPARATOR}; "
-    "find . -mindepth 2 -maxdepth 2 -printf '%h\\n'; }"
+    "( find . -mindepth 1 -maxdepth 1 -printf 'E\\0%P\\0%y\\0%s\\0' && "
+    "find . -mindepth 2 -maxdepth 2 -printf 'P\\0%h\\0' && printf 'OK\\0' ) 2>/dev/null; "
+    "}; exit 0"
 )
+# Codex's own state store for the memories feature, written even with the feature off. Matched
+# exactly and case-sensitively; any other name starting "memor" is still watched.
+CODEX_STATE_FILE = re.compile(r"memories_\d+\.sqlite(-wal|-shm)?")
+
+
+class ListingError(ValueError):
+    """The check's output was not a complete listing of the Codex home."""
 
 
 def placeholder_mounts() -> list[str]:
@@ -147,36 +156,42 @@ def placeholder_mounts() -> list[str]:
 
 
 def _is_watched(name: str) -> bool:
+    if CODEX_STATE_FILE.fullmatch(name):
+        return False
     lowered = name.lower()
     return lowered in {n.lower() for n in WATCHED_NAMES} or lowered.startswith(WATCHED_PREFIX)
 
 
 def integrity_problems(output: str, expected_hash: str) -> list[str]:
-    """What changed in the Codex home, from the check container's output. Raises ValueError.
+    """What changed in the Codex home, from the check container's output. Raises ListingError.
 
     A watched name is fine when it is an empty directory, an empty file or a device (the shapes
     a placeholder mount can leave behind); anything with content, or a link, is a problem.
     """
-    lines = output.splitlines()
-    if lines.count(CHECK_SEPARATOR) != 2:
-        raise ValueError(f"unexpected check output: {output[:200]!r}")
-    first = lines.index(CHECK_SEPARATOR)
-    second = lines.index(CHECK_SEPARATOR, first + 1)
-    head, entries, parents = lines[:first], lines[first + 1 : second], lines[second + 1 :]
-    if len(head) != 1:
-        raise ValueError(f"unexpected check output: {output[:200]!r}")
+    head, newline, rest = output.partition("\n")
+    tokens = rest.split("\0")
+    if not newline or not head.strip() or tokens[-1] != "" or "OK" not in tokens[-2:-1]:
+        raise ListingError(f"incomplete listing: {output[:200]!r}")
+    tokens = tokens[:-2]
+    entries: list[tuple[str, str, int]] = []
+    with_children: set[str] = set()
+    i = 0
+    while i < len(tokens):
+        if tokens[i] == "E" and i + 3 < len(tokens) and tokens[i + 3].isdigit():
+            entries.append((tokens[i + 1], tokens[i + 2], int(tokens[i + 3])))
+            i += 4
+        elif tokens[i] == "P" and i + 1 < len(tokens):
+            with_children.add(tokens[i + 1].removeprefix("./"))
+            i += 2
+        else:
+            raise ListingError(f"unreadable listing near {tokens[i : i + 4]!r}")
     problems = []
-    if head[0] == "MISSING":
+    if head == "MISSING":
         problems.append("config.toml is missing")
-    elif head[0].split()[0] != expected_hash:
+    elif head.split()[0] != expected_hash:
         problems.append("config.toml changed")
-    with_children = {p.removeprefix("./") for p in parents}
     bad = []
-    for entry in entries:
-        parts = entry.rsplit("\t", 2)
-        if len(parts) != 3 or not parts[2].isdigit():
-            raise ValueError(f"unexpected check output: {entry[:200]!r}")
-        name, kind, size = parts[0], parts[1], int(parts[2])
+    for name, kind, size in entries:
         if not _is_watched(name):
             continue
         empty = (

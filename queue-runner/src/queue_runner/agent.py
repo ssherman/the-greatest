@@ -184,8 +184,8 @@ class CodexAgent:
             raise CheckUnavailable(f"the integrity check failed: {tail}")
         try:
             return integrity_problems(result.stdout or "", self._expected_hash)
-        except ValueError as error:
-            raise CheckUnavailable(str(error)) from error
+        except ValueError as error:  # an unreadable listing is treated as a change
+            return [f"Codex home could not be listed: {error}"]
 
     def start(self, spec: SessionSpec) -> CodexSession:
         files = []

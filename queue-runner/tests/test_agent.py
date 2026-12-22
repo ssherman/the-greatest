@@ -185,8 +185,8 @@ def test_cleanup_filters_on_the_run_folder(tmp_path):
 
 
 def check_output(config_hash, names=("auth.json",), parents=()):
-    rows = "".join(f"{n}\tf\t5\n" for n in names)
-    return f"{config_hash}  config.toml\n--\n{rows}--\n" + "".join(f"./{p}\n" for p in parents)
+    rows = "".join(f"E\0{n}\0f\0{5}\0" for n in names) + "".join(f"P\0./{p}\0" for p in parents)
+    return f"{config_hash}  config.toml\n{rows}OK\0"
 
 
 def prepared_agent(rec):
@@ -255,13 +255,14 @@ def test_check_docker_failure_is_unavailable(returncode):
         agent.check()
 
 
-def test_check_unreadable_output_is_unavailable():
+def test_check_unreadable_listing_is_tampering_not_unavailable():
     rec = Recorder()
     agent = prepared_agent(rec)
     rec.result = subprocess.CompletedProcess([], 0, "nonsense", "")
 
-    with pytest.raises(CheckUnavailable):
-        agent.check()
+    [problem] = agent.check()
+
+    assert problem.startswith("Codex home could not be listed")
 
 
 def test_check_oserror_is_unavailable():

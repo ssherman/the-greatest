@@ -72,7 +72,9 @@ def test_cli_login_prepares_volume_then_runs_interactively(config_file):
     argv = calls[0][0]
     assert argv[:4] == ["docker", "run", "--rm", "-it"]
     assert argv[-4:] == ["qr:1", "codex", "login", "--device-auth"] or "--device-auth" in argv
-    assert argv.count("-v") == 1 and "queue-runner-codex:/home/agent/.codex" in argv
+    assert "queue-runner-codex:/home/agent/.codex" in argv
+    assert "/dev/null:/home/agent/.codex/AGENTS.md:ro" in argv
+    assert any(a.startswith("type=tmpfs,dst=/home/agent/.codex/skills") for a in argv)
     assert "capture_output" not in calls[0][1]
     assert "login" in calls[1][0] and "status" in calls[1][0]
     assert "tok-secret" not in " ".join(map(str, calls))
