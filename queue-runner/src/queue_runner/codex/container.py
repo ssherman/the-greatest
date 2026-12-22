@@ -124,7 +124,6 @@ WATCHED_PREFIX = "memor"
 # feature is turned off). The first attended run must confirm the model still resolves with
 # models_cache.json unreadable.
 MODELS_CACHE = f"{CODEX_HOME}/models_cache.json"
-CHECK_SEPARATOR = "--"
 # Prints the config hash line, then NUL-separated records: "E name type size" for each top-level
 # entry, "P ./dir" for each directory with children, and a final "OK" only if both listings
 # succeeded. NULs keep any file name unambiguous. Reads only. It always exits 0, so a failed
@@ -137,7 +136,7 @@ CHECK_SCRIPT = (
 )
 # Codex's own state store for the memories feature, written even with the feature off. Matched
 # exactly and case-sensitively; any other name starting "memor" is still watched.
-CODEX_STATE_FILE = re.compile(r"memories_\d+\.sqlite(-wal|-shm)?")
+CODEX_STATE_FILE = re.compile(r"memories_[0-9]+\.sqlite(-wal|-shm)?")
 
 
 class ListingError(ValueError):
@@ -213,6 +212,10 @@ def codex_config_toml(cfg: Config) -> str:
         "\n"
         "[features]\n"
         "multi_agent_v2 = false\n"
+        "memories = false\n"
+        "hooks = false\n"
+        "plugins = false\n"
+        "apps = false\n"
         "\n"
         "[agents]\n"
         "enabled = false\n"

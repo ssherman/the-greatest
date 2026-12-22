@@ -43,7 +43,7 @@ class AgentError(Exception):
 
 
 class CheckUnavailable(Exception):
-    """The integrity check could not run or its output could not be read."""
+    """The integrity check container could not run (docker failed to start or exited non-zero)."""
 
 
 class RunningSession(Protocol):

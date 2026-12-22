@@ -91,7 +91,10 @@ def test_session_spec_repr_hides_the_token(tmp_path):
 def test_codex_config_toml_has_mcp_and_no_subagents():
     parsed = tomllib.loads(codex_config_toml(make_cfg()))
 
-    assert parsed["features"] == {"multi_agent_v2": False}
+    assert parsed["features"] == {
+        "multi_agent_v2": False, "memories": False, "hooks": False, "plugins": False,
+        "apps": False,
+    }  # fmt: skip
     assert parsed["agents"] == {"enabled": False}
     assert parsed["mcp_servers"]["admin"] == {
         "url": "https://thegreatestbooks.org/api/mcp/admin",
@@ -271,6 +274,7 @@ def test_integrity_reports_every_problem():
         f"{GOOD}  config.toml\nE\0skills\0d\0",  # no OK: the listing failed part way
         f"{GOOD}  config.toml\nE\0skills\0OK\0",  # a truncated record
         f"{GOOD}  config.toml\nZ\0x\0OK\0",
+        f"{GOOD}  config.toml\n",  # header only: no records and no OK marker
         output([("x", "f", "big")]),
     ],
 )
