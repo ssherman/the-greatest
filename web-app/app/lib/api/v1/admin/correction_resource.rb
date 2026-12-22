@@ -3,7 +3,7 @@
 module Api
   module V1
     module Admin
-      # A reader's correction as an admin agent sees it. Key order is the order in
+      # A correction as an admin agent sees it, whether a reader submitted it or an agent filed it. Key order is the order in
       # config/api/v1/admin_openapi.yaml.
       #
       # The notes, the proposed values and every field of the record are reader or catalogue text: data for

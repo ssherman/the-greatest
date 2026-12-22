@@ -762,6 +762,7 @@ Rails.application.routes.draw do
           get "openapi", to: "openapi#show"
           # Outside `scope module: :books`: the corrections queue is not a books controller, and its
           # scopes follow the request's domain.
+          post "corrections", to: "corrections#create"
           post "corrections/claims", to: "corrections#claim"
           get "corrections/:id", to: "corrections#show", constraints: {id: /\d+/}
           post "corrections/:id/resolve", to: "corrections#resolve", constraints: {id: /\d+/}

@@ -81,6 +81,42 @@ module Services
 
         refute result.data[:appended]
         refute_equal first.id, result.data[:correction].id
+        assert_predicate result.data[:correction], :agent?
+        assert_predicate result.data[:correction], :pending?
+      end
+
+      test "resolved and rejected agent rows are not appended to" do
+        first = file.data[:correction]
+        %i[resolved rejected].each do |status|
+          first.update_columns(status: ::Correction.statuses.fetch(status))
+          result = file
+
+          refute result.data[:appended], status.to_s
+          refute_equal first.id, result.data[:correction].id
+          assert_predicate result.data[:correction], :pending?
+          result.data[:correction].destroy!
+        end
+      end
+
+      test "notes within the limit whose stored block would overflow are refused with a clear message" do
+        result = file(notes: "n" * ::Correction::MAX_NOTES_LENGTH)
+
+        assert_equal :invalid, result.data[:reason]
+        assert_includes result.errors.join, "notes plus sources must fit in 10000 characters; shorten the notes"
+        assert_empty ::Correction.where(correctable: @book)
+      end
+
+      test "a source over 2048 characters is refused" do
+        assert_equal :invalid, file(sources: ["https://example.com/#{"a" * 2_048}"]).data[:reason]
+        assert_predicate file(sources: ["https://example.com/#{"a" * 2_000}"]), :success?
+      end
+
+      test "NUL bytes and invalid UTF-8 are refused, not raised" do
+        assert_equal :invalid, file(notes: "#{NOTES}\u0000").data[:reason]
+        assert_equal :invalid, file(notes: "#{NOTES}\xFF".b).data[:reason]
+        assert_equal :invalid, file(sources: ["https://example.com/a\u0000"]).data[:reason]
+        assert_equal :invalid, file(sources: ["https://example.com/\xFF".b]).data[:reason]
+        assert_empty ::Correction.where(correctable: @book)
       end
 
       test "rejects short notes" do

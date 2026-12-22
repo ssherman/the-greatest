@@ -14,6 +14,7 @@ module Services
       QUEUE_KEYS = (::Services::AgentQueues::Catalog::KEYS + %w[list_audit new_lists series findings_backlog]).freeze
       MIN_NOTES_LENGTH = 20
       MAX_SOURCES = 10
+      MAX_SOURCE_LENGTH = 2_048
 
       def self.call(book:, notes:, sources:, queue:, user:)
         new(book: book, notes: notes, sources: sources, queue: queue, user: user).call
@@ -21,13 +22,18 @@ module Services
 
       def initialize(book:, notes:, sources:, queue:, user:)
         @book = book
-        @notes = notes.to_s.strip
-        @sources = Array(sources)
+        @raw_notes = notes
+        @raw_sources = sources
         @queue = queue.presence
         @user = user
       end
 
       def call
+        # Text with a NUL or invalid UTF-8 would raise at the first string operation or at the write.
+        return invalid(["notes and sources must be valid text"]) unless clean_input?
+
+        @notes = @raw_notes.to_s.strip
+        @sources = Array(@raw_sources)
         errors = validation_errors
         return invalid(errors) if errors.any?
 
@@ -38,13 +44,12 @@ module Services
 
       def file
         scope = ::Correction.where(correctable: @book)
-        if scope.where("lease_expires_at > ?", Time.current).exists?
+        if scope.where.not(id: ::Services::WorkQueue::Lease.unleased(scope).select(:id)).exists?
           return Result.new(success?: false, data: {reason: :conflict},
             errors: ["a correction on this book is under a live lease"])
         end
 
-        existing = scope.pending.agent.where("lease_expires_at IS NULL OR lease_expires_at <= ?", Time.current)
-          .order(:id).last
+        existing = ::Services::WorkQueue::Lease.unleased(scope.pending.agent).order(:id).last
         if existing
           combined = [existing.notes, "", "--- #{Date.current.iso8601} (#{@queue || "manual"}) ---", block].join("\n")
           if combined.length <= ::Correction::MAX_NOTES_LENGTH
@@ -77,15 +82,25 @@ module Services
         unless @notes.length.between?(MIN_NOTES_LENGTH, ::Correction::MAX_NOTES_LENGTH)
           errors << "notes must be #{MIN_NOTES_LENGTH} to #{::Correction::MAX_NOTES_LENGTH} characters"
         end
+        if @notes.length >= MIN_NOTES_LENGTH && block.length > ::Correction::MAX_NOTES_LENGTH
+          errors << "notes plus sources must fit in #{::Correction::MAX_NOTES_LENGTH} characters; shorten the notes"
+        end
         unless @sources.size.between?(1, MAX_SOURCES) && @sources.all? { absolute_http_url?(it) }
-          errors << "sources must be 1 to #{MAX_SOURCES} absolute http(s) URLs"
+          errors << "sources must be 1 to #{MAX_SOURCES} absolute http(s) URLs of at most #{MAX_SOURCE_LENGTH} characters"
         end
         errors << "queue is not a known queue key" if @queue && !QUEUE_KEYS.include?(@queue)
         errors
       end
 
+      def clean_input?
+        strings = [@raw_notes] + Array(@raw_sources)
+        strings.all? { !it.is_a?(String) || ::Services::WorkQueue::Lease.clean?(it) }
+      end
+
       def absolute_http_url?(value)
-        uri = URI.parse(value.to_s)
+        return false unless value.is_a?(String) && value.length <= MAX_SOURCE_LENGTH
+
+        uri = URI.parse(value)
         uri.is_a?(URI::HTTP) && uri.host.present?
       rescue URI::InvalidURIError
         false

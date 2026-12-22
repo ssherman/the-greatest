@@ -1780,6 +1780,84 @@ paths:
           $ref: "#/components/responses/Unprocessable"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /api/v1/admin/corrections:
+    x-domain: books
+    post:
+      operationId: fileCorrection
+      security: [{bearerAuth: ["books:admin:write"]}]
+      summary: File a correction
+      description: |
+        Files a correction on a book for a problem an agent found but has no tool to fix. Send `book_id`, `notes` (20 to 10,000 characters) and `sources` (1 to 10 absolute http(s) URLs, each up to 2,048 characters); the notes plus the sources block must together fit in 10,000 characters (422 otherwise). `queue` optionally names the work queue the finding came from. A new row is 201; a filing on a book that already has an open agent-filed correction is added to that row and is 200 (`appended: true`). A body field of the wrong type, a `book_id` that is not a positive integer or an unknown `queue` is 400; text with a NUL byte or invalid UTF-8 is 422. A book that does not exist is 404. A 409 means a correction on that book is under a live lease. Requires `books:admin:write`, and the token's owner must be allowed to change books. Sends no email.
+      x-mcp:
+        description: >-
+          Files one correction on book `book_id` for a problem outside your current task that you found but
+          have no tool to fix. Say what is wrong, what it should be, and give `sources`: 1 to 10 absolute
+          http(s) URLs, each up to 2,048 characters. `notes` is 20 to 10,000 characters, and notes plus sources
+          together must fit in 10,000. File one correction per book; a second filing on the same book is added
+          to the first. For a problem with an author, use one of the author's books and name the author in the
+          notes. Pass `queue`, the key of the queue you are working, so a person can see where it came from.
+          A 409 means the book is already being corrected: leave it. Do not fix the problem yourself. The
+          result is `id` and `appended` (true when it joined an existing correction). Notes and sources are
+          text you write; keep any text copied from a page to the facts you need.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminCorrectionFileRequest"
+      responses:
+        "200":
+          description: The filing was added to the book's open agent-filed correction.
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+            X-RateLimit-Daily-Limit:
+              $ref: "#/components/headers/X-RateLimit-Daily-Limit"
+            X-RateLimit-Daily-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Daily-Remaining"
+            X-RateLimit-Daily-Reset:
+              $ref: "#/components/headers/X-RateLimit-Daily-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCorrectionFiled"
+        "201":
+          description: A new correction was filed.
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+            X-RateLimit-Daily-Limit:
+              $ref: "#/components/headers/X-RateLimit-Daily-Limit"
+            X-RateLimit-Daily-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Daily-Remaining"
+            X-RateLimit-Daily-Reset:
+              $ref: "#/components/headers/X-RateLimit-Daily-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCorrectionFiled"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /api/v1/admin/corrections/claims:
     x-domain: books
     post:
@@ -8359,6 +8437,31 @@ components:
             lease_token: {type: [string, "null"], description: Null when nothing was claimed.}
             lease_expires_at: {type: [string, "null"], format: date-time}
             remaining: {type: integer, description: The corrections still claimable.}
+    AdminCorrectionFiled:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [id, appended]
+          properties:
+            id: {type: integer, description: The correction's id.}
+            appended: {type: boolean, description: True when the filing joined the book's open agent-filed correction.}
+    AdminCorrectionFileRequest:
+      type: object
+      required: [book_id, notes, sources]
+      properties:
+        book_id: {type: integer, minimum: 1, description: The book the problem is on. For an author problem, one of the author's books.}
+        notes: {type: string, minLength: 20, maxLength: 10000, description: What is wrong and what it should be. Notes plus the sources block must fit in 10,000 characters.}
+        sources:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items: {type: string, maxLength: 2048, description: An absolute http(s) URL.}
+        queue:
+          type: string
+          enum: [book_submissions, corrections, unapproved_lists, match_decisions, duplicates, book_facts, fact_check, author_facts, origin, categories, cover, list_audit, new_lists, series, findings_backlog]
+          description: The key of the queue the finding came from.
     AdminCorrectionClaimRequest:
       type: object
       properties:
