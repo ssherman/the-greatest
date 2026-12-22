@@ -115,14 +115,24 @@ after the builder check.)
 
 > If your research turns up a problem with a book that is not part of your task — the wrong person
 > linked as an author or editor, a misspelled name, a year or title that contradicts the edition's
-> ISBN, a single volume catalogued as a whole collection, two records for one book — do not fix it
+> ISBN, a single volume catalogued as a whole collection, two records for one book, a description
+> that states something a reliable source contradicts — do not fix it
 > here. Call `file_correction` once per book with what is wrong, what it should be, and the sources
 > that show it (for an author problem, use one of that author's books and name the author). Pass
 > `queue: "<key>"`. If it answers 409, the book is already being corrected: leave it. List what you
 > filed, with the returned ids, in your report.
 
-The corrections prompt also gets this rule, with one addition: never file on the book of a
-correction you hold.
+The corrections prompt gets its own version of the rule (the owner's decision, 2026-12-22: "I want
+the data fixed"): when the corrections agent finds the same underlying mistake on other books (the
+same wrong person linked, the same misspelled author), it fixes those books in the same session and
+lists every book it changed in its resolve note. It files a correction only for a different kind of
+problem, and never on the book of a correction it holds.
+
+The book facts prompt's sentence "If a reliable source directly contradicts a material fact in an
+existing summary, report the book, the specific error and the source URL" is replaced by an
+instruction to file it with `file_correction` (owner's decision, 2026-12-22), and description
+errors join the rule's list of problems. The corrections agent fixes them with the description
+tools it already holds.
 
 **The corrections prompt** gains a section after its opening paragraph (wording for the owner to
 adjust):
@@ -159,7 +169,8 @@ place of the filer's email, and a small `agent` badge on the row. No new filter.
   the MCP catalog gains exactly `file_correction`.
 - Resource: `source`, `source_queue`, `submitted_by_reader` false for agent rows.
 - Prompts: every listed prompt renders the rule (Copy and single-batch); corrections prompt has the
-  agent-filed section; no other prompt text changes.
+  agent-filed section and its own fix-the-same-mistake rule; book facts no longer says "report" a
+  description error; no other prompt text changes.
 - Admin views: agent rows show the agent label (behaviour, by data attribute).
 - E2E: none needed beyond existing corrections specs, unless the admin view change breaks one.
 - Docs: `docs/features/mcp-server.md` (the corrections queue section and the tool list),
