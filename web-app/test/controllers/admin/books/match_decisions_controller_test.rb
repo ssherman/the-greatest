@@ -552,6 +552,82 @@ module Admin
         assert flash[:alert].present?
       end
 
+      def rejected_link_decision
+        stub_workflow_dispatch
+        books_authors(:tolstoy).identifiers.create!(identifier_type: "books_author_wikidata_qid", value: "Q7243")
+        decision = link_decision
+        assert ::Services::Books::Authors::RejectExternalLink.call(decision: decision, user: @admin).success?
+        decision.reload
+      end
+
+      test "an admin restores a rejected link: the identifier is back and the decision confirmed" do
+        decision = rejected_link_decision
+        sign_in_as(@admin, stub_auth: true)
+
+        post restore_admin_books_match_decision_path(decision)
+
+        assert_redirected_to admin_books_match_decision_path(decision)
+        assert decision.reload.verdict_confirmed?
+        assert books_authors(:tolstoy).identifiers.exists?(identifier_type: "books_author_wikidata_qid", value: "Q7243")
+        assert flash[:notice].present?
+      end
+
+      test "show offers Restore link only on a rejected link decision" do
+        sign_in_as(@admin, stub_auth: true)
+
+        get admin_books_match_decision_path(rejected_link_decision)
+        assert_select "[data-testid=restore-form]", count: 1
+        assert_select "[data-testid=reject-form]", count: 0
+
+        get admin_books_match_decision_path(link_decision)
+        assert_select "[data-testid=restore-form]", count: 0
+      end
+
+      test "a books editor cannot restore and is not offered it" do
+        editor = users(:regular_user)
+        DomainRole.create!(user: editor, domain: :books, permission_level: :editor)
+        decision = rejected_link_decision
+        sign_in_as(editor, stub_auth: true)
+
+        get admin_books_match_decision_path(decision)
+        assert_select "[data-testid=restore-form]", count: 0
+
+        post restore_admin_books_match_decision_path(decision)
+        assert_redirected_to books_root_path
+        assert decision.reload.verdict_rejected?
+      end
+
+      test "a viewer cannot restore" do
+        decision = rejected_link_decision
+        sign_in_as(@viewer, stub_auth: true)
+
+        post restore_admin_books_match_decision_path(decision)
+
+        assert_redirected_to books_root_path
+        assert decision.reload.verdict_rejected?
+      end
+
+      test "restoring a decision that is not rejected redirects with an alert and changes nothing" do
+        stub_workflow_dispatch
+        decision = link_decision
+        sign_in_as(@admin, stub_auth: true)
+
+        post restore_admin_books_match_decision_path(decision)
+
+        assert_redirected_to admin_books_match_decision_path(decision)
+        assert flash[:alert].present?
+        assert_nil decision.reload.verdict
+      end
+
+      test "restoring a book finder's decision is refused" do
+        sign_in_as(@admin, stub_auth: true)
+
+        post restore_admin_books_match_decision_path(@pending)
+
+        assert_redirected_to admin_books_match_decision_path(@pending)
+        assert flash[:alert].present?
+      end
+
       # ---- needs a person ------------------------------------------------------
 
       def hand_to_a_person(decision, reason: "Two people share this name.")

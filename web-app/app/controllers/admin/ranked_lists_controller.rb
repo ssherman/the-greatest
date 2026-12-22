@@ -3,6 +3,7 @@ class Admin::RankedListsController < Admin::BaseController
 
   before_action :set_ranking_configuration, only: [:index, :create]
   before_action :set_ranked_list, only: [:show, :destroy]
+  before_action :set_list, only: [:for_list]
   before_action :require_domain_write!, only: [:create, :destroy]
 
   def index
@@ -13,6 +14,11 @@ class Admin::RankedListsController < Admin::BaseController
     @pagy, @ranked_lists = pagy(@ranked_lists, limit: 25)
 
     render layout: false
+  end
+
+  # The Rankings card on the admin list page, lazy-loaded into its frame.
+  def for_list
+    render Admin::Lists::RankingsComponent.new(list: @list), layout: false
   end
 
   def show
@@ -65,7 +71,10 @@ class Admin::RankedListsController < Admin::BaseController
 
   def destroy
     @ranking_configuration = @ranked_list.ranking_configuration
+    list = @ranked_list.list
     @ranked_list.destroy!
+    return destroy_from_list_page(list) if params[:return_to] == "list"
+
     @ranking_configuration.reload
 
     respond_to do |format|
@@ -95,7 +104,40 @@ class Admin::RankedListsController < Admin::BaseController
 
   private
 
+  # Removing from the admin list page redraws that page's Rankings card rather
+  # than the ranking configuration page's table.
+  def destroy_from_list_page(list)
+    respond_to do |format|
+      format.turbo_stream do
+        render turbo_stream: [
+          turbo_stream.replace(
+            "flash",
+            partial: "admin/shared/flash",
+            locals: {flash: {notice: "List removed successfully."}}
+          ),
+          turbo_stream.replace(
+            Admin::Lists::RankingsComponent::FRAME_ID,
+            Admin::Lists::RankingsComponent.new(list: list)
+          )
+        ]
+      end
+      format.html do
+        redirect_to Admin::DomainRouting.list_config(list)&.dig(:path) || music_root_path,
+          notice: "List removed successfully."
+      end
+    end
+  end
+
+  # The list-scoped load authorizes against the list's domain; everything else
+  # against the ranking configuration's. Keyed on the action, not on whether a
+  # list_id is present: any request can carry a list_id, and honouring it on
+  # create/destroy/index would let a user choose the domain they are checked in.
   def domain_for_auth
+    if action_name == "for_list"
+      list = List.find_by(id: params[:list_id])
+      return list && Admin::DomainRouting.domain_for(list)&.to_s
+    end
+
     domain_with_ranking_configuration_admin_for(RankingConfiguration.find_by(id: ranking_configuration_id_for_auth))
   end
 
@@ -109,6 +151,10 @@ class Admin::RankedListsController < Admin::BaseController
 
   def set_ranking_configuration
     @ranking_configuration = RankingConfiguration.find(params[:ranking_configuration_id])
+  end
+
+  def set_list
+    @list = List.find(params[:list_id])
   end
 
   def set_ranked_list

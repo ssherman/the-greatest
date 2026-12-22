@@ -2,6 +2,45 @@ require "test_helper"
 
 module Services
   class AgentPromptsTest < ActiveSupport::TestCase
+    test "single-batch prompt drops the loop, the keep-watching line and the sub-agent line" do
+      type = ::Services::EnrichmentQueue::Registry.find(domain: "books", slug: "origin")
+      copy = Services::AgentPrompts.for_enrichment(type)
+      batch = Services::AgentPrompts.for_enrichment(type, single_batch: {claims: 1, batch_limit: 5, key: "origin"})
+      assert_includes copy, "Claim again"
+      assert_includes copy, "Use sub-agents if you have them"
+      refute_includes batch, "Claim again"
+      refute_includes batch, "sub-agents if you have them"
+      assert_includes batch, "Do not start sub-agents"
+      assert_includes batch, "a `limit` of 5"
+      assert_includes batch, "\"origin\""
+    end
+
+    test "single-batch prompt with several claims allows claiming again up to the limit" do
+      batch = Services::AgentPrompts.call(domain: "books", queue: :corrections, single_batch: {claims: 3, batch_limit: 10, key: "corrections"})
+      assert_includes batch, "at most 3 claims in all"
+      refute_includes batch, "keep watching"
+    end
+
+    test "every books queue prompt has a single-batch form without the loop" do
+      single = {claims: 1, batch_limit: 7, key: "q"}
+      prompts = %i[book_submissions corrections match_decisions duplicates].map { Services::AgentPrompts.call(domain: "books", queue: it, single_batch: single) }
+      prompts << Services::AgentPrompts.for_unapproved_lists(single_batch: single)
+      prompts.concat(::Services::EnrichmentQueue::Registry.for_domain("books").map { Services::AgentPrompts.for_enrichment(it, single_batch: single) })
+      prompts.each do |prompt|
+        assert_includes prompt, "a `limit` of 7"
+        assert_equal ["7"], prompt.scan(/`limit` of (\d+)/).flatten.uniq
+        assert_includes prompt, "everything you would otherwise have reported, in full"
+        refute_includes prompt, "Claim again"
+        refute_includes prompt, "keep watching"
+        refute_includes prompt, "sub-agents if you have them"
+      end
+    end
+
+    test "the duplicates single-batch prompt states its limit before the first claim instruction" do
+      batch = Services::AgentPrompts.call(domain: "books", queue: :duplicates, single_batch: {claims: 1, batch_limit: 25, key: "duplicates"})
+      assert_operator batch.index("a `limit` of 25"), :<, batch.index("claim_duplicate_candidates")
+    end
+
     test "duplicates renders the admin MCP url and the pending counts for books" do
       prompt = AgentPrompts.call(domain: :books, queue: :duplicates)
 
@@ -291,9 +330,24 @@ module Services
       decisions = AgentPrompts.call(domain: :books, queue: :match_decisions)
       duplicates = AgentPrompts.call(domain: :books, queue: :duplicates)
 
-      assert_includes decisions, "or the split rule tells you to stop, change nothing and skip, saying which books or which decision stood in the way."
+      assert_includes decisions, "When the split rule tells you to stop, or less than 20 minutes remain, leave the decision unreviewed and do not skip it."
       assert_includes duplicates, "If the split rule tells you to stop, change nothing and dismiss the pair as different people, with a note saying the split is still to do."
       assert_includes duplicates, "For every author you split, list the moves as in step 7 of the split rule"
+    end
+
+    test "match decisions covers restoring a link, a newer duplicate and the narrow skip" do
+      prompt = AgentPrompts.call(domain: :books, queue: :match_decisions)
+      rule = AgentPrompts.render_partial("split_author_rule")
+
+      assert_includes prompt, "restore_match_decision_link"
+      assert_includes prompt, "DIFFERENT book (older or newer)"
+      assert_includes prompt, "Rejecting a VIAF link also rejects the Wikidata link its run brought in."
+      assert_includes prompt, "does not touch the author's VIAF link"
+      assert_includes rule, "does not touch the author's VIAF link"
+      assert_not_includes prompt, "DIFFERENT, older book"
+      assert_not_includes prompt, "change nothing and skip"
+      assert_not_includes prompt, "(permanent:"
+      assert_includes prompt, "Use skip_match_decision only when a tool keeps refusing a write you have decided on"
     end
 
     test "match decisions says flagged for review and scopes its 409 to the three decision tools" do
@@ -336,7 +390,8 @@ module Services
       decisions = AgentPrompts.call(domain: :books, queue: :match_decisions)
       duplicates = AgentPrompts.call(domain: :books, queue: :duplicates)
 
-      assert_includes decisions, "change nothing and skip"
+      assert_includes decisions, "name the unplaced books in the note"
+      assert_not_includes decisions, "change nothing and skip"
       assert_includes duplicates, "leave it where it is and dismiss the pair"
     end
 

@@ -47,4 +47,21 @@ test.describe("Books admin — reject a Wikidata link", () => {
 
     expect(lastJson(rails("e2e:reject_link_state"))).toEqual({ wikidata_qids: [], birth_year: null, links: [] });
   });
+
+  test("restoring the link puts the identifier back and confirms the decision", async ({ page }) => {
+    await page.goto(`/admin/match_decisions/${decisionId}`);
+    const restore = page.getByRole("button", { name: "Restore link" });
+    await expect(restore).toBeVisible();
+
+    page.once("dialog", (dialog) => dialog.accept());
+    await restore.click();
+
+    await expect(page.getByRole("alert")).toContainText("Link restored.");
+    await expect(page.getByTestId("decision-verdict")).toContainText("confirmed");
+    await expect(page.getByRole("button", { name: "Restore link" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Reject link" })).toBeVisible();
+
+    // The birth year and link stay gone: the re-run skips the placeholder.
+    expect(lastJson(rails("e2e:reject_link_state"))).toEqual({ wikidata_qids: ["Q4115189"], birth_year: null, links: [] });
+  });
 });

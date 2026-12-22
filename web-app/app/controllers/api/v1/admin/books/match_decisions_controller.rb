@@ -12,6 +12,8 @@ module Api
         # POST /api/v1/admin/match_decisions/:id/review      -- mark reviewed, with an optional verdict and note
         # POST /api/v1/admin/match_decisions/:id/reject_link -- reject a Wikidata/VIAF link: PERMANENTLY removes
         #                                                      the identifier, reverts what it wrote, re-runs enrichment
+        # POST /api/v1/admin/match_decisions/:id/restore_link -- undo a reject_link: confirms the decision and its
+        #                                                      siblings, puts the identifier back, re-runs enrichment
         #
         # The same decisions the admin audit page shows, scoped to the books
         # finders in DataImporters::FinderRegistry. Root-anchor every ::Books::
@@ -21,7 +23,7 @@ module Api
           include LeasedQueue
 
           require_scopes index: "books:admin:read", show: "books:admin:read",
-            review: "books:admin:write", reject_link: "books:admin:merge",
+            review: "books:admin:write", reject_link: "books:admin:merge", restore_link: "books:admin:merge",
             claim: "books:admin:write", skip: "books:admin:write"
 
           Filter = ::Services::MatchDecisions::Filter
@@ -168,6 +170,38 @@ module Api
               rejected: rejected.map(&:id),
               reverted: result.data[:reverted],
               descriptions_deprecated: result.data[:descriptions_deprecated]
+            }}
+          end
+
+          def restore_link
+            note = text_param!(:note, required: false, max_length: NOTE_LIMIT)
+            decision = find_decision
+            return if performed?
+
+            user = current_principal.user
+            author = decision.subject.is_a?(::Books::Author) ? decision.subject : ::Books::Author.new
+            unless ::Books::AuthorPolicy.new(user, author).destroy?
+              return render_problem(::Api::Problem.new(:forbidden, detail: "Your account may not delete authors, so it may not restore their links."))
+            end
+
+            unless ::DataImporters::FinderRegistry.entry(decision.finder)&.rejectable?
+              return render_problem(::Api::Problem.new(:unprocessable, detail: "Only a Wikidata or VIAF link decision can be restored."))
+            end
+
+            result = ::Services::Books::Authors::RestoreExternalLink.call(decision: decision, user: user)
+            unless result.success?
+              kind = (result.data&.dig(:code) == :conflict) ? :conflict : :unprocessable
+              return render_problem(::Api::Problem.new(kind, detail: result.errors.to_sentence))
+            end
+
+            decision.reload.update!(review_note: "#{decision.review_note} \u2014 #{note}") if note
+            restored = result.data[:decisions]
+            Rails.logger.info("event=api_admin_restore_link decision_id=#{decision.id} restored=#{restored.map(&:id).join(",")} " \
+              "user_id=#{user.id} token_id=#{current_principal.token.id}")
+            render json: {data: {
+              decision: MatchDecisionResource.new(decision.reload).to_h,
+              restored: restored.map(&:id),
+              identifier: IdentifierResource.new(result.data[:identifier]).to_h
             }}
           end
 

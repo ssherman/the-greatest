@@ -72,6 +72,15 @@ dump reader (isal, orjson, pyyaml) for the Wikidata data service
 (`docs/features/wikidata-data-service.md`); its own image installs it,
 the OL and fetcher images never do.
 
+## The queue runner (`queue-runner/`)
+
+Python in `queue-runner/` at the project root, a **sibling of `web-app/` and `data-sources/`**, runs
+the books agent queues with short Codex sessions, each in its own container. Run Python commands
+from `queue-runner/` (`uv sync --locked`, `uv run pytest`, `uv run ruff check .`,
+`uv run ruff format --check .`; CI runs the same in its `queue-runner` job). It talks to the site
+through `GET /api/v1/admin/agent_queues` and holds one `books:admin:merge` token in its own config
+file, never in the repository. See `docs/features/agent-queue-runner.md`.
+
 ## The development database is not disposable
 
 **`bin/refresh-dev-db.sh` restores the whole production dump, books included.** It runs
@@ -231,6 +240,8 @@ No Rails asset pipeline — builds are served from `public/`.
 **Page layout:** new and changed pages use `PageComponent` (shape `:wide` or `:narrow`),
 `PageHeaderComponent` and `PanelComponent`, and never add their own `container` (the layout's `<main>`
 provides it; `test/lint/page_container_test.rb` enforces this). See `docs/guides/style-guide.md`.
+This covers the public and account pages, not admin: admin pages have their own layout and card
+style (`card bg-base-100 shadow-xl`), and the lint skips `app/views/admin/` and `app/components/admin/`.
 
 **DaisyUI is 5.7.x, Tailwind is v4.** These classes were removed in v5 and fail **silently** — absent
 from the compiled CSS, no build error, no visual change: `form-control`, `label-text`,
