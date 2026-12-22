@@ -1325,9 +1325,21 @@ module Services
       end
     end
 
-    test "the new lists prompt carries the filing rule" do
+    test "the new lists prompt carries the filing rule, plain and year variants" do
       ranking = ::Books::RankingConfiguration.global.where(archived: false, year: nil).first
       assert_includes AgentPrompts.for_new_lists(ranking_configuration: ranking), "Pass `queue: \"new_lists\"`"
+      year = ::Books::RankingConfiguration.year_rankings.first
+      assert_includes AgentPrompts.for_new_lists(ranking_configuration: year), "Pass `queue: \"new_lists\"`" if year
+    end
+
+    test "the one-list forms carry the filing rule" do
+      list = ::Books::List.first
+      assert_includes AgentPrompts.for_list_audit(list: list), "Pass `queue: \"list_audit\"`"
+      assert_includes AgentPrompts.for_unapproved_lists(list: list), "Pass `queue: \"unapproved_lists\"`"
+    end
+
+    test "the filing rule covers the book being worked as well as other books" do
+      assert_includes AgentPrompts.for_list_audit, "a problem that is not part of your task, on the book you are working or any other ("
     end
 
     test "repair verdict, author verdict and row move prompts do not carry the filing rule" do

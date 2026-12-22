@@ -126,7 +126,8 @@ module Services
     def self.page_rule = render_partial("page_reading_rule").strip
 
     # The rule that sends a problem found on a book outside the agent's task to
-    # file_correction, tagged with the queue it came from. queue_key is one of
+    # file_correction, tagged with the queue it came from. Templates that do not use the
+    # rule ignore it; where one does, queue_key is one of
     # Services::Corrections::AgentFiling::QUEUE_KEYS.
     def self.file_findings_rule(queue_key) = render_partial("file_findings_rule", queue_key: queue_key).strip
 
