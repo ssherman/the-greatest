@@ -22,6 +22,7 @@ test.describe('Books account menu, signed in', () => {
       'Reviews',
       'Saved Searches',
       'Recommendations',
+      'Change password',
     ]);
     await expect(menu.locator('#navbar_members')).toHaveClass(/\bhidden\b/);
   });

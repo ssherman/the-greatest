@@ -1,0 +1,45 @@
+<% content_for :page_title, "Change password | The Greatest Books" %>
+
+<%= render PageComponent.new(shape: :narrow) do %>
+  <%= render PageHeaderComponent.new(title: "Change password") %>
+
+  <% if @social_provider_label %>
+    <%= render PanelComponent.new do %>
+      <p>You sign in with <%= @social_provider_label %>, so there's no password to change here.</p>
+    <% end %>
+  <% else %>
+    <%= render PanelComponent.new do %>
+      <%# The password inputs have no name attribute on purpose: a form submitted
+          before the JavaScript connects would otherwise put them in the URL. %>
+      <form class="flex flex-col gap-4" data-testid="change-password-form">
+        <p class="[overflow-wrap:anywhere]">Changing the password for <strong><%= @account_email %></strong>.</p>
+        <%# Tells password managers which saved login to update. %>
+        <input type="text" class="hidden" autocomplete="username" value="<%= @account_email %>" readonly tabindex="-1" aria-hidden="true">
+
+        <fieldset class="fieldset">
+          <label for="current-password" class="fieldset-legend">Current password</label>
+          <input id="current-password" type="password" class="input w-full" autocomplete="current-password" required>
+        </fieldset>
+
+        <fieldset class="fieldset">
+          <label for="new-password" class="fieldset-legend">New password</label>
+          <div class="flex gap-2">
+            <input id="new-password" type="password" class="input w-full" autocomplete="new-password"
+                   minlength="6" required aria-describedby="new-password-help">
+            <button type="button" class="btn btn-ghost" aria-controls="new-password">Show</button>
+          </div>
+          <p id="new-password-help" class="text-sm text-base-content/70">At least 6 characters.</p>
+        </fieldset>
+
+        <div>
+          <button type="submit" class="btn btn-primary">Change password</button>
+        </div>
+
+        <p class="text-sm">
+          Forgot your current password?
+          <button type="button" class="link link-primary">Email me a reset link</button>
+        </p>
+      </form>
+    <% end %>
+  <% end %>
+<% end %>
