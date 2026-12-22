@@ -184,5 +184,9 @@ test.describe('Change password without JavaScript', () => {
     await page.goto('/my/password');
 
     await expect(submit(page)).toBeDisabled();
+    // A browser only puts named inputs in the URL, so even a forced submit is safe.
+    for (const input of [current(page), next(page)]) {
+      expect(await input.getAttribute('name')).toBeNull();
+    }
   });
 });
