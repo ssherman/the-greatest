@@ -41,9 +41,9 @@ module Services
 
         def restore(target) = RestoreExternalLink.call(decision: target, user: @user)
 
-        def expect_rerun(times: 1)
+        def expect_rerun(times: 1, options: {refresh: true})
           ::Workflows::Books::AuthorEnrichment.expects(:start)
-            .with(@author, initiated_by: "restore_external_link", options: {refresh: true}, start_after: anything, supersede: true)
+            .with(@author, initiated_by: "restore_external_link", options: options, start_after: anything, supersede: true)
             .times(times)
         end
 
@@ -58,7 +58,7 @@ module Services
         test "restores a rejected VIAF link: confirmed, reviewed, identifier back as admin, re-run planned" do
           target = rejected_viaf
           ::Workflows::Books::AuthorEnrichment.unstub(:start)
-          expect_rerun
+          expect_rerun(options: {refresh: true, start_at: "viaf"})
 
           result = restore(target)
 
@@ -72,6 +72,34 @@ module Services
           assert_equal [target], result.data[:decisions]
           assert_equal held, result.data[:identifier]
           assert_not RejectedRecords.new(@author).include?(:viaf, "5391")
+        end
+
+        # A Wikidata step that matches skips the VIAF step (AuthorEnrichment),
+        # so a VIAF restore starts the run at VIAF or its facts never come back.
+        test "a VIAF restore plans a run whose VIAF step runs even when the author holds a Wikidata link" do
+          hold(:books_author_wikidata_qid, "Q77")
+          target = rejected_viaf
+          ::Workflows::Books::AuthorEnrichment.unstub(:start)
+
+          assert restore(target).success?
+
+          run = ::WorkflowRun.running.find_by!(enrichable: @author)
+          assert_equal ["restore_external_link", "viaf", ::Workflows::Planner::NOT_REQUESTED],
+            [run.initiated_by, run.options["start_at"], run.step(:wikidata).outcome]
+          assert_nil run.step(:viaf).outcome
+        end
+
+        test "a Wikidata restore plans a run from the Wikidata step" do
+          target = decision(ResolveWikidata.name, "Q5")
+          hold(:books_author_wikidata_qid, "Q5")
+          assert reject(target).success?
+          ::Workflows::Books::AuthorEnrichment.unstub(:start)
+
+          assert restore(target.reload).success?
+
+          run = ::WorkflowRun.running.find_by!(enrichable: @author)
+          assert_nil run.options["start_at"]
+          assert_nil run.step(:wikidata).outcome
         end
 
         test "lifts the ban on every id of the item" do

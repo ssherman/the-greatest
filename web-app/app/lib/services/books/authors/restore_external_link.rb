@@ -50,7 +50,7 @@ module Services
             # Planned inside the transaction, last, so a restore never commits
             # without its re-run (the same reason as RejectExternalLink).
             ::Workflows::Books::AuthorEnrichment.start(author, initiated_by: "restore_external_link",
-              options: {refresh: true}, start_after: RejectExternalLink::RERUN_DELAY.seconds.from_now, supersede: true)
+              options: rerun_options, start_after: RejectExternalLink::RERUN_DELAY.seconds.from_now, supersede: true)
           end
           return refused(failure.last, failure.first) if failure&.first
 
@@ -85,6 +85,11 @@ module Services
 
           [nil, nil]
         end
+
+        # A VIAF restore starts the run at the VIAF step: AuthorEnrichment skips
+        # VIAF whenever the Wikidata step matches, so a run from the top would
+        # never re-derive the VIAF facts the reject reverted.
+        def rerun_options = (source == "viaf") ? {refresh: true, start_at: "viaf"} : {refresh: true}
 
         def refused(message, code) = Result.new(success?: false, data: {code: code}, errors: [message])
 

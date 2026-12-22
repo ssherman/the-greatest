@@ -306,7 +306,9 @@ Wikidata link is a Wikidata item rejected for this author is dropped as the same
 author's held VIAF id is exempt, whatever its source: a wrong Wikidata item reached through the held
 cluster's pointer says the pointer or the item is wrong, not the VIAF record, so a Wikidata reject (or a
 VIAF restore) does not make the next forced run lose the VIAF evidence. Only the VIAF id's own reject
-drops a held cluster (spec 2026-12-21-author-link-reject-fixes-design.md).
+drops a held cluster (spec 2026-12-21-author-link-reject-fixes-design.md). A VIAF restore
+(`RestoreExternalLink`) starts its re-run at the VIAF step (`start_at: "viaf"`): a run from the top
+skips VIAF whenever the Wikidata step matches, so the VIAF facts the reject reverted would never come back.
 
 **A cluster VIAF no longer serves** (a 404, or a withdrawn/abandoned record) is dropped as a
 candidate rather than ending the run; it is recorded on the candidate and in `sources_failed`,
