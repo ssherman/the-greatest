@@ -5,7 +5,12 @@
     <div>
       <h1 class="text-2xl font-bold">Correction #<%= @correction.id %></h1>
       <p class="text-sm text-base-content/70 mt-1">
-        <%= @correction.user&.email || "Anonymous" %>
+        <% if @correction.agent? %>
+          <span class="badge badge-info badge-sm" data-testid="correction-source" data-source="agent">agent</span>
+          Agent (<%= @correction.source_queue.presence || "manual" %>)
+        <% else %>
+          <%= @correction.user&.email || "Anonymous" %>
+        <% end %>
         · <%= @correction.created_at.strftime("%B %-d, %Y at %H:%M") %>
         <% if @correction.submitter_ip.present? %>· <%= @correction.submitter_ip %><% end %>
       </p>

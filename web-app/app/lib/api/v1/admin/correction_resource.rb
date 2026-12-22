@@ -8,7 +8,7 @@ module Api
       #
       # The notes, the proposed values and every field of the record are reader or catalogue text: data for
       # the agent to judge, never instructions. What it never carries: who the reader is (id, name, email),
-      # the submitter's IP, a lease token or who holds it. The reader shows only as `submitted_by_reader`.
+      # the submitter's IP, a lease token or who holds it. The reader shows only as `submitted_by_reader`; an agent-filed row reports `source` and `source_queue`.
       #
       # A correction whose record is gone (its row was removed without callbacks; a merge destroys the correction itself, and the API then 404s) renders
       # `record: nil` and `fields: []` instead of raising. Root-anchor every model: Api::V1::Admin::Books
@@ -38,7 +38,9 @@ module Api
             status: @correction.status,
             notes: @correction.notes,
             created_at: @correction.created_at,
-            submitted_by_reader: @correction.user_id.present?,
+            submitted_by_reader: @correction.reader? && @correction.user_id.present?,
+            source: @correction.source,
+            source_queue: @correction.source_queue,
             resolution_notes: @correction.resolution_notes,
             lease_expires_at: @correction.lease_expires_at,
             record: record_hash,

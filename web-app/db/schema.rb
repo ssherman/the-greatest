@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_19_160526) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_22_155046) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -948,6 +948,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_19_160526) do
     t.datetime "lease_expires_at"
     t.integer "claims", default: 0, null: false
     t.bigint "claimed_by_id"
+    t.integer "source", default: 0, null: false
+    t.string "source_queue"
     t.index ["claimed_by_id"], name: "index_corrections_on_claimed_by_id"
     t.index ["correctable_type", "correctable_id"], name: "index_corrections_on_correctable"
     t.index ["resolved_by_id"], name: "index_corrections_on_resolved_by_id"

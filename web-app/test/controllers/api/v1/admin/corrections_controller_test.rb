@@ -80,6 +80,24 @@ module Api
           assert_not_includes response.body, "203.0.113.7"
         end
 
+        test "agent row reports source and queue and is never submitted by a reader" do
+          @correction.update_columns(source: 1, source_queue: "origin")
+          show
+
+          assert_response :success
+          assert_api_response_conform(status: 200, api: :admin)
+          assert_equal "agent", json["data"]["source"]
+          assert_equal "origin", json["data"]["source_queue"]
+          assert_equal false, json["data"]["submitted_by_reader"]
+        end
+
+        test "reader row reports source reader" do
+          show
+
+          assert_equal "reader", json["data"]["source"]
+          assert_nil json["data"]["source_queue"]
+        end
+
         test "show of an unknown id is 404 and of a music correction is 404 on the books host" do
           show(0)
           assert_response :not_found

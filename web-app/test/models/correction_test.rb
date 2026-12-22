@@ -12,6 +12,8 @@ require "test_helper"
 #  notes            :text
 #  resolution_notes :text
 #  resolved_at      :datetime
+#  source           :integer          default(0), not null
+#  source_queue     :string
 #  status           :integer          default("pending"), not null
 #  submitter_ip     :string
 #  created_at       :datetime         not null
@@ -44,6 +46,12 @@ class CorrectionTest < ActiveSupport::TestCase
   test "is valid with notes and no fields" do
     correction = Correction.new(correctable: @book, user: @user, notes: "The year is wrong")
     assert_predicate correction, :valid?
+  end
+
+  test "source defaults to reader and source_queue to nil" do
+    correction = Correction.new(correctable: @book, notes: "x")
+    assert_predicate correction, :reader?
+    assert_nil correction.source_queue
   end
 
   test "is valid anonymously" do

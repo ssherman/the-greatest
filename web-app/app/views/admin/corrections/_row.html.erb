@@ -3,6 +3,7 @@
 <tr data-testid="correction-row"
     data-correction-id="<%= correction.id %>"
     data-status="<%= correction.status %>"
+    data-source="<%= correction.source %>"
     data-correctable-type="<%= correction.correctable_type %>">
   <td>
     <% if correction.pending? %>
@@ -19,6 +20,13 @@
       <span class="badge badge-ghost badge-sm">notes</span>
     <% end %>
   </td>
-  <td class="text-sm"><%= correction.user&.email || "Anonymous" %></td>
+  <td class="text-sm">
+    <% if correction.agent? %>
+      <span class="badge badge-info badge-sm">agent</span>
+      Agent (<%= correction.source_queue.presence || "manual" %>)
+    <% else %>
+      <%= correction.user&.email || "Anonymous" %>
+    <% end %>
+  </td>
   <td class="text-sm"><%= time_ago_in_words(correction.created_at) %> ago</td>
 </tr>

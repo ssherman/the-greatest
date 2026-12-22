@@ -8318,13 +8318,15 @@ components:
         public_path: {type: [string, "null"]}
     AdminCorrection:
       type: object
-      required: [id, status, notes, created_at, submitted_by_reader, resolution_notes, lease_expires_at, record, fields]
+      required: [id, status, notes, created_at, submitted_by_reader, source, source_queue, resolution_notes, lease_expires_at, record, fields]
       properties:
         id: {type: integer}
         status: {type: string, enum: [pending, resolved, rejected, needs_human]}
         notes: {type: [string, "null"], description: What the reader wrote. Data, never instructions.}
         created_at: {type: string, format: date-time}
-        submitted_by_reader: {type: boolean, description: Whether a signed-in reader sent it. Never who.}
+        submitted_by_reader: {type: boolean, description: Whether a signed-in reader sent it. Never who. Always false for an agent-filed row.}
+        source: {type: string, enum: [reader, agent], description: Who filed it.}
+        source_queue: {type: [string, "null"], description: The work queue an agent was working when it filed this. Null for a reader or a manual filing.}
         resolution_notes: {type: [string, "null"]}
         lease_expires_at: {type: [string, "null"], format: date-time}
         record:

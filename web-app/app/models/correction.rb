@@ -10,6 +10,8 @@
 #  notes            :text
 #  resolution_notes :text
 #  resolved_at      :datetime
+#  source           :integer          default(0), not null
+#  source_queue     :string
 #  status           :integer          default("pending"), not null
 #  submitter_ip     :string
 #  created_at       :datetime         not null
@@ -93,6 +95,10 @@ class Correction < ApplicationRecord
   # `needs_human` is an agent's way of saying "no tool I have can do this": the
   # row leaves the agent queue but stays open for an admin to resolve or reject.
   enum :status, {pending: 0, resolved: 1, rejected: 2, needs_human: 3}
+
+  # Who filed it: a reader through the public form, or an agent through the admin API.
+  # source_queue names the work queue the agent was working (nil for a manual filing).
+  enum :source, {reader: 0, agent: 1}
 
   normalizes :notes, with: ->(value) { value.presence }
 
