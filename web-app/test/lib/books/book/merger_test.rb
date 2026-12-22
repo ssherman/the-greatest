@@ -945,20 +945,16 @@ module Books
         assert result.success?, "Merger failed: #{result.errors.inspect}"
       end
 
-      # DELIBERATE, not an oversight. Books::Book includes Correctable, whose
-      # dependent: :destroy lets the duplicate's corrections die with it, and the
-      # merger adds no code to move them. A correction on a duplicate is very often
-      # "this is a dupe of X" -- the merge IS the resolution -- and repointing would
-      # leave stale duplicate reports in the pending admin queue for a book that is
-      # no longer a duplicate of anything. The owner decided this explicitly.
-      # This test exists so the decision cannot be silently reversed, and so a
-      # reviewer who spots the missing merge_corrections finds the reasoning here.
+      # Reader corrections die with the source: Correctable's dependent: :destroy,
+      # and a reader's "this is a dupe of X" is answered by the merge itself. Agent
+      # corrections that are still unresolved are moved (see the tests below).
       # See docs/superpowers/specs/2026-08-23-record-merge-design.md.
-      test "lets the source's corrections die with it rather than moving them" do
+      test "lets the source's reader corrections die with it rather than moving them" do
         source_correction_ids = Correction.where(correctable: @source).pluck(:id)
         target_count_before = Correction.where(correctable: @target).count
         assert_operator source_correction_ids.size, :>, 0,
           "fixture precondition: the source must carry corrections for this test to mean anything"
+        assert Correction.where(id: source_correction_ids).all?(&:reader?)
 
         ::Books::Book::Merger.call(source: @source, target: @target)
 
@@ -966,6 +962,42 @@ module Books
           "the duplicate's corrections must die with it"
         assert_equal target_count_before, Correction.where(correctable: @target).count,
           "the survivor's own corrections must be untouched, and none moved onto it"
+      end
+
+      test "moves unresolved agent corrections to the target, noting where they came from, and keeps the lease" do
+        pending = Correction.create!(correctable: @source, source: :agent, notes: "Wrong year", status: :pending,
+          lease_token: "tok", lease_expires_at: 1.hour.from_now)
+        human = Correction.create!(correctable: @source, source: :agent, notes: "Needs eyes", status: :needs_human)
+        reader = Correction.create!(correctable: @source, notes: "reader says dupe")
+        resolved = Correction.create!(correctable: @source, source: :agent, notes: "done", status: :resolved)
+        rejected = Correction.create!(correctable: @source, source: :agent, notes: "no", status: :rejected)
+        lease_expiry = pending.reload.lease_expires_at
+
+        result = ::Books::Book::Merger.call(source: @source, target: @target)
+
+        assert result.success?, result.errors.inspect
+        line = "--- #{Date.current.iso8601} moved from book #{@source.id} by merge ---"
+        assert_equal [@target.id, "Wrong year\n#{line}", "tok", lease_expiry],
+          [pending.reload.correctable_id, pending.notes, pending.lease_token, pending.lease_expires_at]
+        assert_equal ["Books::Book", @target.id, "Needs eyes\n#{line}"],
+          [human.reload.correctable_type, human.correctable_id, human.notes]
+        assert_empty Correction.where(id: [reader.id, resolved.id, rejected.id])
+      end
+
+      test "undoing a merge puts a moved agent correction back on the source, once" do
+        correction = Correction.create!(correctable: @source, source: :agent, notes: "Wrong year", status: :pending)
+        resolved = Correction.create!(correctable: @source, source: :agent, notes: "done", status: :resolved)
+        ::Services::RankingConfigurations::RequestRefresh.stubs(:call_for_ids)
+        GenerateUserFavoritesListsJob.stubs(:perform_async)
+        ::Books::Book::Merger.call(source: @source, target: @target)
+
+        undone = ::Services::Books::UndoMerge.call(item_type: "Books::Book", source_id: @source.id, note: "wrong merge")
+
+        assert undone.success?, undone.errors.inspect
+        assert_equal [@source.id, "Wrong year"], [correction.reload.correctable_id, correction.notes]
+        assert_equal 1, Correction.where(id: correction.id).count
+        assert_equal @source.id, resolved.reload.correctable_id
+        assert_equal 0, Correction.where(correctable: @target, notes: "Wrong year").count
       end
 
       test "moves a book relationship to the target" do

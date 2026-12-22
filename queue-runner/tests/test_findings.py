@@ -56,3 +56,13 @@ def test_pattern_matches_the_ruby_constant():
     block = text[text.index("PATTERN = [") : text.index('].join("|")')]
     parts = re.findall(r'^\s*"(.*)",?$', block, re.MULTILINE)
     assert "|".join(parts) == PATTERN.pattern
+
+
+def test_pattern_matches_wrong_person_notes():
+    for note in [
+        "The linked author dates belong to a different person.",
+        "The catalog credits the wrong translator.",
+        "Misattributed to the essayist.",
+        "An erroneous link.",
+    ]:
+        assert PATTERN.search(note), note

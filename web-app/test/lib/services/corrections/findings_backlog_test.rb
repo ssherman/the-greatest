@@ -36,6 +36,19 @@ module Services
         assert_match(/\A\d{4}-\d\d-\d\dT/, author_line[:at])
       end
 
+      test "exports notes that say a record is wrong or belongs to a different person" do
+        dates = EnrichmentRequest.create!(enrichable: @book, kind: "books.categories", reason: "missing",
+          note: "The linked author dates belong to a different person.")
+        credit = EnrichmentRequest.create!(enrichable: @book, kind: "books.cover", reason: "missing",
+          note: "The catalog credits the wrong translator for this edition.")
+        mis = EnrichmentRequest.create!(enrichable: @book, kind: "books.evidence", reason: "missing",
+          note: "Misattributed to the essayist; an erroneous link.")
+
+        [dates, credit, mis].each do |request|
+          assert line_for("enrichment_requests.note", request.id), request.note
+        end
+      end
+
       test "skips rows whose book is gone" do
         gone = EnrichmentRequest.create!(enrichable: @book, kind: "books.origin", reason: "missing", note: "Wrong year on this book")
         EnrichmentRequest.where(id: gone.id).update_all(enrichable_id: 0)

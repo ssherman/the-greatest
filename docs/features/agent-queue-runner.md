@@ -116,7 +116,7 @@ summary.txt                  the end-of-run summary
 
 From `queue-runner/`: `uv sync --locked`, then `uv run queue-runner ...`. `run --watch` keeps checking every `watch_interval_s` instead of exiting when the queues are empty.
 
-## Findings the sessions file
+## Findings agents file
 
 Agents in every queue file the catalogue problems they find with `file_correction` (`docs/features/mcp-server.md`, "Agent-filed corrections"). The runner needs no change for this: corrections is second in the queue order, so filed findings show up in `waiting` and are worked in the runner's next round. `queue-runner findings-from-sessions` only reads old session files for the one-off backlog sweep.
 
