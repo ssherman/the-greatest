@@ -37,6 +37,9 @@ module Services
           ::ActiveRecord::Base.transaction do
             decision.lock!
             @author = decision.subject
+            # The author too, as Identifiers::AdminWrite#add does, so a
+            # concurrent admin add cannot leave two ids of one type.
+            author.lock! if author.is_a?(::Books::Author)
             # Checked again under the lock: a concurrent restore may have
             # won, and two ids of one type must never be held.
             failure = refusal
@@ -62,6 +65,8 @@ module Services
 
         def key = decision.selected_candidate&.dig("external_key").presence
 
+        def source_label = {"wikidata" => "Wikidata", "viaf" => "VIAF"}.fetch(source)
+
         def identifier_type = RejectExternalLink::OWN_IDENTIFIER.fetch(source)
 
         # [code, message], or [nil, nil] when the restore may go ahead.
@@ -72,7 +77,7 @@ module Services
           return [:invalid, "The author is gone."] unless author.is_a?(::Books::Author)
 
           held = author.identifiers.find_by(identifier_type: identifier_type)
-          return [:invalid, "The author holds #{identifier_type} #{held.value}: remove it first."] if held
+          return [:invalid, "The author holds #{source_label} #{held.value}: remove it first."] if held
 
           owner = ::Identifier.where(identifier_type: identifier_type, value: key, identifiable_type: "Books::Author")
             .where.not(identifiable_id: author.id).first

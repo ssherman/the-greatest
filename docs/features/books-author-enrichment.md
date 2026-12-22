@@ -301,6 +301,13 @@ a matching heading, then no year conflict, then the most contributing libraries,
 holds the same person as two clusters (one heavily catalogued, one nearly empty), and the AI is
 told to prefer the more-catalogued one rather than treat that as a tie.
 
+**A cluster naming a rejected Wikidata item.** A cluster found only by name search whose own
+Wikidata link is a Wikidata item rejected for this author is dropped as the same rejected person. The
+author's held VIAF id is exempt, whatever its source: a wrong Wikidata item reached through the held
+cluster's pointer says the pointer or the item is wrong, not the VIAF record, so a Wikidata reject (or a
+VIAF restore) does not make the next forced run lose the VIAF evidence. Only the VIAF id's own reject
+drops a held cluster (spec 2026-12-21-author-link-reject-fixes-design.md).
+
 **A cluster VIAF no longer serves** (a 404, or a withdrawn/abandoned record) is dropped as a
 candidate rather than ending the run; it is recorded on the candidate and in `sources_failed`,
 which caps what would otherwise be a `high`-confidence verdict (matched or unmatched) at `medium`

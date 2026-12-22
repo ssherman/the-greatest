@@ -182,7 +182,7 @@ module Services
 
           refute result.success?
           assert_equal :invalid, result.data[:code]
-          assert(result.errors.any? { |message| message.include?("8888") })
+          assert(result.errors.any? { |message| message.include?("VIAF 8888") && message.exclude?("books_author_viaf") })
           assert target.reload.verdict_rejected?
         end
 
