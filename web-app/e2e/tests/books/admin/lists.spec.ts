@@ -136,4 +136,30 @@ test.describe("Books admin — lists", () => {
       await expect(page).toHaveURL(/\/admin\/lists$/);
     }
   });
+
+  test("shows a list's rankings and removes it from one", async ({ page }) => {
+    const name = `E2E Rankings List ${Date.now()}`;
+    await page.goto("/admin/lists/new");
+    await page.locator('input[name="books_list[name]"]').fill(name);
+    // A covered year places the list on that year's ranking.
+    await page.locator('input[name="books_list[covered_year]"]').fill("2020");
+    await page.getByRole("button", { name: "Create Book List" }).click();
+    await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+
+    page.on("dialog", (d) => d.accept());
+    try {
+      const rankings = page.locator("turbo-frame#list_ranked_lists");
+      // The card is lazy-loaded: it fetches only once scrolled into view.
+      await rankings.scrollIntoViewIfNeeded();
+      await expect(rankings.getByText("Not counted: this list is unapproved, not active.")).toBeVisible();
+      await expect(rankings.getByRole("cell", { name: "2020", exact: true })).toBeVisible();
+
+      await rankings.getByRole("button", { name: "Remove" }).click();
+      await expect(rankings.getByText("Not on any ranking")).toBeVisible();
+      await expect(rankings.getByRole("button", { name: "Remove" })).toHaveCount(0);
+    } finally {
+      await page.getByRole("button", { name: "Delete", exact: true }).click();
+      await expect(page).toHaveURL(/\/admin\/lists$/);
+    }
+  });
 });

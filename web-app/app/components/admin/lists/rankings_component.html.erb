@@ -1,0 +1,62 @@
+<%= helpers.turbo_frame_tag FRAME_ID do %>
+  <% if not_counted? %>
+    <div role="alert" class="alert alert-warning alert-soft mb-4">
+      <span>Not counted: this list is <%= list.status %>, not active.</span>
+    </div>
+  <% end %>
+
+  <% if global_placements.any? %>
+    <div class="overflow-x-auto">
+      <table class="table table-sm">
+        <thead>
+          <tr>
+            <th>Ranking</th>
+            <th>Kind</th>
+            <th>Weight</th>
+            <% if helpers.current_user_can_write? %>
+              <th><span class="sr-only">Actions</span></th>
+            <% end %>
+          </tr>
+        </thead>
+        <tbody>
+          <% global_placements.each do |placement| %>
+            <% configuration = placement.ranking_configuration %>
+            <tr>
+              <td class="font-semibold">
+                <% if (path = ranking_path(configuration)) %>
+                  <%= link_to configuration.name, path, class: "link link-primary", data: {turbo_frame: "_top"} %>
+                <% else %>
+                  <%= configuration.name %>
+                <% end %>
+              </td>
+              <td><span class="badge badge-ghost"><%= kind_label(configuration) %></span></td>
+              <td>
+                <% if placement.weight.present? %>
+                  <%= helpers.number_with_precision(placement.weight, precision: 2) %>
+                <% else %>
+                  <span class="text-base-content/50">-</span>
+                <% end %>
+              </td>
+              <% if helpers.current_user_can_write? %>
+                <td class="text-right">
+                  <%= button_to "Remove",
+                      admin_ranked_list_path(placement),
+                      method: :delete,
+                      params: {return_to: "list"},
+                      class: "btn btn-xs btn-error btn-outline",
+                      form: {data: {turbo_confirm: "Remove this list from #{configuration.name}?"}} %>
+                </td>
+              <% end %>
+            </tr>
+          <% end %>
+        </tbody>
+      </table>
+    </div>
+  <% else %>
+    <p class="py-4 text-sm text-base-content/70">Not on any ranking</p>
+  <% end %>
+
+  <% if member_rankings_count.positive? %>
+    <p class="mt-4 text-sm text-base-content/70">Also in <%= helpers.pluralize(member_rankings_count, "member ranking") %></p>
+  <% end %>
+<% end %>

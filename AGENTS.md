@@ -240,6 +240,8 @@ No Rails asset pipeline — builds are served from `public/`.
 **Page layout:** new and changed pages use `PageComponent` (shape `:wide` or `:narrow`),
 `PageHeaderComponent` and `PanelComponent`, and never add their own `container` (the layout's `<main>`
 provides it; `test/lint/page_container_test.rb` enforces this). See `docs/guides/style-guide.md`.
+This covers the public and account pages, not admin: admin pages have their own layout and card
+style (`card bg-base-100 shadow-xl`), and the lint skips `app/views/admin/` and `app/components/admin/`.
 
 **DaisyUI is 5.7.x, Tailwind is v4.** These classes were removed in v5 and fail **silently** — absent
 from the compiled CSS, no build error, no visual change: `form-control`, `label-text`,
