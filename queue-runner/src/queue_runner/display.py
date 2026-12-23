@@ -28,7 +28,9 @@ class RichDisplay:
         self._live.update(self._render(state), refresh=True)
 
     def message(self, text: str) -> None:
-        self._console.print(text)
+        # Plain text: messages carry agent text, URLs and error strings, and rich would read
+        # "[...]" as markup (dropping it, or raising MarkupError on a stray "[/]").
+        self._console.print(text, markup=False, emoji=False, highlight=False)
 
     def _render(self, state: RunState) -> Group:
         usage = state.usage

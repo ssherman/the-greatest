@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Protocol
 
 from queue_runner.agent import Agent, AgentError, CheckUnavailable, RunningSession
-from queue_runner.codex.container import SessionSpec
+from queue_runner.codex.container import SessionSpec, events_path
 from queue_runner.codex.events import SessionOutcome
 from queue_runner.codex.usage import Usage, UsageUnavailable
 from queue_runner.config import Config
@@ -94,8 +94,10 @@ class Runner:
         display: Display,
         sleep=time.sleep,
         clock=datetime.now,
+        follower=None,
     ):
         self._cfg = cfg
+        self._follower = follower
         self._site = site
         self._agent = agent
         self._display = display
@@ -360,15 +362,23 @@ class Runner:
     def _poll(self) -> bool:
         finished = False
         for session_id, (spec, session) in list(self._running.items()):
+            self._follow(session_id, spec)
             outcome = session.poll()
             if outcome is None:
                 continue
+            self._follow(session_id, spec)  # the lines written between the read and the exit
+            if self._follower is not None:
+                self._follower.forget(session_id)
             finished = True
             del self._running[session_id]
             self._started_at.pop(session_id, None)
             self._summary.sessions.append((spec, outcome))
             self._record(spec.queue.key, outcome)
         return finished
+
+    def _follow(self, session_id: str, spec: SessionSpec) -> None:
+        if self._follower is not None:
+            self._follower.flush(session_id, events_path(spec))
 
     def _record(self, key: str, outcome: SessionOutcome) -> None:
         memory = self._memory
