@@ -84,6 +84,7 @@ module Services
       {success: true, user: user, provider_data: provider_data}
     rescue JWT::DecodeError => e
       Rails.logger.warn "JWT validation failed: #{e.class}"
+      ::ErrorTracking.report(e) if e.is_a?(JwtValidationService::CertificatesUnavailable)
       {success: false, error: "Invalid authentication token", error_code: :invalid_token}
     rescue UnsupportedProviderError => e
       Rails.logger.warn "Unsupported sign-in provider: #{e.message}"

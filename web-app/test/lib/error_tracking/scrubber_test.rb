@@ -14,6 +14,21 @@ module ErrorTracking
         scrub(['<a@b.org>, "c@d.com" (email)=(e@f.net)'])
     end
 
+    ["jane%40x.org", "jane@gmail", "jane@пример.рф", "o'brien@x.org"].each do |address|
+      test "masks #{address}" do
+        assert_equal ["Invalid address [email]"], scrub(["Invalid address #{address}"])
+      end
+    end
+
+    test "masks only the address inside a URL" do
+      assert_equal ["GET https://api.test/users?email=[email]&page=2"],
+        scrub(["GET https://api.test/users?email=jane%40x.org&page=2"])
+    end
+
+    test "leaves instance variables alone" do
+      assert_equal ["undefined method 'x' for #<Foo @bar=1>"], scrub(["undefined method 'x' for #<Foo @bar=1>"])
+    end
+
     test "keeps every line of an ordinary message" do
       assert_equal ["one\ntwo"], scrub(["one\ntwo"])
     end

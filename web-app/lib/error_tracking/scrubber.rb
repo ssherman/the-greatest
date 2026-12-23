@@ -5,7 +5,10 @@ module ErrorTracking
   # Everything else Sentry collects is switched off in ErrorTracking.start; a
   # message is free text, so it has to be cleaned instead.
   module Scrubber
-    EMAIL = /[^\s@"'<>()\[\],;:=]+@[^\s@"'<>()\[\],;:=]+\.[a-z]{2,}/i
+    # Loose on purpose: a rejected address is often a malformed one, so the domain
+    # needs no dot, and %40 is how an address looks inside a URL. An apostrophe
+    # counts only between letters, or a quoted address would lose its quote.
+    EMAIL = %r{(?:[^\s@"'<>()\[\],;:=&?/]|(?<=\w)'(?=\w))+(?:@|%40)[^\s@"'<>()\[\],;:=&?/]+}
 
     # `messages` is one exception chain. `database: true` means some exception in
     # it came from the database: Postgres puts row values on the lines after the
