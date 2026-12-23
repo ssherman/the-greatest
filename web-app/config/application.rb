@@ -26,7 +26,10 @@ module TheGreatest
     # Please, add to the `ignore` list any other `lib` subdirectories that do
     # not contain `.rb` files, or that should not be reloaded or eager loaded.
     # Common ones are `templates`, `generators`, or `middleware`, for example.
-    config.autoload_lib(ignore: %w[assets tasks])
+    #
+    # error_tracking is required by config/initializers/sentry.rb instead: an
+    # initializer cannot use a constant the autoloader may reload.
+    config.autoload_lib(ignore: %w[assets tasks error_tracking error_tracking.rb])
 
     # Site-styled 404s, static pages for everything else. A lambda so ErrorPages
     # resolves through the autoloader at request time rather than at boot.
