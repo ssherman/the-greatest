@@ -81,6 +81,7 @@ class AuthenticationServiceTest < ActiveSupport::TestCase
   end
 
   test "rejects a provider the app does not model" do
+    ErrorTracking.expects(:report).never
     token = FirebaseTokenHelper.token({"firebase" => {"sign_in_provider" => "anonymous"}})
 
     result = call(token)
@@ -99,6 +100,7 @@ class AuthenticationServiceTest < ActiveSupport::TestCase
   end
 
   test "maps an invalid token to invalid_token without raising" do
+    ErrorTracking.expects(:report).never
     result = call(FirebaseTokenHelper.token({"aud" => "another-project"}))
 
     refute result[:success]
@@ -107,6 +109,7 @@ class AuthenticationServiceTest < ActiveSupport::TestCase
   end
 
   test "surfaces the unverified-email conflict as its own error code" do
+    ErrorTracking.expects(:report).never
     Services::FirebaseAccountLookup.stubs(:call).returns([
       {"providerId" => "password", "email" => users(:regular_user).email}
     ])
@@ -124,6 +127,7 @@ class AuthenticationServiceTest < ActiveSupport::TestCase
   end
 
   test "refuses a sign-in whose uid is shared and whose email matches no row" do
+    ErrorTracking.expects(:report).never
     users(:google_user).update_columns(auth_uid: "uid-shared")
     users(:password_user).update_columns(auth_uid: "uid-shared")
     Services::FirebaseAccountLookup.stubs(:call).returns([
@@ -166,6 +170,7 @@ class AuthenticationServiceTest < ActiveSupport::TestCase
   end
 
   test "maps a user save failure to user_creation_failed" do
+    ErrorTracking.expects(:report).with(instance_of(ActiveRecord::RecordInvalid)).once
     token = FirebaseTokenHelper.token({"sub" => "uid-no-email", "email" => nil})
 
     result = call(token)
@@ -175,6 +180,7 @@ class AuthenticationServiceTest < ActiveSupport::TestCase
   end
 
   test "maps an unexpected error to authentication_failed" do
+    ErrorTracking.expects(:report).with(instance_of(StandardError)).once
     Services::JwtValidationService.stubs(:call).raises(StandardError.new("boom"))
 
     result = call(FirebaseTokenHelper.token)
@@ -362,6 +368,7 @@ class AuthenticationServiceTest < ActiveSupport::TestCase
   end
 
   test "a lookup failure refuses the sign-in with a retriable code" do
+    ErrorTracking.expects(:report).with(instance_of(Services::FirebaseAccountLookup::Error)).once
     payload = {
       "sub" => "uid_1",
       "firebase" => {"sign_in_provider" => "facebook.com"}
@@ -377,6 +384,7 @@ class AuthenticationServiceTest < ActiveSupport::TestCase
   end
 
   test "a token minting failure refuses the sign-in with the same code" do
+    ErrorTracking.expects(:report).with(instance_of(Services::GoogleServiceAccountToken::Error)).once
     payload = {
       "sub" => "uid_1",
       "firebase" => {"sign_in_provider" => "facebook.com"}

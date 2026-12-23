@@ -89,6 +89,7 @@ class AuthController < ApplicationController
     }
   rescue => e
     Rails.logger.error "Authentication error: #{e.class}: #{e.message}"
+    ErrorTracking.report(e)
     render json: {success: false, error: "Authentication failed"}, status: :internal_server_error
   end
 

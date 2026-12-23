@@ -106,6 +106,7 @@ module Services
       end
 
       test "a Stripe failure is a failed Result, not an exception" do
+        ::ErrorTracking.expects(:report).with(instance_of(::Stripe::InvalidRequestError)).once
         ::Stripe::Checkout::Session.expects(:create).raises(::Stripe::InvalidRequestError.new("no such price", "price"))
 
         refute CreateCheckoutSession.call(plan: @monthly, user: @user, customer_id: "cus_x", domain: :books, **@urls).success?

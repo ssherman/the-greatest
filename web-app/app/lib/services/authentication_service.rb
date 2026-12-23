@@ -111,6 +111,7 @@ module Services
       # matches rescue clauses in order, and the catch-all would otherwise
       # flatten this into a generic :authentication_failed.
       Rails.logger.error "Firebase account lookup failed: #{e.class}: #{e.message}"
+      ::ErrorTracking.report(e)
       {
         success: false,
         error: "We couldn't complete sign-in. Please try again.",
@@ -118,9 +119,11 @@ module Services
       }
     rescue ActiveRecord::RecordInvalid => e
       Rails.logger.error "User creation/update failed: #{e.message}"
+      ::ErrorTracking.report(e)
       {success: false, error: "Failed to create user account", error_code: :user_creation_failed}
     rescue => e
       Rails.logger.error "Authentication failed: #{e.class}: #{e.message}"
+      ::ErrorTracking.report(e)
       {success: false, error: "Authentication failed", error_code: :authentication_failed}
     end
 

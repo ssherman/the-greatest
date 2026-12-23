@@ -227,6 +227,7 @@ module Mcp
     end
 
     test "an exception in the controller becomes internal_error with the request id, reported" do
+      ::ErrorTracking.expects(:report).with(instance_of(RuntimeError)).once
       Api::V1::Books::BooksController.any_instance.stubs(:show).raises(RuntimeError, "boom")
       Rails.error.expects(:report).once
 

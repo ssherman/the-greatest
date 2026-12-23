@@ -21,6 +21,7 @@ module Services
       end
 
       test "a Stripe failure is a failed Result" do
+        ::ErrorTracking.expects(:report).with(instance_of(::Stripe::InvalidRequestError)).once
         # The most likely one in practice: no portal configuration has been
         # activated for this account in this livemode yet.
         ::Stripe::BillingPortal::Session.expects(:create)

@@ -52,6 +52,7 @@ module Services
         success(session.url)
       rescue ::Stripe::StripeError => e
         Rails.logger.error("[billing] checkout session failed for plan #{@plan&.key}: #{e.class}")
+        ::ErrorTracking.report(e)
         failure(e.message)
       end
 
