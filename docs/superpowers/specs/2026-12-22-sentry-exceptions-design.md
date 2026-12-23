@@ -107,6 +107,10 @@ Production runs five web processes, so the most Sentry can receive is 1,000 erro
 any one error. One error failing nonstop for a day uses 3,600 of the 50,000 a month. The counters live in
 memory and reset on a deploy. Sentry's counts are too low during a flood; the log still has everything.
 
+### Sentry's own setup snippet is not used
+
+It turns on IP addresses, user details and request bodies, and writes the DSN into a public file.
+
 ### Release
 
 The image does not contain the git commit today. `build-web-image.yml` passes it as a build argument and
@@ -125,16 +129,17 @@ The exact menu names go in the feature doc, checked against Sentry's site when i
    the same quota.
 2. Put the new project's DSN in `secrets/.env.production` as `SENTRY_DSN`. A DSN can only submit events,
    but anyone holding it can use up the quota, so it stays out of the public files.
-3. Replace the default alert, which covers only high-priority issues, with these. Each emails Shane by
-   name, not "suggested assignees":
-   - a new issue appears
-   - a resolved issue comes back
-   - one issue happens more than 50 times in an hour, at most one email a day for each issue
+3. Keep the default "High priority issues" alert, which covers new, returning and escalating issues, but
+   make it email Shane by name instead of "suggested assignees". Add a second alert, also to Shane: one
+   issue happens more than 50 times in an hour, at most one email a day for each issue.
 4. In personal notification settings, check that the email address is verified and that issue alerts and
    quota warnings are on.
 5. In project settings, turn on spike protection, "prevent storing of IP addresses" and the web crawler
    filter.
 6. Set pay-as-you-go to $0, so a surprise can never become a bill.
+   The account is on the Team plan, and Shane thinks this month's usage is gone (2026-12-23). Errors and
+   traces have separate allowances, so check the errors one. If it is used up, Sentry drops every report
+   until the billing period resets.
 7. Optional: connect Sentry's MCP server to Claude Code, so an agent can read an issue and work on it
    without publishing it.
 
@@ -152,7 +157,8 @@ No new page, so no Playwright test.
 
 ## Rollout
 
-1. Shane does the account setup, including the secret.
+1. Shane does the account setup, including the secret, and confirms the account has errors left this
+   period. Without them the test in step 3 cannot pass.
 2. Merge, which deploys.
 3. Run `sentry:smoke` in the web container. It is done when the email reaches Shane's inbox, not when the
    event shows up in Sentry.
