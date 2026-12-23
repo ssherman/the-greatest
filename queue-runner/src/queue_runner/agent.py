@@ -15,6 +15,7 @@ from queue_runner.codex.container import (
     CHECK_SCRIPT,
     SessionSpec,
     codex_config_toml,
+    events_path,
     integrity_problems,
     prepare_scratch,
     report_path,
@@ -76,7 +77,7 @@ class CodexSession:
         self._proc = proc
         self._files = files
         self._deadline = deadline
-        self._events = spec.run_dir / f"{spec.session_id}.jsonl"
+        self._events = events_path(spec)
 
     def poll(self) -> SessionOutcome | None:
         code = self._proc.poll()
@@ -191,7 +192,7 @@ class CodexAgent:
         files = []
         try:
             prepare_scratch(spec)
-            events = open(Path(spec.run_dir) / f"{spec.session_id}.jsonl", "wb")  # noqa: SIM115
+            events = open(events_path(spec), "wb")  # noqa: SIM115
             files.append(events)
             stderr = open(Path(spec.run_dir) / f"{spec.session_id}.stderr", "wb")  # noqa: SIM115
             files.append(stderr)
