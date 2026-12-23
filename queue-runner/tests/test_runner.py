@@ -6,11 +6,12 @@ from fakes import FakeAgent, FakeSite, RecordingDisplay, failed, ok, queue, usag
 from queue_runner.agent import AgentError, CheckUnavailable
 from queue_runner.codex.usage import UsageUnavailable
 from queue_runner.config import Config
+from queue_runner.follow import Follower
 from queue_runner.runner import Runner
 from queue_runner.site import SiteAuthError, SiteUnavailable
 
 
-def make(tmp_path, site, agent, **cfg):
+def make(tmp_path, site, agent, follow=False, **cfg):
     cfg = Config(
         site_url="https://x.test", token="tok", image="img", run_root=tmp_path / "runs", **cfg
     )
@@ -25,7 +26,8 @@ def make(tmp_path, site, agent, **cfg):
         return datetime(2026, 12, 20, 9, 0, 0) + timedelta(seconds=elapsed[0])
 
     display = RecordingDisplay()
-    runner = Runner(cfg, site, agent, display, sleep=sleep, clock=clock)
+    follower = Follower(display.message) if follow else None
+    runner = Runner(cfg, site, agent, display, sleep=sleep, clock=clock, follower=follower)
     runner._elapsed = elapsed
     return runner, sleeps, display
 

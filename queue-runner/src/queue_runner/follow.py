@@ -17,6 +17,9 @@ MESSAGE_LIMIT = 400
 ARGS_LIMIT = 140
 COMMAND_LIMIT = 120
 DETAIL_LIMIT = 160
+PREFIX_WIDTH = (
+    20  # session ids up to "10-book_submissions" line up; a longer one only shifts its line
+)
 
 
 class EventTail:
@@ -54,6 +57,14 @@ def _clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+def _without_leases(value):
+    if isinstance(value, dict):
+        return {k: _without_leases(v) for k, v in value.items() if k != "lease_token"}
+    if isinstance(value, list):
+        return [_without_leases(v) for v in value]
+    return value
+
+
 def _args(arguments) -> str:
     if isinstance(arguments, str):
         try:
@@ -67,7 +78,7 @@ def _args(arguments) -> str:
         if key == "lease_token":
             continue  # long, and says nothing about what the call does
         if isinstance(value, (dict, list)):
-            value = json.dumps(value, ensure_ascii=False)
+            value = json.dumps(_without_leases(value), ensure_ascii=False)
         parts.append(f"{key}={_clip(value, 60)}")
     return _clip(" ".join(parts), ARGS_LIMIT)
 
@@ -109,8 +120,9 @@ def describe(event: dict) -> str | None:
         return f"💬 {_clip(text, MESSAGE_LIMIT)}" if text.strip() else None
     if item_type == "mcp_tool_call":
         status = item.get("status") or "?"
-        line = f"🔧 {item.get('tool')}({_args(item.get('arguments'))}) → {status}"
+        line = f"🔧 {item.get('tool') or '(unknown tool)'}({_args(item.get('arguments'))})"
         if status != "completed":
+            line += f" ✗ {status}"
             detail = _failure_detail(item)
             if detail:
                 line += f": {detail}"
@@ -145,9 +157,12 @@ class Follower:
         if tail is None:
             tail = self._tails[session_id] = EventTail(events_path)
         for event in tail.read_new():
-            line = describe(event)
+            try:
+                line = describe(event)
+            except Exception:  # an event shape this version does not know: never stop the run
+                continue
             if line:
-                self._emit(f"{session_id}  {line}")
+                self._emit(f"{session_id:<{PREFIX_WIDTH}}  {line}")
 
     def forget(self, session_id: str) -> None:
         self._tails.pop(session_id, None)

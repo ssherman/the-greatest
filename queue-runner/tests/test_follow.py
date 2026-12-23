@@ -52,8 +52,20 @@ def test_describe_tool_call_shows_arguments_without_the_lease_token():
             status="completed",
         )
     )
-    assert line == "🔧 resolve_correction(id=10007 note=Fixed origin) → completed"
+    assert line == "🔧 resolve_correction(id=10007 note=Fixed origin)"
     assert "secret-lease" not in line
+
+
+def test_nested_lease_tokens_are_left_out_too():
+    line = describe(
+        item(
+            type="mcp_tool_call",
+            tool="x",
+            arguments={"batch": [{"id": 1, "lease_token": "nested-lease"}]},
+            status="completed",
+        )
+    )
+    assert "nested-lease" not in line and '"id": 1' in line
 
 
 def test_describe_failed_tool_call_shows_the_problem():
@@ -67,7 +79,7 @@ def test_describe_failed_tool_call_shows_the_problem():
             result={"content": [{"type": "text", "text": json.dumps(problem)}]},
         )
     )
-    assert line.endswith("→ failed: 503 The page fetcher is unavailable")
+    assert line.endswith("✗ failed: 503 The page fetcher is unavailable")
 
 
 def test_describe_web_search_and_page_open():
@@ -106,9 +118,25 @@ def test_follower_prefixes_each_line_with_the_session(tmp_path):
     write(path, claim)
     follower.flush("1-corrections", path)
     assert lines == [
-        "1-corrections  💬 Claiming ten corrections.",
-        "1-corrections  🔧 claim_corrections(limit=10) → completed",
+        f"{'1-corrections':<20}  💬 Claiming ten corrections.",
+        f"{'1-corrections':<20}  🔧 claim_corrections(limit=10)",
     ]
+
+
+def test_follower_skips_events_it_cannot_read(tmp_path):
+    lines = []
+    follower = Follower(lines.append)
+    path = tmp_path / "1-a.jsonl"
+    write(
+        path,
+        {"type": "turn.failed", "error": "boom"},
+        {"type": "item.completed", "item": "not a dict"},
+        item(type="web_search", action="not a dict"),
+        item(type="mcp_tool_call", tool="t", status="failed", result="not a dict"),
+        item(type="agent_message", text="Still here."),
+    )
+    follower.flush("1-a", path)  # must not raise
+    assert lines[-1].endswith("💬 Still here.")
 
 
 class WritingSession(FakeSession):
@@ -134,13 +162,15 @@ class WritingAgent(FakeAgent):
 def test_runner_follow_prints_what_each_session_does(tmp_path):
     site = FakeSite([[queue("a", waiting=1)], [queue("a", waiting=0)]])
     agent = WritingAgent(outcomes={"a": [ok(key="a")]})
-    runner, _, display = make(tmp_path, site, agent)
-    runner._follower = Follower(display.message)
+    runner, _, display = make(tmp_path, site, agent, follow=True)
 
     runner.run(watch=False)
 
-    followed = [m for m in display.messages if m.startswith("1-a  ")]
-    assert followed == ["1-a  💬 Starting the batch.", "1-a  💬 Done with the batch."]
+    followed = [m for m in display.messages if m.startswith("1-a ")]
+    assert [m.split("  ", 1)[1].strip() for m in followed] == [
+        "💬 Starting the batch.",
+        "💬 Done with the batch.",
+    ]
 
 
 def test_runner_without_follow_prints_no_agent_lines(tmp_path):
@@ -150,4 +180,17 @@ def test_runner_without_follow_prints_no_agent_lines(tmp_path):
 
     runner.run(watch=False)
 
-    assert not [m for m in display.messages if m.startswith("1-a  ")]
+    assert not [m for m in display.messages if m.startswith("1-a ")]
+
+
+def test_rich_display_prints_agent_text_verbatim():
+    from io import StringIO
+
+    from rich.console import Console
+
+    from queue_runner.display import RichDisplay
+
+    buffer = StringIO()
+    display = RichDisplay(Console(file=buffer, width=200))
+    display.message("see [link](https://a.test/?q=[c]) [/] [x] :smile:")  # must not raise
+    assert "see [link](https://a.test/?q=[c]) [/] [x] :smile:" in buffer.getvalue()
