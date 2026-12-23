@@ -32,6 +32,7 @@ require_relative "support/workflows/test_definition"
 require_relative "support/workflows/dispatch_helper"
 require_relative "support/validator_response_stub"
 require_relative "support/enrichment_queue_test_type"
+require_relative "support/error_tracking_helper"
 
 # Configure Sidekiq to run jobs inline during tests
 # Sidekiq 9 removes `require "sidekiq/testing"`. Sidekiq.testing! loads sidekiq/test_api
@@ -64,6 +65,7 @@ module ActiveSupport
     include SqlCapture
     include Workflows::DispatchHelper
     include OauthTestHelper
+    include ErrorTrackingHelper
 
     # Capped, not :number_of_processors. Several agents run suites at once in
     # separate worktrees, and every worker holds one Postgres connection, so an
