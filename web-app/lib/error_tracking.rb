@@ -15,6 +15,9 @@ module ErrorTracking
   # hold a search) and every IP header stay out because they are not listed.
   REQUEST_HEADERS = %w[user-agent content-type accept x-request-id].freeze
 
+  # What `bin/rails sentry:smoke` sends.
+  class SmokeTest < StandardError; end
+
   class << self
     # Returns whether Sentry started. It must never stop the app from booting:
     # bin/docker-entrypoint would crash-loop and take every site down.
