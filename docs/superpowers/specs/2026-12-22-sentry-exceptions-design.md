@@ -1,6 +1,6 @@
 # Sentry for exceptions visitors hit
 
-Status: draft, waiting for Shane's approval.
+Status: approved by Shane 2026-12-23.
 
 ## Why
 
@@ -93,8 +93,8 @@ exception's causes too. A message can still quote some other value; that is acce
 - Turn off trace propagation and the HTTP and Redis patches. By default the gem adds its own headers to
   every outgoing call, which here means Amazon, OpenAI, Stripe and the home-server services.
 
-Measure before and after in production mode on one machine: one cached page and one signed-in page. If
-the median grows by more than 1 ms, stop and bring the numbers to Shane.
+Measure with Sentry off and on, in one process with the app eager loaded: one public page and one signed-in
+page. If the median grows by more than 1 ms, stop and bring the numbers to Shane.
 
 ### Flood cap
 
@@ -129,7 +129,7 @@ The exact menu names go in the feature doc, checked against Sentry's site when i
    the same quota.
 2. Put the new project's DSN in `secrets/.env.production` as `SENTRY_DSN`. A DSN can only submit events,
    but anyone holding it can use up the quota, so it stays out of the public files.
-3. Keep the default "High priority issues" alert, which covers new, returning and escalating issues, but
+3. (An agent does this one through Sentry's MCP server.) Keep the default "High priority issues" alert, which covers new, returning and escalating issues, but
    make it email Shane by name instead of "suggested assignees". Add a second alert, also to Shane: one
    issue happens more than 50 times in an hour, at most one email a day for each issue.
 4. In personal notification settings, check that the email address is verified and that issue alerts and
@@ -137,9 +137,10 @@ The exact menu names go in the feature doc, checked against Sentry's site when i
 5. In project settings, turn on spike protection, "prevent storing of IP addresses" and the web crawler
    filter.
 6. Set pay-as-you-go to $0, so a surprise can never become a bill.
-   The account is on the Team plan, and Shane thinks this month's usage is gone (2026-12-23). Errors and
-   traces have separate allowances, so check the errors one. If it is used up, Sentry drops every report
-   until the billing period resets.
+   The account is on the Team plan. Shane thought this month's usage was gone, but on 2026-12-23 Sentry
+   showed no accepted or dropped events for the organization in the last 30 days, and the old project was no
+   longer listed. A test event sent before the merge settles it: if the quota were used up, Sentry would
+   drop it.
 7. Optional: connect Sentry's MCP server to Claude Code, so an agent can read an issue and work on it
    without publishing it.
 
@@ -157,8 +158,8 @@ No new page, so no Playwright test.
 
 ## Rollout
 
-1. Shane does the account setup, including the secret, and confirms the account has errors left this
-   period. Without them the test in step 3 cannot pass.
+1. Shane does the account setup, including the secret. A test event sent from a development machine
+   reaches his inbox, which proves the quota and the alert before anything ships.
 2. Merge, which deploys.
 3. Run `sentry:smoke` in the web container. It is done when the email reaches Shane's inbox, not when the
    event shows up in Sentry.
@@ -168,8 +169,8 @@ To turn it off, remove `SENTRY_DSN` and redeploy.
 
 ## Docs
 
-`docs/features/error-tracking.md` with its `docs/manifest.yml` entry, `SENTRY_DSN` in `deployment/ENV.md`
-and `.env.example`.
+`docs/features/error-tracking.md` with its `docs/manifest.yml` entry, and `SENTRY_DSN` in
+`deployment/ENV.md`.
 
 ## Left to the builder
 
