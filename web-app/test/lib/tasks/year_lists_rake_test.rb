@@ -118,4 +118,37 @@ class YearListsRakeTest < ActiveSupport::TestCase
   ensure
     FileUtils.rm_f(path)
   end
+
+  test "missing_years lists every list without a year and changes nothing" do
+    active = undated_list("Undated active", status: :active)
+    waiting = undated_list("Undated waiting", status: :unapproved)
+    dated = ::Books::List.create!(name: "Dated", status: :active, year_published: 1999)
+
+    out, = run_task("lists:missing_years")
+
+    assert_match(/#{active.id}.*Undated active/, out)
+    assert_match(/#{waiting.id}.*Undated waiting/, out)
+    assert_no_match(/^\s*#{dated.id}\b/, out)
+    assert_nil active.reload.year_published
+  end
+
+  test "default_missing_years dates active lists only, invalid ones included" do
+    active = undated_list("Undated active", status: :active)
+    active.update_column(:url, " https://example.com")
+    album_list = undated_list("Undated albums", status: :active, klass: ::Music::Albums::List)
+    waiting = undated_list("Undated waiting", status: :unapproved)
+    dated = ::Books::List.create!(name: "Dated", status: :active, year_published: 1999)
+
+    travel_to(Date.new(2026, 6, 1)) { run_task("lists:default_missing_years") }
+
+    assert_equal 2026, active.reload.year_published
+    assert_equal 2026, album_list.reload.year_published
+    assert_nil waiting.reload.year_published
+    assert_equal 1999, dated.reload.year_published
+  end
+
+  # The model dates a list as it goes active, so an undated active row has to be written around it.
+  def undated_list(name, status:, klass: ::Books::List)
+    klass.create!(name: name, status: status).tap { |list| list.update_column(:year_published, nil) }
+  end
 end

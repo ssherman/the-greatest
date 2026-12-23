@@ -41,7 +41,8 @@ module Services
         ::List.transaction do
           list.list_items.delete_all
           ::ListItem.insert_all(item_rows(list, tally.entries)) if tally.entries.any?
-          list.update!(number_of_voters: tally.ballot_count)
+          # The list is rebuilt from today's favorites, so it is always this year's list.
+          list.update!(number_of_voters: tally.ballot_count, year_published: Date.current.year)
         end
 
         Result.new(

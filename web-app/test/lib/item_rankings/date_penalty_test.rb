@@ -41,8 +41,12 @@ module ItemRankings
       assert_nil penalty(max_penalty_percentage: nil)
     end
 
-    test "nil when the list has no year and the item is not award/nil-year" do
-      assert_nil penalty(list_year: nil)
+    test "a list with no year counts as published this year" do
+      travel_to Date.new(2026, 6, 1) do
+        assert_in_delta 0.80, penalty(list_year: nil, item_year: 2026), 0.0001
+        assert_in_delta 0.48, penalty(list_year: nil, item_year: 2006), 0.0001
+        assert_nil penalty(list_year: nil, item_year: 1940)
+      end
     end
   end
 end
