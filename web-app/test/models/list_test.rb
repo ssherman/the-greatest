@@ -616,4 +616,42 @@ class ListTest < ActiveSupport::TestCase
 
     assert Books::List.new(name: "In range", covered_year: 2025).valid?
   end
+
+  test "a list that goes active without a year gets the current year" do
+    travel_to Date.new(2026, 6, 1) do
+      assert_equal 2026, Books::List.create!(name: "Active from birth", status: :active).year_published
+
+      waiting = Books::List.create!(name: "Waiting", status: :unapproved)
+      waiting.update!(status: :active)
+      assert_equal 2026, waiting.reload.year_published
+    end
+  end
+
+  test "an active list cannot be left without a year" do
+    list = Books::List.create!(name: "Dated", status: :active, year_published: 1999)
+
+    travel_to(Date.new(2026, 6, 1)) { list.update!(year_published: nil) }
+
+    assert_equal 2026, list.reload.year_published
+  end
+
+  test "a list covering one year falls back to that year" do
+    travel_to Date.new(2026, 6, 1) do
+      list = Books::List.create!(name: "Best of 2025", status: :active, covered_year: 2025)
+
+      assert_equal 2025, list.year_published
+    end
+  end
+
+  test "a recorded year is kept when a list goes active" do
+    list = Books::List.create!(name: "Dated", status: :unapproved, year_published: 1999)
+
+    list.update!(status: :active)
+
+    assert_equal 1999, list.reload.year_published
+  end
+
+  test "a list waiting for review keeps its blank year so the reviewer sees it is unknown" do
+    assert_nil Books::List.create!(name: "Submitted", status: :unapproved).year_published
+  end
 end

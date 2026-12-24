@@ -5323,7 +5323,8 @@ paths:
           `covered_year`, `estimated_quality` and the flags `yearly_award`, `high_quality_source`, `category_specific`,
           `location_specific`, `creator_specific`, `voter_count_estimated`, `voter_count_unknown`,
           `voter_names_unknown`, `items_need_revision` (set it true when the list's books do not match its source;
-          never send false: only an admin clears it and a false is refused with 422). `covered_year` is the single year the list ranks: it decides the ranking, moving the list onto that year's ranking and off the main ranking and any other year ranking, and `null` puts it on the main ranking. Member rankings are untouched. Send `null` to clear a text field, `year_published`, `covered_year` or a count; the flags are true or
+          never send false: only an admin clears it and a false is refused with 422). `covered_year` is the single year the list ranks: it decides the ranking, moving the list onto that year's ranking and off the main ranking and any other year ranking, and `null` puts it on the main ranking. Member rankings are untouched. Send `null` to clear a text field, `year_published`, `covered_year` or a count; an active list always has a
+          `year_published`, so clearing it there stores its covered year or else the current year; the flags are true or
           false, never null. Counts are non-negative integers (`num_years_covered` must be at least 1). Several
           penalties are driven by these fields (see list_admin_penalties), so changing one can change what the list
           costs. Read the list with get_admin_list first. A 422 names the problem and writes nothing. Returns the list

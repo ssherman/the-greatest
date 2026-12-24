@@ -133,17 +133,19 @@ Each media type has its own calculator that inherits from the base class:
 
 ## Penalty System
 
-The system supports optional date-based penalties for items that appear on lists published significantly after their release:
+The system supports optional date-based penalties for items that were new when the list naming them came out. The closer the item's release year is to the list's year, the larger the penalty; an item older than `max_age` at that point has none. A list with no year counts as published this year, and a yearly award or an item with no year always takes the full penalty (`ItemRankings::DatePenalty`).
+
+Every active list has a `year_published`: `List` fills a blank one with its `covered_year`, else the current year, when it is saved. A list still waiting for review keeps the blank. The users' favorites list is dated to the current year on every run. `bin/rails lists:missing_years` prints lists with no year, in every domain, and `bin/rails lists:default_missing_years` dates the active ones.
 
 ### Penalty Calculation
 
 ```ruby
 def calculate_score_penalty(list, list_item)
-  # Only apply if both list and item have dates
-  return nil unless list.year_published.present?
-  return nil unless item.release_year.present?
-  
-  year_difference = list.year_published - item.release_year
+  # Full penalty for a yearly award, or an item with no year
+  return max_penalty_percentage / 100.0 if list.yearly_award? || item.release_year.nil?
+
+  # A list with no year counts as published this year
+  year_difference = (list.year_published || Date.current.year) - item.release_year
   
   # Full penalty for items published after list creation
   return max_penalty_percentage / 100.0 if year_difference <= 0

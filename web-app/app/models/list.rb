@@ -107,6 +107,7 @@ class List < ApplicationRecord
   before_validation :parse_items_json_if_string
   before_save :auto_simplify_content, if: :should_simplify_content?
   before_save :stamp_activated_at, if: -> { status_changed? && active? }
+  before_save :default_year_published, if: -> { active? && year_published.nil? }
   # The activate-after-audit marker only means something while the list waits unapproved; a hand
   # status change ends the wait, so a later finish cannot override it. Only clears, never sets.
   before_save :clear_activate_after_audit, if: -> { status_changed? && !unapproved? }
@@ -265,6 +266,14 @@ class List < ApplicationRecord
     self.lease_token = nil
     self.lease_expires_at = nil
     self.needs_human_at = nil
+  end
+
+  # Every list that counts toward a ranking has a year: ItemRankings::DatePenalty
+  # measures how new a book was when the list came out from it. Only on active
+  # lists, so a list still waiting for review shows its reviewer that the year is
+  # unknown instead of a guess that looks like a recorded fact.
+  def default_year_published
+    self.year_published = covered_year || Date.current.year
   end
 
   def stamp_activated_at

@@ -206,6 +206,13 @@ module Services
         assert_equal 2, generate.data[:list].number_of_voters
       end
 
+      test "dates the list to the current year on every run" do
+        build_ballot([books_books(:war_and_peace)])
+
+        travel_to(Date.new(2026, 6, 1)) { assert_equal 2026, generate.data[:list].reload.year_published }
+        travel_to(Date.new(2027, 1, 1)) { assert_equal 2027, generate.data[:list].reload.year_published }
+      end
+
       test "replaces items on a second run rather than accumulating" do
         build_ballot([books_books(:war_and_peace)])
         list = generate.data[:list]
