@@ -31,6 +31,7 @@ module Services
         success(session.url)
       rescue ::Stripe::StripeError => e
         Rails.logger.error("[billing] portal session failed: #{e.class}")
+        ::ErrorTracking.report(e)
         failure(e.message)
       end
 

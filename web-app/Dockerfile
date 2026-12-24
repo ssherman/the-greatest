@@ -90,6 +90,11 @@ RUN groupadd --system --gid 1000 rails && \
     chown -R rails:rails db log storage tmp
 USER 1000:1000
 
+# The commit this image was built from: Sentry names it on every error report.
+# Kept last, because it changes on every build and would bust the cache above it.
+ARG GIT_SHA
+ENV SENTRY_RELEASE=$GIT_SHA
+
 # Entrypoint prepares the database.
 ENTRYPOINT ["/rails/bin/docker-entrypoint"]
 

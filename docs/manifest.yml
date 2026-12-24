@@ -326,6 +326,14 @@ docs:
       Workflows page, workflows:stuck and how to add a step. Engine, not the enrichment content.
     domains: [books]
     kind: feature
+  - path: docs/features/error-tracking.md
+    title: Error tracking
+    summary: >-
+      Sentry (ErrorTracking) for exceptions that page and API requests hit: what is reported and what
+      is not, what a report holds, the hourly flood cap, reporting an error that code catches, the two
+      email alerts, sentry:smoke, and how to turn it off.
+    domains: [shared]
+    kind: feature
   - path: docs/features/global-canon.md
     title: Global canon
     summary: >-
