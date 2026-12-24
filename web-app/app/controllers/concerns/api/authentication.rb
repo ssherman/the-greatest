@@ -35,6 +35,7 @@ module Api
       result = Services::Api::Authenticator.call(request)
       if result.success?
         @current_principal = result.data
+        ::ErrorTracking.identify(current_principal.user.id)
         return
       end
 

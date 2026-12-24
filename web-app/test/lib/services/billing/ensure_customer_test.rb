@@ -38,6 +38,7 @@ module Services
       end
 
       test "a Stripe failure is a failed Result, not an exception" do
+        ::ErrorTracking.expects(:report).with(instance_of(::Stripe::APIConnectionError)).once
         user = users(:regular_user)
         user.update!(stripe_customer_id: nil)
         ::Stripe::Customer.expects(:create).raises(::Stripe::APIConnectionError.new("boom"))

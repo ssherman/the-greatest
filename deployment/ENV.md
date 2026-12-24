@@ -389,6 +389,18 @@ together until the rotation completes, then drop the old one.
 - **Used By**: web, worker
 - **Guard**: The application refuses to boot if a live key (`sk_live_*`) is provided with `STRIPE_LIVEMODE=false`
 
+### Error tracking
+
+#### SENTRY_DSN
+- **Description**: The address of the Sentry project that receives exceptions from page and API
+  requests. See `docs/features/error-tracking.md`.
+- **Required**: No. Without it, or with a malformed value, the app boots and reports nothing; a
+  malformed value logs `SENTRY_DSN is not a usable DSN`.
+- **Used By**: web. The worker has the variable but never starts Sentry.
+- **Security**: It can only submit events, but anyone holding it can use up the Sentry quota.
+  Managed via SOPS; never commit the value.
+- **Note**: `SENTRY_RELEASE` is not set here. The image build sets it to the git commit.
+
 ### Email Configuration
 
 #### SENDGRID_API_KEY
@@ -513,6 +525,9 @@ FIREBASE_API_KEY=your_firebase_api_key_here
 STRIPE_SECRET_KEY=sk_live_your_stripe_secret_key_here
 STRIPE_WEBHOOK_SECRET=whsec_music_endpoint_secret,whsec_games_endpoint_secret  # one per registered endpoint
 STRIPE_LIVEMODE=true
+
+# Error tracking (optional)
+SENTRY_DSN=https://your_public_key@o0.ingest.us.sentry.io/0
 
 # Email Configuration
 SENDGRID_API_KEY=SG.your_sendgrid_api_key_here

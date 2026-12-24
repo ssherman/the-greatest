@@ -112,6 +112,7 @@ module SessionAuthentication
       return nil
     end
 
+    ErrorTracking.identify(record.user_id)
     record
   end
 end
