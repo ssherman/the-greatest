@@ -56,7 +56,7 @@ module Services
         end
 
         def unusable_reason(rows)
-          rows.all? { |row| row.errors.include?(::Books::Goodreads::ExportRow::NO_BOOK_ID) } ? NO_BOOK_IDS : NO_READABLE_ROWS
+          (rows.all? { |row| row.errors.include?(::Books::Goodreads::ExportRow::NO_BOOK_ID) }) ? NO_BOOK_IDS : NO_READABLE_ROWS
         end
 
         def refuse(message)
