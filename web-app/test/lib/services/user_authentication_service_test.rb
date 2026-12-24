@@ -595,9 +595,9 @@ class UserAuthenticationServiceTest < ActiveSupport::TestCase
 
   test "a shared uid with the same email on several rows takes the most recently signed in" do
     share_uid
-    # Differing case only: the table holds case-insensitive duplicates, and
-    # exact-case duplicates would trip the model's uniqueness validation.
-    users(:google_user).update_columns(email: "Same@example.com", last_sign_in_at: 1.day.ago)
+    # Byte-identical on purpose: that is what production holds, and the row's
+    # own unchanged address must not fail the sign-in as "already taken".
+    users(:google_user).update_columns(email: "same@example.com", last_sign_in_at: 1.day.ago)
     users(:password_user).update_columns(email: "same@example.com", last_sign_in_at: 1.year.ago)
 
     user = call(user_id: "shared-uid", email: "same@example.com", email_trusted: true, provider: "google")
@@ -615,7 +615,7 @@ class UserAuthenticationServiceTest < ActiveSupport::TestCase
 
   test "a shared uid tie-break ranks a row that never signed in last" do
     share_uid
-    users(:google_user).update_columns(email: "Same@example.com", last_sign_in_at: nil)
+    users(:google_user).update_columns(email: "same@example.com", last_sign_in_at: nil)
     users(:password_user).update_columns(email: "same@example.com", last_sign_in_at: 1.year.ago)
 
     user = call(user_id: "shared-uid", email: "same@example.com", email_trusted: true, provider: "google")
@@ -625,7 +625,7 @@ class UserAuthenticationServiceTest < ActiveSupport::TestCase
 
   def share_email(a_sign_in: 1.day.ago, b_sign_in: 1.year.ago)
     share_uid
-    users(:google_user).update_columns(email: "Same@example.com", last_sign_in_at: a_sign_in)
+    users(:google_user).update_columns(email: "same@example.com", last_sign_in_at: a_sign_in)
     users(:password_user).update_columns(email: "same@example.com", last_sign_in_at: b_sign_in)
   end
 
@@ -641,6 +641,44 @@ class UserAuthenticationServiceTest < ActiveSupport::TestCase
     share_email(a_sign_in: 1.year.ago, b_sign_in: 1.day.ago)
 
     user = call(user_id: "shared-uid", email: nil, provider: "password")
+
+    assert_equal users(:password_user).id, user.id
+  end
+
+  # A person's empty duplicate can hold the newer sign-in (they used music or
+  # games before their books account was copied in). Recency alone would sign
+  # them in to a blank account and hide everything they own.
+  def leave_data_only_on(owner, empty)
+    [owner, empty].each do |user|
+      Services::UserAuthenticationService::OWNED_DATA.each { |name| user.public_send(name).destroy_all }
+    end
+    owner.saved_searches.create!(type: "Books::SavedSearch", name: "Mine", criteria: {"genres" => ["fiction"]})
+  end
+
+  test "same-email rows pick the row with data over a more recent empty one" do
+    share_email(a_sign_in: 1.day.ago, b_sign_in: 1.year.ago)
+    leave_data_only_on(users(:password_user), users(:google_user))
+
+    user = call(user_id: "shared-uid", email: "same@example.com", provider: "google")
+
+    assert_equal users(:password_user).id, user.id
+  end
+
+  test "same-email rows where neither holds data pick the most recent" do
+    share_email(a_sign_in: 1.year.ago, b_sign_in: 1.day.ago)
+    leave_data_only_on(users(:google_user), users(:password_user))
+    users(:google_user).saved_searches.destroy_all
+
+    user = call(user_id: "shared-uid", email: "same@example.com", provider: "google")
+
+    assert_equal users(:password_user).id, user.id
+  end
+
+  test "a row whose email is duplicated under another uid can still sign in" do
+    users(:google_user).update_columns(email: "same@example.com", auth_uid: "uid-a")
+    users(:password_user).update_columns(email: "same@example.com", auth_uid: "uid-b")
+
+    user = call(user_id: "uid-b", email: "same@example.com", provider: "password", email_trusted: false)
 
     assert_equal users(:password_user).id, user.id
   end

@@ -56,6 +56,20 @@ class UserTest < ActiveSupport::TestCase
     assert_includes user.errors[:email], "has already been taken"
   end
 
+  test "a row whose unchanged email is duplicated can still be saved" do
+    user = users(:google_user)
+    user.update_column(:email, users(:password_user).email)
+
+    assert user.reload.update(display_name: "Renamed")
+  end
+
+  test "changing an email to one already taken is still refused" do
+    user = users(:google_user)
+
+    assert_not user.update(email: users(:password_user).email)
+    assert_includes user.errors[:email], "has already been taken"
+  end
+
   test "should default to user role" do
     user = User.new(email: "newuser@example.com", display_name: "New User")
     user.save!
