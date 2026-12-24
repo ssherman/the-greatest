@@ -86,6 +86,19 @@ class Books::My::GoodreadsImportsControllerTest < ActionDispatch::IntegrationTes
     assert_not_empty @controller.view_assigns.fetch("errors")
   end
 
+  test "an export with no usable row is refused before an import exists" do
+    sign_in_as(@user, stub_auth: true)
+    bytes = goodreads_csv({"Title" => "Emma", "Author" => "Jane Austen", "Exclusive Shelf" => "read"})
+    file = Rack::Test::UploadedFile.new(StringIO.new(bytes), "text/csv", original_filename: "export.csv")
+
+    assert_no_difference -> { ::Books::GoodreadsImport.count } do
+      post books_my_goodreads_imports_path, params: {goodreads_import: {file: file}}
+    end
+
+    assert_response :unprocessable_entity
+    assert_not_empty @controller.view_assigns.fetch("errors")
+  end
+
   test "show is the member's own import; another member's is a 404" do
     sign_in_as(@user, stub_auth: true)
     get books_my_goodreads_import_path(@import)

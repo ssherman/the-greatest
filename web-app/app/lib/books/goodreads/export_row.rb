@@ -44,6 +44,8 @@ module Books
       end
 
       MISALIGNED = "columns do not line up with the header"
+      # Stored on the import row as its error, where ImportSummary reads it.
+      NO_BOOK_ID = "no Goodreads book id"
 
       # misaligned: the row's field count differs from the header's (a stray
       # quote split a field). Every value may sit under the wrong header --
@@ -62,7 +64,7 @@ module Books
         return [MISALIGNED] if @misaligned
 
         [
-          ("no Goodreads book id" if goodreads_book_id.nil?),
+          (NO_BOOK_ID if goodreads_book_id.nil?),
           ("no title" if title.blank?),
           ("no author" if primary_author.blank?)
         ].compact
