@@ -127,7 +127,11 @@ class User < ApplicationRecord
   # permits any number of NULLs. Verified on users#1 (a V1 twitter row), which
   # fails today with BOTH "can't be blank" and "has already been taken".
   validates :email, presence: true, unless: :external_oauth_account?
-  validates :email, uniqueness: {allow_nil: true}
+  # Uniqueness only when the address changes: the table has no unique index and holds
+  # exact-duplicate rows (docs/features/authentication.md). Checking an
+  # unchanged address made those rows impossible to save at all, and every
+  # sign-in saves the row, so their owners were locked out.
+  validates :email, uniqueness: {allow_nil: true}, if: :will_save_change_to_email?
   validates :role, presence: true
   validates :email_verified, inclusion: {in: [true, false]}
   validates :confirmation_token, uniqueness: true, allow_nil: true

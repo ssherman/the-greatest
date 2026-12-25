@@ -6,8 +6,9 @@
 #   1. auth_uid == the token's `sub`. Exact, and it came out of a signature.
 #      One matching row is the answer. Several rows sharing the uid are chosen
 #      among deterministically, or refused. If every row holds the same
-#      address they are one person's duplicates and the newest sign-in wins
-#      (then lowest id), whatever the token says. Otherwise only a TRUSTED
+#      address they are one person's duplicates: a row holding their data
+#      beats an empty one, then the newest sign-in wins (then lowest id),
+#      whatever the token says. Otherwise only a TRUSTED
 #      email may pick, and only among rows holding that address (same
 #      tie-break). An untrusted, missing, or unmatched email raises
 #      AmbiguousAccount -- never a guess, never the email-link path below, and
@@ -37,6 +38,13 @@ module Services
     # Raised at step 1 when several rows share the uid and the token cannot
     # single one out. Callers refuse the sign-in; nothing is written.
     class AmbiguousAccount < StandardError; end
+
+    # What makes one of a person's duplicate rows worth signing in to. The
+    # default lists every row gets, and its sessions, are not evidence of use.
+    OWNED_DATA = %i[
+      user_list_items reviews saved_searches memberships goodreads_imports
+      books_reading_goals ranking_configurations
+    ].freeze
 
     def self.call(provider_data:, signup_domain: nil, email_resolver: nil)
       new(provider_data, signup_domain, email_resolver).call
@@ -109,26 +117,33 @@ module Services
     end
 
     # Several rows share the uid. When they all hold one non-blank address
-    # they are the same person's duplicates: take the newest sign-in without
-    # reading the token's email (so the resolver is not called). Otherwise only
+    # they are the same person's duplicates: take the best one without reading
+    # the token's email (so the resolver is not called). Otherwise only
     # an address the provider vouched for may choose between them, and only
     # among the rows that hold it; anything else refuses rather than guessing.
     # That path reads the memoised `email`, so the resolver runs at most once.
     def select_among(rows)
       row_emails = rows.map { |row| row.email.to_s.strip.downcase }
-      return newest_sign_in(rows) if row_emails.none?(&:blank?) && row_emails.uniq.size == 1
+      return best_duplicate(rows) if row_emails.none?(&:blank?) && row_emails.uniq.size == 1
 
       matches = (email_trusted? && email) ? rows.select { |row| row.email.to_s.downcase == email } : []
       if matches.empty?
         raise AmbiguousAccount, "uid #{uid.to_s[0, 6]} matches #{rows.size} accounts"
       end
 
-      newest_sign_in(matches)
+      best_duplicate(matches)
     end
 
-    def newest_sign_in(rows)
-      rows.min_by { |row| [row.last_sign_in_at ? 0 : 1, -(row.last_sign_in_at&.to_f || 0), row.id] }
+    # Data before recency: the empty duplicate can be the newer one (its owner
+    # used music or games before their books account was copied in), and signing
+    # them in to it would hide everything they own.
+    def best_duplicate(rows)
+      rows.min_by do |row|
+        [owns_data?(row) ? 0 : 1, row.last_sign_in_at ? 0 : 1, -(row.last_sign_in_at&.to_f || 0), row.id]
+      end
     end
+
+    def owns_data?(row) = OWNED_DATA.any? { |name| row.public_send(name).exists? }
 
     def update_existing(user)
       # Fill a blank, never overwrite -- for both email and
