@@ -10,6 +10,15 @@ module Books
       Collections::Registry.find(:books, "africa")
     end
 
+    def single_year_buttons
+      page.all("button[data-books--filter-target='yearPreset']", visible: :all)
+        .select { |b| b["data-start"].present? && b["data-start"] == b["data-end"] }
+    end
+
+    def single_years
+      single_year_buttons.map { |b| b["data-start"] }
+    end
+
     test "renders the dialog the filter bar opens, as a bottom sheet on small screens" do
       render_modal
 
@@ -84,18 +93,29 @@ module Books
       assert_selector "[data-books--filter-target='summary'][data-type='year']", text: "1900–1949"
     end
 
-    test "recent year buttons are the five years before this year" do
-      travel_to Date.new(2026, 10, 22) do
-        render_modal
-      end
+    test "year buttons start at the current year once its ranking is public" do
+      make_year_ranking_public(ranking_configurations(:books_year_2025))
+      travel_to(Date.new(2025, 12, 25)) { render_modal }
 
-      singles = page.all("button[data-books--filter-target='yearPreset']", visible: :all).select { |b| b["data-start"].present? && b["data-start"] == b["data-end"] }
-      assert_equal %w[2025 2024 2023 2022 2021], singles.map { |b| b["data-start"] }
-      singles.each do |b|
+      assert_equal %w[2025 2024 2023 2022 2021], single_years
+      single_year_buttons.each do |b|
         assert_equal "books--filter#pickYears", b["data-action"]
         assert b["aria-pressed"].present?
         assert_equal "button", b["type"]
       end
+    end
+
+    test "year buttons start at last year while the current year's ranking is empty" do
+      travel_to(Date.new(2025, 6, 1)) { render_modal }
+
+      assert_equal %w[2024 2023 2022 2021 2020], single_years
+    end
+
+    test "year buttons do not change on January 1" do
+      make_year_ranking_public(ranking_configurations(:books_year_2025))
+      travel_to(Date.new(2026, 1, 1)) { render_modal }
+
+      assert_equal %w[2025 2024 2023 2022 2021], single_years
     end
 
     test "eras carry their bounds" do

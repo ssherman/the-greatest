@@ -182,7 +182,7 @@ module Books
         RankedItem.create!(item: book, ranking_configuration: @rc, rank: 100 + i, score: 10)
       end
 
-      assert_queries_count(9) { get "/western" }
+      assert_queries_count(10) { get "/western" }
     end
 
     test "collection pages have no turbo-frame trapped links" do
