@@ -53,6 +53,34 @@ module Services
           assert_not ValidateUpload.call(user: @user, upload: upload(goodreads_csv)).success?
         end
 
+        test "a file where no row has a Goodreads book id is refused, and says so" do
+          csv = goodreads_csv({"Title" => "Emma", "Author" => "Jane Austen", "Exclusive Shelf" => "read"},
+            {"Book Id" => "n/a", "Title" => "Dune", "Author" => "Frank Herbert", "Exclusive Shelf" => "read"})
+          result = ValidateUpload.call(user: @user, upload: upload(csv))
+
+          assert_not result.success?
+          assert_equal [ValidateUpload::NO_BOOK_IDS], result.errors
+        end
+
+        test "a file whose rows are unusable for other reasons is refused with the general message" do
+          mixed = goodreads_csv({"Title" => "Emma", "Author" => "Jane Austen"}) + "656,War and Peace\n"
+          no_titles = goodreads_csv({"Book Id" => "656", "Author" => "Leo Tolstoy"})
+
+          [mixed, no_titles].each do |csv|
+            result = ValidateUpload.call(user: @user, upload: upload(csv))
+
+            assert_not result.success?
+            assert_equal [ValidateUpload::NO_READABLE_ROWS], result.errors
+          end
+        end
+
+        test "one usable row is enough" do
+          csv = goodreads_csv({"Title" => "Emma", "Author" => "Jane Austen"},
+            {"Book Id" => "656", "Title" => "War and Peace", "Author" => "Leo Tolstoy"})
+
+          assert ValidateUpload.call(user: @user, upload: upload(csv)).success?
+        end
+
         test "an import in progress refuses another" do
           @user.goodreads_imports.create!(status: :resolving)
 
