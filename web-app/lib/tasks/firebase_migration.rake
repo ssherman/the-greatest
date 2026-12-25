@@ -182,6 +182,5 @@ namespace :firebase do
         "#{verb}_tokens=#{g[:revoked_tokens]} #{verb}_connections=#{g[:revoked_connections]} #{g[:reason]}".strip
     end
     abort "Cleanup failed: #{result.errors.join(", ")}" unless result.success?
-    puts "same-person groups (untouched): #{result.data[:same_person_groups]}"
   end
 end

@@ -245,11 +245,6 @@ module Services
         assert_refused_and_untouched(prepare, /migrated from the legacy site/)
       end
 
-      test "refuses duplicate User rows for one email" do
-        User.create!(email: @member.email.upcase)
-        assert_refused_and_untouched(prepare, /2 User rows share e2e-member@example.com; refusing to guess/)
-      end
-
       test "refuses an admin or editor in the user slot" do
         @user.update!(role: :editor)
         assert_refused_and_untouched(prepare, /is currently editor; the user\/member slots must be plain users/)

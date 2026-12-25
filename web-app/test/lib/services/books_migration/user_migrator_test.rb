@@ -42,13 +42,19 @@ class Services::BooksMigration::UserMigratorTest < ActiveSupport::TestCase
     assert_nil User.find(90002).email
   end
 
-  test "inserts two accounts sharing an email (uniqueness bypassed)" do
-    run_migrator([
-      legacy_attrs("id" => 90003, "email" => "dup@example.com"),
-      legacy_attrs("id" => 90004, "email" => "dup@example.com")
-    ])
-    assert_equal "dup@example.com", User.find(90003).email
-    assert_equal "dup@example.com", User.find(90004).email
+  test "a second account with a taken email fails the run" do
+    # Its own savepoint: the refused insert aborts the transaction it runs in.
+    result = nil
+    User.transaction(requires_new: true) do
+      result = run_migrator([
+        legacy_attrs("id" => 90003, "email" => "dup@example.com"),
+        legacy_attrs("id" => 90004, "email" => "Dup@example.com")
+      ])
+      raise ActiveRecord::Rollback
+    end
+
+    assert_not result[:success]
+    assert_match "index_users_on_lower_email", result[:error]
   end
 
   test "does not fire create_default_user_lists" do
@@ -259,7 +265,7 @@ class Services::BooksMigration::UserMigratorTest < ActiveSupport::TestCase
     run_migrator([legacy_attrs])
     run_migrator([
       legacy_attrs("role" => 1, "updated_at" => NEWER, "display_name" => "New"),
-      legacy_attrs("id" => 90030, "role" => 2)
+      legacy_attrs("id" => 90030, "email" => "u90030@example.com", "role" => 2)
     ])
     assert_equal ["user", "New"], User.find(90001).then { |u| [u.role, u.display_name] }
     assert_equal "user", User.find(90030).role

@@ -593,105 +593,10 @@ class UserAuthenticationServiceTest < ActiveSupport::TestCase
     assert_equal users(:password_user).id, user.id
   end
 
-  test "a shared uid with the same email on several rows takes the most recently signed in" do
-    share_uid
-    # Byte-identical on purpose: that is what production holds, and the row's
-    # own unchanged address must not fail the sign-in as "already taken".
-    users(:google_user).update_columns(email: "same@example.com", last_sign_in_at: 1.day.ago)
-    users(:password_user).update_columns(email: "same@example.com", last_sign_in_at: 1.year.ago)
-
-    user = call(user_id: "shared-uid", email: "same@example.com", email_trusted: true, provider: "google")
-
-    assert_equal users(:google_user).id, user.id
-  end
-
   test "a shared uid picks the matching row even when it has the higher id" do
     share_uid
 
     user = call(user_id: "shared-uid", email: "googleuser@example.com", email_trusted: true, provider: "google")
-
-    assert_equal users(:google_user).id, user.id
-  end
-
-  test "a shared uid tie-break ranks a row that never signed in last" do
-    share_uid
-    users(:google_user).update_columns(email: "same@example.com", last_sign_in_at: nil)
-    users(:password_user).update_columns(email: "same@example.com", last_sign_in_at: 1.year.ago)
-
-    user = call(user_id: "shared-uid", email: "same@example.com", email_trusted: true, provider: "google")
-
-    assert_equal users(:password_user).id, user.id
-  end
-
-  def share_email(a_sign_in: 1.day.ago, b_sign_in: 1.year.ago)
-    share_uid
-    users(:google_user).update_columns(email: "same@example.com", last_sign_in_at: a_sign_in)
-    users(:password_user).update_columns(email: "same@example.com", last_sign_in_at: b_sign_in)
-  end
-
-  test "same-email rows with an untrusted password sign-in pick the most recent" do
-    share_email
-
-    user = call(user_id: "shared-uid", email: "same@example.com", email_trusted: false, email_verified: false, provider: "password")
-
-    assert_equal users(:google_user).id, user.id
-  end
-
-  test "same-email rows with no email pick the most recent" do
-    share_email(a_sign_in: 1.year.ago, b_sign_in: 1.day.ago)
-
-    user = call(user_id: "shared-uid", email: nil, provider: "password")
-
-    assert_equal users(:password_user).id, user.id
-  end
-
-  # A person's empty duplicate can hold the newer sign-in (they used music or
-  # games before their books account was copied in). Recency alone would sign
-  # them in to a blank account and hide everything they own.
-  def leave_data_only_on(owner, empty)
-    [owner, empty].each do |user|
-      Services::UserAuthenticationService::OWNED_DATA.each { |name| user.public_send(name).destroy_all }
-    end
-    owner.saved_searches.create!(type: "Books::SavedSearch", name: "Mine", criteria: {"genres" => ["fiction"]})
-  end
-
-  test "same-email rows pick the row with data over a more recent empty one" do
-    share_email(a_sign_in: 1.day.ago, b_sign_in: 1.year.ago)
-    leave_data_only_on(users(:password_user), users(:google_user))
-
-    user = call(user_id: "shared-uid", email: "same@example.com", provider: "google")
-
-    assert_equal users(:password_user).id, user.id
-  end
-
-  test "same-email rows where neither holds data pick the most recent" do
-    share_email(a_sign_in: 1.year.ago, b_sign_in: 1.day.ago)
-    leave_data_only_on(users(:google_user), users(:password_user))
-    users(:google_user).saved_searches.destroy_all
-
-    user = call(user_id: "shared-uid", email: "same@example.com", provider: "google")
-
-    assert_equal users(:password_user).id, user.id
-  end
-
-  test "a row whose email is duplicated under another uid can still sign in" do
-    users(:google_user).update_columns(email: "same@example.com", auth_uid: "uid-a")
-    users(:password_user).update_columns(email: "same@example.com", auth_uid: "uid-b")
-
-    user = call(user_id: "uid-b", email: "same@example.com", provider: "password", email_trusted: false)
-
-    assert_equal users(:password_user).id, user.id
-  end
-
-  test "same-email rows never call the resolver" do
-    share_email
-    resolver = mock
-    resolver.expects(:call).never
-
-    user = Services::UserAuthenticationService.call(
-      provider_data: provider_data(user_id: "shared-uid", email: nil, provider: "password"),
-      email_resolver: resolver
-    )
 
     assert_equal users(:google_user).id, user.id
   end
@@ -753,5 +658,52 @@ class UserAuthenticationServiceTest < ActiveSupport::TestCase
     )
 
     assert_equal users(:password_user).id, user.id
+  end
+
+  # --- Two first sign-ins at once ---
+
+  # Runs the block once, at the moment the service reads the name to build a new
+  # row: after its lookup found nobody, before its own insert.
+  def provider_data_raced_by(overrides, &winner)
+    data = Hash.new do |hash, key|
+      next unless key == :name
+
+      hash[:name] = "Test User"
+      winner.call
+      "Test User"
+    end
+    data.merge!(provider_data(overrides).except(:name))
+  end
+
+  def raced_sign_in(overrides, winner_uid: "raced-uid")
+    winner = nil
+    data = provider_data_raced_by({user_id: "raced-uid", email: "raced@example.com"}.merge(overrides)) do
+      winner = User.create!(email: "raced@example.com", auth_uid: winner_uid, external_provider: :google)
+    end
+    user = Services::UserAuthenticationService.call(provider_data: data)
+    [winner, user]
+  end
+
+  test "a first sign-in that loses the race signs in to the row the other request created" do
+    winner, user = raced_sign_in({})
+
+    assert_equal winner.id, user.id
+    assert_equal 1, User.where(email: "raced@example.com").count
+  end
+
+  test "losing the race at the database index signs in to the same row" do
+    # The other request can also commit after the validation has passed. Skipping
+    # the validation is the only way to reach the index from one thread.
+    ActiveRecord::Validations::UniquenessValidator.any_instance.stubs(:validate_each)
+
+    winner, user = raced_sign_in({})
+
+    assert_equal winner.id, user.id
+  end
+
+  test "losing the race to a different account with an untrusted email still refuses" do
+    assert_raises(Services::UserAuthenticationService::UnverifiedEmailConflict) do
+      raced_sign_in({email_trusted: false, email_verified: false, provider: "password"}, winner_uid: "someone-else")
+    end
   end
 end

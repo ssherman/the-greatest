@@ -4,13 +4,9 @@
 #
 #   0. account_kind: service rows are excluded from every step below.
 #   1. auth_uid == the token's `sub`. Exact, and it came out of a signature.
-#      One matching row is the answer. Several rows sharing the uid are chosen
-#      among deterministically, or refused. If every row holds the same
-#      address they are one person's duplicates: a row holding their data
-#      beats an empty one, then the newest sign-in wins (then lowest id),
-#      whatever the token says. Otherwise only a TRUSTED
-#      email may pick, and only among rows holding that address (same
-#      tie-break). An untrusted, missing, or unmatched email raises
+#      One matching row is the answer. When several rows share the uid, only a
+#      TRUSTED email may pick, and only the row holding that address (no two
+#      rows can). An untrusted, missing, or unmatched email raises
 #      AmbiguousAccount -- never a guess, never the email-link path below, and
 #      never a new row.
 #   2. a VERIFIED email. Control of an address proves ownership of the account
@@ -39,13 +35,6 @@ module Services
     # single one out. Callers refuse the sign-in; nothing is written.
     class AmbiguousAccount < StandardError; end
 
-    # What makes one of a person's duplicate rows worth signing in to. The
-    # default lists every row gets, and its sessions, are not evidence of use.
-    OWNED_DATA = %i[
-      user_list_items reviews saved_searches memberships goodreads_imports
-      books_reading_goals ranking_configurations
-    ].freeze
-
     def self.call(provider_data:, signup_domain: nil, email_resolver: nil)
       new(provider_data, signup_domain, email_resolver).call
     end
@@ -60,13 +49,26 @@ module Services
       raise ArgumentError, "provider is required in provider_data" if provider.blank?
       raise ArgumentError, "user_id is required in provider_data" if uid.blank?
 
-      user = find_user
-      user ? update_existing(user) : build_new
+      find_or_create
     end
 
     private
 
     attr_reader :provider_data, :signup_domain, :email_resolver
+
+    # Two first sign-ins at once both find nobody, and the slower one then finds
+    # its address taken: by the validation, or by the unique index if the other
+    # commits after that. One more pass finds the row that won, through the same
+    # rules as any sign-in, so it is still refused if it is not this person's.
+    def find_or_create(retried: false)
+      user = find_user
+      user ? update_existing(user) : build_new
+    rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid => e
+      raise if retried
+      raise if e.is_a?(ActiveRecord::RecordInvalid) && !e.record.errors.of_kind?(:email, :taken)
+
+      find_or_create(retried: true)
+    end
 
     def uid = provider_data[:user_id]
     def provider = provider_data[:provider]
@@ -105,45 +107,20 @@ module Services
       return select_among(by_uid) if by_uid.size > 1
       return nil if email.nil?
 
-      # .order(:id).first, not find_by: the database currently holds
-      # case-insensitively duplicate email rows, and this lookup sits on the
-      # security boundary (see the class comment). Without an explicit order,
-      # which row wins is Postgres's choice and can change between query plans.
-      by_email = User.person.where("LOWER(email) = ?", email).order(:id).first
+      by_email = User.person.find_by("LOWER(email) = ?", email)
       return nil if by_email.nil?
       raise UnverifiedEmailConflict, "untrusted email matches an existing account" unless email_trusted?
 
       by_email
     end
 
-    # Several rows share the uid. When they all hold one non-blank address
-    # they are the same person's duplicates: take the best one without reading
-    # the token's email (so the resolver is not called). Otherwise only
-    # an address the provider vouched for may choose between them, and only
-    # among the rows that hold it; anything else refuses rather than guessing.
-    # That path reads the memoised `email`, so the resolver runs at most once.
+    # Several rows share the uid. Only an address the provider vouched for may
+    # choose between them; anything else refuses rather than guessing. This reads
+    # the memoised `email`, so the resolver runs at most once.
     def select_among(rows)
-      row_emails = rows.map { |row| row.email.to_s.strip.downcase }
-      return best_duplicate(rows) if row_emails.none?(&:blank?) && row_emails.uniq.size == 1
-
-      matches = (email_trusted? && email) ? rows.select { |row| row.email.to_s.downcase == email } : []
-      if matches.empty?
-        raise AmbiguousAccount, "uid #{uid.to_s[0, 6]} matches #{rows.size} accounts"
-      end
-
-      best_duplicate(matches)
+      match = rows.find { |row| row.email.to_s.downcase == email } if email_trusted? && email
+      match || raise(AmbiguousAccount, "uid #{uid.to_s[0, 6]} matches #{rows.size} accounts")
     end
-
-    # Data before recency: the empty duplicate can be the newer one (its owner
-    # used music or games before their books account was copied in), and signing
-    # them in to it would hide everything they own.
-    def best_duplicate(rows)
-      rows.min_by do |row|
-        [owns_data?(row) ? 0 : 1, row.last_sign_in_at ? 0 : 1, -(row.last_sign_in_at&.to_f || 0), row.id]
-      end
-    end
-
-    def owns_data?(row) = OWNED_DATA.any? { |name| row.public_send(name).exists? }
 
     def update_existing(user)
       # Fill a blank, never overwrite -- for both email and
@@ -168,10 +145,9 @@ module Services
       # is trusted, so this gate changes no real behaviour.
       #
       # The fill is skippable, though: this uid-matched row can be blank
-      # while the token's address already belongs to a different row (the
-      # class comment above notes the table holds case-insensitive
-      # duplicates), and writing it here would hit :email's uniqueness
-      # validation and fail the whole sign-in. The person already
+      # while the token's address already belongs to a different row, and
+      # writing it here would hit :email's uniqueness validation and fail the
+      # whole sign-in. The person already
       # authenticated and matched by uid -- failing that to protect an
       # optional convenience would invert the priority, so a collision just
       # leaves the row exactly as blank as it already was.

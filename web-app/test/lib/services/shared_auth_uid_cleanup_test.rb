@@ -98,17 +98,6 @@ module Services
       assert_equal "uid-x", @stray.reload.auth_uid
     end
 
-    test "same-person groups are counted and never touched" do
-      @stray.update_columns(email: @owner.email)
-      FirebaseAccountLookup.expects(:call).never
-
-      result = SharedAuthUidCleanup.call(apply: true, project_id: "p")
-
-      assert_equal 1, result.data[:same_person_groups]
-      assert_empty result.data[:groups]
-      assert_equal "uid-x", @stray.reload.auth_uid
-    end
-
     test "a uid shared with a service account is ignored" do
       @stray.update_columns(account_kind: User.account_kinds.fetch("service"))
       FirebaseAccountLookup.expects(:call).never
@@ -116,7 +105,6 @@ module Services
       result = SharedAuthUidCleanup.call(project_id: "p")
 
       assert_empty result.data[:groups]
-      assert_equal 0, result.data[:same_person_groups]
     end
 
     test "a token-service failure is inconclusive and the next group still fixes" do
