@@ -266,6 +266,7 @@ Spec §7, §10, §11. A signed-in user (any account, not only paying members) up
 **Upload.** `ValidateUpload` refuses, before any import row exists:
 - a missing file, or one over 10 MB;
 - anything that is not a Goodreads export with rows (an xlsx renamed `.csv` included);
+- a file in which no row is usable, such as one converted from another app with an empty Book Id column;
 - an upload while the user has an import in progress (also a database index);
 - a fourth member import in 24 hours.
 

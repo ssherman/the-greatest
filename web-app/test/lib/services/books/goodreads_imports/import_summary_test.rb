@@ -124,6 +124,16 @@ module Services
           assert_equal "We couldn't check this book with Goodreads", summary.missing.last.reason
         end
 
+        test "a row that only lacks its Goodreads id says so; a blank one is still damaged" do
+          {11 => {"Title" => "Emma", "Author" => "Jane Austen"}, 12 => {}}.each do |number, fields|
+            parsed = ::Books::Goodreads::ExportRow.new(row_number: number, fields: fields)
+            @import.rows.create!(row_number: number, outcome: :failed, raw: fields, error: parsed.errors.join("; "))
+          end
+
+          assert_equal ["This row has no Goodreads Book Id", "This row in the file was blank or damaged"],
+            summary.missing.last(2).map(&:reason)
+        end
+
         test "an import with no rows has nothing to show" do
           empty = ImportSummary.new(@user.goodreads_imports.create!(status: :complete))
 
