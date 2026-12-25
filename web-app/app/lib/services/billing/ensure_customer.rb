@@ -45,6 +45,7 @@ module Services
         # Never log the exception message here: Stripe echoes request parameters
         # in some error messages, and those carry the customer's email.
         Rails.logger.error("[billing] EnsureCustomer failed for user #{@user&.id}: #{e.class}")
+        ::ErrorTracking.report(e)
         failure(e.message)
       end
 

@@ -7,9 +7,9 @@ module ItemRankings
 
       return max_penalty_percentage / 100.0 if yearly_award || item_year.nil?
 
-      return nil if list_year.nil?
-
-      year_difference = list_year - item_year
+      # An undated list counts as published this year. Skipping the penalty instead
+      # gave every new item on it full credit, up to five times what a dated list gives.
+      year_difference = (list_year || Date.current.year) - item_year
 
       penalty = if year_difference <= 0
         max_penalty_percentage / 100.0

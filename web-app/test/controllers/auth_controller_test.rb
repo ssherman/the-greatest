@@ -44,6 +44,16 @@ class AuthControllerTest < ActionDispatch::IntegrationTest
     assert_equal "password", body["user"]["provider"]
   end
 
+  test "an unexpected failure is a plain 500 to the visitor, and is reported" do
+    Services::AuthenticationService.stubs(:call).raises(RuntimeError, "boom")
+    ErrorTracking.expects(:report).with(instance_of(RuntimeError)).once
+
+    post auth_sign_in_path, params: {jwt: "test_token"}, as: :json
+
+    assert_response :internal_server_error
+    assert_equal({"success" => false, "error" => "Authentication failed"}, response.parsed_body)
+  end
+
   test "rejects a missing jwt" do
     post auth_sign_in_path, params: {}, as: :json
 

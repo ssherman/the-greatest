@@ -3,6 +3,7 @@
 module Api
   module V1
     module Admin
+      # POST /api/v1/admin/corrections              -- {book_id, notes, sources, queue}: an agent files a correction it cannot make
       # POST /api/v1/admin/corrections/claims       -- {limit}: lease a batch of corrections to decide
       # GET  /api/v1/admin/corrections/:id          -- one correction with its fields' old, current and proposed values
       # POST /api/v1/admin/corrections/:id/resolve  -- {lease_token, accepted, note}: write the accepted fields
@@ -19,15 +20,43 @@ module Api
         include ::Api::JsonBody
 
         VIA = "api"
-        WRITE_ACTIONS = %w[claim resolve reject skip].freeze
+        WRITE_ACTIONS = %w[create claim resolve reject skip].freeze
 
         # The books declaration, which is what the OpenAPI document and its contract test read. The instance
         # reader below answers per request domain, so another domain's tokens would be checked against its own scopes.
-        require_scopes claim: "books:admin:write", show: "books:admin:read", resolve: "books:admin:write",
+        require_scopes create: "books:admin:write", claim: "books:admin:write", show: "books:admin:read", resolve: "books:admin:write",
           reject: "books:admin:write", skip: "books:admin:write"
 
         before_action :set_acting_user
         before_action :require_write_access!, only: WRITE_ACTIONS
+
+        # 201 a new row, 200 folded into the book's open agent-filed row. Sends no mail.
+        def create
+          body = required_body
+          book_id = parse_id(body["book_id"])
+          invalid!("book_id must be a positive integer") unless book_id
+          notes = string_field!("notes")
+          sources = body["sources"]
+          invalid!("sources must be an array of strings") unless sources.is_a?(Array) && sources.all?(String)
+          queue = body["queue"]
+          invalid!("queue must be a string") unless queue.nil? || queue.is_a?(String)
+          unless queue.nil? || ::Services::Corrections::AgentFiling::QUEUE_KEYS.include?(queue)
+            invalid!("queue must be one of #{::Services::Corrections::AgentFiling::QUEUE_KEYS.join(", ")}")
+          end
+
+          book = find_book(book_id)
+          return if performed?
+
+          result = ::Services::Corrections::AgentFiling.call(book: book, notes: notes, sources: sources, queue: queue, user: acting_user)
+          unless result.success?
+            code = (result.data[:reason] == :conflict) ? :conflict : :unprocessable
+            return render_problem(::Api::Problem.new(code, detail: result.errors.first))
+          end
+
+          correction = result.data[:correction]
+          log("create", "correction_id=#{correction.id} book_id=#{book.id} appended=#{result.data[:appended]}")
+          render json: {data: {id: correction.id, appended: result.data[:appended]}}, status: result.data[:appended] ? :ok : :created
+        end
 
         def claim
           result = ::Services::Corrections::Queue.claim(user: acting_user, domain: Current.domain, limit: claim_limit)
@@ -92,7 +121,7 @@ module Api
         def action_scopes
           read = "#{Current.domain}:admin:read"
           write = "#{Current.domain}:admin:write"
-          {"claim" => write, "show" => read, "resolve" => write, "reject" => write, "skip" => write}
+          {"create" => write, "claim" => write, "show" => read, "resolve" => write, "reject" => write, "skip" => write}
         end
 
         # Lets mergers record who acted (see Current).
@@ -117,6 +146,13 @@ module Api
           correction = ::Correction.where(correctable_type: types).find_by(id: parse_id(params[:id]))
           correction = nil if live && correction&.correctable.nil?
           correction || render_problem(::Api::Problem.new(:not_found, detail: "No correction #{params[:id]}."))
+        end
+
+        # A book is only found when the request's domain has books as correctable records.
+        def find_book(id)
+          types = ::Services::Corrections::TypeRegistry.types_for_domain(Current.domain)
+          book = ::Books::Book.find_by(id: id) if types.include?("Books::Book")
+          book || render_problem(::Api::Problem.new(:not_found, detail: "No book #{id}."))
         end
 
         def required_body = @required_body ||= json_body || invalid!("The body must be a JSON object.")

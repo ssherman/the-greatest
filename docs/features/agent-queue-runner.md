@@ -114,7 +114,11 @@ summary.txt                  the end-of-run summary
 5. `queue-runner usage`: prints the weekly usage and the reset time; a quick check that the login works.
 6. First run, attended: `queue-runner run --concurrency 1`. Watch one session per queue type finish, read its report, then raise the concurrency.
 
-From `queue-runner/`: `uv sync --locked`, then `uv run queue-runner ...`. `run --watch` keeps checking every `watch_interval_s` instead of exiting when the queues are empty.
+From `queue-runner/`: `uv sync --locked`, then `uv run queue-runner ...`. `run --watch` keeps checking every `watch_interval_s` instead of exiting when the queues are empty. `run --follow` prints, above the status table, what each running session's agent does as it happens, one line per event and prefixed with the session id: its messages, each admin tool call with its key arguments and result (a failure shows the error), web searches and page opens, and failed turns. It reads the session's own `<n>-<queue>.jsonl` event log, so it changes nothing about how sessions run; lease tokens are left out of the printed arguments.
+
+## Findings agents file
+
+Agents in every queue file the catalogue problems they find with `file_correction` (`docs/features/mcp-server.md`, "Agent-filed corrections"). The runner needs no change for this: corrections is second in the queue order, so filed findings show up in `waiting` and are worked in the runner's next round. `queue-runner findings-from-sessions` only reads old session files for the one-off backlog sweep.
 
 ## Not built
 

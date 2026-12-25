@@ -15,6 +15,8 @@ For each entry:
 5. **Rows.** Add every entry the source names, in the source's order, with the position the source prints (no position for an unranked list). Search the catalogue before requesting, and use `request_book` with the list id and position for a book the catalogue lacks. The series and poets rules below apply. Never tally ballots for a new list: use the source's own list.
 6. **Finish** with `finish_list_audit`: `verdict`, `note`, `sources`, and `rows_match_source: true` when every entry is on the list, no book request is pending and the verdict is `verified` (it needs that verdict). A `verified` finish with every row in place makes the list active, and the response says `activated: true`. Anything less leaves it unapproved and flagged for me, and the note must say what is missing. If you cannot finish a list, call `release_list_audit` with a note saying why. The list stays unapproved, the audit queue never serves it, and a re-run resumes it at step 1.
 7. **Report** each list's id, name, verdict, whether it was activated, its row count and anything left undone. End by reminding me to recalculate list weights and refresh the ranking.
+
+<%= file_findings_rule %>
 <% if year -%>
 
 This is the year ranking for <%= year %>. Lists on it are the lists with `covered_year` <%= year %>:

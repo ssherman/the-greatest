@@ -81,6 +81,7 @@ class AuthenticationServiceTest < ActiveSupport::TestCase
   end
 
   test "rejects a provider the app does not model" do
+    ErrorTracking.expects(:report).never
     token = FirebaseTokenHelper.token({"firebase" => {"sign_in_provider" => "anonymous"}})
 
     result = call(token)
@@ -99,6 +100,7 @@ class AuthenticationServiceTest < ActiveSupport::TestCase
   end
 
   test "maps an invalid token to invalid_token without raising" do
+    ErrorTracking.expects(:report).never
     result = call(FirebaseTokenHelper.token({"aud" => "another-project"}))
 
     refute result[:success]
@@ -106,7 +108,36 @@ class AuthenticationServiceTest < ActiveSupport::TestCase
     assert_equal "Invalid authentication token", result[:error]
   end
 
+  # Anyone can post these to /auth/sign_in, so none of them may count as our bug.
+  {
+    "a hash" => {"a" => 1},
+    "an array" => ["x"],
+    "a number" => 123,
+    "not a token" => "nonsense",
+    "a null byte" => "a\u0000.b.c",
+    "invalid UTF-8" => "\xFF.\xFF.\xFF",
+    "a header that is an array" => "#{Base64.urlsafe_encode64('["a"]')}.e30.sig",
+    "a header that is a number" => "#{Base64.urlsafe_encode64("5")}.e30.sig",
+    "a header that is null" => "#{Base64.urlsafe_encode64("null")}.e30.sig"
+  }.each do |description, token|
+    test "a malformed token (#{description}) is refused as invalid and not reported" do
+      ErrorTracking.expects(:report).never
+
+      assert_equal :invalid_token, call(token)[:error_code]
+    end
+  end
+
+  # Every sign-in fails while this lasts, so it must reach us even though the
+  # visitor is told the same as for a bad token.
+  test "failing to fetch Google's certificates is reported" do
+    WebMock.stub_request(:get, Services::JwtValidationService::GOOGLE_CERTS_URL).to_return(status: 503)
+    ErrorTracking.expects(:report).with(instance_of(Services::JwtValidationService::CertificatesUnavailable)).once
+
+    assert_equal :invalid_token, call(FirebaseTokenHelper.token)[:error_code]
+  end
+
   test "surfaces the unverified-email conflict as its own error code" do
+    ErrorTracking.expects(:report).never
     Services::FirebaseAccountLookup.stubs(:call).returns([
       {"providerId" => "password", "email" => users(:regular_user).email}
     ])
@@ -124,6 +155,7 @@ class AuthenticationServiceTest < ActiveSupport::TestCase
   end
 
   test "refuses a sign-in whose uid is shared and whose email matches no row" do
+    ErrorTracking.expects(:report).never
     users(:google_user).update_columns(auth_uid: "uid-shared")
     users(:password_user).update_columns(auth_uid: "uid-shared")
     Services::FirebaseAccountLookup.stubs(:call).returns([
@@ -166,6 +198,7 @@ class AuthenticationServiceTest < ActiveSupport::TestCase
   end
 
   test "maps a user save failure to user_creation_failed" do
+    ErrorTracking.expects(:report).with(instance_of(ActiveRecord::RecordInvalid)).once
     token = FirebaseTokenHelper.token({"sub" => "uid-no-email", "email" => nil})
 
     result = call(token)
@@ -175,6 +208,7 @@ class AuthenticationServiceTest < ActiveSupport::TestCase
   end
 
   test "maps an unexpected error to authentication_failed" do
+    ErrorTracking.expects(:report).with(instance_of(StandardError)).once
     Services::JwtValidationService.stubs(:call).raises(StandardError.new("boom"))
 
     result = call(FirebaseTokenHelper.token)
@@ -362,6 +396,7 @@ class AuthenticationServiceTest < ActiveSupport::TestCase
   end
 
   test "a lookup failure refuses the sign-in with a retriable code" do
+    ErrorTracking.expects(:report).with(instance_of(Services::FirebaseAccountLookup::Error)).once
     payload = {
       "sub" => "uid_1",
       "firebase" => {"sign_in_provider" => "facebook.com"}
@@ -377,6 +412,7 @@ class AuthenticationServiceTest < ActiveSupport::TestCase
   end
 
   test "a token minting failure refuses the sign-in with the same code" do
+    ErrorTracking.expects(:report).with(instance_of(Services::GoogleServiceAccountToken::Error)).once
     payload = {
       "sub" => "uid_1",
       "firebase" => {"sign_in_provider" => "facebook.com"}

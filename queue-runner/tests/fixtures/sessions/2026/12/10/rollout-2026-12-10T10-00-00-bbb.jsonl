@@ -1,0 +1,4 @@
+{"type":"session_meta","payload":{"id":"bbb"}}
+{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Please work the queue."}]}}
+{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Finished 5 items. Left unchanged: book 202 lists two records for one book."}]}}
+not json at all

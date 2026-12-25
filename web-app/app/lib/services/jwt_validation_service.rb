@@ -9,6 +9,11 @@ module Services
     GOOGLE_CERTS_URL = "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com"
     ALGORITHM = "RS256"
 
+    # Google's certificates could not be fetched, so no sign-in can succeed. A
+    # DecodeError so callers treat the token as unverified; its own class so
+    # AuthenticationService can report it, which it does not do for a bad token.
+    class CertificatesUnavailable < JWT::DecodeError; end
+
     # project_id is REQUIRED and deliberately has no default. Its `nil` default
     # was the vulnerability: AuthController never passed one, so the audience
     # check below was unreachable and a token from any Firebase project
@@ -16,6 +21,9 @@ module Services
     # ArgumentError instead of a silent hole.
     def self.call(token, project_id:)
       raise ArgumentError, "project_id is required" if project_id.blank?
+      # ruby-jwt raises ArgumentError for these, which would read as our bug
+      # rather than as a bad token. The endpoint is open to anyone.
+      raise JWT::DecodeError, "Token is not a string" unless token.is_a?(String) && token.valid_encoding?
 
       header = JWT.decode(token, nil, false).last
       cert = fetch_google_cert(header["kid"])
@@ -111,7 +119,7 @@ module Services
       end
 
       unless response.success?
-        raise JWT::DecodeError, "Failed to fetch Google certificates: #{response.status}"
+        raise CertificatesUnavailable, "Failed to fetch Google certificates: #{response.status}"
       end
 
       @certs = JSON.parse(response.body)

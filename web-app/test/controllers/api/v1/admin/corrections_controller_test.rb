@@ -34,6 +34,81 @@ module Api
           post "/api/v1/admin/corrections/#{id}/#{action}", params: body, as: :json, headers: bearer(token)
         end
 
+        def file(body = nil, token: ApiTokenSecrets::ADMIN)
+          body ||= filing
+          post "/api/v1/admin/corrections", params: body, as: :json, headers: bearer(token)
+        end
+
+        def filing(**over)
+          {book_id: books_books(:crime_and_punishment).id, notes: "The subtitle on this book is wrong.",
+           sources: ["https://example.com/a"], queue: "book_facts"}.merge(over)
+        end
+
+        test "file creates an agent correction with 201 and sends no mail" do
+          assert_no_difference -> { ActionMailer::Base.deliveries.size } do
+            assert_difference -> { ::Correction.agent.count }, 1 do
+              file
+            end
+          end
+
+          assert_response :created
+          assert_equal false, json["data"]["appended"]
+          assert_equal "book_facts", ::Correction.find(json["data"]["id"]).source_queue
+          assert_api_response_conform(status: 201, api: :admin)
+        end
+
+        test "file appends a second filing to the open row with 200" do
+          file
+          first_id = json["data"]["id"]
+          assert_no_difference -> { ::Correction.count } do
+            file(filing(notes: "A second finding about the same book."))
+          end
+
+          assert_response :ok
+          assert_equal [first_id, true], [json["data"]["id"], json["data"]["appended"]]
+          assert_api_response_conform(status: 200, api: :admin)
+        end
+
+        test "file answers 400 for malformed fields and an unknown queue" do
+          [filing(book_id: "abc"), filing(book_id: 1.5), filing(sources: "https://example.com"), filing(sources: [1]),
+            filing(notes: 5), filing(queue: "bogus"), filing(queue: 3)].each do |body|
+            file(body)
+            assert_response :bad_request, body.inspect
+          end
+          post "/api/v1/admin/corrections", params: "[1]", headers: bearer(ApiTokenSecrets::ADMIN).merge("CONTENT_TYPE" => "application/json")
+          assert_response :bad_request
+        end
+
+        test "file answers 404 for an unknown book" do
+          file(filing(book_id: 999_999_999))
+          assert_response :not_found
+        end
+
+        test "file answers 409 while a correction on the book is under a live lease" do
+          ::Correction.where(correctable: books_books(:crime_and_punishment)).destroy_all
+          ::Correction.create!(correctable: books_books(:crime_and_punishment), notes: "reader", lease_token: "t", lease_expires_at: 10.minutes.from_now)
+          file
+
+          assert_response :conflict
+        end
+
+        test "file answers 422 for short notes, a bad source, NUL text and notes that overflow with the sources" do
+          [filing(notes: "short"), filing(sources: ["javascript:alert(1)"]), filing(sources: []),
+            filing(notes: "#{"a" * 30}\u0000"), filing(sources: ["https://example.com/\u0000"]),
+            filing(notes: "n" * ::Correction::MAX_NOTES_LENGTH)].each do |body|
+            file(body)
+            assert_response :unprocessable_entity, body.inspect.truncate(80)
+          end
+        end
+
+        test "file needs a token, and a read token is forbidden" do
+          post "/api/v1/admin/corrections", params: filing, as: :json
+          assert_response :unauthorized
+
+          file(nil, token: ApiTokenSecrets::ADMIN_READ)
+          assert_response :forbidden
+        end
+
         test "claim leases pending books corrections and returns the lease" do
           ::Correction.update_all(lease_token: nil, lease_expires_at: nil)
           claim
@@ -78,6 +153,24 @@ module Api
           assert_response :success
           assert_equal false, json["data"]["submitted_by_reader"]
           assert_not_includes response.body, "203.0.113.7"
+        end
+
+        test "agent row reports source and queue and is never submitted by a reader" do
+          @correction.update_columns(source: 1, source_queue: "origin")
+          show
+
+          assert_response :success
+          assert_api_response_conform(status: 200, api: :admin)
+          assert_equal "agent", json["data"]["source"]
+          assert_equal "origin", json["data"]["source_queue"]
+          assert_equal false, json["data"]["submitted_by_reader"]
+        end
+
+        test "reader row reports source reader" do
+          show
+
+          assert_equal "reader", json["data"]["source"]
+          assert_nil json["data"]["source_queue"]
         end
 
         test "show of an unknown id is 404 and of a music correction is 404 on the books host" do

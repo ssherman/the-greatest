@@ -175,6 +175,29 @@ module Books
         merge_book_authors
         merge_credits
         merge_submissions
+        merge_agent_corrections
+      end
+
+      # Corrections die with the source (Correctable's dependent: :destroy) and a
+      # reader's "this is a dupe of X" dies with it by design -- the merge is the
+      # answer. An agent's unresolved correction is a finding nobody has acted on,
+      # so it follows the book to the survivor, with a line in its notes saying
+      # where it came from. Leases stay as they are: a session holding one can
+      # still resolve the row by id. Resolved and rejected rows are history and
+      # are destroyed with the source as before. Undo needs no code: the snapshot
+      # holds the row under the source's id, and its walk moves it back.
+      def merge_agent_corrections
+        moved = ::Correction.where(correctable: source_book, source: :agent).unresolved.to_a
+        line = "--- #{Date.current.iso8601} moved from book #{source_book.id} by merge ---"
+        moved.each do |correction|
+          notes = [correction.notes, line].compact_blank.join("\n")
+          # update_columns skips the notes length validation, and folded rows can sit at the
+          # cap: an over-long row could never be resolved, rejected or skipped. Keep the
+          # notes as they are when the line does not fit.
+          notes = correction.notes if notes.length > ::Correction::MAX_NOTES_LENGTH
+          correction.update_columns(correctable_id: target_book.id, notes: notes, updated_at: Time.current)
+        end
+        @stats[:agent_corrections] = moved.size
       end
 
       # A reader's submission follows the book it was made for. The ids are read

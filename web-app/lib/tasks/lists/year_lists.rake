@@ -61,4 +61,33 @@ namespace :lists do
 
     puts "Wrote #{candidates.size} candidate(s) to #{path}"
   end
+
+  desc "Print every list, in every domain, that has no year_published (read-only)"
+  task missing_years: :environment do
+    lists = List.where(year_published: nil).order(:type, :status, :id).to_a
+
+    lists.group_by { |list| [list.type, list.status] }.each do |(type, status), group|
+      puts "#{type} #{status}: #{group.size}"
+      group.each do |list|
+        puts "  #{list.id} #{list.name.inspect} source=#{list.source.inspect} award=#{list.yearly_award?} " \
+          "covered_year=#{list.covered_year.inspect} url=#{list.url.inspect}"
+      end
+    end
+
+    puts "#{lists.size} list(s) have no year."
+  end
+
+  # save!(validate: false): the List callback supplies the year, and an old row with an
+  # unrelated invalid value (a url with a leading space) must not keep its list undated.
+  desc "Give every active list with no year_published its covered year, else the current year. Idempotent."
+  task default_missing_years: :environment do
+    lists = List.active.where(year_published: nil).order(:id).to_a
+
+    lists.each do |list|
+      list.save!(validate: false)
+      puts "SET #{list.id} #{list.name.inspect} year #{list.year_published}"
+    end
+
+    puts "Dated #{lists.size} list(s)."
+  end
 end

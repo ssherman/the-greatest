@@ -78,6 +78,7 @@ module Mcp
       Response.new(status: status, body: parse(headers, read(body)))
     rescue => error
       ::Rails.error.report(error, handled: true, severity: :error, context: {operation_id: @operation.operation_id})
+      ::ErrorTracking.report(error)
       Response.new(status: 500, body: {
         "code" => "internal_error",
         "detail" => INTERNAL_ERROR_DETAIL,

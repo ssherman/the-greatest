@@ -33,9 +33,17 @@ module Services
       file = Rails.root.join("config", "mcp", type.domain, "prompts", "enrichment", "#{type.slug}.md.erb")
       return unless file.exist?
 
-      locals = {mcp_url: mcp_url, page_rule: page_rule, type: type.slug, label: type.label,
+      locals = {mcp_url: mcp_url, page_rule: page_rule, file_findings_rule: file_findings_rule(type.slug), type: type.slug, label: type.label,
                 pending: ::EnrichmentRequest.for_kind(type.kind).pending.count}.merge(single_batch_locals(single_batch))
       ERB.new(file.read).result_with_hash(locals.merge(type.prompt_locals))
+    end
+
+    # The prompt that triages the findings backlog: two JSONL files in the agent's working
+    # folder (rake books:corrections:findings_backlog and queue-runner findings-from-sessions)
+    # whose lines are checked and, when still real, filed with file_correction.
+    def self.for_findings_backlog
+      file = Rails.root.join("config", "mcp", "books", "prompts", "findings_backlog.md.erb")
+      ERB.new(file.read).result_with_hash(mcp_url: mcp_url, page_rule: page_rule)
     end
 
     # The list audit prompt. With a list, it audits that one list and shows its
@@ -45,6 +53,7 @@ module Services
       locals = {mcp_url: mcp_url, remaining: list ? nil : ::Services::Lists::Audits::Queue.remaining, list: list,
                 list_block: list && list_audit_block(list),
                 page_rule: page_rule, covered_year_rule: covered_year_rule,
+                file_findings_rule: file_findings_rule("list_audit"),
                 year_rules: render_partial("list_year_ranking_rules", year: nil),
                 research_rules: render_partial("list_research_rules", ranking_label: "the main ranking",
                   voter_rule_sentence: voter_rule_sentence(::Books::RankingConfiguration.default_primary, "the main ranking")),
@@ -66,6 +75,7 @@ module Services
       locals = {mcp_url: mcp_url, counts: ::Services::Lists::Intake::Queue.counts, list: list,
                 list_block: list && list_audit_block(list), ranking_table: ranking_table,
                 page_rule: page_rule, covered_year_rule: covered_year_rule,
+                file_findings_rule: file_findings_rule("unapproved_lists"),
                 year_rules: render_partial("list_year_ranking_rules", year: nil),
                 **single_batch_locals(single_batch),
                 research_rules: render_partial("list_research_rules", ranking_label: "the main ranking",
@@ -106,6 +116,7 @@ module Services
 
       file = Rails.root.join("config", "mcp", "books", "prompts", "new_lists.md.erb")
       locals = {mcp_url: mcp_url, ranking: ranking, year: ranking.year, page_rule: page_rule,
+                file_findings_rule: file_findings_rule("new_lists"),
                 covered_year_rule: covered_year_rule,
                 year_rules: render_partial("list_year_ranking_rules", year: ranking.year),
                 research_rules: render_partial("list_research_rules", ranking_label: "this ranking",
@@ -121,6 +132,12 @@ module Services
     # prompts and the five queue prompts that say "your own web search"): a page the agent's
     # own fetch cannot open is read through fetch_page before the agent skips or guesses.
     def self.page_rule = render_partial("page_reading_rule").strip
+
+    # The rule that sends a problem found on a book outside the agent's task to
+    # file_correction, tagged with the queue it came from. Templates that do not use the
+    # rule ignore it; where one does, queue_key is one of
+    # Services::Corrections::AgentFiling::QUEUE_KEYS.
+    def self.file_findings_rule(queue_key) = render_partial("file_findings_rule", queue_key: queue_key).strip
 
     # The locals every queue template takes: the single_batch hash (nil for the Copy prompt)
     # and the rule that replaces the template's loop, watching and sub-agent lines.
@@ -199,7 +216,8 @@ module Services
       ERB.new(file.read).result_with_hash(
         {mcp_url: self.class.mcp_url, page_rule: self.class.page_rule,
          split_rule: self.class.render_partial("split_author_rule").strip,
-         translator_rule: self.class.render_partial("translator_rule").strip}
+         translator_rule: self.class.render_partial("translator_rule").strip,
+         file_findings_rule: self.class.file_findings_rule(@queue.to_s)}
           .merge(self.class.single_batch_locals(@single_batch)).merge(counts)
       )
     end

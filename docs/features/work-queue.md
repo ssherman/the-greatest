@@ -46,7 +46,7 @@ Enrichment uses neither rule; see "Enrichment: the fifth queue".
 
 ## Corrections: the first queue
 
-`Services::Corrections::Queue` is the example: `claimable` is pending corrections, ordered oldest first, and `give_up` moves a row to `needs_human` with the note `abandoned by agents`. `Queue.claim(user:, domain:)` narrows to the domain's correctable types. The five admin tools (`claim_corrections`, `get_correction`, `resolve_correction`, `reject_correction`, `skip_correction`), the admin page's "Needs a person" tab and the Copy prompt are in `docs/features/mcp-server.md`, "The corrections queue".
+`Services::Corrections::Queue` is the example: `claimable` is pending corrections, ordered oldest first, and `give_up` moves a row to `needs_human` with the note `abandoned by agents`. `Queue.claim(user:, domain:)` narrows to the domain's correctable types. The five admin tools that work the queue (`claim_corrections`, `get_correction`, `resolve_correction`, `reject_correction`, `skip_correction`) and `file_correction`, which lets an agent add an agent-filed correction (`source: agent`, folded into the book's open unleased pending one, refused while any correction on the book is leased), the admin page's "Needs a person" tab and the Copy prompt are in `docs/features/mcp-server.md`, "The corrections queue".
 
 ## Unapproved lists: the second queue
 

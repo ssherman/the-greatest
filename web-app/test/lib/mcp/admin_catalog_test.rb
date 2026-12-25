@@ -11,7 +11,7 @@ module Mcp
     test "every admin operation but getAdminOpenapi and listAgentQueues is a tool" do
       expected = ::Api::OpenapiDocument.operations(::Api::OpenapiDocument.raw(:admin)).map(&:operation_id) - %w[getAdminOpenapi listAgentQueues]
 
-      assert_equal 115, expected.size
+      assert_equal 116, expected.size
       assert_equal expected.sort, catalog.operations.map(&:operation_id).sort
     end
 
@@ -22,7 +22,7 @@ module Mcp
         merge_duplicate_candidate dismiss_duplicate_candidate list_enrichment_queues get_enrichment_queue
         claim_enrichment_items submit_enrichment_item skip_enrichment_item
         list_book_submissions get_book_submission request_book claim_book_submissions supply_book_submission_details
-        skip_book_submission claim_corrections get_correction resolve_correction reject_correction skip_correction approve_book_submission merge_book_submission reject_book_submission
+        skip_book_submission claim_corrections file_correction get_correction resolve_correction reject_correction skip_correction approve_book_submission merge_book_submission reject_book_submission
         search_admin_lists get_admin_list list_admin_list_items list_admin_penalties list_admin_news_posts get_admin_news_post list_news_topics create_news_post update_news_post publish_news_post unpublish_news_post
         create_admin_list update_admin_list attach_list_penalty detach_list_penalty create_admin_list_item update_admin_list_item delete_admin_list_item
         start_list_audit finish_list_audit release_list_audit claim_unapproved_lists reject_list skip_list renew_list_claim fetch_page set_book_cover set_book_origin undo_merge]

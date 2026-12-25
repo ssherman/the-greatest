@@ -34,6 +34,11 @@ def report_path(spec: SessionSpec) -> Path:
     return scratch_dir(spec) / REPORT_NAME
 
 
+def events_path(spec: SessionSpec) -> Path:
+    """The session's `codex exec --json` event log, one event per line."""
+    return spec.run_dir / f"{spec.session_id}.jsonl"
+
+
 def prepare_scratch(spec: SessionSpec) -> Path:
     """Create the session's scratch folder writable by the container's uid 10001."""
     path = scratch_dir(spec)
