@@ -14,7 +14,7 @@ class FirebaseSharedUidsRakeTest < ActiveSupport::TestCase
     @result = Services::SharedAuthUidCleanup::Result.new(
       success?: true,
       errors: [],
-      data: {applied: false, same_person_groups: 2, groups: [
+      data: {applied: false, groups: [
         {uid_prefix: "abcd12", row_ids: [1, 2], kept_id: 1, cleared_ids: [2], decision: :fix, reason: nil,
          revoked_tokens: 3, revoked_connections: 1}
       ]}

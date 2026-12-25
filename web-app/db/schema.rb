@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_22_155046) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_25_053719) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -2063,7 +2063,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_22_155046) do
     t.boolean "legacy_migrated"
     t.text "legacy_v1_data"
     t.integer "account_kind", default: 0, null: false
-    t.index "lower((email)::text)", name: "index_users_on_lower_email"
+    t.index "lower((email)::text)", name: "index_users_on_lower_email", unique: true
     t.index ["auth_uid"], name: "index_users_on_auth_uid"
     t.index ["confirmation_token"], name: "index_users_on_confirmation_token", unique: true
     t.index ["confirmed_at"], name: "index_users_on_confirmed_at"

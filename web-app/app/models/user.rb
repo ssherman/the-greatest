@@ -34,7 +34,7 @@
 #  index_users_on_confirmed_at               (confirmed_at)
 #  index_users_on_external_provider          (external_provider)
 #  index_users_on_external_provider_and_uid  (external_provider,external_provider_uid)
-#  index_users_on_lower_email                (lower((email)::text))
+#  index_users_on_lower_email                (lower((email)::text)) UNIQUE
 #  index_users_on_stripe_customer_id         (stripe_customer_id)
 #
 class User < ApplicationRecord
@@ -127,11 +127,8 @@ class User < ApplicationRecord
   # permits any number of NULLs. Verified on users#1 (a V1 twitter row), which
   # fails today with BOTH "can't be blank" and "has already been taken".
   validates :email, presence: true, unless: :external_oauth_account?
-  # Uniqueness only when the address changes: the table has no unique index and holds
-  # exact-duplicate rows (docs/features/authentication.md). Checking an
-  # unchanged address made those rows impossible to save at all, and every
-  # sign-in saves the row, so their owners were locked out.
-  validates :email, uniqueness: {allow_nil: true}, if: :will_save_change_to_email?
+  # index_users_on_lower_email enforces this too, for two saves at once.
+  validates :email, uniqueness: {allow_nil: true, case_sensitive: false}
   validates :role, presence: true
   validates :email_verified, inclusion: {in: [true, false]}
   validates :confirmation_token, uniqueness: true, allow_nil: true

@@ -2,8 +2,9 @@ module Services
   module BooksMigration
     # Legacy users -> global User, preserving id. Bulk upsert_all bypasses the
     # after_create :create_default_user_lists callback (would create ~12 lists/user)
-    # and the email presence/uniqueness validations, so email-less V1 OAuth logins
-    # and the few duplicate-email rows migrate faithfully. Legacy created_at/updated_at
+    # and the email presence validation, so email-less V1 OAuth logins migrate
+    # faithfully. An address another account already holds fails the run: the
+    # database allows one account per address. Legacy created_at/updated_at
     # are preserved (record_timestamps? = false). The legacy OAuth identity is kept for
     # a future claiming flow: external_provider_uid, the migrated flag (legacy_migrated),
     # and the raw V1 blob (legacy_v1_data <- old_user_data). Enums copy as raw ints,

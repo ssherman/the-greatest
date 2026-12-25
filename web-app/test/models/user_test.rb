@@ -34,7 +34,7 @@
 #  index_users_on_confirmed_at               (confirmed_at)
 #  index_users_on_external_provider          (external_provider)
 #  index_users_on_external_provider_and_uid  (external_provider,external_provider_uid)
-#  index_users_on_lower_email                (lower((email)::text))
+#  index_users_on_lower_email                (lower((email)::text)) UNIQUE
 #  index_users_on_stripe_customer_id         (stripe_customer_id)
 #
 require "test_helper"
@@ -56,11 +56,19 @@ class UserTest < ActiveSupport::TestCase
     assert_includes user.errors[:email], "has already been taken"
   end
 
-  test "a row whose unchanged email is duplicated can still be saved" do
+  test "an email differing only in case counts as taken" do
     user = users(:google_user)
-    user.update_column(:email, users(:password_user).email)
 
-    assert user.reload.update(display_name: "Renamed")
+    assert_not user.update(email: users(:password_user).email.upcase)
+    assert_includes user.errors[:email], "has already been taken"
+  end
+
+  test "the database refuses a second row with the same email in any case" do
+    assert_raises(ActiveRecord::RecordNotUnique) do
+      User.transaction(requires_new: true) do
+        users(:google_user).update_column(:email, users(:password_user).email.upcase)
+      end
+    end
   end
 
   test "changing an email to one already taken is still refused" do
