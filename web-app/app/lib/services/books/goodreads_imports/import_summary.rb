@@ -25,6 +25,7 @@ module Services
         NO_PAGE = "Goodreads has no matching page for this book"
         NOT_CHECKED = "We couldn't check this book with Goodreads"
         UNREADABLE = "This row in the file was blank or damaged"
+        NO_BOOK_ID = "This row has no Goodreads Book Id"
         MISSING_SHOWN = 100
 
         # A shelf's key as ShelfAsks writes it for a custom shelf, in SQL.
@@ -74,9 +75,9 @@ module Services
 
         def missing(limit = MISSING_SHOWN)
           missing_rows.order(:row_number).limit(limit)
-            .pluck(:row_number, :outcome, :goodreads_edition_id, Arel.sql("raw->>'Title'"), Arel.sql("raw->>'Author'"))
-            .map do |number, outcome, edition_id, title, author|
-              Missing.new(title: title.presence || "Row #{number}", author: author.presence, reason: reason(outcome, edition_id))
+            .pluck(:row_number, :outcome, :goodreads_edition_id, :error, Arel.sql("raw->>'Title'"), Arel.sql("raw->>'Author'"))
+            .map do |number, outcome, edition_id, error, title, author|
+              Missing.new(title: title.presence || "Row #{number}", author: author.presence, reason: reason(outcome, edition_id, error))
             end
         end
 
@@ -165,11 +166,14 @@ module Services
         end
 
         # Older imports also called a book that could not be matched failed; a
-        # row that could not be read never got an edition.
-        def reason(outcome, edition_id)
+        # row that could not be read never got an edition. A row with several
+        # faults has them all in its error, so an exact match means the id is
+        # all it lacks.
+        def reason(outcome, edition_id, error)
           return NO_PAGE if outcome == "parked"
+          return NOT_CHECKED if outcome == "unchecked" || edition_id
 
-          (outcome == "unchecked" || edition_id) ? NOT_CHECKED : UNREADABLE
+          (error == ::Books::Goodreads::ExportRow::NO_BOOK_ID) ? NO_BOOK_ID : UNREADABLE
         end
 
         def connection = ::Books::GoodreadsImportRow.connection
