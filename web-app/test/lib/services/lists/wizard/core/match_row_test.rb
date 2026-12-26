@@ -47,6 +47,7 @@ module Services
           end
 
           test "a translation the author list names high links the row to the book we hold, with the real finder" do
+            Rails.application.config.x.author_duplicates.stubs(:import_check_enabled).returns(true)
             ::Services::Books::AuthorDuplicates::IncomingBook.stubs(:call).returns(
               ::Services::Books::AuthorDuplicates::IncomingBook::Result.new(success?: true, errors: [], data: {
                 asked: true, book: @book, confidence: "high", reason: "Italian title of the novel.", ai_chat: ai_chats(:general_chat)

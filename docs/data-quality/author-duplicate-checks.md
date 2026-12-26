@@ -116,3 +116,46 @@ The probes carry the stored year of the duplicate record. A real import carries 
 which for about one edition in ten is the edition's own year, not the work's. Those are held back by the year
 rule and created. To see what the step matched in production, see `docs/launch-todo.md`, section 4, step 42.
 
+### What happened in production
+
+The step went live on 2026-12-19 and was switched off on 2026-12-22. It is off by default now and stays off.
+
+**It matched 55 incoming books.** Going by what the admin agent and a hand read did with each: 19 right, 32 wrong,
+4 judgment calls.
+
+- 12 came from readers' Goodreads imports, and 11 of those were right (translations, such as *Die Elenden* for
+  *Les Misérables*).
+- 43 came from book requests an admin agent made while adding 2026 lists, and nearly all the wrong ones are
+  there. They are new releases, requested with no year. The AI did not know the title and called it a retitled
+  edition of an older book by the same author: *Not a Word* (Linwood Barclay) for *No Time for Goodbye*, *A
+  Perfect Hand* (Ayelet Waldman) for *Love and Treasure*.
+
+**No wrong book reached a list.** The agent saw each wrong match and asked again until the right book was
+created. One reader's Goodreads edition (*How to Read Nature* on *The Walker's Guide to Outdoor Clues and Signs*)
+was wrong and was repaired on 2026-12-22.
+
+**Why the scores above did not predict it.** Every test case was an older book already in the catalogue, with
+its year. A book the AI has never heard of, with no year, is a different question, and none of the 165 cases
+asked it.
+
+**The model was the main cause.** The same 165 real cases (the 55 matches and 110 new releases the agent
+added) were run through three models with the prompt as it shipped and with a stricter one. Wrong matches out
+of 142 that should not match; all six kept the 19 right ones:
+
+| Model | Prompt as shipped | Stricter prompt |
+|---|---|---|
+| fast (the one that ran) | 15 | 10 |
+| standard | 5 | 1 |
+| premium | 3 | 1 |
+
+The stricter prompt was written after reading the 55 cases, so its column flatters it. The model swap alone
+(15 to 5 with the prompt unchanged) is the result that is not tuned to them.
+
+**Why it stays off.** With the step off, a translation is created as its own book, the author check raises the
+pair within minutes, and an agent verifies and merges it, with an undo. The step saved about 10 such merges a
+day. A wrong automatic match is checked by nobody and has no undo. Anyone turning it back on should start from
+the standard model, match translations only, and score it on new releases first.
+
+The 165 real cases are saved in `import-check-real-cases-2026-12-22.jsonl.gz`, one per line: the incoming
+title, year and authors, the author's books as the AI saw them, and `label` (`right`, `wrong`, `ambiguous` for
+the 55 matches; `new` for the 110 new releases, where the right answer is "none").
