@@ -341,17 +341,17 @@ test.describe('Books filters', () => {
     await openPanel(page);
     await openPage(page, 'year');
 
-    const since2000 = level(page, 'year').getByRole('button', { name: 'Since 2000' });
-    await since2000.click();
-    await expect(page.locator('#year_start')).toHaveValue('2000');
+    const since2020 = level(page, 'year').getByRole('button', { name: '2020–present' });
+    await since2020.click();
+    await expect(page.locator('#year_start')).toHaveValue('2020');
     await expect(page.locator('#year_end')).toHaveValue('');
-    await expect(since2000).toHaveAttribute('aria-pressed', 'true');
+    await expect(since2020).toHaveAttribute('aria-pressed', 'true');
 
     const single = level(page, 'year').getByRole('button', { name: /^\d{4}$/ }).first();
     const year = (await single.textContent())!.trim();
     await single.click();
     await expect(single).toHaveAttribute('aria-pressed', 'true');
-    await expect(since2000).toHaveAttribute('aria-pressed', 'false');
+    await expect(since2020).toHaveAttribute('aria-pressed', 'false');
 
     await showButton(page).click();
     await expect(page).toHaveURL(new RegExp(`/of/${year}$`));

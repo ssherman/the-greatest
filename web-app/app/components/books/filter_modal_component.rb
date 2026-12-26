@@ -9,12 +9,17 @@ module Books
       {key: "location", label: "Setting", plural: "settings", hint: "Where the book is set or the place it covers, not where it comes from"}
     ].freeze
 
+    # Decades for the years readers ask for most, wider spans before that. Every
+    # year falls in exactly one.
     ERAS = [
-      {label: "Since 2000", start: 2000, end: nil},
-      {label: "1950–1999", start: 1950, end: 1999},
+      {label: "2020–present", start: 2020, end: nil},
+      {label: "2010s", start: 2010, end: 2019},
+      {label: "2000s", start: 2000, end: 2009},
+      {label: "1990s", start: 1990, end: 1999},
+      {label: "1980s", start: 1980, end: 1989},
+      {label: "1950–1979", start: 1950, end: 1979},
       {label: "1900–1949", start: 1900, end: 1949},
-      {label: "1800s", start: 1800, end: 1899},
-      {label: "Before 1800", start: nil, end: 1799}
+      {label: "Before 1900", start: nil, end: 1899}
     ].freeze
 
     RECENT_YEAR_COUNT = 5
