@@ -112,11 +112,10 @@ sequenceDiagram
 
 `auth_uid` is not unique in the database: rows copied in from the legacy site can carry a uid that belongs to a different account. `UserAuthenticationService` therefore picks one row deterministically when several person rows hold the uid:
 
-1. If every row holds the same non-blank email (compared case-insensitively), the rows are one person's duplicates: a row holding the person's data (`OWNED_DATA`: list items, reviews, saved searches, memberships, Goodreads imports, reading goals, ranking configurations) beats an empty one, then the most recent `last_sign_in_at` wins (never-signed-in rows last), then the lowest id. This needs no trusted email and never calls the email resolver, so people are not locked out of their own account.
-2. Otherwise the row whose email matches the trusted email resolved for this sign-in wins; if several match, the same tie-break applies.
-3. If none match, or there is no trusted email, it raises `AmbiguousAccount`. `AuthenticationService` maps that to error code `:ambiguous_account` ("We couldn't sign you in to your account. Please contact us.") and no session starts.
+1. The row whose email matches the trusted email resolved for this sign-in wins.
+2. If none matches, or there is no trusted email, it raises `AmbiguousAccount`. `AuthenticationService` maps that to error code `:ambiguous_account` ("We couldn't sign you in to your account. Please contact us.") and no session starts.
 
-`email` is not unique in the database either. `User` validates its uniqueness only when the address changes, because sign-in saves the row and an unchanged duplicate address must not lock its owner out.
+`email` is unique, ignoring case (`index_users_on_lower_email`). When two first sign-ins arrive at once, the one that finds its address taken looks again and signs in to the row the other created, under the same rules as any sign-in.
 
 The legacy user sync (`BooksMigration::UserMigrator`) does not add to the problem: a new legacy row whose uid another account already holds, or that another new row in the same batch carries, is inserted with a blank uid and counted as `blanked_auth_uids` in the result.
 

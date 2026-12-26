@@ -27,21 +27,16 @@ module Services
     # Yields each group as soon as it is decided (and applied), so a caller can
     # report progress that survives a later crash.
     def call
-      same_person = 0
       groups = []
 
       shared_uids.each do |uid|
         rows = User.person.where(auth_uid: uid).order(:id).to_a
-        if rows.map { |u| u.email.to_s.strip.downcase }.reject(&:blank?).uniq.size < 2 && rows.none? { |u| u.email.blank? }
-          same_person += 1
-          next
-        end
         group = process(uid, rows)
         groups << group
         yield group if block_given?
       end
 
-      Result.new(success?: true, errors: [], data: {applied: @apply, same_person_groups: same_person, groups: groups})
+      Result.new(success?: true, errors: [], data: {applied: @apply, groups: groups})
     end
 
     private

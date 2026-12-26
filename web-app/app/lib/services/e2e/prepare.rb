@@ -14,7 +14,7 @@ module Services
     # lists OWNED by the three e2e accounts, which exist for this suite alone.
     # It never touches a table, and it refuses (before any write) production
     # and any account that looks like a real person's: a Stripe or legacy
-    # membership, a legacy migration, a duplicated email, or staff in a user slot.
+    # membership, a legacy migration, or staff in a user slot.
     # Writes can reach two real catalog rows: when no books list on the primary
     # ranking yet records a crowd waiver, or a single-voter waiver, it
     # recalculates one such list's weight (crowd_waiver_list_id,
@@ -130,12 +130,9 @@ module Services
         end
 
         emails.to_h do |key, email|
-          matches = ::User.person.where("LOWER(email) = ?", email.to_s.downcase).order(:id).to_a
-          user = matches.first
+          user = ::User.person.find_by("LOWER(email) = ?", email.to_s.downcase)
           if user.nil?
             errors << "no User for #{email}; the seed project signs it in first (a browser sign-in creates the row)"
-          elsif matches.size > 1
-            errors << "#{matches.size} User rows share #{email}; refusing to guess"
           else
             errors.concat(refusals_for(key, email, user))
           end
