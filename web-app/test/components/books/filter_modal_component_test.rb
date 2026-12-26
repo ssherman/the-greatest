@@ -118,19 +118,26 @@ module Books
       assert_equal %w[2025 2024 2023 2022 2021], single_years
     end
 
-    test "eras carry their bounds" do
+    test "eras run from 2020 back to the oldest books, with no gap or overlap" do
       render_modal
 
-      before = page.find("button[data-books--filter-target='yearPreset']", text: "Before 1800", visible: :all)
-      assert_equal ["", "1799"], [before["data-start"], before["data-end"]]
-      since = page.find("button[data-books--filter-target='yearPreset']", text: "Since 2000", visible: :all)
-      assert_equal ["2000", ""], [since["data-start"], since["data-end"]]
+      eras = page.all("button[data-books--filter-target='yearPreset']", visible: :all).reject { |b| b["data-start"] == b["data-end"] }
+      assert_equal [
+        ["2020–present", "2020", ""],
+        ["2010s", "2010", "2019"],
+        ["2000s", "2000", "2009"],
+        ["1990s", "1990", "1999"],
+        ["1980s", "1980", "1989"],
+        ["1950–1979", "1950", "1979"],
+        ["1900–1949", "1900", "1949"],
+        ["Before 1900", "", "1899"]
+      ], eras.map { |b| [b.text, b["data-start"], b["data-end"]] }
     end
 
     test "an era matching the applied range is pressed" do
-      render_modal(year_start: "1950", year_end: "1999")
+      render_modal(year_start: "1950", year_end: "1979")
 
-      assert_selector "button[data-books--filter-target='yearPreset'][aria-pressed='true']", text: "1950–1999", visible: :all
+      assert_selector "button[data-books--filter-target='yearPreset'][aria-pressed='true']", text: "1950–1979", visible: :all
       assert_selector "button[data-books--filter-target='yearPreset'][aria-pressed='true']", count: 1, visible: :all
     end
 
