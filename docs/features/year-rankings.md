@@ -89,6 +89,8 @@ returns 404 at `/rc/:id` and is left out of the public API and the public MCP.
   when the year is not public.
 - `/lists/year-end` (and `/page/:page`) is retired: a 301 to `/rankings/years`. The "Year-end lists"
   tab next to "All-time lists" on `/lists` links to `/rankings/years`.
+- The filter panel's "Best of a single year" buttons (`Books::FilterModalComponent`) show five years,
+  starting at the current year once it is public and at last year until then.
 - Book pages show a "Year-end lists" group below the existing lists
   (`Books::YearListAppearancesComponent`).
 - A year list's own `/lists/:id` page is indexable. Both sitemaps include the public year pages and

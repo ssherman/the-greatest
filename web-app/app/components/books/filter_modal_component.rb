@@ -116,8 +116,13 @@ module Books
       "Any"
     end
 
+    # Best-of lists for a year only start arriving in November or December, so
+    # the current year waits until its ranking has something to show.
     def recent_years
-      (1..RECENT_YEAR_COUNT).map { |offset| Date.current.year - offset }
+      newest = Date.current.year
+      newest -= 1 unless Books::RankingConfiguration.public_year_rankings.exists?(year: newest)
+
+      Array.new(RECENT_YEAR_COUNT) { |offset| newest - offset }
     end
 
     def pressed?(start, finish)
