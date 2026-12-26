@@ -39,3 +39,17 @@ the year's rollup lists having been regenerated and the main ranking refreshed.
 ## Left to the builder
 
 Method layout and test wording.
+
+## Addition: new eras
+
+Approved by Shane 2026-12-25, after the change above merged (#672). The old set (Since 2000, 1950–1999,
+1900–1949, 1800s, Before 1800) spent two of five buttons on books before 1900 and had nothing newer
+than "Since 2000".
+
+- New set: 2020–present, 2010s, 2000s, 1990s, 1980s, 1950–1979, 1900–1949, Before 1900. Every year
+  falls in exactly one.
+- "Before 1900" stays because those books, about 10% of the ranked ones, fill 47 of the main ranking's
+  top 100 (development database, 2026-12-25).
+- No more buttons than this; it has to stay short on a phone. Eight take three rows at 320 and 390 px.
+- Not picked: a five-button set with "21st century". It overlaps 2020–present and has no quick way to
+  pick the 1980s, 1990s or 2010s.

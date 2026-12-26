@@ -183,6 +183,7 @@ spec), with counts. No search box.
 
 **Published.** Top to bottom. The owner reordered the mockup's version: eras come before single
 years, so this text wins over `published-single-year.html`.
+(The era set and the single-year rule below are superseded by `2026-12-25-filter-current-year-design.md`.)
 1. **Eras.** One-tap buttons: Since 2000, 1950–1999, 1900–1949, 1800s, Before 1800.
 2. **Best of a single year.** One-tap buttons for the last five full years, rolling with the
    calendar: in 2026 that is 2025, 2024, 2023, 2022, 2021.
