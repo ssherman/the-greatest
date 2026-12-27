@@ -32,7 +32,7 @@ Rules for user-owned rows only: `min_list_weight` 0..100, `description` ≤ 1000
 never `primary`, at most `RankingConfiguration::MAX_PER_USER` (5) per user per
 type. Model-wide: `max_list_dates_penalty_age` ≤ 200.
 
-Two of the eight settings control the voter-count penalty.
+Two of the nine settings control the voter-count penalty.
 `voter_count_full_credit` (integer 2..1,000,000, or blank) is the number of
 voters at which a list stops paying that penalty; smaller panels pay more the
 smaller they are. Blank means the ranking uses the median voter count of its
@@ -40,6 +40,13 @@ own lists. `voter_count_curve_exponent` (above 0, up to 10, default 1.5) sets ho
 quickly the penalty fades as panels grow, and only matters when a full-credit
 number is set. Both appear on the member form; the show page lists the curve only when a number is set. They matter only while the voter-count penalty is switched on for the ranking. The
 new-ranking form copies them from the official ranking.
+
+`typical_list_length` (integer 2..10,000, or blank) sets how big the bonus for a
+high position is; a higher number makes position matter less. Blank means the
+median length of every list on the site, not only the lists in this ranking, so
+a blank ranking moves when any list is added. Existing member rankings were left
+blank when the setting was added; new ones started from the official ranking copy
+its number. How it works: "Typical list length" in `rankings.md`.
 
 A penalty is **on** when a `PenaltyApplication` row exists for it and **off**
 when none does — the weight calculator already skips penalties without a row.

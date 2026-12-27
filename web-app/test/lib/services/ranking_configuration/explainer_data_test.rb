@@ -189,16 +189,37 @@ module Services
         assert_equal 1, result.data.ranked_items_count
       end
 
-      test "median_list_counts carries each configuration's own median rather than the primary's" do
+      test "list_length_rules carries the primary's own rule" do
         pad_books_list_lengths(list_count: 3, items_per_list: 6)
 
         result = ExplainerData.call(configurations: [@configuration])
 
-        counts = result.data.median_list_counts
-        assert_equal result.data.median_list_count, counts[@configuration]
+        rule = result.data.list_length_rules[@configuration]
+        assert_not rule.fixed?
+        assert_equal ::List.median_list_count(type: "Books::List"), rule.length
+        assert_equal result.data.list_length_rule, rule
       end
 
-      test "median_list_counts differs per configuration in a multi-configuration domain" do
+      test "a fixed typical list length drives the rule and the score curve" do
+        @configuration.update!(typical_list_length: 35)
+
+        data = ExplainerData.call(configurations: [@configuration]).data
+
+        assert data.list_length_rule.fixed?
+        assert_equal 35, data.list_length_rule.length
+        assert_equal 35, data.score_curve.list_length
+      end
+
+      test "a site with no list items still renders a score curve" do
+        ::List.stubs(:median_list_count).returns(0)
+
+        result = ExplainerData.call(configurations: [@configuration])
+
+        assert result.success?, result.errors.inspect
+        assert_equal 2, result.data.score_curve.list_length
+      end
+
+      test "list_length_rules differs per configuration in a multi-configuration domain" do
         albums = ranking_configurations(:music_albums_global)
         songs = ranking_configurations(:music_songs_global)
         # Distinguishable, deliberately different median list lengths per config.
@@ -207,9 +228,9 @@ module Services
 
         result = ExplainerData.call(configurations: [albums, songs])
 
-        counts = result.data.median_list_counts
-        assert_equal 2, counts.size
-        assert_not_equal counts[albums], counts[songs]
+        rules = result.data.list_length_rules
+        assert_equal 2, rules.size
+        assert_not_equal rules[albums].length, rules[songs].length
       end
 
       test "voter_count_rules is gathered per configuration rather than queried by the component" do

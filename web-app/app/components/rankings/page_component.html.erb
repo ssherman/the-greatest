@@ -26,7 +26,8 @@
     </div>
     <div class="stat">
       <div class="stat-title">Typical list length</div>
-      <div class="stat-value"><%= number_with_delimiter(data.median_list_count) %></div>
+      <div class="stat-value"><%= number_with_delimiter(data.list_length_rule.length) %></div>
+      <div class="stat-desc"><%= data.list_length_rule.fixed? ? "set by us, used for scoring" : "median of all lists" %></div>
     </div>
   </div>
 
@@ -160,7 +161,7 @@
 
   <h2 id="how-scores-work" class="text-2xl font-bold mb-4 scroll-mt-24">How something earns its score</h2>
   <div class="mb-10">
-    <%= render Rankings::ScoreCurveComponent.new(curve: data.score_curve, media_nouns: configuration.media_noun_plural) %>
+    <%= render Rankings::ScoreCurveComponent.new(curve: data.score_curve, media_nouns: configuration.media_noun_plural, list_length_rule: data.list_length_rule) %>
   </div>
 
   <% if date_penalty? %>
@@ -183,7 +184,7 @@
   <div class="mb-10">
     <%= render Rankings::ConfigurationFactsComponent.new(
       configurations: data.configurations,
-      median_list_counts: data.median_list_counts,
+      list_length_rules: data.list_length_rules,
       voter_count_rules: data.voter_count_rules
     ) %>
   </div>

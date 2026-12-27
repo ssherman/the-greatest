@@ -11,9 +11,6 @@ module ItemRankings
     end
 
     def call
-      # Get the median list count for this ranking configuration's type
-      average_list_length = median_list_count
-
       # Prepare the lists and items
       lists = prepare_lists
 
@@ -21,7 +18,7 @@ module ItemRankings
       exponential_strategy = WeightedListRank::Strategies::Exponential.new(
         exponent: ranking_configuration.exponent.to_f,
         bonus_pool_percentage: ranking_configuration.bonus_pool_percentage.to_f,
-        average_list_length: average_list_length
+        average_list_length: ranking_configuration.list_length_rule.length
       )
 
       # Calculate rankings
@@ -39,16 +36,8 @@ module ItemRankings
     protected
 
     # Subclasses should override these methods
-    def list_type
-      raise NotImplementedError, "Subclasses must implement list_type"
-    end
-
     def item_type
       raise NotImplementedError, "Subclasses must implement item_type"
-    end
-
-    def median_list_count
-      ::List.median_list_count(type: list_type)
     end
 
     # Listable ids that must not be ranked even when a list carries them. Base

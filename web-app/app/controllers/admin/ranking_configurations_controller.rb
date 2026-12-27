@@ -153,6 +153,7 @@ class Admin::RankingConfigurationsController < Admin::BaseController
       :min_list_weight,
       :voter_count_full_credit,
       :voter_count_curve_exponent,
+      :typical_list_length,
       :list_limit,
       :apply_list_dates_penalty,
       :max_list_dates_penalty_age,

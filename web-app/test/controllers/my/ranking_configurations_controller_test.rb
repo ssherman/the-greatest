@@ -267,6 +267,45 @@ class My::RankingConfigurationsControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
   end
 
+  test "update stores the typical list length and marks the ranking for refresh" do
+    sign_in_as @owner, stub_auth: true
+    @config.update_columns(needs_refresh: false)
+    patch my_ranking_configuration_path(@config), params: {ranking_configuration: valid_attributes(typical_list_length: "35")}
+    @config.reload
+    assert_equal 35, @config.typical_list_length
+    assert @config.needs_refresh?
+  end
+
+  test "a blank typical list length stores nil" do
+    sign_in_as @owner, stub_auth: true
+    @config.update_columns(typical_list_length: 35)
+    patch my_ranking_configuration_path(@config), params: {ranking_configuration: valid_attributes(typical_list_length: "")}
+    assert_nil @config.reload.typical_list_length
+  end
+
+  test "an out-of-range typical list length re-renders the form" do
+    sign_in_as @owner, stub_auth: true
+    patch my_ranking_configuration_path(@config), params: {ranking_configuration: valid_attributes(typical_list_length: "1")}
+    assert_response :unprocessable_entity
+    assert_nil @config.reload.typical_list_length
+  end
+
+  test "new from the official ranking pre-fills its typical list length" do
+    @primary.update_columns(typical_list_length: 35)
+    sign_in_as @owner, stub_auth: true
+    get new_my_ranking_configuration_path
+    assert_equal 35, @controller.view_assigns["ranking_configuration"].typical_list_length
+  end
+
+  test "show renders with the typical list length set and blank" do
+    sign_in_as @owner, stub_auth: true
+    [35, nil].each do |length|
+      @config.update_columns(typical_list_length: length)
+      get my_ranking_configuration_path(@config)
+      assert_response :success
+    end
+  end
+
   # --- new ---
 
   test "new pre-fills settings and penalties from the official configuration" do

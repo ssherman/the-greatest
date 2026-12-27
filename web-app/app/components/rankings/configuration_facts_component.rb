@@ -9,25 +9,28 @@
 # carries -50) is unreachable, but a positive one (music, games carry 1) is
 # reachable and must be shown.
 #
-# median_list_counts and voter_count_rules are passed in from
+# list_length_rules and voter_count_rules are passed in from
 # ExplainerData rather than computed here: both issue real queries
-# (List.median_list_count, RankingConfiguration#voter_count_rule), and the
+# (RankingConfiguration#list_length_rule and #voter_count_rule), and the
 # spec requires every query to live in ExplainerData so the N+1 guard has one
 # place to point at.
 class Rankings::ConfigurationFactsComponent < ViewComponent::Base
-  def initialize(configurations:, median_list_counts:, voter_count_rules:)
+  def initialize(configurations:, list_length_rules:, voter_count_rules:)
     @configurations = configurations
-    @median_list_counts = median_list_counts
+    @list_length_rules = list_length_rules
     @voter_count_rules = voter_count_rules
   end
 
   private
 
-  attr_reader :configurations, :median_list_counts, :voter_count_rules
+  attr_reader :configurations, :list_length_rules, :voter_count_rules
 
   def weight_floor(configuration) = configuration.weight_floor
 
-  def typical_list_length(configuration) = median_list_counts[configuration]
+  def typical_list_length(configuration)
+    rule = list_length_rules[configuration]
+    "#{number_with_delimiter(rule.length)} (#{rule.fixed? ? "set by us" : "median of all lists"})"
+  end
 
   def voters_for_full_credit(configuration)
     rule = voter_count_rules[configuration]
