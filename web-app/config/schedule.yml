@@ -52,6 +52,11 @@ books_fact_check_fill:
   args: ["books.fact_check", "all", null]
   description: "Queue books for the fact check: books from submissions once their facts are settled, and books whose year or language a confident answer contradicted"
 
+books_type_dispute_sweep:
+  class: Books::TypeDisputeSweepJob
+  cron: "40 4 * * *"
+  description: "Send books labelled both Fiction and Nonfiction, or whose label the judge contradicted, to the categories research queue"
+
 workflow_recovery:
   class: WorkflowRecoveryJob
   cron: "0 * * * * *"

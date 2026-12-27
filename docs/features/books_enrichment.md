@@ -263,11 +263,12 @@ migration behind the candidates. A failed chooser call fails the judge row, so t
   (`confirmed`) only after the confidence and support rule above passes (a `medium` pick with no support is
   held back `unsupported_medium` even when the book holds the link); an inherited one is cap-checked first.
 - Book type: written as Fiction or Nonfiction only at `high` confidence, when the book holds neither and
-  book_facts does not disagree. A held type that differs is reported `type_conflict` and never changed.
+  book_facts does not disagree. A held type that differs is reported `type_conflict` and not changed; at `high` confidence (or a sure `poetry` against a held Nonfiction)
+  the book goes to the `books.categories` research queue, whose answer may replace it (`docs/features/enrichment-queue.md`, "Fiction or Nonfiction").
 - A re-judge may remove links. Only when the context is not `import`, the answer is recognized with `high`
   confidence, and the dossier has external evidence, a `legacy` link is removed when the judge did not pick it
   (or a location descendant of it), no source supports it, and the judge resolved at least one entry of that
-  type. Links from any other source, audiences, Fiction and Nonfiction are never removed.
+  type. Links from any other source, audiences, Fiction and Nonfiction are never removed by a re-judge.
 
 **Facts keys.** Every row: `prompt_version`, `context`, `label`, `path`, `dossier`, `answer`, `mapping`
 (resolved entries with `via`, and unmatched with their reason), `apply` (`added`, `confirmed`, `removed`,

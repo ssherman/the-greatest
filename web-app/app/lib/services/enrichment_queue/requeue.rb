@@ -22,7 +22,7 @@ module Services
         type = Registry.fetch(@request.kind)
         updated = ::EnrichmentRequest
           .where(id: @request.id, status: REQUEUEABLE.map { |name| statuses.fetch(name) })
-          .update_all(::EnrichmentRequest::REOPEN_RESET.merge(reason: "manual", version: type.version, updated_at: Time.current))
+          .update_all(::EnrichmentRequest::REOPEN_RESET.merge(reason: type.requeue_reason(@request), version: type.version, updated_at: Time.current))
         unless updated == 1
           return Result.new(success?: false, data: nil,
             errors: [{code: :conflict, detail: "only a done, skipped or failed request can be re-queued"}])

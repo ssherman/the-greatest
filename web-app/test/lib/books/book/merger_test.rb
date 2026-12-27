@@ -33,7 +33,7 @@ module Books
       end
 
       test "a copied category item is listed as added" do
-        category = ::Books::Category.create!(name: "Russian Realism", category_type: :genre)
+        category = ::Books::Category.create!(name: "Russian Realism", category_type: :subject)
         CategoryItem.create!(category: category, item: @source)
 
         ::Books::Book::Merger.call(source: @source, target: @target)
@@ -688,8 +688,8 @@ module Books
         assert_equal 1, ::Books::SeriesBook.where(series: series, book: @target).count
       end
 
-      test "copies a category the target does not already have" do
-        category = ::Books::Category.create!(name: "Russian Realism", category_type: :genre)
+      test "copies a category of a type the target has none of" do
+        category = ::Books::Category.create!(name: "Russian Realism", category_type: :subject)
         CategoryItem.create!(category: category, item: @source)
 
         ::Books::Book::Merger.call(source: @source, target: @target)

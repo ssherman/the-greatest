@@ -34,6 +34,11 @@ module Services
 
         def still_needed?(record) = raise(NotImplementedError, "#{name} must define still_needed?")
 
+        # The reason a row carries after an admin re-queues it. A type whose
+        # still_needed? depends on the reason keeps it here, or the next claim
+        # would close the row unworked.
+        def requeue_reason(_request) = "manual"
+
         # JSON-able Hash for one item.
         def payload(record) = raise(NotImplementedError, "#{name} must define payload")
 

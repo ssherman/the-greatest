@@ -452,24 +452,51 @@ module Books
         @stats[:series_books] = count
       end
 
-      # Copy-or-skip rather than move: the source's own rows die with it. Direct
-      # links carry their source across (an inherited row on the target is
-      # upgraded); inherited links are not copied, the reconciler rebuilds them
-      # from the survivor's direct locations. Counted like the other stats: only
-      # when the target didn't already have this category (see @stats above).
+      # The survivor keeps its own categories. The source fills in only what the
+      # survivor lacks: its genres when the survivor has no genre, its subjects when
+      # the survivor has no subject, and so on. Copying everything put a junk
+      # import's Nonfiction, Memoir and Biography on Frankenstein and made it the #1
+      # nonfiction book (December 2026).
+      #
+      # Fiction/Nonfiction is its own group, so it is never taken from the source when
+      # the survivor holds either one. A survivor held as Poetry without either is
+      # complete too: a poetry book has no type.
+      #
+      # Direct links carry their source across, and one on a category the survivor
+      # only inherits upgrades that link. Inherited links are not copied, the
+      # reconciler rebuilds them from the survivor's direct locations.
       def merge_category_items
         count = 0
-        source_book.category_items.direct.find_each do |category_item|
+        skipped = 0
+        disputed = false
+        held = target_book.category_items.direct.includes(:category).map { |item| category_group(item.category) }.to_set
+        held << :book_type if target_book.category_items.direct.joins(:category).exists?(categories: {name: "Poetry", category_type: :genre})
+
+        source_book.category_items.direct.includes(:category).to_a.each do |category_item|
           existing = target_book.category_items.find_by(category_id: category_item.category_id)
-          if existing.nil?
+          if existing
+            existing.update!(source: category_item.source) if existing.source_inherited?
+          elsif held.include?(category_group(category_item.category))
+            skipped += 1
+            disputed ||= category_group(category_item.category) == :book_type && ::CategoryItem.conflicting_book_type(target_book, category_item.category).present?
+          else
             target_book.category_items.create!(category_id: category_item.category_id, source: category_item.source)
             count += 1
-          elsif existing.source_inherited?
-            existing.update!(source: category_item.source)
+            # A duplicate holding both labels gives the survivor one, and the other is a dispute.
+            held << :book_type if category_group(category_item.category) == :book_type
           end
         end
         ::Categories::AncestorReconciler.call(item_ids: [target_book.id])
         @stats[:category_items] = count
+        @stats[:category_items_skipped] = skipped
+        # The two records disagree on Fiction or Nonfiction: one of them is wrong, so it is researched.
+        ::Services::Books::Categories::TypeDispute.enqueue(target_book) if disputed
+      end
+
+      def category_group(category)
+        return :book_type if category.genre? && ::Books::Book::BOOK_TYPE_CATEGORY_NAMES.include?(category.name)
+
+        category.category_type
       end
 
       def merge_list_items

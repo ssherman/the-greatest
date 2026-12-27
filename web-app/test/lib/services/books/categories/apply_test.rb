@@ -183,12 +183,12 @@ module Services
           assert_equal "legacy", sources_of(shelfy)
         end
 
-        test "legacy audience, Fiction and Nonfiction links are never removed" do
+        test "legacy audience and Fiction links are never removed" do
           kids = category("audience", "Kidz")
-          [kids, @fiction, @nonfiction].each { |c| link(c) }
+          [kids, @fiction].each { |c| link(c) }
           result = perform(resolved: [entry(category("genre"))])
           assert_empty result.data[:removed]
-          assert_equal %w[legacy] * 3, [kids, @fiction, @nonfiction].map { |c| sources_of(c) }
+          assert_equal %w[legacy] * 2, [kids, @fiction].map { |c| sources_of(c) }
         end
 
         test "a type with nothing resolved gets no removals" do

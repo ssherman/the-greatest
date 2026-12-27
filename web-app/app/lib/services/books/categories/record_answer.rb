@@ -19,10 +19,10 @@ module Services
         KIND = "books.categories"
 
         def self.call(book:, dossier:, answer:, vocabulary:, mode:, context:, label:, rejudge:, citations: [],
-          ai_chat: nil, provider: nil, model: nil, extra_facts: {})
+          ai_chat: nil, provider: nil, model: nil, extra_facts: {}, type_confidences: [])
           new(book: book, dossier: dossier, answer: answer, vocabulary: vocabulary, mode: mode, context: context,
             label: label, rejudge: rejudge, citations: citations, ai_chat: ai_chat, provider: provider, model: model,
-            extra_facts: extra_facts).call
+            extra_facts: extra_facts, type_confidences: type_confidences).call
         end
 
         # The facts every books.categories row starts from; callers merge their
@@ -34,7 +34,7 @@ module Services
         end
 
         def initialize(book:, dossier:, answer:, vocabulary:, mode:, context:, label:, rejudge:, citations:, ai_chat:,
-          provider:, model:, extra_facts:)
+          provider:, model:, extra_facts:, type_confidences: [])
           @book = book
           @dossier = dossier
           @answer = normalize_confidences(answer.deep_symbolize_keys)
@@ -48,6 +48,7 @@ module Services
           @provider = provider
           @model = model
           @extra_facts = extra_facts
+          @type_confidences = type_confidences
           @committed = {}
         end
 
@@ -68,7 +69,7 @@ module Services
             # failed row must still carry them, or restore_removals cannot find them.
             committed["mapping"] = mapping_facts(mapped.data)
             applied = Apply.call(book: book, dossier: dossier, answer: answer, resolved: mapped.data[:resolved],
-              rejudge: rejudge, unmatched: mapped.data[:unmatched])
+              rejudge: rejudge, unmatched: mapped.data[:unmatched], type_confidences: @type_confidences)
             committed["apply"] = applied.data.deep_stringify_keys
             changed = applied.data.values_at(:added, :confirmed, :removed).any?(&:present?) || applied.data.dig(:type, :applied) == true
             attributes.merge!(outcome: changed ? :applied : :nothing_to_apply, reason: changed ? "applied" : "nothing_applied",
@@ -77,7 +78,9 @@ module Services
                 "parent_choice_chat_id" => mapped.data[:parent_ai_chat]&.id
               ).merge(extra_facts))
           end
-          book.enrichments.create!(attributes)
+          row = book.enrichments.create!(attributes)
+          dispute_type(applied.data[:type]) if applied
+          row
         rescue => e
           raise if committed.empty?
 
@@ -88,6 +91,19 @@ module Services
 
         attr_reader :book, :dossier, :answer, :vocabulary, :mode, :context, :label, :rejudge, :citations, :ai_chat,
           :provider, :model, :extra_facts, :committed
+
+        # An unresearched answer never changes the label a book holds, but a sure one
+        # that contradicts it sends the book to be researched. Best effort.
+        def dispute_type(type)
+          return if @type_confidences.any? || type[:confidence] != "high"
+
+          poem_held_as_nonfiction = type[:judged] == "poetry" && type[:held] == "Nonfiction"
+          return if type[:reason] != "type_conflict" && !poem_held_as_nonfiction
+
+          TypeDispute.enqueue(book)
+        rescue => e
+          Rails.logger.error("event=book_type_dispute_failed book_id=#{book.id} error=#{e.message}")
+        end
 
         def base_facts
           self.class.base_facts(context: context, label: label, dossier: dossier, path: "judge")
