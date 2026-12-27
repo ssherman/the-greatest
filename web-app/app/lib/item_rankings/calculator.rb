@@ -36,10 +36,6 @@ module ItemRankings
     protected
 
     # Subclasses should override these methods
-    def list_type
-      raise NotImplementedError, "Subclasses must implement list_type"
-    end
-
     def item_type
       raise NotImplementedError, "Subclasses must implement item_type"
     end

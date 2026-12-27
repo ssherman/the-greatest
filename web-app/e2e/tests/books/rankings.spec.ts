@@ -14,6 +14,14 @@ test.describe('Books rankings explainer', () => {
     await expect(page.getByRole('heading', { name: 'How Our Rankings Work', level: 1 })).toBeVisible();
   });
 
+  test('the settings table explains the typical list length', async ({ page }) => {
+    await page.goto('/rankings');
+
+    const row = page.locator('main').getByRole('row').filter({ has: page.getByRole('rowheader', { name: /Typical list length/ }) });
+    await expect(row).toBeVisible();
+    await expect(row.getByRole('cell')).toHaveText(/^\s*[\d,.]+ \((set by us|median of all lists)\)\s*$/);
+  });
+
   test('the footer links to it from another page', async ({ page }) => {
     await page.goto('/');
 

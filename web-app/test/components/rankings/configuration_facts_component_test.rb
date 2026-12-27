@@ -6,10 +6,10 @@ module Rankings
       @configuration = ranking_configurations(:books_global)
     end
 
-    def render_component(configurations:, median_list_counts: nil, voter_count_rules: nil)
+    def render_component(configurations:, list_length_rules: nil, voter_count_rules: nil)
       render_inline(ConfigurationFactsComponent.new(
         configurations: configurations,
-        median_list_counts: median_list_counts || configurations.index_with { 50 },
+        list_length_rules: list_length_rules || configurations.index_with { RankingConfiguration::ListLengthRule.new(fixed: false, length: 50) },
         voter_count_rules: voter_count_rules || configurations.index_with { RankingConfiguration::VoterCountRule.new(fixed: false, full_credit: 24, exponent: nil) }
       ))
     end
@@ -55,18 +55,20 @@ module Rankings
       assert_text(floor_row, "1")
     end
 
-    test "renders each configuration's own typical list length" do
+    test "labels each typical list length as set by us or as a median" do
       books = ranking_configurations(:books_global)
       albums = ranking_configurations(:music_albums_global)
 
-      render_component(
-        configurations: [books, albums],
-        median_list_counts: {books => 100, albums => 275}
-      )
+      rule = RankingConfiguration::ListLengthRule
+
+      render_component(configurations: [books, albums], list_length_rules: {
+        books => rule.new(fixed: true, length: 35),
+        albums => rule.new(fixed: false, length: 275.5)
+      })
 
       length_row = page.find("tr", text: "Typical list length")
-      assert_text(length_row, "100")
-      assert_text(length_row, "275")
+      assert_text(length_row, "35 (set by us)")
+      assert_text(length_row, "275.5 (median of all lists)")
     end
 
     test "shows the fixed full-credit number, or the median labelled as one, without querying" do
