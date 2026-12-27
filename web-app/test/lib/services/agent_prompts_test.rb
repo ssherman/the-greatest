@@ -1068,6 +1068,16 @@ module Services
       assert_includes prompt, "`create_admin_list` needs the main ranking's `ranking_configuration_id` for a list with no `covered_year`"
     end
 
+    test "all three list prompts require evidence for the penalty 3 decision on recommendations" do
+      [AgentPrompts.for_list_audit, AgentPrompts.for_unapproved_lists,
+        AgentPrompts.for_new_lists(ranking_configuration: ranking_configurations(:books_global))].each do |prompt|
+        decision = prompt.lines.find { |line| line.match?(/\bpenalty 3\b/i) }
+        assert decision, "Missing penalty 3 check for recommendation lists"
+        assert_includes decision, "series overview"
+        assert_includes decision, "even when you leave it off"
+      end
+    end
+
     test "all three list prompts carry the covered_year rule and the range of years with a year ranking" do
       ::Books::RankingConfiguration.create!(name: "Best of 1970", global: true, primary: false, year: 1970, algorithm_version: 1, exponent: 3.0, bonus_pool_percentage: 6.0, min_list_weight: 1)
       ::Books::RankingConfiguration.create!(name: "Best of this year", global: true, primary: false, year: Date.current.year, algorithm_version: 1, exponent: 3.0, bonus_pool_percentage: 6.0, min_list_weight: 1)
