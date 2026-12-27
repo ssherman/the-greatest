@@ -26,6 +26,7 @@
 #  refresh_status                     :integer          default("idle"), not null
 #  secondary_mapped_list_cutoff_limit :integer
 #  type                               :string           not null
+#  typical_list_length                :integer
 #  user_shared                        :boolean          default(FALSE), not null
 #  voter_count_curve_exponent         :decimal(10, 2)   default(1.5), not null
 #  voter_count_full_credit            :integer
@@ -76,6 +77,16 @@ class RankingConfiguration < ApplicationRecord
     end
   end
 
+  # The list length the position bonus is scaled by: `fixed` is true when the
+  # ranking names its own number, false when it is the median of every list of
+  # its type. A fixed number is what stops newly added lists from rescoring the
+  # ones already ranked.
+  ListLengthRule = Data.define(:fixed, :length) do
+    def fixed?
+      fixed
+    end
+  end
+
   # The attributes a user can tune and that change the computed result. Editing
   # any of these marks a user-owned configuration as needing a refresh.
   RANKING_SETTINGS = %w[
@@ -118,6 +129,7 @@ class RankingConfiguration < ApplicationRecord
   validates :year, numericality: {only_integer: true, greater_than: 0}, allow_nil: true
   validates :voter_count_full_credit, numericality: {only_integer: true, greater_than_or_equal_to: 2, less_than_or_equal_to: 1_000_000}, allow_nil: true
   validates :voter_count_curve_exponent, presence: true, numericality: {greater_than: 0, less_than_or_equal_to: 10}
+  validates :typical_list_length, numericality: {only_integer: true, greater_than_or_equal_to: 2, less_than_or_equal_to: 10_000}, allow_nil: true
 
   # User-owned only. The books primary stores -50 and must stay valid; the
   # weight calculator floors at 0 anyway (see #weight_floor).
@@ -285,6 +297,16 @@ class RankingConfiguration < ApplicationRecord
     else
       VoterCountRule.new(fixed: false, full_credit: median_voter_count, exponent: nil)
     end
+  end
+
+  # The calculator and the public explainer read the list length from here so
+  # they cannot drift apart. A whole median is returned as an Integer because
+  # the explainer prints it.
+  def list_length_rule
+    return ListLengthRule.new(fixed: true, length: typical_list_length) if typical_list_length
+
+    median = List.median_list_count(type: type.sub("RankingConfiguration", "List"))
+    ListLengthRule.new(fixed: false, length: (median == median.to_i) ? median.to_i : median)
   end
 
   def median_voter_count

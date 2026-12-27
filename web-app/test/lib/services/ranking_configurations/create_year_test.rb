@@ -22,6 +22,12 @@ module Services
         assert_not_equal @main.bonus_pool_percentage, created.bonus_pool_percentage
       end
 
+      test "copies the fixed typical list length from the latest year ranking" do
+        @year_2025.update_columns(typical_list_length: 35)
+
+        assert_equal 35, create_year(1999).data[:ranking_configuration].typical_list_length
+      end
+
       test "names the ranking and leaves it global, unpublished and not primary" do
         result = create_year(1999)
         created = result.data[:ranking_configuration]

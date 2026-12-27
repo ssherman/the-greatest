@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_25_053719) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_27_213926) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -1868,6 +1868,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_25_053719) do
     t.text "last_refresh_error"
     t.integer "voter_count_full_credit"
     t.decimal "voter_count_curve_exponent", precision: 10, scale: 2, default: "1.5", null: false
+    t.integer "typical_list_length"
     t.index ["inherited_from_id"], name: "index_ranking_configurations_on_inherited_from_id"
     t.index ["primary_mapped_list_id"], name: "index_ranking_configurations_on_primary_mapped_list_id"
     t.index ["secondary_mapped_list_id"], name: "index_ranking_configurations_on_secondary_mapped_list_id"

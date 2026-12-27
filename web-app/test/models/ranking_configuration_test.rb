@@ -26,6 +26,7 @@
 #  refresh_status                     :integer          default("idle"), not null
 #  secondary_mapped_list_cutoff_limit :integer
 #  type                               :string           not null
+#  typical_list_length                :integer
 #  user_shared                        :boolean          default(FALSE), not null
 #  voter_count_curve_exponent         :decimal(10, 2)   default(1.5), not null
 #  voter_count_full_credit            :integer
@@ -676,5 +677,41 @@ class RankingConfigurationTest < ActiveSupport::TestCase
     assert_equal 100, rule.full_credit
     assert_equal 1.5, rule.exponent
     assert_kind_of Float, rule.exponent
+  end
+
+  test "typical_list_length is optional and must be an integer from 2 to 10,000" do
+    config = ranking_configurations(:books_global)
+    [nil, 2, 35, 10_000].each { |v|
+      config.typical_list_length = v
+      assert config.valid?, "#{v.inspect} should be valid"
+    }
+    [1, 0, -5, 10_001, 2.5].each { |v|
+      config.typical_list_length = v
+      assert_not config.valid?, "#{v.inspect} should be invalid"
+    }
+  end
+
+  test "list_length_rule uses the fixed number without querying the median" do
+    config = ranking_configurations(:books_global)
+    config.typical_list_length = 35
+    List.expects(:median_list_count).never
+    rule = config.list_length_rule
+    assert rule.fixed?
+    assert_equal 35, rule.length
+  end
+
+  test "list_length_rule falls back to the median of its own list type" do
+    config = ranking_configurations(:music_albums_global)
+    {22.0 => "22", 99.5 => "99.5", 0 => "0"}.each do |median, shown|
+      List.expects(:median_list_count).with(type: "Music::Albums::List").returns(median)
+      rule = config.list_length_rule
+      assert_not rule.fixed?
+      assert_equal shown, rule.length.to_s
+    end
+  end
+
+  test "a member's blank ranking stays on the median when the official one is fixed" do
+    Books::RankingConfiguration.default_primary.update_columns(typical_list_length: 35)
+    assert_not Books::RankingConfiguration.new(global: false).list_length_rule.fixed?
   end
 end
