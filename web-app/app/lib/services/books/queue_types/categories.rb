@@ -41,6 +41,12 @@ module Services
               ::Books::Book.where(id: book.id).where(Services::Books::Categorize::Backfill.no_genre_sql).exists?
           end
 
+          # A re-queued type dispute is still a dispute.
+          def requeue_reason(request)
+            reason = Services::Books::Categories::TypeDispute::REASON
+            (request.reason == reason) ? reason : super
+          end
+
           def payload(book)
             dossier = Services::Books::Categorize::Dossier.build(book: book)
             {"book_id" => book.id, "record" => dossier.record,

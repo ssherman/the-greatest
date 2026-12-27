@@ -131,7 +131,7 @@ A book holds one of the two labels, never both. `CategoryItem` refuses the secon
 - the paid judge contradicted the label at high confidence,
 - the book holds both, written by raw SQL such as the legacy sync. `Books::TypeDisputeSweepJob` looks for these every day at 04:40 UTC.
 
-The researched answer settles it (`Categories::Apply#settle_type`): the wrong label goes and the right one is added. A book of poems ends with Poetry and neither label. A disputed book accepts a high or medium answer; any other book in this queue has its label replaced only by a high one. A dispute is asked once: a row resolved for this reason is opened again only by Re-queue.
+The researched answer settles it (`Categories::Apply#settle_type`): the wrong label goes and the right one is added. A book of poems ends with Poetry and neither label. A disputed book accepts a high or medium answer; any other book in this queue has its label replaced only by a high one. A dispute is asked once: a row resolved for this reason is opened again only by Re-queue, which keeps the reason (`Type.requeue_reason`), so the book is researched again.
 
 ### `books.book_facts`
 
