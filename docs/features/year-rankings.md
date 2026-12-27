@@ -52,6 +52,7 @@ filters on it. See `list-audits.md`.
 - `Services::RankingConfigurations::CreateYear` builds the ranking for one year, copying settings and
   penalties from the most recently tuned year ranking (2025's settings today), else the main ranking.
   It is idempotent, and the admin "next year" action sits on top of it.
+  The copied settings include `typical_list_length`, so a new year keeps the latest year's fixed number.
 - `Services::RankingConfigurations::BackfillYears` sets `ranking_configurations.year` on legacy rows
   named "The Best Books of YYYY". A name it cannot parse, or a year another ranking already holds, is
   skipped and reported in the result, not raised on.

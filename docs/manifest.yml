@@ -532,7 +532,8 @@ docs:
     summary: >-
       How aggregate rankings are computed with the weighted_list_rank gem: ItemRankings::Calculator
       and its per-domain subclasses, ItemRankings::List and Item, algorithm parameters from
-      RankingConfiguration, and how results are written to ranked_items.
+      RankingConfiguration, the typical list length that sizes the position bonus, and how results
+      are written to ranked_items.
     domains: [shared]
     kind: feature
   - path: docs/features/reader-profile.md

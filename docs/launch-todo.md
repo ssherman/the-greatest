@@ -594,6 +594,18 @@ In order. Each step says whether it is safe now or what it waits for.
     of a finished import that were set aside that way come back only by uploading the file again. Details:
     `docs/features/import-finder.md`, "The four stages".
 
+43. **Fixed typical list length. Shane runs it, after the deploy.** Why: "Typical list length" in
+    `docs/features/rankings.md`. The deploy changes no scores; these steps do.
+    1. In the admin, set **Typical List Length** to 35 on the main books ranking and save.
+    2. In a production console in the web container, set it on every year ranking:
+       `Books::RankingConfiguration.year_rankings.each { |c| c.update!(typical_list_length: 35) }.size`.
+       Expect 57.
+    3. `bin/rails "dynamic_lists:regenerate[Books::RankingConfiguration]"`. It recalculates every year in
+       order, then queues one refresh of the main ranking.
+    4. Check the top three: *Ulysses*, *The Great Gatsby*, *In Search of Lost Time*, unless lists added since
+       2026-12-27 moved them. In 2022, *Trust* passes *The Candy House*. To undo, clear the numbers and
+       repeat step 3.
+
 ## 5. Cutover, hostname switch, after launch
 
 ### 5.1 Cutover day

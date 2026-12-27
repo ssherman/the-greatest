@@ -28,9 +28,7 @@ Base calculator class that implements the core ranking algorithm using the `weig
 #### Key Methods
 
 - `call()` - Main entry point that performs ranking calculation
-- `list_type()` - Abstract method for subclasses to define list type
 - `item_type()` - Abstract method for subclasses to define item type
-- `median_list_count()` - Calculates median list count for the ranking type
 
 #### Return Value
 
@@ -49,6 +47,7 @@ Uses configurable parameters from `RankingConfiguration`:
 - `max_list_dates_penalty_percentage` - Maximum penalty percentage (default: 80%)
 - `voter_count_full_credit` - Voter count at which the voter-count penalty reaches zero (default: blank, meaning the median of the ranking's lists)
 - `voter_count_curve_exponent` - How quickly that penalty fades as panels grow (default: 1.5)
+- `typical_list_length` - The list length the position bonus is scaled by (default: blank, meaning the median length of all lists of that type). See "Typical list length" below
 
 ### ItemRankings::List
 
@@ -107,28 +106,47 @@ ranking_configuration.ranked_items
   .delete_all
 ```
 
+## Typical list length
+
+A book near the top of a list earns a position bonus on top of the list's weight. The size of that
+bonus is divided by one number, the typical list length. A higher number makes position matter less.
+
+`RankingConfiguration#list_length_rule` returns it, and both the calculator and the public `/rankings`
+page read it from there:
+
+- **`typical_list_length` set** (integer 2..10,000): that number. The median is never queried.
+- **Blank (the default)**: `List.median_list_count`, the median item count of every list of that type
+  that has items. It includes lists that are on no ranking, or only on a year ranking.
+
+The length of an individual list almost cancels out of the formula, so this number works as one
+dial for the whole ranking. With an exponent of 3 and a bonus pool of 3, first place on a list is
+worth about `12 / typical length` extra, as a share of the list's weight: 55% at 22, 34% at 35, 24% at 50.
+
+A blank ranking is therefore rescored whenever lists are added, old lists included. On 2026-12-27
+about 100 mostly short books lists took the median from 25 to 22. That made *In Search of Lost Time*
+the #1 book, although the new lists that name it gave it 2 points. The fixed number exists to stop that.
+Changing it moves every score on the ranking, so compare before and after.
+
+Design, simulation and the choice of 35 for books:
+`docs/superpowers/specs/2026-12-27-fixed-typical-list-length-design.md`.
+
 ## Type-Specific Calculators
 
 Each media type has its own calculator that inherits from the base class:
 
 ### ItemRankings::Music::Albums::Calculator
-- `list_type`: "Music::Albums::List"
 - `item_type`: "Music::Album"
 
 ### ItemRankings::Music::Songs::Calculator
-- `list_type`: "Music::Songs::List"
 - `item_type`: "Music::Song"
 
 ### ItemRankings::Books::Calculator
-- `list_type`: "Books::List"
 - `item_type`: "Book"
 
 ### ItemRankings::Movies::Calculator
-- `list_type`: "Movies::List"
 - `item_type`: "Movie"
 
 ### ItemRankings::Games::Calculator
-- `list_type`: "Games::List"
 - `item_type`: "Game"
 
 ## Penalty System
@@ -267,7 +285,6 @@ end
 - Filters out unverified list items (`listable_id.nil?`)
 - Only processes active lists (`status: :active`)
 - Caches calculator instances per ranking configuration
-- Uses median list count for algorithm optimization
 
 ### Memory Management
 
@@ -317,6 +334,7 @@ end
 - `max_list_dates_penalty_percentage`: 80%
 - `voter_count_full_credit`: blank (median of the ranking's lists)
 - `voter_count_curve_exponent`: 1.5
+- `typical_list_length`: blank (median length of all lists of that type)
 
 ## Admin Interface
 
