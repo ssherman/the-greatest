@@ -34,10 +34,6 @@ module ItemRankings
 
         protected
 
-        def list_type
-          raise NotImplementedError, "Authors are derived from ranked books, not ranked from lists"
-        end
-
         def item_type
           "Books::Author"
         end

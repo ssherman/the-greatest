@@ -29,12 +29,6 @@ module ItemRankings
           assert_equal "Music::Artist", @calculator.send(:item_type)
         end
 
-        test "list_type raises NotImplementedError" do
-          assert_raises(NotImplementedError) do
-            @calculator.send(:list_type)
-          end
-        end
-
         test "call returns success result with data" do
           result = @calculator.call
 

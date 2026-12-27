@@ -47,6 +47,7 @@
       <dl class="grid gap-3 sm:grid-cols-2 text-sm">
         <div><dt class="text-base-content/70">Position bonus curve</dt><dd><%= @ranking_configuration.exponent.to_f %></dd></div>
         <div><dt class="text-base-content/70">Bonus pool</dt><dd><%= @ranking_configuration.bonus_pool_percentage.to_f %>%</dd></div>
+        <div><dt class="text-base-content/70">Typical list length</dt><dd><%= @ranking_configuration.typical_list_length || "median of all lists" %></dd></div>
         <div><dt class="text-base-content/70">Lowest possible weight</dt><dd><%= @ranking_configuration.min_list_weight %></dd></div>
         <div>
           <dt class="text-base-content/70">Recency adjustment</dt>

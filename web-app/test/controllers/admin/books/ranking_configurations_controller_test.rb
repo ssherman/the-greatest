@@ -99,6 +99,22 @@ module Admin
         assert_nil @rc.reload.voter_count_full_credit
       end
 
+      test "update stores the typical list length, and a blank one as nil" do
+        sign_in_as(@admin_user, stub_auth: true)
+        patch admin_books_ranking_configuration_path(@rc), params: {ranking_configuration: {typical_list_length: "35"}}
+        assert_equal 35, @rc.reload.typical_list_length
+
+        patch admin_books_ranking_configuration_path(@rc), params: {ranking_configuration: {typical_list_length: ""}}
+        assert_nil @rc.reload.typical_list_length
+      end
+
+      test "update rejects a typical list length below 2 and stores nothing" do
+        sign_in_as(@admin_user, stub_auth: true)
+        patch admin_books_ranking_configuration_path(@rc), params: {ranking_configuration: {typical_list_length: "1"}}
+        assert_response :unprocessable_entity
+        assert_nil @rc.reload.typical_list_length
+      end
+
       test "permits year and secondary cutoff on update" do
         config = ranking_configurations(:books_year_2025)
         sign_in_as(@admin_user, stub_auth: true)

@@ -40,9 +40,14 @@
         <% end %>
       </tr>
       <tr>
-        <th scope="row">Typical list length</th>
+        <th scope="row">
+          Typical list length
+          <p class="text-sm font-normal text-base-content/70">
+            Sets the size of the bonus for a high position. Higher means position matters less.
+          </p>
+        </th>
         <% configurations.each do |configuration| %>
-          <td><%= number_with_delimiter(typical_list_length(configuration)) %></td>
+          <td><%= typical_list_length(configuration) %></td>
         <% end %>
       </tr>
       <tr>

@@ -91,6 +91,19 @@
       </fieldset>
 
       <fieldset class="fieldset">
+        <%= form.label :typical_list_length, "Typical list length", class: "fieldset-legend" %>
+        <%= form.number_field :typical_list_length, min: 2, max: 10_000, step: 1,
+              class: field_class.call(:typical_list_length, "input"),
+              aria: {describedby: "ranking-list-length-help ranking-list-length-errors"} %>
+        <p id="ranking-list-length-help" class="text-sm text-base-content/70">
+          Sets how big the bonus for a high position is. A higher number makes position matter less. Leave blank to use the median length of all lists on the site, which moves as lists are added.
+        </p>
+        <div id="ranking-list-length-errors" class="space-y-1 text-sm text-error">
+          <% errors.full_messages_for(:typical_list_length).each do |message| %><p role="alert"><%= message %></p><% end %>
+        </div>
+      </fieldset>
+
+      <fieldset class="fieldset">
         <%= form.label :min_list_weight, "Lowest possible weight", class: "fieldset-legend" %>
         <%= form.number_field :min_list_weight, min: 0, max: 100, step: 1, required: true,
               class: field_class.call(:min_list_weight, "input"),
