@@ -134,6 +134,36 @@ module Services
           assert_equal 9, record({}, {extra_facts: {"queue_request_id" => 9}}).facts["queue_request_id"]
         end
 
+        def ranked_book(rank)
+          ::Books::Book.create!(title: "Audit #{rank.inspect}").tap do |book|
+            next unless rank
+            RankedItem.create!(item: book, ranking_configuration: ranking_configurations(:books_global), rank: rank, score: 1)
+          end
+        end
+
+        def audit(book, overrides = {}, context: "backfill")
+          record(overrides, {book: book, mode: :knowledge, context: context, label: "audit", rejudge: true})
+          EnrichmentRequest.where(enrichable: book, kind: "books.categories").pluck(:reason, :status)
+        end
+
+        test "the audit queues the top 1,000 and the unsure ranked books for research, once" do
+          top, sure, unsure, doubted, unranked = [1_000, 1_001, 1_002, 1_003, nil].map { ranked_book(it) }
+          held = genre("Doubted Genre")
+          doubted.category_items.create!(category: held, source: :legacy)
+          queued = [["audit", "pending"]]
+
+          assert_equal queued, audit(top)
+          assert_empty audit(sure)
+          assert_equal queued, audit(unsure, {confidence: "medium"})
+          Services::Books::Categorize::Dossier.any_instance.stubs(:external?).returns(true)
+          assert_equal queued, audit(doubted, {wrong_categories: [{id: held.id, confidence: "medium", reason: "x"}]})
+          assert_empty audit(unranked, {confidence: "medium"})
+          assert_empty audit(ranked_book(1), context: "import")
+
+          EnrichmentRequest.find_by(enrichable: top).update!(status: :done)
+          assert_equal [["audit", "done"]], audit(top), "a book already researched is not queued again"
+        end
+
         test "citations and provider are stored on the row" do
           row = record({}, {citations: ["https://example.org/a"]})
           assert_equal [["https://example.org/a"], "agent"], [row.citations, row.provider]

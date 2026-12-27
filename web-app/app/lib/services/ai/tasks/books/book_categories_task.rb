@@ -17,9 +17,10 @@ module Services
             - "subjects": free-text names, at most 8, most important first. A subject is a browse page a reader would want this book on ("World War II", "Chess", "Slavery"). It is not a theme so broad that it describes most literary fiction, such as identity, love, family or human nature, unless the book is centrally about that.
             - "locations": free-text places, at most 5. Each is the most specific place the book is substantially set in; for nonfiction, the place the book is about. Never list every place the book mentions. Mark each "real" or "fictional" (an invented place such as Middle-earth or Yoknapatawpha County is fictional). Give "parent", the containing place ("France" for Paris, "United States" for Georgia the state), or null when there is none. For a fictional place, "parent" is the real place it sits in (Maycomb is in "Alabama", East Egg in "Long Island", Longbourn in "Hertfordshire"), or null for an invented world with no real setting (Middle-earth).
             - "unlisted_genres": at most 5 genre names the evidence uses (Wikidata, Wikipedia, WorldCat, Goodreads) that are not on the lists, such as "Bildungsroman". For each, give "closest_id", the id of the listed genre or audience it means, or null when nothing on the list covers it. This is a report only.
+            - "wrong_categories": the ids, from the categories the book holds now, of those that do not belong on this book at all: they describe another book or are false. A fiction genre on a nonfiction book is wrong ("Political Fiction" on a treatise), and so is a nonfiction genre on a novel ("Biography" on a story about an invented person). A category that fits but is minor, broad or missing from your own lists is not wrong: leave it out. Never list Fiction or Nonfiction. Give an empty list when every category fits. Say high only when you are sure it does not belong.
           RULES
 
-          PROMPT_VERSION = 2
+          PROMPT_VERSION = 3
           WORLDCAT_SUBJECTS = 25
           GOODREADS_SHELVES = 15
 
@@ -80,10 +81,10 @@ module Services
             lines << "Description (our record): #{record["description"]}" if record["description"].present?
             current = Array(record["categories"])
             if current.any?
-              lines << "Categories the book holds now (source in brackets):"
+              lines << "Categories the book holds now (id, then source in brackets):"
               current.each do |entry|
                 chain = Array(entry["ancestors"])
-                lines << "- #{entry["type"]}: #{entry["name"]}#{" (under #{chain.join(" › ")})" if chain.any?} [#{entry["source"]}]"
+                lines << "- #{entry["type"]} #{entry["id"]}: #{entry["name"]}#{" (under #{chain.join(" › ")})" if chain.any?} [#{entry["source"]}]"
               end
             end
             lines
@@ -194,6 +195,12 @@ module Services
             required :closest_id, Integer, nil?: true, doc: "The id of the listed genre or audience it means, or null when nothing on the list covers it"
           end
 
+          class WrongFact < OpenAI::BaseModel
+            required :id, Integer, doc: "The id of a category the book holds now"
+            required :confidence, String, doc: "high, medium or low"
+            required :reason, String, doc: "Short note saying why it does not belong"
+          end
+
           class ResponseSchema < OpenAI::BaseModel
             required :recognized, OpenAI::Boolean, doc: "false if you do not know this specific book"
             required :confidence, String, doc: "high, medium or low, overall"
@@ -203,6 +210,7 @@ module Services
             required :subjects, OpenAI::ArrayOf[SubjectFact], doc: "At most 8, most important first"
             required :locations, OpenAI::ArrayOf[LocationFact], doc: "At most 5"
             required :unlisted_genres, OpenAI::ArrayOf[UnlistedGenre], doc: "At most 5 genre names from the evidence that are not on the lists"
+            required :wrong_categories, OpenAI::ArrayOf[WrongFact], doc: "Held categories that do not belong on this book; empty when all fit"
           end
         end
       end

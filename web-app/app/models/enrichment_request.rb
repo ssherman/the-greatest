@@ -48,7 +48,7 @@
 class EnrichmentRequest < ApplicationRecord
   LEASE = 30.minutes
   MAX_ATTEMPTS = 3
-  REASONS = %w[missing research_wanted changed version manual type_conflict].freeze
+  REASONS = %w[missing research_wanted changed version manual type_conflict audit].freeze
 
   # "via" is uncountable, so the generated mapping is EnrichmentRequest.resolved_via.
   enum :status, {pending: 0, claimed: 1, submitted: 2, done: 3, skipped: 4, failed: 5}

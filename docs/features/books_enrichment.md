@@ -222,7 +222,7 @@ source and, for a location, its ancestors); Wikidata's `genres`, `main_subjects`
 Goodreads page. The ledger stores a trimmed copy (plot 500, WorldCat subjects 15, a record description over
 300 characters dropped).
 
-**Task and vocabulary.** `BookCategoriesTask` (`PROMPT_VERSION` 2, so a backfill re-judges books done under version 1) gets the closed genre and audience lists
+**Task and vocabulary.** `BookCategoriesTask` (`PROMPT_VERSION` 3. A backfill re-judges ranked books done under an older version; an unranked book done under version 2 stays done) gets the closed genre and audience lists
 as `id: name — definition`, the definition being `categories.description`. Genres and the audience come back
 as ids from that list; subjects and locations come back as names (locations also carry real or fictional and
 a parent hint, which for a fictional place is the real place it sits in, or null for an invented world); `book_type` is fiction, nonfiction, poetry, religious or unknown. It also lists up to five
@@ -253,22 +253,23 @@ migration behind the candidates. A failed chooser call fails the judge row, so t
   ADDING (`Support#supports_addition?`) is looser than support for keeping: Wikidata, Wikipedia, WorldCat or a matching Goodreads shelf
   (`supported?`), or the book already holds the category (any source), or the category's name appears as a whole word in the
   description, Wikipedia lead or plot, or WorldCat summary, or in any Goodreads shelf name. Removals still use the strict `supported?`.
-- Removals (a confident, externally evidenced re-judge only) never touch a legacy link the judge named: a link
-  among the candidates offered for an unmatched name, or whose name key equals a proposed name's, stays. A type
-  is stripped only when it has at least one `high` or `medium` pick; low picks protect but do not enable removals.
-  A legacy subject is also kept when its name or an alternative name appears as a whole word or phrase inside the name of any
-  subject the judge picked, at any confidence (Gender stays beside Gender Roles; War does not stay beside Warsaw Uprising). A
-  legacy ancestor of a picked location stays (United States beside Alabama).
+- Removals: only the held categories the answer names in `wrong_categories`, never one it merely did not pick. The answer
+  lists at most eight subjects and a book can truly have more, so silence says nothing. Removed when the entry is `high`,
+  the answer is recognized with `high` confidence, and there is outside evidence (or the answer was web-researched). An
+  unsure entry, or a paid answer that calls a category wrong when a source supports it, is kept and reported in `doubted`.
+  A category an admin added is never removed, nor one the same answer picked.
 - A new link has source `ai`. A held `legacy` or `inherited` link the judge picked is upgraded to `ai`
   (`confirmed`) only after the confidence and support rule above passes (a `medium` pick with no support is
   held back `unsupported_medium` even when the book holds the link); an inherited one is cap-checked first.
 - Book type: written as Fiction or Nonfiction only at `high` confidence, when the book holds neither and
   book_facts does not disagree. A held type that differs is reported `type_conflict` and not changed; at `high` confidence (or a sure `poetry` against a held Nonfiction)
   the book goes to the `books.categories` research queue, whose answer may replace it (`docs/features/enrichment-queue.md`, "Fiction or Nonfiction").
-- A re-judge may remove links. Only when the context is not `import`, the answer is recognized with `high`
-  confidence, and the dossier has external evidence, a `legacy` link is removed when the judge did not pick it
-  (or a location descendant of it), no source supports it, and the judge resolved at least one entry of that
-  type. Links from any other source, audiences, Fiction and Nonfiction are never removed by a re-judge.
+- A re-judge is every context except `import`. Links of any source but `admin` can be removed.
+
+**The label audit.** `RANKED=1 bin/rails "books:categorize:backfill[categories_only,all,<label>]"` judges every ranked book not
+yet judged under version 3, best rank first (dry run unless `APPLY=1`). A book ranked in the top 1,000, or whose answer was
+unsure (`doubted` categories, not `high`, not recognized), then goes to the `books.categories` research queue with reason
+`audit` (`Categories::ResearchQueue`), where an agent checks each held category on the web.
 
 **Facts keys.** Every row: `prompt_version`, `context`, `label`, `path`, `dossier`, `answer`, `mapping`
 (resolved entries with `via`, and unmatched with their reason), `apply` (`added`, `confirmed`, `removed`,
@@ -286,13 +287,13 @@ research rows of both `books.origin` and `books.categories`.
 |---|---|
 | `books:categories:report[label]` | Counts the newest row per book: outcomes, added, confirmed, removed and held back by type, type conflicts, unmatched names, `unlisted_genres` and research cost. Dry, no label means every run. `unlisted_genres` are alias suggestions `{name, genre_id, genre_name, count}`, grouped by case-folded name and genre; a closest id that is not an active genre or audience becomes none. Wikidata labels the matcher cannot resolve are counted too. |
 | `books:categories:add_aliases[label]` | Adds each suggestion that names a genre as an alternative name on that genre. Dry run unless `APPLY=1`; `NAMES=a,b` limits it to those names, `MIN=n` sets the minimum count. Skips (and reports) a name that already matches an active genre or audience; never creates a category. |
-| `books:categories:restore_removals[label]` | Puts back the legacy links a run removed (`APPLY=1` writes; reads every row with the label; skips a category that is gone or a link the book holds again). The undo. |
+| `books:categories:restore_removals[label]` | Puts back the links a run removed, each with the source it had (`APPLY=1` writes; reads every row with the label; skips a category that is gone or a link the book holds again). The undo. |
 | `books:categories:write_definitions` | Described above. |
 
 The alias suggestions are for adding alternative names to existing genres, or ignoring; nothing
 creates a genre from them.
 
-The same split holds for categories: `Services::Books::Categories::RecordAnswer` holds the mapping, the apply and the ledger row, and is shared by `Judge` and the queue's `books.categories` type. The queue calls it with `rejudge: false`, so an agent never removes a link, and it applies even while `BOOKS_CATEGORIES_JUDGE_ENABLED` is off, because that switch gates only the automatic judge.
+The same split holds for categories: `Services::Books::Categories::RecordAnswer` holds the mapping, the apply and the ledger row, and is shared by `Judge` and the queue's `books.categories` type. The queue calls it with `rejudge: true`, so an agent removes the categories it names as wrong, and it applies even while `BOOKS_CATEGORIES_JUDGE_ENABLED` is off, because that switch gates only the automatic judge.
 
 ## Tuning
 

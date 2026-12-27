@@ -121,11 +121,11 @@ module Services
           assert judge.success?
         end
 
-        test "mapping facts carry the unmatched candidate ids and Apply receives the unmatched list" do
+        test "mapping facts carry the unmatched candidate ids" do
           stub_task({})
           unmatched = [{type: "subject", proposed: "Odd", via: "declined", candidate_ids: [5, 6]}]
           Mapper.stubs(:call).returns(Mapper::Result.new(success?: true, errors: [], data: {resolved: [], unmatched: unmatched, ai_chat: nil}))
-          Apply.expects(:call).with(has_entry(unmatched: unmatched)).returns(Apply::Result.new(success?: true, errors: [], data: applied_data(added: [])))
+          Apply.expects(:call).returns(Apply::Result.new(success?: true, errors: [], data: applied_data(added: [])))
           row = judge.data[:enrichments].sole
           assert_equal [5, 6], row.facts.dig("mapping", "unmatched", 0, "candidate_ids")
         end
@@ -306,10 +306,10 @@ module Services
           assert_equal 0, categories_requests.count
         end
 
-        test "rejudge is false for queue" do
+        test "a queued book is re-judged" do
           stub_task({})
           Mapper.stubs(:call).returns(mapped)
-          Apply.expects(:call).with(has_entry(rejudge: false)).returns(Apply::Result.new(success?: true, errors: [], data: applied_data))
+          Apply.expects(:call).with(has_entry(rejudge: true)).returns(Apply::Result.new(success?: true, errors: [], data: applied_data))
           Judge.call(book: @book, context: "queue")
         end
       end

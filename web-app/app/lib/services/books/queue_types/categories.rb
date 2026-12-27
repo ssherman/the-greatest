@@ -8,8 +8,8 @@ module Services
       # task returns; the answer goes through Categories::RecordAnswer, so the
       # same mapping, the same apply rules (caps, confidence gates, never
       # creating a category) and the same ledger row apply, with mode agent.
-      # The agent adds and confirms, and replaces a wrong Fiction or Nonfiction
-      # label; it removes nothing else (rejudge is always false),
+      # The agent adds and confirms, replaces a wrong Fiction or Nonfiction label
+      # and removes the categories it names as wrong,
       # and it works even while the automatic judge is switched off.
       class Categories < Services::EnrichmentQueue::Type
         extend BookScope
@@ -34,17 +34,16 @@ module Services
 
           # The same SQL as candidates' need condition, for one book: a book
           # with a running run is still needed, a fill just does not offer it. A
-          # book whose Fiction/Nonfiction label is disputed is needed too
-          # (TypeDispute queues those; a fill does not).
+          # book whose labels are disputed or being audited is needed too
+          # (ResearchQueue queues those; a fill does not).
           def still_needed?(book)
-            Services::Books::Categories::TypeDispute.disputed?(book) ||
+            Services::Books::Categories::TypeDispute.disputed?(book) || Services::Books::Categories::ResearchQueue.waiting?(book) ||
               ::Books::Book.where(id: book.id).where(Services::Books::Categorize::Backfill.no_genre_sql).exists?
           end
 
-          # A re-queued type dispute is still a dispute.
+          # A re-queued dispute or audit keeps its reason.
           def requeue_reason(request)
-            reason = Services::Books::Categories::TypeDispute::REASON
-            (request.reason == reason) ? reason : super
+            Services::Books::Categories::ResearchQueue::REASONS.include?(request.reason) ? request.reason : super
           end
 
           def payload(book)
@@ -83,7 +82,7 @@ module Services
             row = Services::Books::Categories::RecordAnswer.call(
               book: book, dossier: Services::Books::Categorize::Dossier.build(book: book),
               answer: request.answer.deep_symbolize_keys, vocabulary: Services::Books::Categories::Judge.vocabulary,
-              mode: :agent, context: "agent", label: "agent", rejudge: false,
+              mode: :agent, context: "agent", label: "agent", rejudge: true,
               type_confidences: Services::Books::Categories::TypeDispute.confidences_for(book),
               citations: request.sources.uniq, provider: "agent", model: nil,
               extra_facts: {"queue_request_id" => request.id}

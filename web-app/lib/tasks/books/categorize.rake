@@ -1,7 +1,7 @@
 namespace :books do
   namespace :categorize do
     desc "Plan the origin/categories backfill (scope origin_only, categories_only or all), paced one book every 8 seconds, ranked books first. Dry run by default; " \
-      "APPLY=1 queues Books::CategorizeBackfillJob. BOOK_IDS=1,2,3 restricts it (for the rehearsal): " \
+      "APPLY=1 queues Books::CategorizeBackfillJob. RANKED=1 stops after the ranked books. BOOK_IDS=1,2,3 restricts it (for the rehearsal): " \
       "bin/rails \"books:categorize:backfill[categories_only,all,categories-v1]\""
     task :backfill, [:scope, :limit, :label] => :environment do |_task, args|
       scope = args[:scope].to_s.strip
@@ -18,6 +18,12 @@ namespace :books do
       book_ids = ENV["BOOK_IDS"].to_s.split(",").map(&:strip).reject(&:empty?).map { Integer(it) }.presence
 
       relation = ::Services::Books::Categorize::Backfill.candidates(scope: scope, book_ids: book_ids)
+      # Ranked books come first in the order, so their count is the limit.
+      if ENV["RANKED"] == "1"
+        ranked = relation.where("ranked_items.rank IS NOT NULL").reorder(nil).count
+        abort "books:categorize:backfill: no ranked book is left for this scope" if ranked.zero?
+        limit = [limit, ranked].compact.min
+      end
       relation = relation.limit(limit) if limit
       count = relation.count
       spacing = ::Services::Books::Categorize::Backfill::SPACING
