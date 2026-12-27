@@ -213,7 +213,7 @@ module Services
       end
 
       test "a row the merge created and changed since is kept and reported" do
-        category = ::Books::Category.create!(name: "Russian Realism", category_type: :genre)
+        category = ::Books::Category.create!(name: "Russian Realism", category_type: :subject)
         CategoryItem.create!(category: category, item: @source, source: :ai)
         merge!(@source, @target)
         copied = CategoryItem.find_by!(category: category, item: @target)
