@@ -5,14 +5,15 @@ module Services
     module Categories
       # Writes the Mapper's resolved categories onto a book by fixed rules, in
       # one transaction under a row lock: (1) snapshot the direct links,
-      # (2) on a confident, externally evidenced re-judge remove legacy links
-      # that nothing picked and no source supports, (3) the Fiction/Nonfiction
+      # (2) on a confident re-judge remove the links the answer names as wrong
+      # (`wrong_categories`), (3) the Fiction/Nonfiction
       # type, (4) additions under the per-type caps, (5) reconcile ancestors.
-      # A legacy link the judge named is protected even when the mapper lost the
-      # name (declined, or outside the candidates): see `named_by_unmatched?`.
-      # Only `legacy` links are ever removed, and audiences never are. Fiction and
-      # Nonfiction are replaced only by a web-researched answer (`type_confidences`,
-      # see `settle_type`). Never creates a Category.
+      # A link is never removed for not being picked: the answer lists at most eight
+      # subjects, and a book can truly have more. An admin's link is never removed,
+      # and a paid answer that calls a link wrong against outside evidence leaves it
+      # and reports it in `doubted`. Fiction and Nonfiction are replaced only by a
+      # web-researched answer (`type_confidences`, see `settle_type`). Never creates
+      # a Category.
       class Apply
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
 
@@ -22,21 +23,21 @@ module Services
         TYPE_NAMES = ::Books::Book::BOOK_TYPE_CATEGORY_NAMES
         SETTLED_LABELS = {"fiction" => "Fiction", "nonfiction" => "Nonfiction", "poetry" => "Poetry"}.freeze
 
-        def self.call(book:, dossier:, answer:, resolved:, rejudge:, unmatched: [], type_confidences: [])
-          new(book: book, dossier: dossier, answer: answer, resolved: resolved, rejudge: rejudge, unmatched: unmatched, type_confidences: type_confidences).call
+        def self.call(book:, dossier:, answer:, resolved:, rejudge:, type_confidences: [])
+          new(book: book, dossier: dossier, answer: answer, resolved: resolved, rejudge: rejudge, type_confidences: type_confidences).call
         end
 
-        def initialize(book:, dossier:, answer:, resolved:, rejudge:, unmatched: [], type_confidences: [])
+        def initialize(book:, dossier:, answer:, resolved:, rejudge:, type_confidences: [])
           @book = book
           @dossier = dossier
           @answer = (answer || {}).deep_stringify_keys
           @resolved = resolved || []
           @rejudge = rejudge
-          @unmatched = unmatched || []
           @type_confidences = type_confidences
           @added = []
           @confirmed = []
           @removed = []
+          @doubted = []
           @held_back = []
           @wrote = false
         end
@@ -47,12 +48,12 @@ module Services
           book.with_lock do
             snapshot
             rejudged = rejudge_conditions?
-            remove_unsupported if rejudged
+            remove_wrong if rejudged
             type_result = apply_type
             add_resolved
             ::Categories::AncestorReconciler.call(item_ids: [book.id]) if @wrote
           end
-          Result.new(success?: true, errors: [], data: {added: @added, confirmed: @confirmed, removed: @removed,
+          Result.new(success?: true, errors: [], data: {added: @added, confirmed: @confirmed, removed: @removed, doubted: @doubted,
                                                         held_back: @held_back, type: type_result, rejudged: rejudged})
         end
 
@@ -74,44 +75,11 @@ module Services
         end
 
         def rejudge_conditions?
-          @rejudge && answer["recognized"] == true && answer["confidence"] == "high" && dossier.external?
+          @rejudge && answer["recognized"] == true && answer["confidence"] == "high" && (researched? || dossier.external?)
         end
 
-        def resolved_types
-          # Only a confident pick shows the judge covered the type; a low pick still protects (picked_ids).
-          @resolved_types ||= resolved.select { |entry| CONFIDENCE_ORDER.key?(entry[:confidence]) }
-            .map { |entry| entry[:category].category_type }.to_set
-        end
-
-        # The category ids the chooser was offered for an unmatched name, per type.
-        def unmatched_candidate_ids
-          @unmatched_candidate_ids ||= @unmatched.each_with_object(Hash.new { |hash, key| hash[key] = Set.new }) do |entry, ids|
-            ids[entry[:type].to_s].merge(Array(entry[:candidate_ids]))
-          end
-        end
-
-        # Twin keys of every name the judge proposed, matched or not, per type.
-        def proposed_keys
-          @proposed_keys ||= (resolved + @unmatched).each_with_object(Hash.new { |hash, key| hash[key] = Set.new }) do |entry, keys|
-            # Genres and audiences arrive as ids, not names.
-            next unless %w[subject location].include?(entry[:type].to_s)
-
-            # A fictional place mapped to its real parent keeps the names it was proposed under.
-            ([entry[:proposed]] + Array(entry[:originals])).each do |name|
-              key = ::Services::CategoryCleanup::NameNormalizer.twin_key(name)
-              keys[entry[:type].to_s] << key if key
-            end
-          end
-        end
-
-        # The judge named this legacy link but the mapper lost the name.
-        def named_by_unmatched?(category)
-          type = category.category_type
-          return true if unmatched_candidate_ids[type].include?(category.id)
-
-          names = ([category.name] + Array(category.alternative_names)).filter_map { |name| ::Services::CategoryCleanup::NameNormalizer.twin_key(name) }
-          (names.to_set & proposed_keys[type]).any?
-        end
+        # The answer came from a web search for this book.
+        def researched? = @type_confidences.any?
 
         def picked_ids
           @picked_ids ||= resolved.flat_map do |entry|
@@ -121,36 +89,24 @@ module Services
           end.to_set
         end
 
-        # A legacy subject whose name (or an alternative name) is a whole word or phrase inside a
-        # picked subject's name is covered by that pick: Gender inside Gender Roles. Any confidence.
-        def named_inside_picked_subject?(category)
-          return false unless category.subject?
+        def remove_wrong
+          by_id = @links.index_by(&:category_id)
+          Array(answer["wrong_categories"]).each do |entry|
+            next unless entry.is_a?(Hash) && (link = by_id[entry["id"]])
 
-          names = ([category.name] + Array(category.alternative_names)).map { |name| name.to_s.strip }.reject(&:empty?)
-          picked_subject_names.any? do |picked|
-            names.any? { |name| picked.match?(/(?<![[:alnum:]])#{Regexp.escape(name)}(?![[:alnum:]])/i) }
-          end
-        end
-
-        def picked_subject_names
-          @picked_subject_names ||= resolved.map { |entry| entry[:category] }.select(&:subject?).map(&:name).uniq
-        end
-
-        def remove_unsupported
-          @links.select(&:source_legacy?).each do |link|
             category = link.category
-            next if category.audience?
-            # A type the mapping produced nothing for is never stripped: silence is not evidence.
-            next unless resolved_types.include?(category.category_type)
-            next if picked_ids.include?(category.id)
-            next if named_by_unmatched?(category)
-            next if named_inside_picked_subject?(category)
-            next if support.supported?(category)
+            next if link.destroyed? || link.source_admin? || picked_ids.include?(category.id)
+
+            note = {id: category.id, name: category.name, type: category.category_type, source: link.source, reason: entry["reason"]}
+            if entry["confidence"].to_s.strip.downcase != "high" || (!researched? && support.supported?(category))
+              @doubted << note
+              next
+            end
 
             link.destroy!
             @wrote = true
             @counts[category.category_type] -= 1
-            @removed << {id: category.id, name: category.name, type: category.category_type, source: "legacy"}
+            @removed << note
           end
         end
 

@@ -52,7 +52,7 @@ module Services
             chat = BookCategoriesTask.new(parent: @book, dossier: build_dossier, vocabulary: [@fiction, @novels, @childrens],
               provider: provider, model: "gpt-4o").call.ai_chat
             message = chat.messages.first.fetch("content").gsub(/^\d+: /, "ID: ")
-            assert_equal "9f9d7b555954065c89e496613502d16aafd418cb662ab546873962c9ab782684", Digest::SHA256.hexdigest(message)
+            assert_equal "f8383b875c06c1ff6dd52f5e94e587ff390336d579eeb7ac2a4e7b876e584930", Digest::SHA256.hexdigest(message)
           end
 
           test "the system message lists vocabulary ids with descriptions and leaves out Fiction" do
@@ -78,9 +78,9 @@ module Services
             prompt = task.send(:user_prompt)
             assert_includes prompt, "Book: \"War and Peace\""
             assert_includes prompt, "Author: Leo Tolstoy"
-            assert_includes prompt, "Categories the book holds now (source in brackets):"
-            assert_includes prompt, "- genre: Classics [legacy]"
-            assert_includes prompt, "- location: Paris (under France) [goodreads]"
+            assert_includes prompt, "Categories the book holds now (id, then source in brackets):"
+            assert_includes prompt, "- genre 1: Classics [legacy]"
+            assert_includes prompt, "- location 2: Paris (under France) [goodreads]"
             assert_includes prompt, "Wikidata: \"War and Peace\" (novel)"
             assert_includes prompt, "Wikidata genre: historical novel"
             assert_includes prompt, "Wikidata main subject: Napoleonic Wars"
@@ -142,12 +142,12 @@ module Services
 
           test "the schema carries every output" do
             keys = BookCategoriesTask::ResponseSchema.to_json_schema[:properties].keys.map(&:to_s)
-            assert_equal %w[audience book_type confidence genres locations recognized subjects unlisted_genres], keys.sort
+            assert_equal %w[audience book_type confidence genres locations recognized subjects unlisted_genres wrong_categories], keys.sort
             assert_equal BookCategoriesTask::ResponseSchema, task.send(:response_schema)
           end
 
-          test "PROMPT_VERSION is 2" do
-            assert_equal 2, BookCategoriesTask::PROMPT_VERSION
+          test "PROMPT_VERSION is 3" do
+            assert_equal 3, BookCategoriesTask::PROMPT_VERSION
           end
 
           test "unlisted genres carry a name and a nullable closest id" do

@@ -1,4 +1,4 @@
-You are filling in the genres, audience, subjects and locations for books on The Greatest Books that have no genre, or whose Fiction or Nonfiction label is in dispute, using the admin MCP server at <%= mcp_url %>. The "<%= type %>" enrichment queue holds <%= pending %> pending books. Work through all of them.<% if single_batch %>
+You are filling in the genres, audience, subjects and locations for books on The Greatest Books that have no genre, or whose categories need checking, using the admin MCP server at <%= mcp_url %>. The "<%= type %>" enrichment queue holds <%= pending %> pending books. Work through all of them.<% if single_batch %>
 
 <%= single_batch_rule %><% end %>
 
@@ -30,7 +30,9 @@ The book type. A book is fiction or nonfiction, never both, and your `book_type`
 - `nonfiction`: true accounts and ideas. Memoirs (in verse too), history, essays, letters, philosophy, scripture and wisdom texts, and books about fiction or poetry.
 - `poetry`: a book of poems that is neither of the above. It then carries no fiction or nonfiction label.
 
-Say high or medium when a source supports it: a library record, the publisher or a prize category. Apart from the book type, submitting never removes or replaces a category the book already has. It only adds.
+Say high or medium when a source supports it: a library record, the publisher or a prize category. 
+
+Wrong categories. Check every category in `record.categories` against what you found, one by one, and list the ones that do not belong in `wrong_categories` by their `id`, with a short reason. Books were merged carelessly in the past, so a novel can hold another book's "Memoir" or "Motherhood". A high one is removed, so be sure: a category that fits but is minor stays. Everything else the book holds is kept.
 
 You are authorised to act without asking me.
 

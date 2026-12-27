@@ -41,19 +41,13 @@ module Services
 
           relation = ::Books::Book.where("NOT EXISTS (#{importing_runs.to_sql})")
           # origin_only and categories_only need one kind undone; all needs either.
-          undone = kinds_for(scope).map { |kind, version| "NOT EXISTS (#{done_rows(kind, version).to_sql})" }
+          undone = kinds_for(scope).map { |kind, version| undone_sql(kind, version) }
           relation = relation.where(undone.join(" OR "))
           relation = relation.where(id: book_ids) if book_ids
-          configuration = ::Books::RankingConfiguration.default_primary
-          rank_join = ActiveRecord::Base.sanitize_sql_array([
-            "LEFT JOIN ranked_items ON ranked_items.item_type = 'Books::Book' " \
-            "AND ranked_items.item_id = books_books.id AND ranked_items.ranking_configuration_id = ?",
-            configuration&.id
-          ])
           needs = []
           needs << no_real_country_sql if scope != "categories_only"
           needs << no_genre_sql if scope != "origin_only"
-          relation.joins(rank_join).order(Arel.sql(
+          relation.joins(ranked_join_sql).order(Arel.sql(
             "CASE WHEN ranked_items.rank IS NOT NULL THEN 0 WHEN #{needs.join(" OR ")} THEN 1 ELSE 2 END, " \
             "ranked_items.rank ASC NULLS LAST, books_books.id ASC"
           ))
@@ -84,6 +78,31 @@ module Services
             "WHERE ci.item_type = 'Books::Book' AND ci.item_id = books_books.id AND ci.source <> ? " \
             "AND cat.category_type = ? AND cat.deleted = FALSE AND cat.name NOT IN (?))",
             ::CategoryItem.sources[:inherited], ::Category.category_types[:genre], ::Books::Book::BOOK_TYPE_CATEGORY_NAMES
+          ])
+        end
+
+        # Version 3 of the categories prompt (the label audit) is asked of ranked
+        # books only: an unranked book judged under version 2 stays done, or every
+        # weekly run would judge the whole catalog again.
+        UNRANKED_CATEGORIES_VERSION = 2
+
+        # For a relation that has ranked_items joined.
+        def self.undone_sql(kind, version)
+          sql = "NOT EXISTS (#{done_rows(kind, version).to_sql})"
+          return sql unless kind == Categories::Judge::KIND
+
+          "(#{sql} AND (ranked_items.rank IS NOT NULL OR NOT EXISTS (#{done_rows(kind, UNRANKED_CATEGORIES_VERSION).to_sql})))"
+        end
+
+        def self.candidates_undone(ids, kind, version)
+          ::Books::Book.where(id: ids).joins(ranked_join_sql).where(undone_sql(kind, version)).pluck(:id)
+        end
+
+        def self.ranked_join_sql
+          ActiveRecord::Base.sanitize_sql_array([
+            "LEFT JOIN ranked_items ON ranked_items.item_type = 'Books::Book' " \
+            "AND ranked_items.item_id = books_books.id AND ranked_items.ranking_configuration_id = ?",
+            ::Books::RankingConfiguration.default_primary&.id
           ])
         end
 
@@ -185,7 +204,8 @@ module Services
           return {} unless @scope == "all"
 
           origin, categories = self.class.kinds_for("all").map do |kind, version|
-            ::Books::Book.where(id: ids).where("EXISTS (#{self.class.done_rows(kind, version).to_sql})").pluck(:id).to_set
+            # The complement of the candidates' own rule, so both read "done" the same way.
+            ids.to_set - self.class.candidates_undone(ids, kind, version)
           end
           ids.each_with_object({}) do |id, scopes|
             scopes[id] = "categories_only" if origin.include?(id)

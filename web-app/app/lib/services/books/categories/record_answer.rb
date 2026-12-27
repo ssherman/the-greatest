@@ -17,6 +17,8 @@ module Services
       # row is what restore_removals reads to find them.
       class RecordAnswer
         KIND = "books.categories"
+        # The audit has an agent research every book ranked this high or higher.
+        AUDIT_TOP = 1_000
 
         def self.call(book:, dossier:, answer:, vocabulary:, mode:, context:, label:, rejudge:, citations: [],
           ai_chat: nil, provider: nil, model: nil, extra_facts: {}, type_confidences: [])
@@ -69,7 +71,7 @@ module Services
             # failed row must still carry them, or restore_removals cannot find them.
             committed["mapping"] = mapping_facts(mapped.data)
             applied = Apply.call(book: book, dossier: dossier, answer: answer, resolved: mapped.data[:resolved],
-              rejudge: rejudge, unmatched: mapped.data[:unmatched], type_confidences: @type_confidences)
+              rejudge: rejudge, type_confidences: @type_confidences)
             committed["apply"] = applied.data.deep_stringify_keys
             changed = applied.data.values_at(:added, :confirmed, :removed).any?(&:present?) || applied.data.dig(:type, :applied) == true
             attributes.merge!(outcome: changed ? :applied : :nothing_to_apply, reason: changed ? "applied" : "nothing_applied",
@@ -79,7 +81,7 @@ module Services
               ).merge(extra_facts))
           end
           row = book.enrichments.create!(attributes)
-          dispute_type(applied.data[:type]) if applied
+          request_research(applied)
           row
         rescue => e
           raise if committed.empty?
@@ -93,16 +95,33 @@ module Services
           :provider, :model, :extra_facts, :committed
 
         # An unresearched answer never changes the label a book holds, but a sure one
-        # that contradicts it sends the book to be researched. Best effort.
-        def dispute_type(type)
-          return if @type_confidences.any? || type[:confidence] != "high"
+        # that contradicts it sends the book to be researched. The audit (the
+        # backfill) also sends the most visible books and the ones it was unsure of.
+        # Best effort.
+        def request_research(applied)
+          return if @type_confidences.any?
 
-          poem_held_as_nonfiction = type[:judged] == "poetry" && type[:held] == "Nonfiction"
-          return if type[:reason] != "type_conflict" && !poem_held_as_nonfiction
-
-          TypeDispute.enqueue(book)
+          if applied && contradicts_type?(applied.data[:type])
+            TypeDispute.enqueue(book)
+          elsif context == "backfill" && audit_wanted?(applied)
+            ResearchQueue.enqueue(book, reason: ResearchQueue::AUDIT)
+          end
         rescue => e
-          Rails.logger.error("event=book_type_dispute_failed book_id=#{book.id} error=#{e.message}")
+          Rails.logger.error("event=book_category_research_failed book_id=#{book.id} error=#{e.message}")
+        end
+
+        def contradicts_type?(type)
+          return false unless type[:confidence] == "high"
+
+          type[:reason] == "type_conflict" || (type[:judged] == "poetry" && type[:held] == "Nonfiction")
+        end
+
+        # Unranked books are not researched: nobody meets them on a ranking.
+        def audit_wanted?(applied)
+          rank = Services::Books::QueueTypes::Categories.priority_for(book)
+          return false if rank >= Services::Books::QueueTypes::BookScope::UNRANKED_PRIORITY
+
+          rank <= AUDIT_TOP || applied.nil? || answer[:recognized] != true || answer[:confidence] != "high" || applied.data[:doubted].any?
         end
 
         def base_facts
@@ -123,7 +142,7 @@ module Services
           answer = answer.merge(confidence: clean.call(answer[:confidence]))
           answer[:book_type] = answer[:book_type].merge(confidence: clean.call(answer[:book_type][:confidence])) if answer[:book_type].is_a?(Hash)
           answer[:audience] = answer[:audience].merge(confidence: clean.call(answer[:audience][:confidence])) if answer[:audience].is_a?(Hash)
-          %i[genres subjects locations].each do |key|
+          %i[genres subjects locations wrong_categories].each do |key|
             next unless answer[key].is_a?(Array)
 
             answer[key] = answer[key].map { |entry| entry.is_a?(Hash) ? entry.merge(confidence: clean.call(entry[:confidence])) : entry }
