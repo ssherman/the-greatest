@@ -1,6 +1,7 @@
 # Fixed typical list length on ranking configurations
 
-Date: 2026-12-27. Status: awaiting Shane's approval.
+Date: 2026-12-27. Status: approved 2026-12-27, with the public explanation added at
+Shane's request.
 
 ## Why
 
@@ -69,8 +70,16 @@ mark and the API's `settings` object. Also needed:
 Help text: "How long a typical list is. A higher number makes a book's position on a list matter
 less. Leave blank to use the median length of all lists, which moves as lists are added."
 
-**Public rankings page.** The "Typical list length" figure, its row in the settings table and the
-score-curve example use the reader. The table adds "(median)" when the number is not fixed.
+**Public rankings page (`/rankings`, all sites).** Shane asked for the setting to be explained
+publicly. Every place reads the same rule as the calculator:
+
+- "How something earns its score" gets a paragraph saying what the typical list length does, which
+  number this ranking uses, and why it is fixed (or, on a median ranking, that it moves as lists are
+  added).
+- The settings table row shows "35 (set by us)" or "100 (median of all lists)", with a one-line
+  explanation under the row's name.
+- The figure at the top of the page gets the same label under the number. Without it, "Typical list
+  length 35" would read as a measurement of the lists, and it is not one.
 
 **Docs.** `docs/features/rankings.md`, `docs/features/user-ranking-configurations.md`, and the
 production steps below in `docs/launch-todo.md` section 4.
@@ -79,8 +88,9 @@ production steps below in `docs/launch-todo.md` section 4.
 
 1. In the admin, set "Typical list length" to **35** on the main books ranking. Save, then Refresh
    Rankings.
-2. Set the same number on the books year rankings for 2022 to 2026 and refresh each. New years copy
-   from the latest year, so 2027 picks it up.
+2. Set the same number on every books year ranking, then regenerate them. Only 2022 to 2026 change
+   today: 2019 to 2021 were measured and do not move, and earlier years have no lists yet. New years
+   copy from the latest year, so 2027 picks it up. The commands go in `docs/launch-todo.md`.
 3. Check the main ranking: *Ulysses*, *The Great Gatsby*, *In Search of Lost Time*. If lists have
    been added since 12-27 the scores will differ a little.
 
@@ -119,7 +129,7 @@ where *Trust* passes *The Candy House*. At most
 
 ## Calls made in the design (for Shane to check)
 
-- The five active year rankings get 35 as well. They share the same moving median.
+- Every year ranking gets 35 as well. They share the same moving median.
 - The 8 existing member rankings stay on the median until their owners change them. New ones started
   from the official ranking copy its number.
 - The setting is on every site's forms, blank by default. Books is the only one expected to use it.
