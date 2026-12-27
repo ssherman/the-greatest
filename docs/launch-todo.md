@@ -599,12 +599,13 @@ In order. Each step says whether it is safe now or what it waits for.
     1. In the admin, set **Typical List Length** to 35 on the main books ranking and save.
     2. In a production console in the web container, set it on every year ranking:
        `Books::RankingConfiguration.year_rankings.each { |c| c.update!(typical_list_length: 35) }.size`.
-       Expect 57.
+       Expect 57 (58 once 2027 exists).
     3. `bin/rails "dynamic_lists:regenerate[Books::RankingConfiguration]"`. It recalculates every year in
        order, then queues one refresh of the main ranking.
     4. Check the top three: *Ulysses*, *The Great Gatsby*, *In Search of Lost Time*, unless lists added since
-       2026-12-27 moved them. In 2022, *Trust* passes *The Candy House*. To undo, clear the numbers and
-       repeat step 3.
+       2026-12-27 moved them. In 2022, *Trust* passes *The Candy House*. To undo, clear the
+       number on the main ranking in the admin, run step 2 with `nil` in place of `35`, and repeat step 3.
+       Use the console for the years: some store a minimum list weight of -50, which the admin form refuses.
 
 ## 5. Cutover, hostname switch, after launch
 

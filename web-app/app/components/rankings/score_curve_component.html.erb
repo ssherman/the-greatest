@@ -40,14 +40,14 @@
 
 <p>
   <% if list_length_rule.fixed? %>
-    The size of that bonus depends on one number: the typical list length, which
-    we have set to <strong><%= number_with_delimiter(list_length_rule.length) %></strong>.
+    The size of that bonus also depends on the typical list length, which we have
+    set to <strong><%= number_with_delimiter(list_length_rule.length) %></strong>.
     A higher number would make position matter less. We chose a fixed number so
     that adding new lists does not change what a high position is worth on the
     lists already here.
   <% else %>
-    The size of that bonus depends on one number: the typical list length, which
-    is the median length of all our lists, currently
+    The size of that bonus also depends on the typical list length, which is the
+    median length of all our lists of <%= media_nouns %>, currently
     <strong><%= number_with_delimiter(list_length_rule.length) %></strong>. A higher
     number makes position matter less, so the bonus shifts slightly as we add
     lists.

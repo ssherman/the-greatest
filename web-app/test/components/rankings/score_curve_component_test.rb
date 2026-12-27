@@ -45,14 +45,14 @@ module Rankings
     test "explains a fixed typical list length" do
       render_curve(fixed: true, length: 35)
 
-      assert_text "typical list length, which we have set to 35", normalize_ws: true
+      assert_text "The size of that bonus also depends on the typical list length, which we have set to 35", normalize_ws: true
       assert_text "adding new lists does not change", normalize_ws: true
     end
 
-    test "explains a median typical list length" do
-      render_curve(fixed: false, length: 100)
+    test "explains a median typical list length, naming whose lists it measures" do
+      render_curve(media_nouns: "albums", fixed: false, length: 100)
 
-      assert_text "typical list length, which is the median length of all our lists, currently 100", normalize_ws: true
+      assert_text "The size of that bonus also depends on the typical list length, which is the median length of all our lists of albums, currently 100", normalize_ws: true
       assert_no_text "we have set", normalize_ws: true
     end
   end
