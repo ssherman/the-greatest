@@ -81,13 +81,16 @@ test.describe.serial('user-owned ranking configurations', () => {
     await expect(page).toHaveURL(`/my/rankings/${configId}`);
     await expect(page.getByText('Up to date', { exact: true })).toBeVisible({ timeout: 120_000 });
 
-    // Tune the voter-count full-credit number and see it on the show page.
+    // Tune the voter-count full-credit number and the typical list length, and see both on the show page.
     await page.getByRole('link', { name: 'Edit', exact: true }).click();
     await page.getByLabel('Voters needed for full credit').fill('100');
+    await page.getByLabel('Typical list length').fill('35');
     await page.getByRole('button', { name: 'Save changes' }).click();
     await expect(page).toHaveURL(`/my/rankings/${configId}`);
     const fullCredit = page.locator('dl > div').filter({ has: page.locator('dt', { hasText: 'Voters needed for full credit' }) });
     await expect(fullCredit.locator('dd')).toHaveText('100');
+    const listLength = page.locator('dl > div').filter({ has: page.locator('dt', { hasText: 'Typical list length' }) });
+    await expect(listLength.locator('dd')).toHaveText('35');
 
     // Public view with the banner.
     await page.goto(`/rc/${configId}`);

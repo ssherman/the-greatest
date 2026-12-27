@@ -385,6 +385,40 @@ module Api
             end
           end
 
+          test "typical list length round-trips through create, show and update" do
+            post "/api/v1/my/ranking_configurations", params: {name: "Length", start: "scratch", settings: {typical_list_length: 35}}, as: :json, headers: @headers
+            assert_api_conform(status: 201)
+            assert_equal 35, json[:data][:settings][:typical_list_length]
+            id = json[:data][:id]
+
+            get "/api/v1/my/ranking_configurations/#{id}", headers: @headers
+            assert_api_conform(status: 200)
+            assert_equal 35, json[:data][:settings][:typical_list_length]
+
+            patch "/api/v1/my/ranking_configurations/#{id}", params: {settings: {typical_list_length: nil}}, as: :json, headers: @headers
+            assert_api_conform(status: 200)
+            assert_nil json[:data][:settings][:typical_list_length]
+            assert json[:data][:needs_refresh]
+          end
+
+          test "typical list length refuses the wrong type with a 400 and an out-of-range value with a 422" do
+            ["35", 2.5].each do |value|
+              post "/api/v1/my/ranking_configurations", params: {name: "Bad", settings: {typical_list_length: value}}, as: :json, headers: @headers
+              assert_api_response_conform(status: 400)
+              assert_match(/settings\.typical_list_length/, json[:detail])
+            end
+            post "/api/v1/my/ranking_configurations", params: {name: "Bad", settings: {typical_list_length: 1}}, as: :json, headers: @headers
+            assert_api_conform(status: 422)
+            assert_match(/typical list length/i, json[:detail])
+          end
+
+          test "a ranking started from the official one copies its typical list length" do
+            ::Books::RankingConfiguration.default_primary.update_columns(typical_list_length: 35)
+            post "/api/v1/my/ranking_configurations", params: {name: "Copy"}, as: :json, headers: @headers
+            assert_api_conform(status: 201)
+            assert_equal 35, json[:data][:settings][:typical_list_length]
+          end
+
           test "a ranking started from the official one copies its voter-count settings" do
             ::Books::RankingConfiguration.default_primary.update_columns(voter_count_full_credit: 100, voter_count_curve_exponent: 2.0)
             post "/api/v1/my/ranking_configurations", params: {name: "Copy"}, as: :json, headers: @headers
