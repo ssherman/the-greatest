@@ -40,12 +40,27 @@ class CategoryItem < ApplicationRecord
 
   # Validations
   validates :category_id, uniqueness: {scope: [:item_type, :item_id]}
+  validate :one_book_type, on: :create
 
   # Scopes
   scope :for_item_type, ->(type) { where(item_type: type) }
   scope :for_category_type, ->(category_type) { joins(:category).where(categories: {type: category_type}) }
 
+  # The other label when this link would make a book both Fiction and Nonfiction.
+  def self.conflicting_book_type(item, category)
+    names = ::Books::Book::BOOK_TYPE_CATEGORY_NAMES
+    return unless item.is_a?(::Books::Book) && category&.genre? && names.include?(category.name)
+
+    where(item: item).joins(:category)
+      .where(categories: {category_type: :genre, name: names - [category.name]}).pick("categories.name")
+  end
+
   private
+
+  def one_book_type
+    other = self.class.conflicting_book_type(item, category)
+    errors.add(:base, "This book is already #{other}. A book is Fiction or Nonfiction, never both.") if other
+  end
 
   def queue_item_for_reindexing
     # Only queue if the item is searchable and includes category_ids in its index

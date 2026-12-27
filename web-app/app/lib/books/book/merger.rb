@@ -468,6 +468,7 @@ module Books
       def merge_category_items
         count = 0
         skipped = 0
+        disputed = false
         held = target_book.category_items.direct.includes(:category).map { |item| category_group(item.category) }.to_set
         held << :book_type if target_book.category_items.direct.joins(:category).exists?(categories: {name: "Poetry", category_type: :genre})
 
@@ -477,14 +478,19 @@ module Books
             existing.update!(source: category_item.source) if existing.source_inherited?
           elsif held.include?(category_group(category_item.category))
             skipped += 1
+            disputed ||= category_group(category_item.category) == :book_type && ::CategoryItem.conflicting_book_type(target_book, category_item.category).present?
           else
             target_book.category_items.create!(category_id: category_item.category_id, source: category_item.source)
             count += 1
+            # A duplicate holding both labels gives the survivor one, and the other is a dispute.
+            held << :book_type if category_group(category_item.category) == :book_type
           end
         end
         ::Categories::AncestorReconciler.call(item_ids: [target_book.id])
         @stats[:category_items] = count
         @stats[:category_items_skipped] = skipped
+        # The two records disagree on Fiction or Nonfiction: one of them is wrong, so it is researched.
+        ::Services::Books::Categories::TypeDispute.enqueue(target_book) if disputed
       end
 
       def category_group(category)

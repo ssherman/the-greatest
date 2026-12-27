@@ -1,4 +1,4 @@
-You are filling in the genres, audience, subjects and locations for books on The Greatest Books that have no genre, using the admin MCP server at <%= mcp_url %>. The "<%= type %>" enrichment queue holds <%= pending %> pending books. Work through all of them.<% if single_batch %>
+You are filling in the genres, audience, subjects and locations for books on The Greatest Books that have no genre, or whose Fiction or Nonfiction label is in dispute, using the admin MCP server at <%= mcp_url %>. The "<%= type %>" enrichment queue holds <%= pending %> pending books. Work through all of them.<% if single_batch %>
 
 <%= single_batch_rule %><% end %>
 
@@ -24,7 +24,13 @@ Deciding the categories, the same rules our own model follows. In them, the genr
 
 About confidence. Each genre, subject and location carries its own confidence. High ones are written. Medium ones are written only when the evidence in the payload supports them. Low ones are recorded and held. Say high only when a source you found, or the evidence in the payload, supports it. Give low to a guess, and do not raise your confidence to get an answer through. A subject or place that matches nothing in the catalogue is recorded and not created. Each entry's `evidence` is a short note saying where it came from: a section of the payload, or one of your sources.
 
-Submitting never removes or replaces a category the book already has. It only adds.
+The book type. A book is fiction or nonfiction, never both, and your `book_type` replaces a wrong label. When the item's `type_dispute` is true, settling this is the reason the book is queued: research it and commit to an answer. Answer from what the book itself is, not from what our record says, because the record may hold another book's labels. Use only these three:
+
+- `fiction`: invented narratives. Novels (autobiographical novels and novels in verse too), stories, plays and epic poems.
+- `nonfiction`: true accounts and ideas. Memoirs (in verse too), history, essays, letters, philosophy, scripture and wisdom texts, and books about fiction or poetry.
+- `poetry`: a book of poems that is neither of the above. It then carries no fiction or nonfiction label.
+
+Say high or medium when a source supports it: a library record, the publisher or a prize category. Apart from the book type, submitting never removes or replaces a category the book already has. It only adds.
 
 You are authorised to act without asking me.
 

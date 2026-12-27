@@ -10,8 +10,9 @@ module Services
       # type, (4) additions under the per-type caps, (5) reconcile ancestors.
       # A legacy link the judge named is protected even when the mapper lost the
       # name (declined, or outside the candidates): see `named_by_unmatched?`.
-      # Only `legacy` links are ever removed; Fiction, Nonfiction and audiences
-      # never are. Never creates a Category.
+      # Only `legacy` links are ever removed, and audiences never are. Fiction and
+      # Nonfiction are replaced only by a web-researched answer (`type_confidences`,
+      # see `settle_type`). Never creates a Category.
       class Apply
         Result = Struct.new(:success?, :data, :errors, keyword_init: true)
 
@@ -19,18 +20,20 @@ module Services
         CAPS = {"genre" => 5, "subject" => 8, "location" => 5, "audience" => 1}.freeze
         CONFIDENCE_ORDER = {"high" => 0, "medium" => 1}.freeze
         TYPE_NAMES = ::Books::Book::BOOK_TYPE_CATEGORY_NAMES
+        SETTLED_LABELS = {"fiction" => "Fiction", "nonfiction" => "Nonfiction", "poetry" => "Poetry"}.freeze
 
-        def self.call(book:, dossier:, answer:, resolved:, rejudge:, unmatched: [])
-          new(book: book, dossier: dossier, answer: answer, resolved: resolved, rejudge: rejudge, unmatched: unmatched).call
+        def self.call(book:, dossier:, answer:, resolved:, rejudge:, unmatched: [], type_confidences: [])
+          new(book: book, dossier: dossier, answer: answer, resolved: resolved, rejudge: rejudge, unmatched: unmatched, type_confidences: type_confidences).call
         end
 
-        def initialize(book:, dossier:, answer:, resolved:, rejudge:, unmatched: [])
+        def initialize(book:, dossier:, answer:, resolved:, rejudge:, unmatched: [], type_confidences: [])
           @book = book
           @dossier = dossier
           @answer = (answer || {}).deep_stringify_keys
           @resolved = resolved || []
           @rejudge = rejudge
           @unmatched = unmatched || []
+          @type_confidences = type_confidences
           @added = []
           @confirmed = []
           @removed = []
@@ -154,6 +157,8 @@ module Services
         def apply_type
           value = answer.dig("book_type", "value").to_s
           confidence = answer.dig("book_type", "confidence")
+          return settle_type(value, confidence) if SETTLED_LABELS.key?(value) && @type_confidences.include?(confidence)
+
           held = held_type
           result = {judged: value.presence, confidence: confidence, held: held, applied: false}
           wanted = value.capitalize
@@ -169,6 +174,27 @@ module Services
           book.category_items.create!(category: category, source: :ai)
           @wrote = true
           result.merge(applied: true, reason: "applied")
+        end
+
+        # Makes the researched type the book's only one: the wrong label goes, the
+        # right one is added. A book of poems holds Poetry and neither type.
+        def settle_type(value, confidence)
+          wanted = SETTLED_LABELS.fetch(value)
+          links = book.category_items.includes(:category).select { |link| type_category?(link.category) }
+          wrong = links.reject { |link| link.category.name == wanted }
+          category = ::Books::Category.find_by(name: wanted, category_type: "genre", deleted: false)
+          result = {judged: value, confidence: confidence, held: links.map { |link| link.category.name }.join(", ").presence}
+          return result.merge(applied: false, reason: "no_type") unless category
+
+          wrong.each(&:destroy!)
+          missing = !book.category_items.exists?(category_id: category.id)
+          if missing
+            book.category_items.create!(category: category, source: :ai)
+            @counts["genre"] += 1 unless type_category?(category)
+          end
+          changed = wrong.any? || missing
+          @wrote ||= changed
+          result.merge(applied: changed, reason: changed ? "settled" : "confirmed", removed: wrong.map { |link| link.category.name })
         end
 
         def held_type

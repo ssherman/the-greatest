@@ -74,7 +74,7 @@ The type hands the answer to the same code the paid judge uses: `Services::Books
 
 - **Confidence tiers.** `high` is written. For origin, an agent's `medium` answer is written too (`accept_medium`, passed by `QueueTypes::Origin` to `Origin::Apply`; the owner's decision of 2026-11-18, see "Medium origin answers" below); the paid judge's `medium` still needs support. For categories, `medium` is written only when evidence the catalogue already holds supports it (for categories, `Categories::Support#addition_sources`: the category's name or alias appears in the stored Wikidata, Wikipedia, WorldCat or Goodreads evidence, the book already holds the category, the name appears in the description, Wikipedia lead or plot or WorldCat summary, or in a Goodreads shelf name; for origin, `Origin::Apply#supported?`: the stored Wikidata country, the Wikipedia infobox country, or web-verified book facts naming the same country). `low` is recorded and held. The prompt tells the agent to say `high` only when a source states the fact and to give `low` to a guess.
 - **Blanks only.** Every type except `books.fact_check` (the one type that overwrites, see its section). Origin never overwrites a real country; a disagreeing high answer is recorded, not applied.
-- **Categories are never removed** (`rejudge: false`) and **never created**: an answer names existing categories by id (genres, audience) or by name resolved through the mapper (subjects, locations). A name the mapper cannot match is held, and the agent's `unlisted_genres` feed the alias report.
+- **Categories are never removed**, the Fiction/Nonfiction label excepted (see "Fiction or Nonfiction" below), (`rejudge: false`) and **never created**: an answer names existing categories by id (genres, audience) or by name resolved through the mapper (subjects, locations). A name the mapper cannot match is held, and the agent's `unlisted_genres` feed the alias report.
 - **`BOOKS_CATEGORIES_JUDGE_ENABLED` does not gate an agent's answer.** That switch gates the automatic judge. A submit is an explicit admin action and applies even while the judge is off.
 - The mapper's cheap chooser call (`CategoryChoiceTask`) still runs for a name with candidates, inside the apply job.
 
@@ -122,6 +122,16 @@ All live in `Services::Books::QueueTypes`. Origin, categories, book facts, fact 
 The payload for one item is the same for both: `book_id`, `record` (the dossier's view of the book: title, year, language, authors with years and nationalities, held countries, a trimmed description, and the categories the book holds now with their sources), `evidence` (the stored Wikidata, Wikipedia, WorldCat, Goodreads and book-facts evidence when the book has it; nothing waits for evidence to be gathered) and `tried` (the latest ledger row of this kind, whatever its mode: mode, outcome, reason, confidence, answer).
 
 Run categories only after the genre and audience definitions are written (`books:categories:write_definitions`, `docs/launch-todo.md` section 6), since the reference list sends them.
+
+#### Fiction or Nonfiction
+
+A book holds one of the two labels, never both. `CategoryItem` refuses the second one, whoever writes it. When something disagrees with the label a book holds, `Services::Books::Categories::TypeDispute` puts the book in this queue with reason `type_conflict`:
+
+- a merged duplicate held the other label,
+- the paid judge contradicted the label at high confidence,
+- the book holds both, written by raw SQL such as the legacy sync. `Books::TypeDisputeSweepJob` looks for these every day at 04:40 UTC.
+
+The researched answer settles it (`Categories::Apply#settle_type`): the wrong label goes and the right one is added. A book of poems ends with Poetry and neither label. A disputed book accepts a high or medium answer; any other book in this queue has its label replaced only by a high one. A dispute is asked once: a row resolved for this reason is opened again only by Re-queue.
 
 ### `books.book_facts`
 

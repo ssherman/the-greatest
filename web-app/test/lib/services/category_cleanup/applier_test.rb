@@ -698,7 +698,8 @@ module Services
         sf = genre("Science Fiction")
         fantasy = genre("Fantasy")
         fiction = genre("Fiction", books: [@book])
-        nonfiction = genre("Nonfiction", books: [@book])
+        other_book = ::Books::Book.create!(title: "A nonfiction book")
+        nonfiction = genre("Nonfiction", books: [other_book])
         ::Books::Category.stubs(:protected_ids).returns([fiction.id, nonfiction.id])
         split = decide(fiction, :split, stage: "genres", target_category: sf, extra_target_ids: [fantasy.id])
         keep = decide(nonfiction, :keep, stage: "genres", extra_target_ids: [fantasy.id])
@@ -708,7 +709,7 @@ module Services
         assert_equal %w[failed failed], [split, keep].map { |d| d.reload.status }
         assert_match "protected", split.error
         assert_match "protected", keep.error
-        assert_equal [[], [], [@book.id], [@book.id]], [sf, fantasy, fiction, nonfiction].map { |c| CategoryItem.where(category: c).pluck(:item_id) }
+        assert_equal [[], [], [@book.id], [other_book.id]], [sf, fantasy, fiction, nonfiction].map { |c| CategoryItem.where(category: c).pluck(:item_id) }
         refute fiction.reload.deleted?
       end
 

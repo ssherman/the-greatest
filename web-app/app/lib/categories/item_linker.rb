@@ -97,6 +97,9 @@ module Categories
         category_domain = category.class.module_parent_name&.downcase
         return "That category belongs to a different section." unless item_domain.present? && item_domain == category_domain
 
+        other = ::CategoryItem.conflicting_book_type(item, category)
+        return "This book is already #{other}. A book is Fiction or Nonfiction, never both: remove #{other} first." if other
+
         return unless category.deleted?
 
         canonical = category.canonical
