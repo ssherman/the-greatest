@@ -43,7 +43,7 @@ module Services
     # whose lines are checked and, when still real, filed with file_correction.
     def self.for_findings_backlog
       file = Rails.root.join("config", "mcp", "books", "prompts", "findings_backlog.md.erb")
-      ERB.new(file.read).result_with_hash(mcp_url: mcp_url, page_rule: page_rule)
+      ERB.new(file.read).result_with_hash(mcp_url: mcp_url, page_rule: page_rule, year_rule: year_rule)
     end
 
     # The list audit prompt. With a list, it audits that one list and shows its
@@ -137,7 +137,12 @@ module Services
     # file_correction, tagged with the queue it came from. Templates that do not use the
     # rule ignore it; where one does, queue_key is one of
     # Services::Corrections::AgentFiling::QUEUE_KEYS.
-    def self.file_findings_rule(queue_key) = render_partial("file_findings_rule", queue_key: queue_key).strip
+    def self.file_findings_rule(queue_key) = render_partial("file_findings_rule", queue_key: queue_key, year_rule: year_rule).strip
+
+    # The rule that a book's first published year is estimated, never cleared for being
+    # uncertain. It rides inside file_findings_rule, because most bad clears began as a
+    # filed "clear this year"; the corrections and backlog prompts carry it themselves.
+    def self.year_rule = render_partial("year_rule", modern_from: ::Services::Books::YearClear::MODERN_FROM).strip
 
     # The locals every queue template takes: the single_batch hash (nil for the Copy prompt)
     # and the rule that replaces the template's loop, watching and sub-agent lines.
@@ -214,7 +219,7 @@ module Services
       return unless file.exist?
 
       ERB.new(file.read).result_with_hash(
-        {mcp_url: self.class.mcp_url, page_rule: self.class.page_rule,
+        {mcp_url: self.class.mcp_url, page_rule: self.class.page_rule, year_rule: self.class.year_rule,
          split_rule: self.class.render_partial("split_author_rule").strip,
          translator_rule: self.class.render_partial("translator_rule").strip,
          file_findings_rule: self.class.file_findings_rule(@queue.to_s)}

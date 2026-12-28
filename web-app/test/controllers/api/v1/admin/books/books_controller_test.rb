@@ -245,7 +245,19 @@ module Api
             assert_nil @war.reload.sort_title
           end
 
+          test "null on a year before 1900 is a 422 that asks for an estimate and writes nothing" do
+            assert_no_difference "ClearedField.count" do
+              patch_book({first_published_year: nil})
+            end
+            assert_api_response_conform(status: 422, api: :admin)
+
+            assert_includes json[:detail], "best estimate"
+            assert_equal 1869, @war.reload.first_published_year
+          end
+
           test "null on a year clears it, writes an api row and enrichment then leaves it blank" do
+            @war.update!(first_published_year: 1950)
+
             assert_difference -> { ClearedField.where(clearable: @war).count }, 1 do
               patch_book({first_published_year: nil})
             end

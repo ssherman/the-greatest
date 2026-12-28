@@ -106,8 +106,15 @@ module Services
           definition = @correction.correctable.class.correctable_fields[name]
           next if definition.nil?
           return Lease.failure(:invalid, "#{name} has the wrong kind of value") unless value_shape_ok?(value, definition.type)
+          return Lease.failure(:invalid, "#{name} #{::Services::Books::YearClear::MESSAGE}") if year_clear_refused?(name, value)
         end
         nil
+      end
+
+      # Accepting a blank is the other way an agent could blank an old book's year.
+      def year_clear_refused?(name, value)
+        name == "first_published_year" && value.to_s.strip.empty? && @correction.correctable.is_a?(::Books::Book) &&
+          ::Services::Books::YearClear.refused?(book: @correction.correctable, via: @via)
       end
 
       def value_shape_ok?(value, type)

@@ -41,6 +41,18 @@ module Services
       assert_operator batch.index("a `limit` of 25"), :<, batch.index("claim_duplicate_candidates")
     end
 
+    test "every prompt that can change or question a year says to estimate it, not clear it" do
+      rule = Services::AgentPrompts.year_rule
+      prompts = %i[book_submissions corrections match_decisions duplicates series].to_h { [it, Services::AgentPrompts.call(domain: "books", queue: it)] }
+      Services::EnrichmentQueue::Registry.for_domain("books").each { prompts[it.slug] = Services::AgentPrompts.for_enrichment(it) }
+      prompts[:findings_backlog] = Services::AgentPrompts.for_findings_backlog
+      prompts[:list_audit] = Services::AgentPrompts.for_list_audit
+
+      prompts.compact.each { |name, prompt| assert_equal 1, prompt.scan(rule).size, name.to_s }
+      assert_includes rule, "best single-year estimate"
+      assert_includes rule, Services::Books::YearClear::MODERN_FROM.to_s
+    end
+
     test "duplicates renders the admin MCP url and the pending counts for books" do
       prompt = AgentPrompts.call(domain: :books, queue: :duplicates)
 

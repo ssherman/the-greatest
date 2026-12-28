@@ -14,6 +14,8 @@ module Services
     # changed to blank loses it. explicit_nulls names clearable fields the caller asked
     # to blank even though they already were, so they get a row too.
     #
+    # An agent (via "api") may not blank a year before 1900; see YearClear.
+    #
     # attrs is partial on purpose: keys not in it, alternate titles included,
     # are left alone. The alternate_titles key is written through
     # Services::AlternateTitles::Writer; every other key is assigned.
@@ -22,7 +24,13 @@ module Services
 
       def self.call(book:, attrs:, user:, via:, explicit_nulls: [])
         attrs = check_length_fields(book, attrs)
-        return invalid_length(book) if book.errors.any?
+        return invalid(book) if book.errors.any?
+
+        if attrs.key?("first_published_year") && ::ClearedField.blank_value?(attrs["first_published_year"]) &&
+            YearClear.refused?(book: book, via: via)
+          book.errors.add(:first_published_year, YearClear::MESSAGE)
+          return invalid(book)
+        end
 
         persist(record: book, attrs: attrs, user: user, via: via, explicit_nulls: explicit_nulls)
       end
@@ -85,10 +93,10 @@ module Services
       end
       private_class_method :invalid_length_field?
 
-      def self.invalid_length(book)
+      def self.invalid(book)
         Result.new(success?: false, data: {code: :invalid, record: book}, errors: book.errors.full_messages)
       end
-      private_class_method :invalid_length
+      private_class_method :invalid
 
       # Shared with Services::Books::Authors::AdminUpdate.
       def self.persist(record:, attrs:, user:, via:, explicit_nulls:)
