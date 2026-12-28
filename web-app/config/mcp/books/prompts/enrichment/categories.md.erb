@@ -32,7 +32,7 @@ The book type. A book is fiction or nonfiction, never both, and your `book_type`
 
 Say high or medium when a source supports it: a library record, the publisher or a prize category. 
 
-Wrong categories. Check every category in `record.categories` against what you found, one by one, and list the ones that do not belong in `wrong_categories` by their `id`, with a short reason. Books were merged carelessly in the past, so a novel can hold another book's "Memoir" or "Motherhood". A high one is removed, so be sure: a category that fits but is minor stays. Everything else the book holds is kept.
+Wrong categories. Check every category in `record.categories` against what you found, one by one, and list the ones that do not belong in `wrong_categories` by their `id`, with a short reason. Most items are here for this check. Books were merged carelessly in the past, so a novel can hold another book's "Memoir" or "Motherhood". `merged_category_ids` lists the categories this book took from a merged record: doubt those first, and keep one only when your research shows it fits. A high one is removed, so be sure: a category that fits but is minor stays. Everything else the book holds is kept.
 
 You are authorised to act without asking me.
 

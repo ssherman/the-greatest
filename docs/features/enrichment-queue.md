@@ -133,6 +133,12 @@ A book holds one of the two labels, never both. `CategoryItem` refuses the secon
 
 The researched answer settles it (`Categories::Apply#settle_type`): the wrong label goes and the right one is added. A book of poems ends with Poetry and neither label. A disputed book accepts a high or medium answer; any other book in this queue has its label replaced only by a high one. A dispute is asked once: a row resolved for this reason is opened again only by Re-queue, which keeps the reason (`Type.requeue_reason`), so the book is researched again.
 
+#### The label audit
+
+Until 2026-12-27 a merge copied every category from the duplicate, so a ranked book can hold labels that belong to another one. `Books::CategoryAuditJob` (daily, 04:50 UTC) runs `Services::Books::Categories::QueueAudit`, which tops this queue up to 1,000 open rows with reason `audit`: ranked books nobody has checked, best rank first. To queue more at once, run `Books::CategoryAuditJob.perform_async(3000)`.
+
+The payload's `merged_category_ids` names the categories the book took in a merge (`Categories::MergedLabels`). The agent lists what does not belong in `wrong_categories`, and those are removed. A book is audited once: an audit row of any status, or an agent answer under prompt version 3, takes it off the list. `books:categories:restore_removals[agent]` puts back what agents removed.
+
 ### `books.book_facts`
 
 Both fact types hand the agent the answer the paid task returns: `Services::Ai::Tasks::Books::BookFactsTask::ResponseSchema`, every fact an object with a `value` and a `confidence`, plus an overall `recognized` and `confidence`. The answer goes through `Services::Books::RecordBookFacts`, extracted from `EnrichBook` so the paid path and the agent write one ledger row of one shape (mode `agent`). `VERSION = 1`.

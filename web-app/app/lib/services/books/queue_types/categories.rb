@@ -50,6 +50,7 @@ module Services
             dossier = Services::Books::Categorize::Dossier.build(book: book)
             {"book_id" => book.id, "record" => dossier.record,
              "evidence" => dossier.to_ledger.slice(*EVIDENCE_KEYS), "tried" => tried(book, kind),
+             "merged_category_ids" => Services::Books::Categories::MergedLabels.ids(book),
              "type_dispute" => Services::Books::Categories::TypeDispute.disputed?(book)}
           end
 

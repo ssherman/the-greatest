@@ -41,13 +41,19 @@ module Services
 
           relation = ::Books::Book.where("NOT EXISTS (#{importing_runs.to_sql})")
           # origin_only and categories_only need one kind undone; all needs either.
-          undone = kinds_for(scope).map { |kind, version| undone_sql(kind, version) }
+          undone = kinds_for(scope).map { |kind, version| "NOT EXISTS (#{done_rows(kind, version).to_sql})" }
           relation = relation.where(undone.join(" OR "))
           relation = relation.where(id: book_ids) if book_ids
+          configuration = ::Books::RankingConfiguration.default_primary
+          rank_join = ActiveRecord::Base.sanitize_sql_array([
+            "LEFT JOIN ranked_items ON ranked_items.item_type = 'Books::Book' " \
+            "AND ranked_items.item_id = books_books.id AND ranked_items.ranking_configuration_id = ?",
+            configuration&.id
+          ])
           needs = []
           needs << no_real_country_sql if scope != "categories_only"
           needs << no_genre_sql if scope != "origin_only"
-          relation.joins(ranked_join_sql).order(Arel.sql(
+          relation.joins(rank_join).order(Arel.sql(
             "CASE WHEN ranked_items.rank IS NOT NULL THEN 0 WHEN #{needs.join(" OR ")} THEN 1 ELSE 2 END, " \
             "ranked_items.rank ASC NULLS LAST, books_books.id ASC"
           ))
@@ -81,29 +87,11 @@ module Services
           ])
         end
 
-        # Version 3 of the categories prompt (the label audit) is asked of ranked
-        # books only: an unranked book judged under version 2 stays done, or every
-        # weekly run would judge the whole catalog again.
-        UNRANKED_CATEGORIES_VERSION = 2
-
-        # For a relation that has ranked_items joined.
-        def self.undone_sql(kind, version)
-          sql = "NOT EXISTS (#{done_rows(kind, version).to_sql})"
-          return sql unless kind == Categories::Judge::KIND
-
-          "(#{sql} AND (ranked_items.rank IS NOT NULL OR NOT EXISTS (#{done_rows(kind, UNRANKED_CATEGORIES_VERSION).to_sql})))"
-        end
-
-        def self.candidates_undone(ids, kind, version)
-          ::Books::Book.where(id: ids).joins(ranked_join_sql).where(undone_sql(kind, version)).pluck(:id)
-        end
-
-        def self.ranked_join_sql
-          ActiveRecord::Base.sanitize_sql_array([
-            "LEFT JOIN ranked_items ON ranked_items.item_type = 'Books::Book' " \
-            "AND ranked_items.item_id = books_books.id AND ranked_items.ranking_configuration_id = ?",
-            ::Books::RankingConfiguration.default_primary&.id
-          ])
+        # Version 3 of the categories prompt only added the check for wrong categories,
+        # which the research queue does (Categories::QueueAudit). A book judged under
+        # version 2 stays done, or every weekly run would pay for the whole catalog again.
+        def self.versions_done(kind, version)
+          (kind == Categories::Judge::KIND) ? [version, 2].map(&:to_s).uniq : [version.to_s]
         end
 
         # Correlated on books_books.id (NOT EXISTS anti-joins, not NOT IN).
@@ -118,7 +106,7 @@ module Services
             .where("NOT EXISTS (SELECT 1 FROM enrichments newer WHERE newer.enrichable_type = enrichments.enrichable_type " \
               "AND newer.enrichable_id = enrichments.enrichable_id AND newer.kind = enrichments.kind AND newer.id > enrichments.id " \
               "AND NOT (#{newer_agent_unapplied}))")
-            .where("enrichments.facts->>'prompt_version' = ?", version.to_s)
+            .where("enrichments.facts->>'prompt_version' IN (?)", versions_done(kind, version))
             .where.not(outcome: [:failed, :skipped])
             # An agent answered from its own web search, without the evidence the backfill
             # gathers. Only an agent row that applied is done; one that applied nothing
@@ -204,8 +192,7 @@ module Services
           return {} unless @scope == "all"
 
           origin, categories = self.class.kinds_for("all").map do |kind, version|
-            # The complement of the candidates' own rule, so both read "done" the same way.
-            ids.to_set - self.class.candidates_undone(ids, kind, version)
+            ::Books::Book.where(id: ids).where("EXISTS (#{self.class.done_rows(kind, version).to_sql})").pluck(:id).to_set
           end
           ids.each_with_object({}) do |id, scopes|
             scopes[id] = "categories_only" if origin.include?(id)
