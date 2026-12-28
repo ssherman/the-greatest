@@ -140,12 +140,13 @@ class PenaltyGuidanceFileTest < ActiveSupport::TestCase
 
     [
       "Dates or a period the source gives always win",
-      "50 for modern or contemporary books, modern classics or living authors",
+      "limits the whole list",
+      "50 for modern or contemporary books, modern classics, or books by contemporary or living authors",
       "25 for recent or new books",
       "the list's `year_published` minus the year that book was first published in any language, plus 1",
       "Never go below the 50 or 25",
       "a mix (\"classic and modern\"",
-      "the Modern Library", "fifty contemporary writers", "modernist novels",
+      "the Modern Library", "chosen by fifty contemporary writers", "modernist novels",
       "not our translated title",
       "say in the note that the span was inferred",
       "Keep a span already recorded unless the source contradicts it",

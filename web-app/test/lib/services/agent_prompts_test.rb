@@ -1058,7 +1058,8 @@ module Services
       ].each do |prompt|
         assert_includes prompt, "Four exceptions, besides a blank `year_published`"
         assert_includes prompt, "A blank `num_years_covered` may be filled with an inferred span, under penalty 17's guidance"
-        assert_includes prompt, "is not an all-time list, even when the source gives no dates"
+        assert_includes prompt, "when the source limits the whole list to modern, contemporary or recent books, or to contemporary or living authors"
+        assert_includes prompt, "or to contemporary or living authors, is not an all-time list, even when the source gives no dates"
       end
     end
 

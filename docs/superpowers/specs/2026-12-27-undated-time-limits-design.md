@@ -27,7 +27,7 @@ only describe a range ("from Greek tragedy to contemporary theatre").
 1. Dates or a period the source gives always win ("since 1978", "the last fifty years", "the 21st
    century so far"). This is today's rule, unchanged.
 2. Otherwise, when the source limits the **whole list** to:
-   - modern or contemporary books, modern classics, or living authors: **50** years;
+   - modern or contemporary books, modern classics, or contemporary or living authors: **50** years;
    - recent or new books: **25** years.
 3. If the oldest book the source picked is older than that, use the span back to it instead: the
    list's `year_published` minus that book's first publication year, plus 1. An older pick proves the
