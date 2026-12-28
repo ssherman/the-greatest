@@ -21,7 +21,7 @@ module Services
         CAPS = {"genre" => 5, "subject" => 8, "location" => 5, "audience" => 1}.freeze
         CONFIDENCE_ORDER = {"high" => 0, "medium" => 1}.freeze
         TYPE_NAMES = ::Books::Book::BOOK_TYPE_CATEGORY_NAMES
-        SETTLED_LABELS = {"fiction" => "Fiction", "nonfiction" => "Nonfiction", "poetry" => "Poetry"}.freeze
+        SETTLED_LABELS = {"fiction" => "Fiction", "nonfiction" => "Nonfiction", "poetry" => "Poetry", "religious" => "Religion & Spirituality"}.freeze
 
         def self.call(book:, dossier:, answer:, resolved:, rejudge:, type_confidences: [])
           new(book: book, dossier: dossier, answer: answer, resolved: resolved, rejudge: rejudge, type_confidences: type_confidences).call
@@ -133,7 +133,8 @@ module Services
         end
 
         # Makes the researched type the book's only one: the wrong label goes, the
-        # right one is added. A book of poems holds Poetry and neither type.
+        # right one is added. A book of poems holds Poetry and neither type, and a sacred
+        # text holds Religion & Spirituality and neither type.
         def settle_type(value, confidence)
           wanted = SETTLED_LABELS.fetch(value)
           links = book.category_items.includes(:category).select { |link| type_category?(link.category) }

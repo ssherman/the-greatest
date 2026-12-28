@@ -108,7 +108,7 @@ module Services
           return false unless ::Books::Book::BOOK_TYPE_CATEGORY_NAMES.include?(category.name)
 
           other = (::Books::Book::BOOK_TYPE_CATEGORY_NAMES - [category.name])
-          @book.categories.active.genre.exists?(name: other)
+          @book.categories.active.genre.exists?(name: other) || ::CategoryItem.no_book_type?(@book)
         end
 
         # @param bearing [Integer] records carrying any mapped term of this kind

@@ -131,13 +131,13 @@ A book holds one of the two labels, never both. `CategoryItem` refuses the secon
 - the paid judge contradicted the label at high confidence,
 - the book holds both, written by raw SQL such as the legacy sync. `Books::TypeDisputeSweepJob` looks for these every day at 04:40 UTC.
 
-The researched answer settles it (`Categories::Apply#settle_type`): the wrong label goes and the right one is added. A book of poems ends with Poetry and neither label. A disputed book accepts a high or medium answer; any other book in this queue has its label replaced only by a high one. A dispute is asked once: a row resolved for this reason is opened again only by Re-queue, which keeps the reason (`Type.requeue_reason`), so the book is researched again.
+The researched answer settles it (`Categories::Apply#settle_type`): the wrong label goes and the right one is added. A book of poems ends with Poetry and neither label, and a sacred text (`religious`: the Bible, the Quran) with Religion & Spirituality and neither label, by the owner's decision of 2026-12-28. Goodreads, WorldCat and a merged duplicate never add either label to a book that is held that way (`CategoryItem.no_book_type?`). A disputed book accepts a high or medium answer; any other book in this queue has its label replaced only by a high one. A dispute is asked once: a row resolved for this reason is opened again only by Re-queue, which keeps the reason (`Type.requeue_reason`), so the book is researched again.
 
 #### The label audit
 
 Until 2026-12-27 a merge copied every category from the duplicate, so a ranked book can hold labels that belong to another one. `Books::CategoryAuditJob` (daily, 04:50 UTC) runs `Services::Books::Categories::QueueAudit`, which tops this queue up to 1,000 open rows with reason `audit`: ranked books nobody has checked, best rank first. To queue more at once, run `Books::CategoryAuditJob.perform_async(3000)`.
 
-The payload's `merged_category_ids` names the categories the book took in a merge (`Categories::MergedLabels`). The agent lists what does not belong in `wrong_categories`, and those are removed. A book is audited once: an audit row of any status, or an agent answer under prompt version 3, takes it off the list. `books:categories:restore_removals[agent]` puts back what agents removed.
+The payload's `merged_category_ids` names the categories the book took in a merge (`Categories::MergedLabels`). Those are removed unless the answer lists them in `kept_merged_categories` with a reason, and the server enforces it. The agent lists what does not belong in `wrong_categories`, and those are removed. A book is audited once: an audit row of any status, or an agent answer under prompt version 3, takes it off the list. `books:categories:restore_removals[agent]` puts back what agents removed.
 
 ### `books.book_facts`
 
