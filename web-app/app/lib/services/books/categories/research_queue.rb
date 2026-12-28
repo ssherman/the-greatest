@@ -5,7 +5,7 @@ module Services
     module Categories
       # Puts one book in the books.categories enrichment queue because its labels
       # need a researched answer, whether or not it lacks a genre: a disputed
-      # Fiction/Nonfiction label (TypeDispute) or the label audit (RecordAnswer).
+      # Fiction/Nonfiction label (TypeDispute) or the label audit (QueueAudit).
       #
       # A book is asked once per reason: a row that carries the reason is never
       # opened again here, or the same doubt would send the book back every run.

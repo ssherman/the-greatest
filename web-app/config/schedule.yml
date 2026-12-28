@@ -52,6 +52,11 @@ books_fact_check_fill:
   args: ["books.fact_check", "all", null]
   description: "Queue books for the fact check: books from submissions once their facts are settled, and books whose year or language a confident answer contradicted"
 
+books_category_audit:
+  class: Books::CategoryAuditJob
+  cron: "50 4 * * *"
+  description: "Top the categories research queue up to 1,000 ranked books whose labels nobody has checked, best rank first"
+
 books_type_dispute_sweep:
   class: Books::TypeDisputeSweepJob
   cron: "40 4 * * *"

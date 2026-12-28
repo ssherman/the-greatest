@@ -17,8 +17,6 @@ module Services
       # row is what restore_removals reads to find them.
       class RecordAnswer
         KIND = "books.categories"
-        # The audit has an agent research every book ranked this high or higher.
-        AUDIT_TOP = 1_000
 
         def self.call(book:, dossier:, answer:, vocabulary:, mode:, context:, label:, rejudge:, citations: [],
           ai_chat: nil, provider: nil, model: nil, extra_facts: {}, type_confidences: [])
@@ -95,17 +93,11 @@ module Services
           :provider, :model, :extra_facts, :committed
 
         # An unresearched answer never changes the label a book holds, but a sure one
-        # that contradicts it sends the book to be researched. The audit (the
-        # backfill) also sends the most visible books and the ones it was unsure of.
-        # Best effort.
+        # that contradicts it sends the book to be researched. Best effort.
         def request_research(applied)
           return if @type_confidences.any?
 
-          if applied && contradicts_type?(applied.data[:type])
-            TypeDispute.enqueue(book)
-          elsif context == "backfill" && audit_wanted?(applied)
-            ResearchQueue.enqueue(book, reason: ResearchQueue::AUDIT)
-          end
+          TypeDispute.enqueue(book) if applied && contradicts_type?(applied.data[:type])
         rescue => e
           Rails.logger.error("event=book_category_research_failed book_id=#{book.id} error=#{e.message}")
         end
@@ -114,14 +106,6 @@ module Services
           return false unless type[:confidence] == "high"
 
           type[:reason] == "type_conflict" || (type[:judged] == "poetry" && type[:held] == "Nonfiction")
-        end
-
-        # Unranked books are not researched: nobody meets them on a ranking.
-        def audit_wanted?(applied)
-          rank = Services::Books::QueueTypes::Categories.priority_for(book)
-          return false if rank >= Services::Books::QueueTypes::BookScope::UNRANKED_PRIORITY
-
-          rank <= AUDIT_TOP || applied.nil? || answer[:recognized] != true || answer[:confidence] != "high" || applied.data[:doubted].any?
         end
 
         def base_facts
