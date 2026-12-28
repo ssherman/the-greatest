@@ -203,6 +203,31 @@ module Services
         assert_nil @book.reload.first_published_year
       end
 
+      test "an agent cannot blank a year before 1900 by accepting a blank" do
+        lease!(@correction)
+
+        [nil, "", "  "].each do |blank|
+          result = Applier.call(correction: @correction, accepted: {"first_published_year" => blank}, admin: @admin,
+            note: "ok", via: "api", lease_token: "tok")
+
+          assert_equal :invalid, result.errors.first[:code], blank.inspect
+          assert_match(/best estimate/, result.errors.first[:detail])
+          assert_equal 1869, @book.reload.first_published_year
+        end
+        assert_predicate @correction.reload, :pending?
+      end
+
+      test "an agent can blank a year from 1900 on" do
+        @book.update!(first_published_year: 1950)
+        lease!(@correction)
+
+        result = Applier.call(correction: @correction, accepted: {"first_published_year" => nil}, admin: @admin,
+          note: "ok", via: "api", lease_token: "tok")
+
+        assert_predicate result, :success?
+        assert_nil @book.reload.first_published_year
+      end
+
       test "symbol keys validate and apply like string keys" do
         result = Applier.call(correction: @correction, accepted: {first_published_year: 1867}, admin: @admin)
 

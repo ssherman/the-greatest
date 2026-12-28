@@ -106,7 +106,7 @@ Spec: `docs/superpowers/specs/2026-09-24-books-ai-enrichment-framework-design.md
 recorded but left for the research run to verify. `human_cleared` means the field was deliberately blanked by an
 applied correction (the corrections flow accepts blanks on purpose) or by a `cleared_fields` row
 (written when an admin blanks a subtitle, first published year, original language, birth year or death
-year on the edit page or through `update_book` / `update_author`; setting a value again deletes the row)
+year on the edit page or through `update_book` / `update_author`; setting a value again deletes the row; the API refuses to blank a year before 1900)
 and the AI value is never used to refill it. Merges carry a source's row to the target only when the
 target's field is blank. `agent` is a row written by the enrichment queue (`docs/features/enrichment-queue.md`) for an answer an AI agent researched itself and submitted through the admin API. It carries `facts["context"]` and `facts["label"]` both `"agent"`, `facts["queue_request_id"]` (the `enrichment_requests` id), the agent's sources as `citations`, `provider` `"agent"` and no model. An agent row counts as web-verified (`Enrichment::WEB_VERIFIED_MODES`, read by `Dossier#research_backed?`) but not as a paid research call, so it never counts against the research caps. The paced backfill treats an agent row as done only when its outcome is `applied`: an agent answer that was held leaves the book for the backfill to try with gathered evidence, but only when the backfill has not judged it already: a held agent row is ignored when looking for the latest row, so it never undoes a done row the paid pipeline wrote.
 
