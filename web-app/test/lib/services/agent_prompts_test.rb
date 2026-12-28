@@ -51,6 +51,7 @@ module Services
       prompts.compact.each { |name, prompt| assert_equal 1, prompt.scan(rule).size, name.to_s }
       assert_includes rule, "best single-year estimate"
       assert_includes rule, Services::Books::YearClear::MODERN_FROM.to_s
+      assert_includes rule, "the poet's birth or death year as a stand-in"
     end
 
     test "duplicates renders the admin MCP url and the pending counts for books" do
