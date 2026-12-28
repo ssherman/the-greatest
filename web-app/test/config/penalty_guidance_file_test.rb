@@ -134,4 +134,22 @@ class PenaltyGuidanceFileTest < ActiveSupport::TestCase
     assert_includes guidance, "not a vote or a rating"
     assert_includes guidance, "leave `number_of_voters` null"
   end
+
+  test "17 infers a span when the source limits the whole list to modern or recent books without dates" do
+    guidance = @entries.find { |entry| entry["id"] == 17 }["guidance"]
+
+    [
+      "Dates or a period the source gives always win",
+      "50 for modern or contemporary books, modern classics or living authors",
+      "25 for recent or new books",
+      "the list's `year_published` minus the year that book was first published in any language, plus 1",
+      "Never go below the 50 or 25",
+      "a mix (\"classic and modern\"",
+      "the Modern Library", "fifty contemporary writers", "modernist novels",
+      "not our translated title",
+      "say in the note that the span was inferred",
+      "Keep a span already recorded unless the source contradicts it",
+      "Leave it null for an all-time list and for a list with a `covered_year`"
+    ].each { |phrase| assert_includes guidance, phrase }
+  end
 end
