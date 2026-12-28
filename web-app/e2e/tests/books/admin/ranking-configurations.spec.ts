@@ -26,11 +26,14 @@ test.describe("Books admin — ranking configurations", () => {
     const updated = `E2E Updated RC ${Date.now()}`;
     await page.locator('input[name="ranking_configuration[name]"]').fill(updated);
     await page.locator('input[name="ranking_configuration[voter_count_full_credit]"]').fill("100");
+    await page.locator('input[name="ranking_configuration[typical_list_length]"]').fill("35");
     await page.getByRole("button", { name: "Update Configuration" }).click();
     await expect(page.getByRole("heading", { name: updated, level: 1 })).toBeVisible();
     await expect(page.getByText("Voters For Full Credit")).toBeVisible();
     const fullCredit = page.locator("div").filter({ has: page.getByText("Voters For Full Credit") }).last();
     await expect(fullCredit.getByText("100", { exact: true })).toBeVisible();
+    const listLength = page.locator("div").filter({ has: page.getByText("Typical List Length") }).last();
+    await expect(listLength.getByText("35", { exact: true })).toBeVisible();
   });
 
   test("show page displays the refresh/recalculate action buttons", async ({ page }) => {

@@ -36,10 +36,6 @@ module ItemRankings
           assert_equal "Books::Author", @calculator.send(:item_type)
         end
 
-        test "list_type raises NotImplementedError" do
-          assert_raises(NotImplementedError) { @calculator.send(:list_type) }
-        end
-
         test "writes ranked items ordered by score with sequential ranks" do
           credit(books_books(:war_and_peace), @tolstoy)
           credit(books_books(:crime_and_punishment), @tolstoy)

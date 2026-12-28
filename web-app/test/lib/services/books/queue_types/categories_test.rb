@@ -27,7 +27,7 @@ module Services
           {"recognized" => true, "confidence" => "high", "book_type" => {"value" => "unknown", "confidence" => "low", "evidence" => "x"},
            "genres" => [{"id" => @genre.id, "confidence" => "high", "evidence" => "WorldCat"}],
            "audience" => {"id" => nil, "confidence" => "low", "evidence" => ""}, "subjects" => [], "locations" => [],
-           "unlisted_genres" => []}.merge(overrides)
+           "unlisted_genres" => [], "wrong_categories" => []}.merge(overrides)
         end
 
         def request_for(book, body = answer, sources: ["https://example.org/a"])

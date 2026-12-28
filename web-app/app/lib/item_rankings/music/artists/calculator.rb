@@ -13,10 +13,6 @@ module ItemRankings
 
         protected
 
-        def list_type
-          raise NotImplementedError, "Artists use aggregation from album/song rankings, not list-based ranking"
-        end
-
         def item_type
           "Music::Artist"
         end

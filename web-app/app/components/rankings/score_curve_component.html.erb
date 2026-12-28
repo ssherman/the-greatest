@@ -30,10 +30,26 @@
   </table>
 </div>
 
-<p>
+<p class="mb-4">
   Topping a list is worth <strong><%= curve.ratio %>&times;</strong> what placing
   last on it is. That ratio barely moves whether the list holds ten
   entries or five hundred. This is deliberate. Agreement between many lists is a
   stronger signal than one editor's ordering, so <%= media_nouns %> that many
   good lists name will outrank <%= media_nouns %> that top a single list.
+</p>
+
+<p>
+  <% if list_length_rule.fixed? %>
+    The size of that bonus also depends on the typical list length, which we have
+    set to <strong><%= number_with_delimiter(list_length_rule.length) %></strong>.
+    A higher number would make position matter less. We chose a fixed number so
+    that adding new lists does not change what a high position is worth on the
+    lists already here.
+  <% else %>
+    The size of that bonus also depends on the typical list length, which is the
+    median length of all our lists of <%= media_nouns %>, currently
+    <strong><%= number_with_delimiter(list_length_rule.length) %></strong>. A higher
+    number makes position matter less, so the bonus shifts slightly as we add
+    lists.
+  <% end %>
 </p>

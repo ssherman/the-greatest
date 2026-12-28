@@ -6,10 +6,6 @@ module ItemRankings
       class Calculator < ItemRankings::Calculator
         protected
 
-        def list_type
-          "Music::Albums::List"
-        end
-
         def item_type
           "Music::Album"
         end

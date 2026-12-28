@@ -34,8 +34,8 @@ module Services
           {"recognized" => recognized, "confidence" => confidence, "book_type" => book_type}
         end
 
-        def perform(resolved: [], dossier: self.dossier, answer: self.answer, rejudge: true, unmatched: [])
-          Apply.call(book: @book, dossier: dossier, answer: answer, resolved: resolved, rejudge: rejudge, unmatched: unmatched)
+        def perform(resolved: [], dossier: self.dossier, answer: self.answer, rejudge: true)
+          Apply.call(book: @book, dossier: dossier, answer: answer, resolved: resolved, rejudge: rejudge)
         end
 
         test "a high entry is added with source ai and support recorded" do
@@ -64,88 +64,46 @@ module Services
           assert_nil sources_of(low)
         end
 
-        def five_legacy_genres
-          genres = Array.new(5) { category("genre") }
-          genres.each { |g| link(g) }
-          genres
+        def wrong(*cats, confidence: "high") = cats.map { |c| {"id" => c.id, "confidence" => confidence, "reason" => "another book"} }
+
+        test "only the categories named as wrong are removed, whatever the answer left out" do
+          kept = category("subject")
+          gone = %i[legacy goodreads worldcat ai].map { |source| category("subject").tap { |c| link(c, source) } }
+          link(kept)
+          result = perform(resolved: [entry(category("subject"))], answer: answer.merge("wrong_categories" => wrong(*gone)))
+          assert_equal gone.map(&:id).sort, result.data[:removed].map { |r| r[:id] }.sort
+          assert_equal %w[ai goodreads legacy worldcat], result.data[:removed].map { |r| r[:source] }.sort
+          assert_equal "legacy", sources_of(kept)
         end
 
-        test "a high recognized external re-judge removes an unpicked unsupported legacy link, then adds one and caps the next" do
-          genres = five_legacy_genres
-          picked_a, picked_b, picked_c, picked_d, stale = genres
-          wikidata = {"genres" => genres.first(4).map(&:name)}
-          fresh = category("genre")
-          extra = category("genre")
-          result = perform(resolved: [entry(fresh), entry(extra)], dossier: dossier(wikidata: wikidata))
-          assert_equal [stale.id], result.data[:removed].map { |r| r[:id] }
-          assert_equal [{id: stale.id, name: stale.name, type: "genre", source: "legacy"}], result.data[:removed]
-          assert_equal [fresh.id], result.data[:added].map { |a| a[:id] }
-          assert_equal [[extra.id, "cap"]], result.data[:held_back].map { |h| [h[:id], h[:reason]] }
-          assert result.data[:rejudged]
-          assert_nil sources_of(stale)
-          assert_equal [:legacy] * 4, [picked_a, picked_b, picked_c, picked_d].map { |g| sources_of(g).to_sym }
-        end
-
-        test "nothing is removed when the dossier is not external" do
-          genres = five_legacy_genres
-          result = perform(dossier: dossier(external: false))
+        test "an admin link, a picked category, Fiction and a category the book lacks are never removed as wrong" do
+          admin = category("subject")
+          picked = category("genre")
+          link(admin, :admin)
+          [picked, @fiction].each { |c| link(c) }
+          result = perform(resolved: [entry(picked)], answer: answer.merge("wrong_categories" => wrong(admin, picked, @fiction, category("genre"))))
           assert_empty result.data[:removed]
-          assert_not result.data[:rejudged]
-          assert_equal 5, CategoryItem.where(item: @book, category_id: genres.map(&:id)).count
         end
 
-        test "nothing is removed when rejudge is false, unrecognized, or not high" do
-          five_legacy_genres
-          [perform(rejudge: false), perform(answer: answer(recognized: false)), perform(answer: answer(confidence: "medium"))].each do |result|
+        test "a wrong category that is not sure, or that outside evidence backs, is doubted and stays" do
+          unsure = category("genre")
+          backed = category("genre", "Satire")
+          [unsure, backed].each { |c| link(c) }
+          result = perform(dossier: dossier(wikidata: {"genres" => ["Satire"]}),
+            answer: answer.merge("wrong_categories" => wrong(unsure, confidence: "medium") + wrong(backed)))
+          assert_empty result.data[:removed]
+          assert_equal [unsure.id, backed.id], result.data[:doubted].map { |r| r[:id] }
+        end
+
+        test "nothing is removed when rejudge is false, or the answer is unrecognized, not high or has no outside evidence" do
+          stale = category("genre")
+          link(stale)
+          sure = answer.merge("wrong_categories" => wrong(stale))
+          [perform(rejudge: false, answer: sure), perform(answer: sure.merge("recognized" => false)),
+            perform(answer: sure.merge("confidence" => "medium")), perform(answer: sure, dossier: dossier(external: false))].each do |result|
             assert_empty result.data[:removed]
             assert_not result.data[:rejudged]
           end
-        end
-
-        test "a legacy country stays when a child location is resolved" do
-          us = category("location", "Testland")
-          chicago = category("location", "Testville", parent: us)
-          link(us)
-          result = perform(resolved: [entry(chicago)])
-          assert_empty result.data[:removed]
-          assert_equal "legacy", sources_of(us)
-          assert_equal "ai", sources_of(chicago)
-        end
-
-        test "a legacy United States link is kept because its descendant Alabama is resolved" do
-          us = category("location", "United States")
-          alabama = category("location", "Alabama", parent: us)
-          link(us)
-          result = perform(resolved: [entry(alabama)])
-          assert_empty result.data[:removed]
-          assert_equal "legacy", sources_of(us)
-        end
-
-        test "a legacy subject named inside a picked subject is kept, at any confidence" do
-          gender = category("subject", "Gender")
-          death = category("subject", "Mortality", alternative_names: ["Death"])
-          roles = category("subject", "Gender Roles")
-          grief = category("subject", "Death and Grief")
-          [gender, death].each { |c| link(c) }
-          result = perform(resolved: [entry(roles), entry(grief, "low")])
-          assert_empty result.data[:removed]
-          assert_equal %w[legacy legacy], [gender, death].map { |c| sources_of(c) }
-        end
-
-        test "a legacy subject only partly spelled inside a picked subject is not protected" do
-          war = category("subject", "War")
-          warsaw = category("subject", "Warsaw Uprising")
-          link(war)
-          result = perform(resolved: [entry(warsaw)])
-          assert_equal [war.id], result.data[:removed].map { |r| r[:id] }
-        end
-
-        test "a legacy subject mentioned only in the description is still removable" do
-          mentioned = category("subject", "Chess")
-          picked = category("subject", "Whaling")
-          link(mentioned)
-          result = perform(resolved: [entry(picked)], dossier: dossier(record: {"description" => "A novel about chess."}))
-          assert_equal [mentioned.id], result.data[:removed].map { |r| r[:id] }
         end
 
         test "a medium pick the book already holds is confirmed without external support" do
@@ -175,121 +133,6 @@ module Services
           assert_equal [[cat.id, "unsupported_medium"]], result.data[:held_back].map { |h| [h[:id], h[:reason]] }
         end
 
-        test "a legacy link backed by a goodreads shelf stays" do
-          shelfy = category("genre", "Shelfy Fiction")
-          link(shelfy)
-          result = perform(dossier: dossier(goodreads: {"genres" => ["shelfy fiction"]}))
-          assert_empty result.data[:removed]
-          assert_equal "legacy", sources_of(shelfy)
-        end
-
-        test "legacy audience and Fiction links are never removed" do
-          kids = category("audience", "Kidz")
-          [kids, @fiction].each { |c| link(c) }
-          result = perform(resolved: [entry(category("genre"))])
-          assert_empty result.data[:removed]
-          assert_equal %w[legacy] * 2, [kids, @fiction].map { |c| sources_of(c) }
-        end
-
-        test "a type with nothing resolved gets no removals" do
-          legacy = [category("genre"), category("subject"), category("location")].each { |c| link(c) }
-          result = perform(resolved: [])
-          assert_empty result.data[:removed]
-          assert result.data[:rejudged]
-          assert_equal %w[legacy] * 3, legacy.map { |c| sources_of(c) }
-        end
-
-        test "with only a genre resolved, legacy subjects stay and an unpicked unsupported legacy genre goes" do
-          genre = category("genre")
-          subject = category("subject")
-          stale = category("genre")
-          [genre, subject, stale].each { |c| link(c) }
-          result = perform(resolved: [entry(genre)])
-          assert_equal [stale.id], result.data[:removed].map { |r| r[:id] }
-          assert_equal "legacy", sources_of(subject)
-        end
-
-        test "removing a link lowers item_count by one" do
-          genres = five_legacy_genres
-          stale = genres.last
-          assert_difference -> { stale.reload.item_count }, -1 do
-            perform(resolved: [entry(genres.first)], dossier: dossier(wikidata: {"genres" => genres.first(4).map(&:name)}))
-          end
-        end
-
-        test "a legacy genre backed by worldcat mapped_genres survives a removal run" do
-          genre = category("genre", "Wcgenre")
-          other = category("genre")
-          link(genre)
-          result = perform(resolved: [entry(other)], dossier: dossier(worldcat: {"mapped_genres" => {"genre:Wcgenre" => 2}, "subjects" => []}))
-          assert_empty result.data[:removed]
-          assert_equal "legacy", sources_of(genre)
-        end
-
-        test "an unmatched proposed subject whose candidates included the legacy subject keeps it" do
-          kept = category("subject", "Quasar Studies")
-          gone = category("subject", "Unrelated Subject")
-          [kept, gone].each { |c| link(c) }
-          unmatched = [{type: "subject", proposed: "Quasar", via: "declined", candidate_ids: [kept.id]}]
-          result = perform(resolved: [entry(category("subject", "Chess"))], unmatched: unmatched)
-          assert_equal [gone.id], result.data[:removed].map { |r| r[:id] }
-          assert_equal "legacy", sources_of(kept)
-        end
-
-        test "a candidate of another type does not protect a link" do
-          genre_like = category("subject", "Same Id Space")
-          link(genre_like)
-          unmatched = [{type: "location", proposed: "Paris", via: "declined", candidate_ids: [genre_like.id]}]
-          result = perform(resolved: [entry(category("subject", "Chess"))], unmatched: unmatched)
-          assert_equal [genre_like.id], result.data[:removed].map { |r| r[:id] }
-        end
-
-        test "a legacy location named by a fictional_parent entry's original name is kept" do
-          jefferson = category("location", "Jefferson")
-          other = category("location", "Lyon")
-          [jefferson, other].each { |c| link(c) }
-          parent = entry(category("location", "Mississippi")).merge(via: "fictional_parent", proposed: "Mississippi (setting of Jefferson)", originals: ["Jefferson"])
-          result = perform(resolved: [parent])
-          assert_equal [other.id], result.data[:removed].map { |r| r[:id] }
-          assert_equal "legacy", sources_of(jefferson)
-        end
-
-        test "an unmatched location whose name key equals the legacy location's keeps it" do
-          paris = category("location", "Paris", alternative_names: ["Paname"])
-          other = category("location", "Lyon")
-          [paris, other].each { |c| link(c) }
-          unmatched = [{type: "location", proposed: "paris!", via: "no_candidate", candidate_ids: []}]
-          result = perform(resolved: [entry(category("location", "Berlin"))], unmatched: unmatched)
-          assert_equal [other.id], result.data[:removed].map { |r| r[:id] }
-          assert_equal "legacy", sources_of(paris)
-        end
-
-        test "a legacy link matching an alternative name of a proposed name's key is kept" do
-          paris = category("location", "Paris", alternative_names: ["Paname"])
-          link(paris)
-          unmatched = [{type: "location", proposed: "Paname", via: "declined", candidate_ids: []}]
-          result = perform(resolved: [entry(category("location", "Berlin"))], unmatched: unmatched)
-          assert_empty result.data[:removed]
-        end
-
-        test "a low-confidence pick alone does not enable removals for its type" do
-          legacy = category("subject")
-          link(legacy)
-          result = perform(resolved: [entry(category("subject"), "low")])
-          assert_empty result.data[:removed]
-          assert_equal "legacy", sources_of(legacy)
-        end
-
-        test "resolving one audience never removes a legacy audience" do
-          legacy = category("audience", "Adults")
-          link(legacy)
-          picked = category("audience", "Children")
-          result = perform(resolved: [entry(picked)])
-          assert_empty result.data[:removed]
-          assert result.data[:rejudged]
-          assert_equal "legacy", sources_of(legacy)
-        end
-
         test "a legacy subject picked at low confidence is not removed and not re-sourced" do
           subject = category("subject")
           link(subject)
@@ -310,21 +153,6 @@ module Services
           assert_equal [[us.id, "cap"]], result.data[:held_back].map { |h| [h[:id], h[:reason]] }
           assert_empty result.data[:confirmed]
           assert_equal "inherited", sources_of(us)
-        end
-
-        test "links of other sources are never removed" do
-          cats = %i[admin goodreads worldcat ai].map { |source| category("subject").tap { |c| link(c, source) } }
-          result = perform
-          assert_empty result.data[:removed]
-          assert_equal %w[admin goodreads worldcat ai], cats.map { |c| sources_of(c) }
-        end
-
-        test "removal frees room under the cap for the same type only" do
-          subjects = Array.new(8) { category("subject") }.each { |s| link(s) }
-          fresh = category("subject")
-          result = perform(resolved: [entry(fresh)], dossier: dossier(wikidata: {"main_subjects" => subjects.first(7).map(&:name)}))
-          assert_equal [subjects.last.id], result.data[:removed].map { |r| r[:id] }
-          assert_equal [fresh.id], result.data[:added].map { |a| a[:id] }
         end
 
         test "Fiction does not count against the genre cap" do

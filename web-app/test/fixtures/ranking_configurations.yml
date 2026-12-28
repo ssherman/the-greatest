@@ -28,6 +28,7 @@
 #  refresh_status                     :integer          default("idle"), not null
 #  secondary_mapped_list_cutoff_limit :integer
 #  type                               :string           not null
+#  typical_list_length                :integer
 #  user_shared                        :boolean          default(FALSE), not null
 #  voter_count_curve_exponent         :decimal(10, 2)   default(1.5), not null
 #  voter_count_full_credit            :integer

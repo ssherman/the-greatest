@@ -608,10 +608,10 @@ module Services
       refute_includes prompt, "A medium one is written only when"
     end
 
-    test "the categories prompt says submitting only adds and never creates a category" do
+    test "the categories prompt says wrong categories are named and none is created" do
       prompt = AgentPrompts.for_enrichment(Services::Books::QueueTypes::Categories)
 
-      assert_includes prompt, "It only adds."
+      assert_includes prompt, "wrong_categories"
       assert_includes prompt, "recorded and not created"
     end
 

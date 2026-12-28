@@ -33,8 +33,8 @@ module Services
 
       Data = Struct.new(
         :configurations, :primary_configuration, :media_nouns,
-        :active_lists_count, :ranked_items_count, :median_list_count,
-        :median_list_counts, :voter_count_rules,
+        :active_lists_count, :ranked_items_count, :list_length_rule,
+        :list_length_rules, :voter_count_rules,
         :penalty_groups, :automatic_adjustments, :worked_example, :score_curve,
         keyword_init: true
       )
@@ -73,8 +73,8 @@ module Services
           media_nouns: media_nouns,
           active_lists_count: active_lists_count,
           ranked_items_count: ranked_items_count,
-          median_list_count: median_list_count,
-          median_list_counts: median_list_counts,
+          list_length_rule: list_length_rule,
+          list_length_rules: list_length_rules,
           voter_count_rules: voter_count_rules,
           penalty_groups: penalty_groups,
           automatic_adjustments: automatic_adjustments,
@@ -95,27 +95,19 @@ module Services
         configurations.sum { |config| config.ranked_items.where.not(rank: nil).count }
       end
 
-      # Memoized: called once directly (for the summary stat tile) and again
-      # from score_curve, and List.median_list_count is a real query.
-      def median_list_count
-        @median_list_count ||= ::List.median_list_count(type: list_type_for(primary))
-      end
+      def list_length_rule = list_length_rules[primary]
 
       # Music passes two configurations (albums, songs) with very different
       # typical lengths -- 100 vs 275.5 in dev -- so the facts table needs
-      # each column's own median rather than borrowing the primary's.
-      def median_list_counts
-        configurations.index_with do |configuration|
-          (configuration == primary) ? median_list_count : ::List.median_list_count(type: list_type_for(configuration))
-        end
+      # each column's own rule rather than borrowing the primary's. Memoized:
+      # the stat tile and score_curve read it too, and a median rule is a real
+      # query.
+      def list_length_rules
+        @list_length_rules ||= configurations.index_with(&:list_length_rule)
       end
 
       def voter_count_rules
         configurations.index_with(&:voter_count_rule)
-      end
-
-      def list_type_for(configuration)
-        configuration.type.sub("RankingConfiguration", "List")
       end
 
       # Every penalty attached to any configuration on this page, loaded once.
@@ -220,11 +212,11 @@ module Services
           .where.not(calculated_weight_details: nil)
       end
 
-      # Scores a synthetic list of median length at the base weight, using the
+      # Scores a synthetic list of typical length at the base weight, using the
       # same strategy the real calculator uses, so the page states this domain's
       # actual numbers rather than a remembered constant.
       def score_curve
-        length = [median_list_count.to_i, 2].max
+        length = [list_length_rule.length.to_i, 2].max
 
         strategy = WeightedListRank::Strategies::Exponential.new(
           exponent: primary.exponent.to_f,

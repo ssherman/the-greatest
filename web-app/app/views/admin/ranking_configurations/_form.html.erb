@@ -192,6 +192,26 @@
         </div>
 
         <div>
+          <%= f.label :typical_list_length, class: "label" do %>
+            <span class="font-semibold">Typical List Length</span>
+          <% end %>
+          <%= f.number_field :typical_list_length,
+              class: "input w-full #{@ranking_configuration.errors[:typical_list_length].any? ? 'input-error' : ''}",
+              min: 2,
+              max: 10_000,
+              step: 1,
+              placeholder: "Median" %>
+          <label class="label">
+            <span>A higher number makes position on a list matter less. Leave blank to use the median length of all lists, which moves as lists are added.</span>
+          </label>
+          <% if @ranking_configuration.errors[:typical_list_length].any? %>
+            <label class="label">
+              <span class="text-error"><%= @ranking_configuration.errors[:typical_list_length].first %></span>
+            </label>
+          <% end %>
+        </div>
+
+        <div>
           <%= f.label :min_list_weight, class: "label" do %>
             <span class="font-semibold">Min List Weight <span class="text-error">*</span></span>
           <% end %>
