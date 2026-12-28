@@ -15,6 +15,14 @@ module Services
         extend BookScope
 
         EVIDENCE_KEYS = %w[book_facts wikidata wikipedia worldcat goodreads].freeze
+        KEPT_MERGED = "kept_merged_categories"
+        KEPT_MERGED_SCHEMA = {
+          "type" => "array", "description" => "Each category from merged_category_ids that stays; empty when none does",
+          "items" => {
+            "type" => "object", "additionalProperties" => false, "required" => %w[id reason],
+            "properties" => {"id" => {"type" => "integer"}, "reason" => {"type" => "string", "description" => "Why the book is centrally about this, or is this"}}
+          }
+        }.freeze
         CAP_KEYS = {"genres" => "genre", "subjects" => "subject", "locations" => "location"}.freeze
 
         class << self
@@ -63,8 +71,11 @@ module Services
              "caps" => CAP_KEYS.transform_values { Services::Books::Categories::Apply::CAPS.fetch(it) }}
           end
 
+          # The paid task's shape, plus the one answer only an agent gives: which of the
+          # labels taken in a merge it keeps, and why.
           def answer_schema
-            Services::Ai::Tasks::Books::BookCategoriesTask::ResponseSchema.to_json_schema.deep_stringify_keys
+            schema = Services::Ai::Tasks::Books::BookCategoriesTask::ResponseSchema.to_json_schema.deep_stringify_keys
+            schema.merge("properties" => schema["properties"].merge(KEPT_MERGED => KEPT_MERGED_SCHEMA), "required" => schema["required"] + [KEPT_MERGED])
           end
 
           def paid_research? = true
@@ -82,7 +93,7 @@ module Services
             book = request.enrichable
             row = Services::Books::Categories::RecordAnswer.call(
               book: book, dossier: Services::Books::Categorize::Dossier.build(book: book),
-              answer: request.answer.deep_symbolize_keys, vocabulary: Services::Books::Categories::Judge.vocabulary,
+              answer: with_unkept_merged(book, request.answer).deep_symbolize_keys, vocabulary: Services::Books::Categories::Judge.vocabulary,
               mode: :agent, context: "agent", label: "agent", rejudge: true,
               type_confidences: Services::Books::Categories::TypeDispute.confidences_for(book),
               citations: request.sources.uniq, provider: "agent", model: nil,
@@ -94,6 +105,17 @@ module Services
           end
 
           private
+
+          # A label taken in a merge goes unless the answer keeps it. (Categories::Apply
+          # still spares one the answer also picks, and one an admin added.)
+          def with_unkept_merged(book, answer)
+            return answer unless answer.key?(KEPT_MERGED)
+
+            wrong = Array(answer["wrong_categories"])
+            spoken_for = (Array(answer[KEPT_MERGED]) + wrong).map { it["id"] }
+            unkept = Services::Books::Categories::MergedLabels.ids(book) - spoken_for
+            answer.merge("wrong_categories" => wrong + unkept.map { {"id" => it, "confidence" => "high", "reason" => "Taken in a merge, and the answer did not keep it"} })
+          end
 
           def vocabulary_entries(vocabulary, type)
             vocabulary.select { it.category_type == type }.sort_by(&:name).map do |category|

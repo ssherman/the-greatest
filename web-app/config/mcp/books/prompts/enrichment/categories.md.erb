@@ -24,15 +24,18 @@ Deciding the categories, the same rules our own model follows. In them, the genr
 
 About confidence. Each genre, subject and location carries its own confidence. High ones are written. Medium ones are written only when the evidence in the payload supports them. Low ones are recorded and held. Say high only when a source you found, or the evidence in the payload, supports it. Give low to a guess, and do not raise your confidence to get an answer through. A subject or place that matches nothing in the catalogue is recorded and not created. Each entry's `evidence` is a short note saying where it came from: a section of the payload, or one of your sources.
 
-The book type. A book is fiction or nonfiction, never both, and your `book_type` replaces a wrong label. When the item's `type_dispute` is true, settling this is the reason the book is queued: research it and commit to an answer. Answer from what the book itself is, not from what our record says, because the record may hold another book's labels. Use only these three:
+The book type. A book is fiction, nonfiction or neither, never both, and your `book_type` replaces a wrong label. When the item's `type_dispute` is true, settling this is the reason the book is queued: research it and commit to an answer. Answer from what the book itself is, not from what our record says, because the record may hold another book's labels. Use only these four:
 
 - `fiction`: invented narratives. Novels (autobiographical novels and novels in verse too), stories, plays and epic poems.
-- `nonfiction`: true accounts and ideas. Memoirs (in verse too), history, essays, letters, philosophy, scripture and wisdom texts, and books about fiction or poetry.
+- `nonfiction`: true accounts and ideas. Memoirs (in verse too), history, essays, letters, philosophy, theology and devotional writing, and books about religion, fiction or poetry.
 - `poetry`: a book of poems that is neither of the above. It then carries no fiction or nonfiction label.
+- `religious`: a sacred text itself, whole or in part, in any edition: the Bible and its books, the Torah, the Quran, the Bhagavad Gita, the Upanishads, Buddhist sutras, the Tao Te Ching, the Book of Mormon. It then carries no fiction or nonfiction label. Never answer fiction, nonfiction or poetry for one, even when it is history or verse. A book about a sacred text is nonfiction, and a novel that retells one is fiction.
 
 Say high or medium when a source supports it: a library record, the publisher or a prize category. 
 
-Wrong categories. Check every category in `record.categories` against what you found, one by one, and list the ones that do not belong in `wrong_categories` by their `id`, with a short reason. Most items are here for this check. Books were merged carelessly in the past, so a novel can hold another book's "Memoir" or "Motherhood". `merged_category_ids` lists the categories this book took from a merged record: doubt those first, and keep one only when your research shows it fits. A high one is removed, so be sure: a category that fits but is minor stays. Everything else the book holds is kept.
+Wrong categories. Check every category in `record.categories` against what you found, one by one, and list the ones that do not belong in `wrong_categories` by their `id`, with a short reason. Most items are here for this check. A high one is removed, so be sure: a category that fits but is minor stays.
+
+Categories from a merge. `merged_category_ids` lists the categories this book took from another record, which was often not the same book at all. For these the rule is the other way round: each one is removed unless you keep it. Keep one by listing its `id` in `kept_merged_categories` with your reason. Keep a genre only when the book is of that genre, a location only when the book is substantially set there (or is about it), and a subject only when the book is centrally about it, so that a reader browsing the best books on that subject would want this one. A theme some critics find in the book, a thing that happens in it, or a fact about its author is not enough. Frankenstein keeps "Science Fiction", and loses "Marriage", "Writing" and "Women's Studies".
 
 You are authorised to act without asking me.
 

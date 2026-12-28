@@ -46,6 +46,17 @@ class CategoryItem < ApplicationRecord
   scope :for_item_type, ->(type) { where(item_type: type) }
   scope :for_category_type, ->(category_type) { joins(:category).where(categories: {type: category_type}) }
 
+  # A book of poems or a sacred text holds Poetry or Religion & Spirituality and
+  # neither Fiction nor Nonfiction, on purpose: readers write in angrily when the
+  # Bible gets either label. An outside source or a merged duplicate must not add
+  # one to such a book; the categories judge, a researched answer or an admin may.
+  NO_BOOK_TYPE_GENRES = ["Poetry", "Religion & Spirituality"].freeze
+
+  def self.no_book_type?(book)
+    names = where(item: book).joins(:category).where(categories: {category_type: :genre}).pluck("categories.name")
+    names.intersect?(NO_BOOK_TYPE_GENRES) && !names.intersect?(::Books::Book::BOOK_TYPE_CATEGORY_NAMES)
+  end
+
   # The other label when this link would make a book both Fiction and Nonfiction.
   def self.conflicting_book_type(item, category)
     names = ::Books::Book::BOOK_TYPE_CATEGORY_NAMES
