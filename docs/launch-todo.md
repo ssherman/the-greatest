@@ -346,6 +346,18 @@ In order. Each step says whether it is safe now or what it waits for.
        lists were re-audited on 2026-12-01. List 32 (Pulitzer Biography): its last audit (2026-12-02)
        predates the award-panel rule, so it still counts five jurors plus the latest Board (20); counting
        the Board only should bring it to about 14 or 15.
+    4. **Undated time limits (penalty 17), once the change deploys.** First step 12.1: it should print
+       `overwritten: [17]`. Any other id there had been edited in the admin; compare its text with the
+       file before going on. Then a short audit of each list below through the admin MCP: confirm the
+       source limits the whole list, find when its oldest pick was first published, set
+       `num_years_covered`, and quote the source's words in the note. Then Refresh Rankings and check
+       the weights. Design: `docs/superpowers/specs/2026-12-27-undated-time-limits-design.md`.
+
+       | List | Expected span | Expected weight |
+       |---|---:|---:|
+       | 11813 Vogue Ukraine, 9 Modern Novels | 50 | 29 to 18 |
+       | 11817 Kirkus, 12 Modern Classics | 50 | 25 to 15 |
+       | 552 Orange Prize, Contemporary Authors | 50 | 20 to 10 |
 13. **Duplicates.** Ongoing; waits for the duplicates queue change to deploy, since the claim loop and the tab exist only after it. Open `/admin/duplicate_candidates` on the books host, click **Copy prompt**
     and paste it into an agent: it claims pairs and merges or dismisses each one itself. Pairs it could not settle
     wait under the **Needs a person** tab, with its reason; **Return to queue** hands one back. A merge is

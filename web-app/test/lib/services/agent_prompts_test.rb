@@ -1049,6 +1049,19 @@ module Services
       assert_includes AgentPrompts.for_list_audit(list: lists(:books_list)), rule
     end
 
+    test "every list prompt lets an undated time limit fill num_years_covered under penalty 17" do
+      [
+        AgentPrompts.for_list_audit,
+        AgentPrompts.for_list_audit(list: lists(:books_list)),
+        AgentPrompts.for_unapproved_lists,
+        AgentPrompts.for_new_lists(ranking_configuration: ranking_configurations(:books_global))
+      ].each do |prompt|
+        assert_includes prompt, "Four exceptions, besides a blank `year_published`"
+        assert_includes prompt, "A blank `num_years_covered` may be filled with an inferred span, under penalty 17's guidance"
+        assert_includes prompt, "is not an all-time list, even when the source gives no dates"
+      end
+    end
+
     test "a year ranking's new lists prompt sends covered_year and no ranking id on create" do
       rc = ranking_configurations(:books_year_2025)
       prompt = AgentPrompts.for_new_lists(ranking_configuration: rc)
