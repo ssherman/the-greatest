@@ -459,8 +459,8 @@ module Books
       # nonfiction book (December 2026).
       #
       # Fiction/Nonfiction is its own group, so it is never taken from the source when
-      # the survivor holds either one. A survivor held as Poetry without either is
-      # complete too: a poetry book has no type.
+      # the survivor holds either one. A survivor that is poetry or scripture without
+      # either is complete too (CategoryItem.no_book_type?).
       #
       # Direct links carry their source across, and one on a category the survivor
       # only inherits upgrades that link. Inherited links are not copied, the
@@ -470,7 +470,7 @@ module Books
         skipped = 0
         disputed = false
         held = target_book.category_items.direct.includes(:category).map { |item| category_group(item.category) }.to_set
-        held << :book_type if target_book.category_items.direct.joins(:category).exists?(categories: {name: "Poetry", category_type: :genre})
+        held << :book_type if ::CategoryItem.no_book_type?(target_book)
 
         source_book.category_items.direct.includes(:category).to_a.each do |category_item|
           existing = target_book.category_items.find_by(category_id: category_item.category_id)

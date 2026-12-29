@@ -111,6 +111,7 @@ module Services
           if type_names.include?(category.name)
             held = @book.categories.where(name: type_names).pluck(:name)
             return [false, "type_conflict"] if (held - [category.name]).any? || (both_types && held.empty?)
+            return [false, "no_book_type"] if ::CategoryItem.no_book_type?(@book)
           end
 
           ::CategoryItem.find_or_create_by!(category: category, item: @book) { |link| link.source = :goodreads }

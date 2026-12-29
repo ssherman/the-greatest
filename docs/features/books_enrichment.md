@@ -106,7 +106,7 @@ Spec: `docs/superpowers/specs/2026-09-24-books-ai-enrichment-framework-design.md
 recorded but left for the research run to verify. `human_cleared` means the field was deliberately blanked by an
 applied correction (the corrections flow accepts blanks on purpose) or by a `cleared_fields` row
 (written when an admin blanks a subtitle, first published year, original language, birth year or death
-year on the edit page or through `update_book` / `update_author`; setting a value again deletes the row)
+year on the edit page or through `update_book` / `update_author`; setting a value again deletes the row; the API refuses to blank a year before 1900)
 and the AI value is never used to refill it. Merges carry a source's row to the target only when the
 target's field is blank. `agent` is a row written by the enrichment queue (`docs/features/enrichment-queue.md`) for an answer an AI agent researched itself and submitted through the admin API. It carries `facts["context"]` and `facts["label"]` both `"agent"`, `facts["queue_request_id"]` (the `enrichment_requests` id), the agent's sources as `citations`, `provider` `"agent"` and no model. An agent row counts as web-verified (`Enrichment::WEB_VERIFIED_MODES`, read by `Dossier#research_backed?`) but not as a paid research call, so it never counts against the research caps. The paced backfill treats an agent row as done only when its outcome is `applied`: an agent answer that was held leaves the book for the backfill to try with gathered evidence, but only when the backfill has not judged it already: a held agent row is ignored when looking for the latest row, so it never undoes a done row the paid pipeline wrote.
 
@@ -222,7 +222,7 @@ source and, for a location, its ancestors); Wikidata's `genres`, `main_subjects`
 Goodreads page. The ledger stores a trimmed copy (plot 500, WorldCat subjects 15, a record description over
 300 characters dropped).
 
-**Task and vocabulary.** `BookCategoriesTask` (`PROMPT_VERSION` 3. A backfill re-judges ranked books done under an older version; an unranked book done under version 2 stays done) gets the closed genre and audience lists
+**Task and vocabulary.** `BookCategoriesTask` (`PROMPT_VERSION` 3. The backfill also counts a book judged under version 2 as done, `Backfill.versions_done`) gets the closed genre and audience lists
 as `id: name — definition`, the definition being `categories.description`. Genres and the audience come back
 as ids from that list; subjects and locations come back as names (locations also carry real or fictional and
 a parent hint, which for a fictional place is the real place it sits in, or null for an invented world); `book_type` is fiction, nonfiction, poetry, religious or unknown. It also lists up to five
@@ -266,10 +266,8 @@ migration behind the candidates. A failed chooser call fails the judge row, so t
   the book goes to the `books.categories` research queue, whose answer may replace it (`docs/features/enrichment-queue.md`, "Fiction or Nonfiction").
 - A re-judge is every context except `import`. Links of any source but `admin` can be removed.
 
-**The label audit.** `RANKED=1 bin/rails "books:categorize:backfill[categories_only,all,<label>]"` judges every ranked book not
-yet judged under version 3, best rank first (dry run unless `APPLY=1`). A book ranked in the top 1,000, or whose answer was
-unsure (`doubted` categories, not `high`, not recognized), then goes to the `books.categories` research queue with reason
-`audit` (`Categories::ResearchQueue`), where an agent checks each held category on the web.
+**The label audit.** Every ranked book has its held categories checked once by an agent, in the `books.categories` research
+queue, not by this judge: see "The label audit" in `docs/features/enrichment-queue.md`.
 
 **Facts keys.** Every row: `prompt_version`, `context`, `label`, `path`, `dossier`, `answer`, `mapping`
 (resolved entries with `via`, and unmatched with their reason), `apply` (`added`, `confirmed`, `removed`,

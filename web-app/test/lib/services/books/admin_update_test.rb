@@ -67,6 +67,7 @@ module Services
       end
 
       test "present to blank writes a row stamped with the user and via" do
+        @book.update!(first_published_year: 1950)
         result = call({"first_published_year" => nil})
 
         assert result.success?
@@ -124,7 +125,35 @@ module Services
         assert_equal 0, @book.human_set_fields.count
       end
 
+      test "the API cannot clear a year before 1900, and nothing else in the call is written" do
+        [1869, -1400, 1899].each do |year|
+          @book.update!(first_published_year: year)
+
+          result = call({"first_published_year" => nil, "subtitle" => "Changed"}, explicit_nulls: ["first_published_year"])
+
+          refute result.success?, year.to_s
+          assert_equal :invalid, result.data[:code]
+          assert_match(/best estimate/, result.errors.first)
+          assert_equal [year, nil, 0], [@book.reload.first_published_year, @book.subtitle, @book.cleared_fields.count]
+        end
+      end
+
+      test "the API can clear a year from 1900 on" do
+        @book.update!(first_published_year: 1900)
+
+        assert call({"first_published_year" => nil}).success?
+        assert_nil @book.reload.first_published_year
+      end
+
+      test "a person can clear an old year on the edit page" do
+        result = AdminUpdate.call(book: @book, attrs: {"first_published_year" => nil}, user: @user, via: :admin_ui)
+
+        assert result.success?
+        assert_nil @book.reload.first_published_year
+      end
+
       test "clearing a field removes its set row and records the clear" do
+        @book.update!(first_published_year: 1950)
         @book.human_set_fields.create!(field_name: "first_published_year", set_via: :admin_ui)
 
         call({first_published_year: nil})

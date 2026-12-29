@@ -37,6 +37,10 @@ House rules, from past decisions:
 - A book's word count and page range are set with `update_book`, and an author's gender with `update_author`. A correction that is only about one of those is fixed there, then resolved with no accepted fields and a note.
 - A word or page count should be close, not exact. When sources disagree, a round figure between the published counts is right: 216,000 for counts of 214,872 and 217,771. A page range takes a number or a range like `250-350`, never words.
 
+<%= year_rule %>
+
+A correction that asks you to clear a year, from a reader or an agent, is handled by the same rule: set the best estimate with `update_book`, or keep the held year if it is already a fair one, then resolve the correction saying which.
+
 When the evidence for a correction shows the same mistake on other books (the same wrong person linked, the same misspelled author), fix those books too in this session and name every book you changed in the resolve note. For a different kind of problem on another book, call `file_correction` with `queue: "corrections"` instead of fixing it; never file on the book of a correction you hold.
 
 When you finish, report what you resolved, rejected and skipped, one line each with the correction id and your reasoning, and say whether the queue is empty (meta.remaining 0). List the tools you needed and did not have, grouped by tool, with the correction ids each one blocked.

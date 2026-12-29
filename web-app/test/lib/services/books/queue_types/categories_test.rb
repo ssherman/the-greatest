@@ -27,7 +27,7 @@ module Services
           {"recognized" => true, "confidence" => "high", "book_type" => {"value" => "unknown", "confidence" => "low", "evidence" => "x"},
            "genres" => [{"id" => @genre.id, "confidence" => "high", "evidence" => "WorldCat"}],
            "audience" => {"id" => nil, "confidence" => "low", "evidence" => ""}, "subjects" => [], "locations" => [],
-           "unlisted_genres" => [], "wrong_categories" => []}.merge(overrides)
+           "unlisted_genres" => [], "wrong_categories" => [], "kept_merged_categories" => []}.merge(overrides)
         end
 
         def request_for(book, body = answer, sources: ["https://example.org/a"])
@@ -119,6 +119,14 @@ module Services
           schema = JSONSchemer.schema(Type.reference["answer_schema"])
           assert schema.valid?(answer)
           assert_not schema.valid?(answer.except("genres"))
+        end
+
+        test "apply removes a label taken in a merge unless the answer keeps it" do
+          own, kept, unkept = %w[Own Kept Unkept].map { ::Books::Category.create!(name: "#{it} Subject", category_type: :subject) }
+          [own, kept, unkept].each { |category| @bare.category_items.create!(category: category, source: :legacy) }
+          Services::Books::Categories::MergedLabels.stubs(:ids).returns([kept.id, unkept.id])
+          Type.apply(request_for(@bare, answer("kept_merged_categories" => [{"id" => kept.id, "reason" => "x"}])))
+          assert_equal ["Kept Subject", "Own Subject", "Queue Test Genre"], linked(@bare).map(&:first).sort
         end
 
         test "apply links the genre and writes an agent ledger row from the request" do

@@ -221,8 +221,19 @@ module Api
       assert_equal "create", match.reload.payload["outcome"]
     end
 
-    test "update_book with a null year clears it through MCP and records the api row" do
+    test "update_book refuses through MCP to clear a year before 1900 and asks for an estimate" do
       book = books_books(:war_and_peace)
+
+      call_tool("update_book", {id: book.id, first_published_year: nil}, token: ApiTokenSecrets::ADMIN)
+
+      assert_equal true, json.dig("result", "isError")
+      assert_includes tool_text["detail"], "best estimate"
+      assert_equal 1869, book.reload.first_published_year
+    end
+
+    test "update_book with a null year clears a modern book's year through MCP and records the api row" do
+      book = books_books(:war_and_peace)
+      book.update!(first_published_year: 1950)
 
       call_tool("update_book", {id: book.id, first_published_year: nil}, token: ApiTokenSecrets::ADMIN)
 
