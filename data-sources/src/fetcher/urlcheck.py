@@ -32,7 +32,7 @@ class InvalidUrl(ValueError):
 
 
 class Unresolvable(RuntimeError):
-    """The host's lookup failed or returned nothing. Maps to 502 upstream_unreachable."""
+    """The host's lookup failed or returned nothing. Maps to upstream_unreachable."""
 
 
 @dataclass(frozen=True)

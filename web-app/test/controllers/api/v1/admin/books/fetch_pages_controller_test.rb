@@ -208,10 +208,10 @@ module Api
 
           test "a page the fetcher could not get is a 502 carrying its code and message" do
             [
-              PageFetcher::Exceptions::UpstreamError.new("upstream_unreachable: dns", 502, nil, error_code: "upstream_unreachable"),
-              PageFetcher::Exceptions::UpstreamError.new("html_too_large", 502, nil, error_code: "html_too_large"),
-              PageFetcher::Exceptions::ServerError.new("browser_error: boom", 502, nil, error_code: "browser_error"),
-              PageFetcher::Exceptions::ServerError.new("navigation_timeout: slow", 504, nil, error_code: "navigation_timeout")
+              PageFetcher::Exceptions::UpstreamError.new("upstream_unreachable: dns", 500, nil, error_code: "upstream_unreachable"),
+              PageFetcher::Exceptions::UpstreamError.new("html_too_large", 500, nil, error_code: "html_too_large"),
+              PageFetcher::Exceptions::ServerError.new("browser_error: boom", 500, nil, error_code: "browser_error"),
+              PageFetcher::Exceptions::ServerError.new("navigation_timeout: slow", 500, nil, error_code: "navigation_timeout")
             ].each do |error|
               PageFetcher::Client.any_instance.stubs(:fetch).raises(error)
 

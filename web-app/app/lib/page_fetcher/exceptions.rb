@@ -40,7 +40,9 @@ module PageFetcher
     # ServerError codes that describe the site or the browser's attempt at one
     # page, not the service being down. Any other ServerError (a 5xx with no
     # code is what the tunnel answers when the service is off) means the
-    # service is down.
+    # service is down. The code is all that tells the two apart, so the service
+    # sends no code under a 502 or 504: Cloudflare replaces those bodies, and
+    # until 2026-12-29 every page failure reached Rails as "the service is down".
     PAGE_FAILURE_CODES = %w[browser_error navigation_timeout].freeze
 
     # 5xx describing the site, not the service (upstream_unreachable,

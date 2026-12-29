@@ -74,7 +74,7 @@ they do not close it:
   and every hop gets the address check afterwards, whether or not the request
   succeeded. A non-public hop is `400 invalid_url` (and wins over a network
   failure); a hop that no longer resolves, or a check that times out, is
-  `502 upstream_unreachable`. Only the file request's own chain is covered:
+  `500 upstream_unreachable`. Only the file request's own chain is covered:
   a subresource of the page load is no better covered than on `/fetch`.
 
 The fix that actually closes all of the above is a network-level egress
@@ -130,11 +130,26 @@ waiting for `load` first.
 | 400 | `invalid_url` | Bad scheme, embedded credentials, or a non-public address the checks catch (see "What the address checks do not cover") |
 | 400 | `invalid_selector` | `wait_for_selector` does not parse |
 | 422 | FastAPI's body | Unknown field, bad `wait_until`, `timeout_ms` outside 1000–`FETCHER_MAX_TIMEOUT_MS` (default 60000) |
-| 502 | `upstream_unreachable` | DNS, a refused/reset connection, TLS or its security level, a redirect loop, an empty/partial/corrupted response, a redirect hop that no longer resolves or could not be checked in time, or the page navigating itself (script or meta refresh) to a host that does not resolve |
-| 502 | `html_too_large` | Over 5 MB of HTML |
-| 502 | `browser_error` | Anything else the browser raised |
+| 500 | `upstream_unreachable` | DNS, a refused/reset connection, TLS or its security level, a redirect loop, an empty/partial/corrupted response, a redirect hop that no longer resolves or could not be checked in time, or the page navigating itself (script or meta refresh) to a host that does not resolve |
+| 500 | `html_too_large` | Over 5 MB of HTML |
+| 500 | `browser_error` | Anything else the browser raised |
 | 503 | `browser_unavailable` | The browser failed to launch |
-| 504 | `navigation_timeout` | The budget ran out; `detail` names the stage |
+| 500 | `navigation_timeout` | The budget ran out; `detail` names the stage |
+
+**No error code is sent under a 502 or 504.** Production reaches the service
+through a Cloudflare tunnel, and Cloudflare replaces the body of an origin 502
+or 504 with its own plain `error code: 502`, so the `error` field never arrives.
+Rails tells a dead
+site from a dead service by that field alone, and a real tunnel outage also
+answers 502, so with the code gone every page failure read as "the fetcher is
+unavailable": the admin `fetch_page` told agents to retry hosts that do not
+exist, and a dead site would have counted against the bulk breaker. Measured
+2026-12-29: 1,173 of 12,024 agent fetches in 72 hours, about 1 in 10, while the
+service itself returned no 503 at all. So a fetch that failed is a 500 whatever
+the reason, and the code says which. The statuses live in one table
+(`ERROR_STATUS` in `fetcher/fetcher.py`) and a test fails if a 502 or 504 is
+added to it. To check an error path, send it through the tunnel hostname: on the
+VM (`curl localhost:8081/fetch`) the body always survives.
 
 `POST /fetch_file`:
 
@@ -171,11 +186,11 @@ that request), `status` (the site's status for the file request),
 |---|---|---|
 | 400 | `invalid_url` | Bad `url` or `page_url`, a non-public address, `page_url` on another origin, the page load landing on another origin or becoming a download |
 | 422 | FastAPI's body | Unknown field, `timeout_ms` out of bounds |
-| 502 | `upstream_unreachable` | The page load could not reach the site, the in-page request was rejected, or the page navigated away while the file was being requested (a challenge page clearing itself); `detail` says which stage. Retryable, and not a breaker failure |
-| 502 | `file_too_large` | The body is over `FETCHER_MAX_FILE_BYTES`. Describes the site, not the service |
-| 502 | `browser_error` | Anything else the browser raised, including a failure of the in-page script itself and a file request that left no recorded response. Counts against the Rails breaker (`upstream_unreachable` does not) |
+| 500 | `upstream_unreachable` | The page load could not reach the site, the in-page request was rejected, or the page navigated away while the file was being requested (a challenge page clearing itself); `detail` says which stage. Retryable, and not a breaker failure |
+| 500 | `file_too_large` | The body is over `FETCHER_MAX_FILE_BYTES`. Describes the site, not the service |
+| 500 | `browser_error` | Anything else the browser raised, including a failure of the in-page script itself and a file request that left no recorded response. Counts against the Rails breaker (`upstream_unreachable` does not) |
 | 503 | `browser_unavailable` | The browser failed to launch |
-| 504 | `navigation_timeout` | The budget ran out; the new stage is "downloading the file" |
+| 500 | `navigation_timeout` | The budget ran out; the new stage is "downloading the file" |
 
 `html_too_large` and `invalid_selector` cannot occur here.
 

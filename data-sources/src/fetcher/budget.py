@@ -8,7 +8,7 @@ from collections.abc import Awaitable, Callable
 
 
 class StageTimeout(Exception):
-    """The budget ran out during `stage`. Maps to 504 navigation_timeout."""
+    """The budget ran out during `stage`. Maps to navigation_timeout."""
 
     def __init__(self, stage: str) -> None:
         super().__init__(stage)
