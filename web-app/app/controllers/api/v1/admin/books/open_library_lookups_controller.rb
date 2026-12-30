@@ -18,13 +18,15 @@ module Api
           ISBN_DETAIL = "This is an ISBN link. Call find_open_library_by_identifier with type `isbn` and the value."
           UNAVAILABLE_DETAIL = "The Open Library data service is unavailable. Retry shortly."
           REJECTED_DETAIL = "The Open Library data service rejected the value."
+          NOT_FOUND_DETAIL = "Our copy of Open Library's monthly dump has no such record. Check the key. " \
+            "A record added since the dump is not in it, so open the page with your own web search."
 
           def record
-            text = text_param!(:ref, required: true, max_length: REF_LIMIT)
-            ref = parse_ref("record", text) or return
-            return refuse("record", "-", ISBN_DETAIL) if ref.kind == :isbn
+            with_service("record") do
+              ref = ::Books::OpenLibrary::Ref.parse(text_param!(:ref, required: true, max_length: REF_LIMIT))
+              raise ::Books::OpenLibrary::Ref::Invalid, ISBN_DETAIL if ref.kind == :isbn
 
-            with_service("record", ref.kind) do
+              @kind = ref.kind
               value = lookup.public_send(ref.kind, ref.key)
               render json: {data: resource.public_send(ref.kind, value),
                             meta: {source_version: resource.dump_date(value.source_version)}}
@@ -37,33 +39,34 @@ module Api
 
           def resource = ::Api::V1::Admin::OpenLibraryResource
 
-          # The Ref, or nil after rendering the 422.
-          def parse_ref(op, text)
-            ::Books::OpenLibrary::Ref.parse(text)
-          rescue ::Books::OpenLibrary::Ref::Invalid => e
-            refuse(op, "-", e.message)
-          end
-
-          # Runs the block, which calls the service and renders the answer. Turns
-          # what can go wrong into a problem and writes the call's one log line.
-          def with_service(op, kind)
+          # Runs the block, which reads the parameters, calls the service and renders
+          # the answer. Turns what can go wrong into a problem and writes the call's
+          # one log line. Read parameters inside the block, so a 400 gets its line
+          # too; set @kind there when only a parameter says what it is.
+          def with_service(op, kind = "-")
+            @kind = kind
             yield
-            log(op, kind, "ok", response.status)
+            log(op, @kind, "ok", response.status)
+          rescue ::Api::Page::InvalidParameter
+            log(op, @kind, "invalid", 400)
+            raise
           rescue ::Books::OpenLibrary::Ref::Invalid => e
-            refuse(op, kind, e.message)
+            refuse(op, @kind, e.message)
           rescue ::Books::OpenLibrary::Exceptions::NotFoundError
-            problem(op, kind, "not_found", :not_found, "Open Library's dump has no such record.")
+            problem(op, @kind, "not_found", :not_found, NOT_FOUND_DETAIL)
           rescue ::Books::OpenLibrary::Exceptions::ClientError => e
-            return refuse(op, kind, rejection_detail(e)) if e.status_code == 422
+            return refuse(op, @kind, rejection_detail(e)) if e.status_code == 422
 
-            unavailable(op, kind)
-          rescue ::Books::OpenLibrary::Exceptions::Error
-            unavailable(op, kind)
+            unavailable(op, @kind, e)
+          rescue ::Books::OpenLibrary::Exceptions::Error => e
+            unavailable(op, @kind, e)
           end
 
           def refuse(op, kind, detail) = problem(op, kind, "invalid", :unprocessable, detail)
 
-          def unavailable(op, kind) = problem(op, kind, "unavailable", :service_unavailable, UNAVAILABLE_DETAIL)
+          def unavailable(op, kind, error)
+            problem(op, kind, "unavailable", :service_unavailable, UNAVAILABLE_DETAIL, error: error)
+          end
 
           # The service's own `detail` when it is a sentence.
           def rejection_detail(error)
@@ -74,16 +77,17 @@ module Api
           end
 
           # Always nil, so a caller can stop on it.
-          def problem(op, kind, outcome, code, detail)
+          def problem(op, kind, outcome, code, detail, error: nil)
             answer = ::Api::Problem.new(code, detail: detail)
             render_problem(answer)
-            log(op, kind, outcome, answer.status)
+            log(op, kind, outcome, answer.status, error: error)
             nil
           end
 
-          def log(op, kind, outcome, status)
+          def log(op, kind, outcome, status, error: nil)
+            failure = " error=#{error.class.name.demodulize}" if error
             Rails.logger.info("event=api_admin_open_library token_id=#{current_principal.token.id} " \
-              "user_id=#{current_principal.user.id} op=#{op} kind=#{kind} outcome=#{outcome} status=#{status}")
+              "user_id=#{current_principal.user.id} op=#{op} kind=#{kind} outcome=#{outcome} status=#{status}#{failure}")
           end
         end
       end

@@ -7591,7 +7591,7 @@ components:
           type: object
           required: [source_version]
           properties:
-            source_version: {type: [string, "null"], description: "The date of the dump the record was read from."}
+            source_version: {type: string, description: "The date of the dump the record was read from."}
     AdminOpenLibraryWork:
       type: object
       required: [type, key, url, title, subtitle, description, authors, subjects, year_evidence, popularity, redirected_from]

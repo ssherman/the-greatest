@@ -62,6 +62,8 @@ module Api
             assert_api_response_conform(status: 200, api: :admin)
             assert_equal ["edition", {key: "OL45804W", url: "https://openlibrary.org/works/OL45804W"}],
               [json[:data][:type], json[:data][:work]]
+            assert_equal "https://openlibrary.org/books/OL7353617M", json[:data][:url]
+            assert_equal "2026-11-30", json[:meta][:source_version]
           end
 
           test "an edition with no work answers with a null work" do
@@ -80,6 +82,7 @@ module Api
 
             assert_api_response_conform(status: 200, api: :admin)
             assert_equal ["author", "https://openlibrary.org/authors/OL23919A"], [json[:data][:type], json[:data][:url]]
+            assert_equal "2026-11-30", json[:meta][:source_version]
           end
 
           test "a missing ref is a 400 and nothing is asked of the service" do
@@ -115,6 +118,7 @@ module Api
             get_record("OL1W")
 
             assert_api_response_conform(status: 404, api: :admin)
+            assert_includes json[:detail], "your own web search"
           end
 
           test "a value the service rejects is a 422 with the service's detail" do
@@ -152,15 +156,26 @@ module Api
 
           test "each call writes one log line with the operation, kind and outcome" do
             AdminLookup.any_instance.stubs(:work).returns(work_value)
-            AdminLookup.any_instance.stubs(:author).raises(Exceptions::CircuitOpenError.new("open"))
+            AdminLookup.any_instance.stubs(:author).raises(Exceptions::TimeoutError.new("t"))
             lines = []
             Rails.logger.stubs(:info).with { |line| lines << line.to_s }
 
             ["OL45804W", "OL23919A", "War and Peace"].each { |ref| get_record(ref) }
 
             assert_equal ["op=record kind=work outcome=ok status=200",
-              "op=record kind=author outcome=unavailable status=503",
+              "op=record kind=author outcome=unavailable status=503 error=TimeoutError",
               "op=record kind=- outcome=invalid status=422"],
+              lines.grep(/event=api_admin_open_library /).map { |line| line[/op=.*/] }
+          end
+
+          test "a 400 writes its log line too" do
+            lines = []
+            Rails.logger.stubs(:info).with { |line| lines << line.to_s }
+
+            get "/api/v1/admin/open_library/record", headers: bearer(READ)
+
+            assert_response 400
+            assert_equal ["op=record kind=- outcome=invalid status=400"],
               lines.grep(/event=api_admin_open_library /).map { |line| line[/op=.*/] }
           end
 
