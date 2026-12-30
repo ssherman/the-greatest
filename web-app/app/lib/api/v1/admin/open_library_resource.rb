@@ -9,6 +9,10 @@ module Api
       #
       # Root-anchor ::Books:: here: a bare Books:: resolves inside Api::V1::Admin.
       module OpenLibraryResource
+        EDITION_FIELDS = %i[title subtitle publish_year publish_date_raw language_code page_count publisher
+          physical_format edition_name series isbn13 isbn10 oclc lccn asin goodreads].freeze
+        private_constant :EDITION_FIELDS
+
         def self.work(work)
           authors = work.author_keys.zip(work.author_names).map do |key, name|
             {key: key, name: name, url: url(:author, key)}
@@ -23,12 +27,18 @@ module Api
           linked = edition.work_key && {key: edition.work_key, url: url(:work, edition.work_key)}
 
           {type: "edition", key: edition.key, url: url(:edition, edition.key), work: linked,
-           title: edition.title, subtitle: edition.subtitle, publish_year: edition.publish_year,
-           publish_date_raw: edition.publish_date_raw, language_code: edition.language_code,
-           page_count: edition.page_count, publisher: edition.publisher, physical_format: edition.physical_format,
-           edition_name: edition.edition_name, series: edition.series, isbn13: edition.isbn13,
-           isbn10: edition.isbn10, oclc: edition.oclc, lccn: edition.lccn, asin: edition.asin,
-           goodreads: edition.goodreads, redirected_from: edition.redirected_from}
+           **edition_fields(edition), redirected_from: edition.redirected_from}
+        end
+
+        # A row of a work's editions: the work is named once in the page's meta,
+        # and a listed edition carries no redirects.
+        def self.listed_edition(edition)
+          {key: edition.key, url: url(:edition, edition.key), **edition_fields(edition)}
+        end
+
+        def self.shelf_entry(entry)
+          {key: entry.key, url: url(:work, entry.key), title: entry.title, readinglog_count: entry.readinglog_count,
+           edition_count: entry.edition_count, ratings_count: entry.ratings_count, declared_year: entry.declared_year}
         end
 
         def self.author(author)
@@ -41,7 +51,9 @@ module Api
         def self.dump_date(source_version) = source_version&.dig(:dump_date)
 
         def self.url(kind, key) = ::Books::OpenLibrary::Ref.url(kind, key)
-        private_class_method :url
+
+        def self.edition_fields(edition) = edition.to_h.slice(*EDITION_FIELDS)
+        private_class_method :url, :edition_fields
       end
     end
   end

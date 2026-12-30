@@ -5584,6 +5584,141 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/admin/open_library/editions:
+    x-domain: books
+    get:
+      operationId: listOpenLibraryEditions
+      security: [{bearerAuth: ["books:admin:read"]}]
+      summary: List an Open Library work's editions
+      description: |
+        A work's editions from our copy of Open Library's monthly dump, earliest first and paged. `work` is the work's key or its openlibrary.org path or URL; `language` and `year` narrow the list, and `meta.total_count` counts the editions that match. `meta.source_version` is the date of the dump. A missing `work`, or a bad `page`, `per_page`, `language` or `year`, is 400; a `work` that does not name a work is 422; a work the dump does not hold is 404; the data service being unreachable or unhealthy is 503 `service_unavailable`. Requires `books:admin:read`.
+      x-mcp:
+        description: >-
+          Lists a work's editions from our copy of Open Library's monthly dump. `work` is a work key (`OL45804W`) or its
+          openlibrary.org URL. Editions come earliest first, so the first page holds the earliest publication. A famous work can
+          have over a thousand editions, so filter with `language` (the stored code, such as `eng`) or `year` rather than paging
+          through them. Each edition carries its ISBNs and other identifiers. `meta.source_version` is the dump's date: a record
+          added or edited since may be missing or old. Cite the edition's `url` as the source.
+      parameters:
+        - name: work
+          in: query
+          required: true
+          description: An Open Library work key, or the work's openlibrary.org path or URL.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 2000
+        - name: language
+          in: query
+          required: false
+          description: Only editions in this language, by the stored code, such as `eng`.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 16
+        - name: year
+          in: query
+          required: false
+          description: Only editions published in this year.
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 9999
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/per_page"
+      responses:
+        "200":
+          description: A page of the work's editions.
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+            X-RateLimit-Daily-Limit:
+              $ref: "#/components/headers/X-RateLimit-Daily-Limit"
+            X-RateLimit-Daily-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Daily-Remaining"
+            X-RateLimit-Daily-Reset:
+              $ref: "#/components/headers/X-RateLimit-Daily-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminOpenLibraryEditionCollection"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/admin/open_library/author_works:
+    x-domain: books
+    get:
+      operationId: listOpenLibraryAuthorWorks
+      security: [{bearerAuth: ["books:admin:read"]}]
+      summary: List an Open Library author's works
+      description: |
+        An author's works from our copy of Open Library's monthly dump, ordered by reading-log count and then edition count, and paged. `author` is the author's key or their openlibrary.org path or URL. `meta.source_version` is the date of the dump. A missing `author`, or a bad `page` or `per_page`, is 400; an `author` that does not name an author is 422; an author the dump does not hold is 404; the data service being unreachable or unhealthy is 503 `service_unavailable`. Requires `books:admin:read`.
+      x-mcp:
+        description: >-
+          Lists an author's works from our copy of Open Library's monthly dump. `author` is an author key (`OL23919A`) or their
+          openlibrary.org URL. Works are ordered by how many readers logged the work, then by edition count; both counts are Open
+          Library's. One author key can mix several people, so check the titles. `meta.source_version` is the dump's date: a
+          record added or edited since may be missing or old. Cite the work's `url` as the source.
+      parameters:
+        - name: author
+          in: query
+          required: true
+          description: An Open Library author key, or the author's openlibrary.org path or URL.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 2000
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/per_page"
+      responses:
+        "200":
+          description: A page of the author's works.
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+            X-RateLimit-Daily-Limit:
+              $ref: "#/components/headers/X-RateLimit-Daily-Limit"
+            X-RateLimit-Daily-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Daily-Remaining"
+            X-RateLimit-Daily-Reset:
+              $ref: "#/components/headers/X-RateLimit-Daily-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminOpenLibraryAuthorWorkCollection"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /api/v1/admin/list_audits:
     x-domain: books
     post:
@@ -7644,6 +7779,75 @@ components:
         birth_year: {type: [integer, "null"]}
         death_year: {type: [integer, "null"]}
         redirected_from: {type: array, items: {type: string}}
+    AdminOpenLibraryEditionCollection:
+      type: object
+      required: [data, meta, links]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminOpenLibraryListedEdition"
+        meta:
+          allOf:
+            - $ref: "#/components/schemas/PaginationMeta"
+            - type: object
+              required: [source_version, work]
+              properties:
+                source_version: {type: string, description: "The date of the dump the records were read from."}
+                work: {type: object, required: [key, url], properties: {key: {type: string}, url: {type: string}}}
+        links:
+          $ref: "#/components/schemas/PaginationLinks"
+    AdminOpenLibraryListedEdition:
+      type: object
+      required: [key, url, title, subtitle, publish_year, publish_date_raw, language_code, page_count, publisher, physical_format, edition_name, series, isbn13, isbn10, oclc, lccn, asin, goodreads]
+      properties:
+        key: {type: string}
+        url: {type: string}
+        title: {type: [string, "null"]}
+        subtitle: {type: [string, "null"]}
+        publish_year: {type: [integer, "null"]}
+        publish_date_raw: {type: [string, "null"]}
+        language_code: {type: [string, "null"]}
+        page_count: {type: [integer, "null"]}
+        publisher: {type: [string, "null"]}
+        physical_format: {type: [string, "null"]}
+        edition_name: {type: [string, "null"]}
+        series: {type: array, items: {type: string}}
+        isbn13: {type: array, items: {type: string}}
+        isbn10: {type: array, items: {type: string}}
+        oclc: {type: array, items: {type: string}}
+        lccn: {type: array, items: {type: string}}
+        asin: {type: array, items: {type: string}}
+        goodreads: {type: array, items: {type: string}}
+    AdminOpenLibraryAuthorWorkCollection:
+      type: object
+      required: [data, meta, links]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminOpenLibraryShelfEntry"
+        meta:
+          allOf:
+            - $ref: "#/components/schemas/PaginationMeta"
+            - type: object
+              required: [source_version, author]
+              properties:
+                source_version: {type: string, description: "The date of the dump the records were read from."}
+                author: {type: object, required: [key, url], properties: {key: {type: string}, url: {type: string}}}
+        links:
+          $ref: "#/components/schemas/PaginationLinks"
+    AdminOpenLibraryShelfEntry:
+      type: object
+      required: [key, url, title, readinglog_count, edition_count, ratings_count, declared_year]
+      properties:
+        key: {type: string}
+        url: {type: string}
+        title: {type: [string, "null"]}
+        readinglog_count: {type: [integer, "null"], description: How many Open Library readers logged the work.}
+        edition_count: {type: [integer, "null"]}
+        ratings_count: {type: [integer, "null"]}
+        declared_year: {type: [integer, "null"]}
     AdminListIntakeClaimRequest:
       type: object
       additionalProperties: false

@@ -4,10 +4,11 @@ module Api
   module V1
     module Admin
       module Books
-        # GET /api/v1/admin/open_library/record. The data service is always stubbed.
+        # GET /api/v1/admin/open_library/*. The data service is always stubbed.
         class OpenLibraryLookupsControllerTest < ActionDispatch::IntegrationTest
           AdminLookup = ::Books::OpenLibrary::AdminLookup
           Exceptions = ::Books::OpenLibrary::Exceptions
+          Listing = ::Books::OpenLibrary::Listing
 
           READ = ApiTokenSecrets::ADMIN_READ
           MEMBER = ApiTokenSecrets::MEMBER
@@ -41,6 +42,16 @@ module Api
           def author_value
             ::Books::OpenLibrary::Author.new(key: "OL23919A", source: "openlibrary", name: "Roald Dahl",
               alternate_names: ["R. Dahl"], birth_year: 1916, death_year: 1990, redirected_from: [], source_version: VERSION)
+          end
+
+          def listed_edition_value
+            ::Books::OpenLibrary::Edition.from_record({"key" => {"key" => "OL7353617M", "source" => "openlibrary"},
+              "title" => "The Time Machine", "publish_year" => 1895, "language_code" => "eng", "isbn13" => ["9780140328721"]})
+          end
+
+          def shelf_value
+            ::Books::OpenLibrary::ShelfEntry.new(key: "OL45804W", source: "openlibrary", title: "Fantastic Mr Fox",
+              readinglog_count: 900, edition_count: 42, ratings_count: 80, declared_year: 1970)
           end
 
           test "a work key answers with the work, its url and the dump date" do
@@ -176,6 +187,115 @@ module Api
 
             assert_response 400
             assert_equal ["op=record kind=- outcome=invalid status=400"],
+              lines.grep(/event=api_admin_open_library /).map { |line| line[/op=.*/] }
+          end
+
+          test "a work's editions are paged with the total and the work" do
+            AdminLookup.any_instance.expects(:editions_page)
+              .with("OL52267W", limit: 50, offset: 50, language: "eng", year: 1895)
+              .returns(Listing.new(records: [listed_edition_value], total: 1146, source_version: VERSION))
+
+            get "/api/v1/admin/open_library/editions",
+              params: {work: "https://openlibrary.org/works/OL52267W/The_Time_Machine", language: "eng", year: 1895, page: 2},
+              headers: bearer(READ)
+
+            assert_api_response_conform(status: 200, api: :admin)
+            assert_equal [2, 50, 1146, 23, "2026-11-30"], json[:meta].values_at(:page, :per_page, :total_count, :total_pages, :source_version)
+            assert_equal({key: "OL52267W", url: "https://openlibrary.org/works/OL52267W"}, json[:meta][:work])
+            assert_equal "https://openlibrary.org/books/OL7353617M", json[:data].first[:url]
+            next_link = URI.parse(json[:links][:next])
+            assert_equal "/api/v1/admin/open_library/editions", next_link.path
+            assert_equal({"page" => "3", "per_page" => "50", "work" => "OL52267W", "language" => "eng", "year" => "1895"},
+              Rack::Utils.parse_query(next_link.query))
+          end
+
+          test "filters are sent only when given" do
+            AdminLookup.any_instance.expects(:editions_page).with("OL1W", limit: 50, offset: 0, language: nil, year: nil)
+              .returns(Listing.new(records: [], total: 0, source_version: VERSION))
+
+            get "/api/v1/admin/open_library/editions", params: {work: "OL1W"}, headers: bearer(READ)
+
+            assert_api_response_conform(status: 200, api: :admin)
+            assert_equal [], json[:data]
+            assert_equal({"page" => "1", "per_page" => "50", "work" => "OL1W"},
+              Rack::Utils.parse_query(URI.parse(json[:links][:self]).query))
+          end
+
+          test "work must be a work" do
+            AdminLookup.expects(:new).never
+
+            ["OL1M", "OL1A", "https://openlibrary.org/isbn/1", "War and Peace"].each do |ref|
+              get "/api/v1/admin/open_library/editions", params: {work: ref}, headers: bearer(READ)
+
+              assert_api_response_conform(status: 422, api: :admin)
+            end
+          end
+
+          test "a missing work or author is a 400" do
+            AdminLookup.expects(:new).never
+
+            ["editions", "author_works"].each do |path|
+              get "/api/v1/admin/open_library/#{path}", headers: bearer(READ)
+
+              assert_api_response_conform(status: 400, api: :admin)
+            end
+          end
+
+          test "bad paging and a bad filter are 400s that never reach the service" do
+            AdminLookup.any_instance.expects(:editions_page).never
+
+            [{per_page: 101}, {page: 0}, {year: "189x"}, {year: 10000}, {language: "x" * 17}].each do |extra|
+              get "/api/v1/admin/open_library/editions", params: {work: "OL1W"}.merge(extra), headers: bearer(READ)
+
+              assert_api_response_conform(status: 400, api: :admin)
+            end
+          end
+
+          test "an unknown work is a 404 and an unreachable service a 503" do
+            AdminLookup.any_instance.stubs(:editions_page).raises(Exceptions::NotFoundError.new("Not found", 404, '{"detail":"unknown work: OL1W"}'))
+            get "/api/v1/admin/open_library/editions", params: {work: "OL1W"}, headers: bearer(READ)
+            assert_api_response_conform(status: 404, api: :admin)
+
+            AdminLookup.any_instance.stubs(:editions_page).raises(Exceptions::RouteMissingError.new("x", 404, nil))
+            get "/api/v1/admin/open_library/editions", params: {work: "OL1W"}, headers: bearer(READ)
+            assert_api_response_conform(status: 503, api: :admin)
+          end
+
+          test "an author's works are paged with the total and the author" do
+            AdminLookup.any_instance.expects(:author_works_page).with("OL23919A", limit: 10, offset: 0)
+              .returns(Listing.new(records: [shelf_value], total: 312, source_version: VERSION))
+
+            get "/api/v1/admin/open_library/author_works", params: {author: "OL23919A", per_page: 10}, headers: bearer(READ)
+
+            assert_api_response_conform(status: 200, api: :admin)
+            assert_equal [312, 32, "2026-11-30"], json[:meta].values_at(:total_count, :total_pages, :source_version)
+            assert_equal "https://openlibrary.org/works/OL45804W", json[:data].first[:url]
+            assert_equal({key: "OL23919A", url: "https://openlibrary.org/authors/OL23919A"}, json[:meta][:author])
+            assert_equal({"page" => "2", "per_page" => "10", "author" => "OL23919A"},
+              Rack::Utils.parse_query(URI.parse(json[:links][:next]).query))
+          end
+
+          test "author must be an author" do
+            AdminLookup.expects(:new).never
+
+            ["OL1W", "OL1M", "https://openlibrary.org/isbn/1"].each do |ref|
+              get "/api/v1/admin/open_library/author_works", params: {author: ref}, headers: bearer(READ)
+
+              assert_api_response_conform(status: 422, api: :admin)
+            end
+          end
+
+          test "a list call writes its log line, a 400 included" do
+            AdminLookup.any_instance.stubs(:author_works_page)
+              .returns(Listing.new(records: [], total: 0, source_version: VERSION))
+            lines = []
+            Rails.logger.stubs(:info).with { |line| lines << line.to_s }
+
+            get "/api/v1/admin/open_library/author_works", params: {author: "OL1A"}, headers: bearer(READ)
+            get "/api/v1/admin/open_library/editions", params: {work: "OL1W", page: 0}, headers: bearer(READ)
+
+            assert_equal ["op=author_works kind=author outcome=ok status=200",
+              "op=editions kind=work outcome=invalid status=400"],
               lines.grep(/event=api_admin_open_library /).map { |line| line[/op=.*/] }
           end
 

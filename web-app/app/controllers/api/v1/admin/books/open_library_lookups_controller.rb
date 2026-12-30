@@ -5,6 +5,8 @@ module Api
     module Admin
       module Books
         # GET /api/v1/admin/open_library/record?ref=  -- one work, edition or author
+        # GET /api/v1/admin/open_library/editions?work=  -- a work's editions, paged
+        # GET /api/v1/admin/open_library/author_works?author=  -- an author's works, paged
         #
         # Reads our copy of Open Library's monthly dump through the data service
         # (Books::OpenLibrary::AdminLookup, which has its own circuit breaker). No
@@ -15,6 +17,7 @@ module Api
         # undeployed route is never read as "no such record".
         class OpenLibraryLookupsController < BaseController
           REF_LIMIT = 2000
+          LANGUAGE_LIMIT = 16
           ISBN_DETAIL = "This is an ISBN link. Call find_open_library_by_identifier with type `isbn` and the value."
           UNAVAILABLE_DETAIL = "The Open Library data service is unavailable. Retry shortly."
           REJECTED_DETAIL = "The Open Library data service rejected the value."
@@ -33,7 +36,58 @@ module Api
             end
           end
 
+          def editions
+            with_service("editions", "work") do
+              page = requested_page
+              language = text_param!(:language, required: false, max_length: LANGUAGE_LIMIT)
+              year = ::Api::Page.integer(params[:year], name: "year", default: nil, min: 0, max: 9999)
+              work = keyed_ref(:work, :work)
+
+              listing = lookup.editions_page(work.key, limit: page.per_page, offset: page.offset, language: language, year: year)
+              render_listing(listing, page, "editions", work: work, filters: {language: language, year: year}) do |edition|
+                resource.listed_edition(edition)
+              end
+            end
+          end
+
+          def author_works
+            with_service("author_works", "author") do
+              page = requested_page
+              author = keyed_ref(:author, :author)
+
+              listing = lookup.author_works_page(author.key, limit: page.per_page, offset: page.offset)
+              render_listing(listing, page, "author_works", author: author) { |entry| resource.shelf_entry(entry) }
+            end
+          end
+
           private
+
+          # The page asked for, validated before the service is called. The total
+          # is only known from the service's answer.
+          def requested_page = ::Api::Page.from_params(params, total_count: 0)
+
+          # The parameter `name` as a Ref, which must be a key or URL of `kind`.
+          def keyed_ref(name, kind)
+            ref = ::Books::OpenLibrary::Ref.parse(text_param!(name, required: true, max_length: REF_LIMIT))
+            return ref if ref.kind == kind
+
+            raise ::Books::OpenLibrary::Ref::Invalid, "#{name} must be an Open Library #{kind} key or #{kind} URL"
+          end
+
+          # `owner` is the one record the list belongs to, as {work: ref} or
+          # {author: ref}: it is named in meta and carried by the page links.
+          def render_listing(listing, requested, path, filters: {}, **owner, &row)
+            name, ref = owner.first
+            page = ::Api::Page.new(page: requested.page, per_page: requested.per_page, total_count: listing.total)
+
+            render json: {
+              data: listing.records.map(&row),
+              meta: page.meta.merge(source_version: resource.dump_date(listing.source_version))
+                .merge(name => {key: ref.key, url: ref.url}),
+              links: page.links("#{::Api::Host.base_url}/api/v1/admin/open_library/#{path}",
+                query: {name => ref.key, **filters}.compact)
+            }
+          end
 
           def lookup = @lookup ||= ::Books::OpenLibrary::AdminLookup.new
 

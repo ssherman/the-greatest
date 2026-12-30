@@ -42,6 +42,23 @@ module Api
           assert_nil OpenLibraryResource.edition(edition(work_key: nil))[:work]
         end
 
+        test ".listed_edition" do
+          value = ::Books::OpenLibrary::Edition.from_record({"key" => {"key" => "OL1M"}, "title" => "T", "isbn13" => ["978"]})
+          row = OpenLibraryResource.listed_edition(value)
+
+          assert_equal %i[key url title subtitle publish_year publish_date_raw language_code page_count publisher
+            physical_format edition_name series isbn13 isbn10 oclc lccn asin goodreads], row.keys
+          assert_equal ["OL1M", "https://openlibrary.org/books/OL1M", "T", ["978"]], row.values_at(:key, :url, :title, :isbn13)
+        end
+
+        test ".shelf_entry" do
+          entry = ::Books::OpenLibrary::ShelfEntry.from_record({"key" => {"key" => "OL1W"}, "title" => "T",
+            "readinglog_count" => 9, "edition_count" => 4, "ratings_count" => 2, "declared_year" => 1895})
+
+          assert_equal({key: "OL1W", url: "https://openlibrary.org/works/OL1W", title: "T", readinglog_count: 9,
+                        edition_count: 4, ratings_count: 2, declared_year: 1895}, OpenLibraryResource.shelf_entry(entry))
+        end
+
         test ".author" do
           row = OpenLibraryResource.author(author)
 
