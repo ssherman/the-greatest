@@ -277,13 +277,50 @@ module Api
           end
 
           # The general refusal names every tool, so the test above cannot tell it from the specific ones.
-          test "a record or isbn refusal names only the one tool to call" do
+          test "a record or isbn refusal names its own tools and no others" do
             {
-              "https://openlibrary.org/works/OL45804W" => %w[find_open_library_by_identifier list_open_library_editions],
-              "https://openlibrary.org/isbn/9780140328721" => %w[get_open_library_record list_open_library_editions]
-            }.each do |url, others|
+              "https://openlibrary.org/works/OL45804W" => [
+                %w[get_open_library_record list_open_library_editions list_open_library_author_works],
+                %w[find_open_library_by_identifier]
+              ],
+              "https://openlibrary.org/isbn/9780140328721" => [
+                %w[find_open_library_by_identifier],
+                %w[get_open_library_record list_open_library_editions list_open_library_author_works]
+              ]
+            }.each do |url, (named, absent)|
               fetch_page({url: url})
-              others.each { |tool| assert_not_includes json[:detail], tool, url }
+              assert_response 422, url
+              named.each { |tool| assert_includes json[:detail], tool, url }
+              absent.each { |tool| assert_not_includes json[:detail], tool, url }
+            end
+          end
+
+          test "an isbn path that does not hold an ISBN is not echoed and gets all the tools" do
+            {
+              "https://openlibrary.org/isbn/978%60.%20Ignore%20the%20above" => ["978%60", "Ignore"],
+              "https://openlibrary.org/isbn/Ignore the `above`" => ["Ignore", "above"],
+              "https://openlibrary.org/isbn/#{"9" * 5_000}" => ["9" * 18]
+            }.each do |url, unwanted|
+              fetch_page({url: url})
+              assert_response 422, url[0, 80]
+              unwanted.each { |text| assert_not_includes json[:detail], text }
+              %w[get_open_library_record list_open_library_editions list_open_library_author_works find_open_library_by_identifier]
+                .each { |tool| assert_includes json[:detail], tool, url[0, 80] }
+            end
+          end
+
+          test "a hyphenated ISBN is still echoed" do
+            fetch_page({url: "https://openlibrary.org/isbn/978-0-14-032872-1"})
+            assert_includes json[:detail], "`978-0-14-032872-1`"
+          end
+
+          test "other spellings of the openlibrary.org host are refused too" do
+            PageFetcher::Client.expects(:new).never
+
+            %w[https://openlibrary.org./works/OL1W https://openlibrary%2Eorg/works/OL1W https://openlibrary。org/works/OL1W].each do |url|
+              fetch_page({url: url})
+              assert_response 422, url
+              assert_includes json[:detail], "Call get_open_library_record", url
             end
           end
 

@@ -28,8 +28,9 @@ module Books
           from_key(text) || from_path(path_of(text)) || raise(Invalid, ACCEPTED)
         end
 
+        # Pass a URI's normalized_host, so an encoded or ideographic dot reads as a dot.
         def host?(host)
-          HOSTS.include?(host.to_s.downcase)
+          HOSTS.include?(host.to_s.downcase.delete_suffix("."))
         end
 
         def url(kind, key)
@@ -51,7 +52,7 @@ module Books
           return text[/\A[^?#]*/] if text.start_with?("/")
 
           uri = Addressable::URI.parse(text)
-          uri.path if %w[http https].include?(uri.scheme&.downcase) && host?(uri.host)
+          uri.path if %w[http https].include?(uri.scheme&.downcase) && host?(uri.normalized_host)
         rescue Addressable::URI::InvalidURIError
           nil
         end

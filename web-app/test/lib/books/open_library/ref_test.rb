@@ -21,7 +21,10 @@ module Books
         "https://openlibrary.org/isbn/0-14-032872-X.json" => [:isbn, "0-14-032872-X"],
         "/works/OL45804W?edition=x" => [:work, "OL45804W"],
         "HTTPS://openlibrary.org/works/OL45804W" => [:work, "OL45804W"],
-        "https://openlibrary.org/books/OL7353617M.rdf" => [:edition, "OL7353617M"]
+        "https://openlibrary.org/books/OL7353617M.rdf" => [:edition, "OL7353617M"],
+        "https://openlibrary.org./works/OL45804W" => [:work, "OL45804W"],
+        "https://openlibrary%2Eorg/works/OL45804W" => [:work, "OL45804W"],
+        "https://openlibrary。org/works/OL45804W" => [:work, "OL45804W"]
       }.freeze
 
       INVALID = [
@@ -60,6 +63,8 @@ module Books
       test "host? is true only for openlibrary.org and www, in any case" do
         assert Ref.host?("openlibrary.org")
         assert Ref.host?("WWW.OpenLibrary.ORG")
+        assert Ref.host?("openlibrary.org.")
+        refute Ref.host?("covers.openlibrary.org.")
         %w[covers.openlibrary.org blog.openlibrary.org openlibrary.org.example.com notopenlibrary.org].each { |h| refute Ref.host?(h), h }
         refute Ref.host?(nil)
       end
