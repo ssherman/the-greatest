@@ -261,6 +261,13 @@ module Books
         assert_equal "9780743273565", hit.value
       end
 
+      test "#identifier returns its hits whatever shape source_version has" do
+        stub_get("/identifiers/isbn13/9780140328721",
+          envelope([hit_record("OL45804W")]).merge("source_version" => "2026-11-30"))
+
+        assert_equal ["OL45804W"], @client.identifier("isbn13", "9780140328721").map(&:work_key)
+      end
+
       test "#identifier escapes the value into one path segment" do
         stub_request(:get, "#{BASE_URL}/identifiers/isbn13/Twelfth%20Night%2F2")
           .to_return(status: 200, body: envelope([]).to_json)

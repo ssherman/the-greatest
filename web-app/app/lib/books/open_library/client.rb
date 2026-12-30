@@ -4,9 +4,8 @@ module Books
   module OpenLibrary
     # Typed wrapper over BaseClient: every call returns a value object
     # (Work, Author, Edition, EditionDetail, ShelfEntry, IdentifierHit,
-    # Listing, Resolution) rather
-    # than the raw parsed-JSON Hash, so a caller can't silently come to
-    # depend on a JSON key name that moves under it.
+    # Listing, Resolution) rather than the raw parsed-JSON Hash, so a caller
+    # can't silently come to depend on a JSON key name that moves under it.
     class Client
       MAX_BATCH = 500
       IDENTIFIER_TYPES = %w[isbn13 isbn10 oclc lccn asin goodreads].freeze
@@ -59,24 +58,16 @@ module Books
           .map { |record| ShelfEntry.from_record(record) }
       end
 
+      # The jobs call this one. It reads only the envelope's `data`, so nothing
+      # about source_version can fail it.
       def identifier(type, value)
-        identifier_hits(type, value).records
+        hits(identifier_envelope(type, value))
       end
 
       # `#identifier` with the envelope's source_version kept.
-      #
-      # `type` is checked before any request goes out: an invalid type would
-      # 422 anyway, but this way a typo never counts as a failure against
-      # the circuit breaker.
       def identifier_hits(type, value)
-        unless IDENTIFIER_TYPES.include?(type.to_s)
-          raise ArgumentError, "invalid identifier type: #{type.inspect}"
-        end
-
-        # Escaped: legacy data holds values like "Twelfth Night" under isbn13,
-        # and a raw space is an invalid URI that no caller expects.
-        envelope = get("/identifiers/#{type}/#{ERB::Util.url_encode(value.to_s)}")
-        records = (envelope["data"] || []).map { |record| IdentifierHit.from_record(record) }
+        envelope = identifier_envelope(type, value)
+        records = hits(envelope)
         Listing.new(records: records, total: records.size, source_version: envelope["source_version"]&.deep_symbolize_keys)
       end
 
@@ -130,6 +121,23 @@ module Books
       end
 
       private
+
+      # `type` is checked before any request goes out: an invalid type would
+      # 422 anyway, but this way a typo never counts as a failure against
+      # the circuit breaker.
+      def identifier_envelope(type, value)
+        unless IDENTIFIER_TYPES.include?(type.to_s)
+          raise ArgumentError, "invalid identifier type: #{type.inspect}"
+        end
+
+        # Escaped: legacy data holds values like "Twelfth Night" under isbn13,
+        # and a raw space is an invalid URI that no caller expects.
+        get("/identifiers/#{type}/#{ERB::Util.url_encode(value.to_s)}")
+      end
+
+      def hits(envelope)
+        (envelope["data"] || []).map { |record| IdentifierHit.from_record(record) }
+      end
 
       # A paged envelope: `data` holds the total and, under `name`, one page.
       def listing(envelope, name, record_class)

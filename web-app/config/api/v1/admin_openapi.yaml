@@ -5597,7 +5597,7 @@ paths:
           Lists a work's editions from our copy of Open Library's monthly dump. `work` is a work key (`OL45804W`) or its
           openlibrary.org URL. Editions come earliest first, so the first page holds the earliest publication. A famous work can
           have over a thousand editions, so filter with `language` (the stored code, such as `eng`) or `year` rather than paging
-          through them. Each edition carries its ISBNs and other identifiers. `meta.source_version` is the dump's date: a record
+          through them. Undated editions come last, and a filter leaves out editions with no stored language or year. Each edition carries its ISBNs and other identifiers. `meta.source_version` is the dump's date: a record
           added or edited since may be missing or old. Cite the edition's `url` as the source.
       parameters:
         - name: work

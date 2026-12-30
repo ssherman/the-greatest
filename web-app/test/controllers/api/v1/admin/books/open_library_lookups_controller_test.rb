@@ -244,11 +244,23 @@ module Api
           test "bad paging and a bad filter are 400s that never reach the service" do
             AdminLookup.any_instance.expects(:editions_page).never
 
-            [{per_page: 101}, {page: 0}, {year: "189x"}, {year: 10000}, {language: "x" * 17}].each do |extra|
+            [{per_page: 101}, {page: 0}, {year: "189x"}, {year: 10000}, {language: "x" * 17}, {language: ""}].each do |extra|
               get "/api/v1/admin/open_library/editions", params: {work: "OL1W"}.merge(extra), headers: bearer(READ)
 
               assert_api_response_conform(status: 400, api: :admin)
             end
+          end
+
+          test "a page past the end is a normal empty answer" do
+            AdminLookup.any_instance.expects(:editions_page).with("OL1W", limit: 50, offset: 49900, language: nil, year: nil)
+              .returns(Listing.new(records: [], total: 1146, source_version: VERSION))
+
+            get "/api/v1/admin/open_library/editions", params: {work: "OL1W", page: 999}, headers: bearer(READ)
+
+            assert_api_response_conform(status: 200, api: :admin)
+            assert_equal [], json[:data]
+            assert_equal 1146, json[:meta][:total_count]
+            assert_nil json[:links][:next]
           end
 
           test "an unknown work is a 404 and an unreachable service a 503" do
@@ -262,16 +274,16 @@ module Api
           end
 
           test "an author's works are paged with the total and the author" do
-            AdminLookup.any_instance.expects(:author_works_page).with("OL23919A", limit: 10, offset: 0)
+            AdminLookup.any_instance.expects(:author_works_page).with("OL23919A", limit: 10, offset: 20)
               .returns(Listing.new(records: [shelf_value], total: 312, source_version: VERSION))
 
-            get "/api/v1/admin/open_library/author_works", params: {author: "OL23919A", per_page: 10}, headers: bearer(READ)
+            get "/api/v1/admin/open_library/author_works", params: {author: "OL23919A", page: 3, per_page: 10}, headers: bearer(READ)
 
             assert_api_response_conform(status: 200, api: :admin)
-            assert_equal [312, 32, "2026-11-30"], json[:meta].values_at(:total_count, :total_pages, :source_version)
+            assert_equal [3, 312, 32, "2026-11-30"], json[:meta].values_at(:page, :total_count, :total_pages, :source_version)
             assert_equal "https://openlibrary.org/works/OL45804W", json[:data].first[:url]
             assert_equal({key: "OL23919A", url: "https://openlibrary.org/authors/OL23919A"}, json[:meta][:author])
-            assert_equal({"page" => "2", "per_page" => "10", "author" => "OL23919A"},
+            assert_equal({"page" => "4", "per_page" => "10", "author" => "OL23919A"},
               Rack::Utils.parse_query(URI.parse(json[:links][:next]).query))
           end
 

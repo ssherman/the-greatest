@@ -35,7 +35,8 @@ module Books
       end
 
       test "a missing route keeps the status code and body, whatever the body is" do
-        ['{"detail":"Not Found"}', '{"detail":["unknown "]}', '["unknown "]', "5", "<html>404</html>", "", nil].each do |body|
+        ['{"detail":"Not Found"}', '{"detail":["unknown "]}', '["unknown "]',
+          '{"detail":"route unknown here"}', '{"detail":"unknownroute"}', "5", "<html>404</html>", "", nil].each do |body|
           client = stub
           client.stubs(:edition).raises(not_found(body))
 
