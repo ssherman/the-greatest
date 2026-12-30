@@ -260,6 +260,59 @@ module Api
             assert_response 200
           end
 
+          test "openlibrary.org is refused without calling the fetcher, and the refusal names the tool" do
+            PageFetcher::Client.expects(:new).never
+            {
+              "https://openlibrary.org/works/OL45804W/Fantastic_Mr_Fox" => "get_open_library_record",
+              "https://WWW.OpenLibrary.org/books/OL7353617M" => "get_open_library_record",
+              "http://openlibrary.org/authors/OL23919A.json" => "get_open_library_record",
+              "https://openlibrary.org/isbn/9780140328721" => "find_open_library_by_identifier",
+              "https://openlibrary.org/search?q=dahl" => "list_open_library_editions"
+            }.each do |url, tool|
+              fetch_page({url: url})
+              assert_api_response_conform(status: 422, api: :admin)
+              assert_includes json[:detail], tool, url
+              assert_includes json[:detail], "your own web search", url
+            end
+          end
+
+          # The general refusal names every tool, so the test above cannot tell it from the specific ones.
+          test "a record or isbn refusal names only the one tool to call" do
+            {
+              "https://openlibrary.org/works/OL45804W" => %w[find_open_library_by_identifier list_open_library_editions],
+              "https://openlibrary.org/isbn/9780140328721" => %w[get_open_library_record list_open_library_editions]
+            }.each do |url, others|
+              fetch_page({url: url})
+              others.each { |tool| assert_not_includes json[:detail], tool, url }
+            end
+          end
+
+          test "the isbn refusal carries the value to pass" do
+            fetch_page({url: "https://openlibrary.org/isbn/9780140328721"})
+            assert_includes json[:detail], "9780140328721"
+          end
+
+          test "other hosts under and near that domain are still fetched" do
+            %w[https://covers.openlibrary.org/b/id/1-L.jpg https://blog.openlibrary.org/ https://openlibrary.org.example.com/works/OL1W https://notopenlibrary.org/].each do |url|
+              PageFetcher::Client.any_instance.expects(:fetch).with(url, timeout_ms: 45_000).returns(page)
+              fetch_page({url: url})
+              assert_response 200, url
+            end
+          end
+
+          test "a refused host is logged without the url" do
+            lines = []
+            Rails.logger.stubs(:info).with { |message| lines << message.to_s }
+
+            fetch_page({url: "https://openlibrary.org/search?q=secret"})
+
+            line = lines.find { |message| message.include?("event=api_admin_fetch_page") }
+            assert line, "no fetch_page log line"
+            assert_includes line, "host=openlibrary.org"
+            assert_includes line, "outcome=refused_host status=422"
+            assert_not_includes line, "secret"
+          end
+
           test "the log line has the host and no full URL" do
             PageFetcher::Client.any_instance.stubs(:fetch).returns(page)
             lines = []

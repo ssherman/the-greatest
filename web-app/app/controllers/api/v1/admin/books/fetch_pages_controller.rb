@@ -11,6 +11,9 @@ module Api
         # Admin::Books only because every admin endpoint does; it needs the admin read scope. It is a
         # POST because it does work outside our servers.
         #
+        # openlibrary.org (Ref.host?) is not fetched: a 422 whose detail names the Open Library tool to
+        # call instead. Those tools read the project's own data service.
+        #
         # Fetcher failures: the fetcher refusing the address is a 422; the fetcher answering but not
         # getting the page is a 502; the fetcher being unreachable or unhealthy is a 503. None of them is
         # a 500. The call is interactive: it gets the fetcher's reserved browser slot and bypasses the
@@ -23,6 +26,9 @@ module Api
           FETCH_TIMEOUT_MS = 45_000
           ALLOWED = %w[url format].freeze
           GOODREADS_HOST = /(\A|\.)goodreads\.com\z/i
+          NOT_FETCHED = "fetch_page does not fetch openlibrary.org."
+          OWN_SEARCH = " For anything the tools do not hold (a cover, a table of contents, a biography, " \
+            "a recent edit), open the page with your own web search."
 
           def create
             body = json_body
@@ -43,6 +49,7 @@ module Api
             end
 
             host = http_host(url.strip) or return reject_unprocessable("url must be an absolute http or https URL")
+            return refuse_open_library(url.strip, host, format) if ::Books::OpenLibrary::Ref.host?(host)
 
             page = fetch(url.strip, host, format) or return
             content = ::Services::PageContent.call(html: page.html, format: format).data
@@ -72,6 +79,22 @@ module Api
           def reject_unprocessable(detail)
             log("-", "-", "rejected", 422)
             unprocessable(detail)
+          end
+
+          def refuse_open_library(url, host, format)
+            log(host, format, "refused_host", 422)
+            unprocessable("#{NOT_FETCHED} #{open_library_tool(url)}#{OWN_SEARCH}")
+          end
+
+          # Which tool answers for this URL. A URL Ref cannot read gets all of them.
+          def open_library_tool(url)
+            ref = ::Books::OpenLibrary::Ref.parse(url)
+            return "Call find_open_library_by_identifier with type `isbn` and value `#{ref.key}`." if ref.kind == :isbn
+
+            "Call get_open_library_record with this URL as `ref`."
+          rescue ::Books::OpenLibrary::Ref::Invalid
+            "Use get_open_library_record, list_open_library_editions, list_open_library_author_works " \
+              "or find_open_library_by_identifier."
           end
 
           # The Page, or nil after rendering the problem.
