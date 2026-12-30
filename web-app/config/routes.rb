@@ -853,6 +853,7 @@ Rails.application.routes.draw do
             post "lists/:id/penalties", to: "list_penalties#create", constraints: {id: /\d+/}
             delete "lists/:id/penalties/:penalty_id", to: "list_penalties#destroy", constraints: {id: /\d+/, penalty_id: /\d+/}
             post "fetch_page", to: "fetch_pages#create"
+            get "open_library/record", to: "open_library_lookups#record"
             post "list_audits", to: "list_audits#start"
             post "list_audits/:id/finish", to: "list_audits#finish", constraints: {id: /\d+/}
             post "list_audits/:id/release", to: "list_audits#release", constraints: {id: /\d+/}
