@@ -24,6 +24,8 @@ module Api
           TYPES = %w[isbn isbn13 isbn10 oclc lccn asin goodreads].freeze
           ISBN_TYPES_BY_LENGTH = {10 => "isbn10", 13 => "isbn13"}.freeze
           ISBN_LENGTH_DETAIL = "value is not a 10- or 13-character ISBN"
+          BARE_VALUE_DETAIL = "value must be the bare identifier, not a URL, and cannot contain a slash. " \
+            "For an LCCN, leave off anything after a slash."
           ISBN_DETAIL = "This is an ISBN link. Call find_open_library_by_identifier with type `isbn` and the value."
           UNAVAILABLE_DETAIL = "The Open Library data service is unavailable. Retry shortly."
           REJECTED_DETAIL = "The Open Library data service rejected the value."
@@ -75,6 +77,7 @@ module Api
               value = text_param!(:value, required: true, max_length: VALUE_LIMIT)
               type, value = isbn_by_length(value) if type == "isbn"
               @kind = type
+              require_one_path_segment(value)
 
               listing = lookup.identifier_hits(type, value)
               render json: {data: listing.records.map { |hit| resource.identifier_hit(hit) },
@@ -86,9 +89,18 @@ module Api
 
           # An ISBN as printed, as [service type, bare value].
           def isbn_by_length(value)
-            isbn = value.delete(" -").upcase
+            isbn = value.gsub(/[^0-9A-Za-z]/, "").upcase
             type = ISBN_TYPES_BY_LENGTH.fetch(isbn.length) { raise ::Books::OpenLibrary::Ref::Invalid, ISBN_LENGTH_DETAIL }
             [type, isbn]
+          end
+
+          # The service takes the value as one path segment. It decodes an escaped
+          # slash before routing, and "." and ".." collapse in the URL, so either
+          # misses the route and would be answered as an outage.
+          def require_one_path_segment(value)
+            return unless value.include?("/") || value == "." || value == ".."
+
+            raise ::Books::OpenLibrary::Ref::Invalid, BARE_VALUE_DETAIL
           end
 
           # The page asked for, validated before the service is called. The total

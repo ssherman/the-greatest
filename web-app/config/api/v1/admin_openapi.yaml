@@ -5597,8 +5597,9 @@ paths:
           Lists a work's editions from our copy of Open Library's monthly dump. `work` is a work key (`OL45804W`) or its
           openlibrary.org URL. Editions come earliest first, so the first page holds the earliest publication. A famous work can
           have over a thousand editions, so filter with `language` (the stored code, such as `eng`) or `year` rather than paging
-          through them. Undated editions come last, and a filter leaves out editions with no stored language or year. Each edition carries its ISBNs and other identifiers. `meta.source_version` is the dump's date: a record
-          added or edited since may be missing or old. Cite the edition's `url` as the source.
+          through them. Undated editions come last, and a filter leaves out editions with no stored language or year. Each
+          edition carries its ISBNs and other identifiers. `meta.source_version` is the dump's date: a record added or edited
+          since may be missing or old. Cite the edition's `url` as the source.
       parameters:
         - name: work
           in: query
@@ -5726,15 +5727,15 @@ paths:
       security: [{bearerAuth: ["books:admin:read"]}]
       summary: Find Open Library works by identifier
       description: |
-        The works, and their editions, that carry an identifier in our copy of Open Library's monthly dump. `type` says what `value` is; `isbn` takes a 10- or 13-character ISBN, with or without hyphens and spaces. `meta.source_version` is the date of the dump. An identifier on no edition is 200 with empty `data`. A missing `type` or `value`, or an unknown `type`, is 400; an `isbn` of the wrong length, or a value that is not valid for its type, is 422; the data service being unreachable or unhealthy is 503 `service_unavailable`. Requires `books:admin:read`.
+        The works, and their editions, that carry an identifier in our copy of Open Library's monthly dump. `type` says what `value` is; `isbn` takes a 10- or 13-character ISBN, with or without hyphens and spaces. `meta.source_version` is the date of the dump. Empty `data` (200) means our copy has no work with an edition carrying it. A missing `type` or `value`, or an unknown `type`, is 400; an `isbn` of the wrong length, or a value that is not valid for its type, is 422; the data service being unreachable or unhealthy is 503 `service_unavailable`. Requires `books:admin:read`.
       x-mcp:
         description: >-
           Finds the works and editions that carry an ISBN, OCLC number, LCCN, ASIN or Goodreads id in our copy of Open Library's
-          monthly dump. `type` `isbn` accepts either length, with or without hyphens. An empty list means our copy has no edition
-          with it. More than one work is normal, since editions of different works sometimes share an identifier, so read each
-          before choosing. To find who holds an identifier in our own catalogue use find_by_identifier instead.
-          `meta.source_version` is the dump's date: a record added or edited since may be missing or old. Cite the work's or
-          edition's `url` as the source.
+          monthly dump. `type` `isbn` accepts either length, with or without hyphens. An empty list means our copy has no work
+          with an edition carrying it. More than one work is normal, since editions of different works sometimes share an
+          identifier, so read each before choosing. To find who holds an identifier in our own catalogue use find_by_identifier
+          instead. `meta.source_version` is the dump's date: a record added or edited since may be missing or old. Cite the
+          work's or edition's `url` as the source.
       parameters:
         - name: type
           in: query

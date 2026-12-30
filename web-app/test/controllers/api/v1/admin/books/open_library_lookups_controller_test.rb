@@ -322,7 +322,8 @@ module Api
           end
 
           test "isbn picks isbn13 or isbn10 by the cleaned value's length" do
-            {"978-0-14-032872-1" => ["isbn13", "9780140328721"], "0 14 032872 x" => ["isbn10", "014032872X"]}.each do |value, (type, clean)|
+            {"978-0-14-032872-1" => ["isbn13", "9780140328721"], "0 14 032872 x" => ["isbn10", "014032872X"],
+             "978–0–14–032872–1" => ["isbn13", "9780140328721"]}.each do |value, (type, clean)|
               AdminLookup.any_instance.expects(:identifier_hits).with(type, clean)
                 .returns(Listing.new(records: [hit_value], total: 1, source_version: VERSION))
 
@@ -335,10 +336,22 @@ module Api
           test "an isbn that is neither 10 nor 13 characters is a 422 and never reaches the service" do
             AdminLookup.any_instance.expects(:identifier_hits).never
 
-            ["123456789", "97801403287210", "x", "- -"].each do |value|
+            ["123456789", "97801403287210", "x", "- -", "ISBN 9780140328721"].each do |value|
               find_identifier(type: "isbn", value: value)
 
               assert_api_response_conform(status: 422, api: :admin)
+            end
+          end
+
+          test "a value with a slash or of dots only is a 422 and never reaches the service" do
+            AdminLookup.expects(:new).never
+
+            [["goodreads", "https://www.goodreads.com/book/show/4671"], ["lccn", "agr 62000298//r862"],
+              ["oclc", "."], ["oclc", ".."]].each do |type, value|
+              find_identifier(type: type, value: value)
+
+              assert_api_response_conform(status: 422, api: :admin)
+              assert_includes json[:detail], "slash"
             end
           end
 
