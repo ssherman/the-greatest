@@ -230,10 +230,10 @@ deliberately not unique on value), and the tool description says so.
 
 **Errors.** They follow the admin API's existing split.
 
-- 400: a missing required parameter or a paging value out of bounds (`Api::ErrorRendering`,
-  `Api::Page`).
-- 422: a `ref`, `work`, `author` or `type` that cannot be read as what the operation expects,
-  refused before any call to the service; and the service's own 422 for an identifier value that is
+- 400: a missing required parameter, a paging value out of bounds, or a `type` outside the allowed
+  list (`Api::ErrorRendering`, `Api::Page`, `enum_param!`, as `find_by_identifier` already answers).
+- 422: a `ref`, `work` or `author` that cannot be read as what the operation expects, or an `isbn`
+  value that is neither 10 nor 13 characters, refused before any call to the service; and the service's own 422 for an identifier value that is
   not valid for its type, passed through with its detail. Identifier values are validated by the
   service (`_normalize_identifier_value`), not a second time in Rails.
 - 404: a record the service does not have.
