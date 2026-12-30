@@ -17,7 +17,7 @@
 - Run every Rails command from `web-app/`. Before claiming done: `bin/rails test` and `bundle exec standardrb`. No brakeman. No system or E2E test is needed (no user-facing page).
 - Create the controller with the Rails generator, never by hand. Do not create a module or namespace named `OpenLibrary` under `Api::V1::Admin::Books`; write `::Books::OpenLibrary::…` in full inside that namespace.
 - `Books::OpenLibrary::Client#editions`, `#author_works`, `#identifier`, `#work`, `#author`, `Edition.from_record`, and `BaseClient`'s handling of 404 keep their behaviour and return types. The import and verification jobs call them.
-- Scope for all four operations: `books:admin:read`. `x-domain: books`.
+- **Admin only** (Shane, 2026-12-29). All four operations go in `admin_openapi.yaml` alone, scope `books:admin:read`, `x-domain: books`. Nothing is added to the public `openapi.yaml`, so the public and member MCP endpoints and the `/developers` tool list never show them. Task 5 pins this with a test.
 - Every answer carries `meta.source_version`: the dump date string (`"2026-11-30"`), from the service envelope's `source_version.dump_date`.
 - Every record carries `url`: `https://openlibrary.org/works/<key>`, `/books/<key>` or `/authors/<key>`.
 - Status split: 400 for a missing parameter, a bad paging value or an unknown `type` (`Api::Page::InvalidParameter`, as `find_by_identifier` does); 422 for a `ref`, `work` or `author` that cannot be read, and for the service's own 422 on an identifier value; 404 for a record the service lacks; 503 `service_unavailable` with detail "The Open Library data service is unavailable. Retry shortly." for everything else that goes wrong reaching it.
@@ -636,6 +636,20 @@ end
 Summary "Find Open Library works by identifier". Responses 200, 400, 401, 403, 422, 429, 503 (no 404). `x-mcp.description` must say: finds Open Library's works and editions for an ISBN, OCLC number, LCCN, ASIN or Goodreads id; `type` `isbn` accepts either length, with or without hyphens; an empty list means our copy has no edition with it; more than one work is normal, since editions of different works sometimes share an identifier, so read each before choosing; to find who holds an identifier in **our** catalogue use `find_by_identifier` instead; plus the dump-date and cite-the-`url` sentences.
 
 - [ ] **Step 5: Update the pinned tests** — counts 119 → 120, the name, the path, an exercise per documented status.
+
+Also add to `test/lib/mcp/catalog_test.rb` (the public catalogue's test):
+
+```ruby
+test "the Open Library lookup tools are admin only" do
+  public_names = Mcp::Catalog.for(document: :public, domain: :books).operations.map(&:tool_name)
+  assert_empty public_names.grep(/open_library/)
+  admin_names = Mcp::Catalog.for(document: :admin, domain: :books).operations.map(&:tool_name)
+  assert_equal %w[find_open_library_by_identifier get_open_library_record list_open_library_author_works list_open_library_editions],
+    admin_names.grep(/open_library/).sort
+end
+```
+
+(Use whichever reader that file already uses for an operation's tool name.) The existing public counts in `catalog_test.rb` and `tool_directory_test.rb` (47 and 48) must not change.
 
 - [ ] **Step 6: Run** `bin/rails test test/controllers/api test/lib/mcp test/lib/api test/integration/api` — all pass.
 
