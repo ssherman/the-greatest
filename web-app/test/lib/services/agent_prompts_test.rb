@@ -1105,6 +1105,16 @@ module Services
       end
     end
 
+    test "all three list prompts apply penalty 3 to a closed vote when the nominations qualify" do
+      [AgentPrompts.for_list_audit, AgentPrompts.for_unapproved_lists,
+        AgentPrompts.for_new_lists(ranking_configuration: ranking_configurations(:books_global))].each do |prompt|
+        rule = prompt.lines.find { |line| line.match?(/closed ballot/i) && line.match?(/penalty 3/i) }
+        assert rule, "The auditor must check how the ballot was chosen"
+        assert_match(/nominations.*apply 3.*results.*favourites/i, rule)
+        assert_match(/write-ins/i, rule)
+      end
+    end
+
     test "all three list prompts carry the covered_year rule and the range of years with a year ranking" do
       ::Books::RankingConfiguration.create!(name: "Best of 1970", global: true, primary: false, year: 1970, algorithm_version: 1, exponent: 3.0, bonus_pool_percentage: 6.0, min_list_weight: 1)
       ::Books::RankingConfiguration.create!(name: "Best of this year", global: true, primary: false, year: Date.current.year, algorithm_version: 1, exponent: 3.0, bonus_pool_percentage: 6.0, min_list_weight: 1)
