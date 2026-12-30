@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-29-open-library-agent-tools-design.md` (sections 2 to 7).
 
-**Depends on:** Part 1 merged and live on the `ol` VM, with its timing check passed (`2026-12-29-open-library-agent-tools-1-service.md`, "After the tasks"). Start this plan on a fresh branch off `main` after that.
+**Depends on:** Part 1, merged as PR #683 and live on the `ol` VM since 2026-12-30. Its timing check passed. Measured there while a Goodreads import was running searches (14 `/resolve` calls completed in the three-minute window, the API at up to 757% CPU), four runs each: `GET /editions/OL3955085M` 0.4 to 1.4 s; `GET /works/OL52267W/editions/page` (1,146 editions) 2.4 to 4.4 s; `GET /authors/OL13066A/works/page` (10,259 works) 3.5 to 4.0 s. The Rails retrieval timeout is 10 s.
 
 ## Global Constraints
 
@@ -25,6 +25,7 @@
 - `fetch_page` refuses exactly the hosts `openlibrary.org` and `www.openlibrary.org`, case-insensitive. Every other host, including `covers.openlibrary.org`, is fetched as before.
 - Tool names are fixed: `get_open_library_record`, `list_open_library_editions`, `list_open_library_author_works`, `find_open_library_by_identifier`.
 - The repository is public: no wording about another site's terms or blocking in code, comments, prompts or docs.
+- Inside `module Api::V1::Admin` (controllers, the resource, and their tests) a bare `Books::` resolves to `Api::V1::Admin::Books` and raises `NameError`. Write `::Books::OpenLibrary::AdminLookup`, `::Books::OpenLibrary::Exceptions`, `::Books::OpenLibrary::Listing`, `::Books::OpenLibrary::Ref` in full. The test snippets in this plan use the short names for readability; in a test file, alias them once at the top of the class (`AdminLookup = ::Books::OpenLibrary::AdminLookup`, and so on).
 - Never commit to `main`. Do not push or open a PR without asking Shane. Commit messages end with `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>`.
 
 ## Review Focus
@@ -174,7 +175,7 @@ Parse with `Addressable::URI` (already used by `FetchPagesController`). A bare k
   # admin_lookup.rb
   class AdminLookup
     BREAKER_KEY = "books:open_library:admin"
-    def initialize(client: nil)              # default: Client over BaseClient with CircuitBreaker.new(key: BREAKER_KEY, failure_threshold: 5, cooldown: 60)
+    def initialize(client: nil)              # default: Client.new(breaker: CircuitBreaker.new(key: BREAKER_KEY, failure_threshold: 5, cooldown: 60))
     def work(key) -> Work
     def author(key) -> Author
     def edition(key) -> EditionDetail
@@ -789,6 +790,7 @@ end
 
 - `docs/features/mcp-server.md`: an "Open Library tools" section (the four tools, what each answers, `AdminLookup` and its breaker, the 404 rule, the dump date in `meta`, `url` for citations); the `fetch_page` refusal; correct the admin tool count to 120 wherever the doc states one.
 - `docs/features/open-library-data-service.md`, "Rails client": the new client methods, `AdminLookup`, the admin breaker key, and that admin API calls are now a caller.
+- `docs/features/open-library-data-service.md`, "Edition and paged lookups": the cost figures there understate the paged routes. They were taken from narrower test queries; each paged call is really three full scans (the count, the page, then the identifiers of the page's editions). Replace the paragraph that sums the rows with the measured whole-route figures: on the development machine, idle, 8 threads, 2026-09-30 artifact, an editions page of `OL52267W` takes 1.8 to 2.8 s (count 0.2 to 0.5 s, page 0.8 to 1.4 s, identifiers 0.75 to 1.0 s) and an author-works page of `OL13066A` 1.5 to 2.1 s (count 0.4 to 0.5 s, page 1.1 to 1.6 s); on the `ol` VM on 2026-12-30, 2026-11-30 artifact, while an import was running searches, the three figures in "Depends on" at the top of this plan. Say that rewriting the work filter as a literal key list made no difference and that getting the count from a window function was slower (about 5 s), so the remaining cost is the unsorted tables. Keep the per-part rows only if they are labelled as parts measured on narrower queries; otherwise remove them.
 - `docs/manifest.yml`: update the summaries of the docs whose scope changed.
 
 - [ ] **Step 5: Run the whole suite and the linter**
