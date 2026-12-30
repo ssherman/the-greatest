@@ -29,7 +29,7 @@ module Api
           ISBN_DETAIL = "This is an ISBN link. Call find_open_library_by_identifier with type `isbn` and the value."
           UNAVAILABLE_DETAIL = "The Open Library data service is unavailable. This says nothing about whether " \
             "the record exists. Try again in a minute. If it still fails, open the page with your own web search."
-          LANGUAGE_DETAIL = "language must be a three-letter code such as `eng`"
+          LANGUAGE_DETAIL = "language must be a three-letter MARC code such as `eng`, `fre` or `ger`"
           REJECTED_DETAIL = "The Open Library data service rejected the value."
           NOT_FOUND_DETAIL = "Our copy of Open Library's monthly dump has no such record. Check the key. " \
             "A record added since the dump is not in it, so open the page with your own web search."

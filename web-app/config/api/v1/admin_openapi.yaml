@@ -5614,7 +5614,7 @@ paths:
         - name: language
           in: query
           required: false
-          description: Only editions in this language, by its three-letter code, such as `eng`. Upper case is accepted; any other form is 422.
+          description: Only editions in this language, by its three-letter MARC code, such as `eng`, `fre` or `ger`. Upper case is accepted; any other form is 422.
           schema:
             type: string
             minLength: 1

@@ -255,7 +255,7 @@ module Api
             end
           end
 
-          test "a language code is sent lowercased, and meta and links carry it that way" do
+          test "a language code is sent lowercased, and links carry it that way" do
             AdminLookup.any_instance.expects(:editions_page).with("OL1W", limit: 50, offset: 0, language: "eng", year: nil)
               .returns(Listing.new(records: [], total: 0, source_version: VERSION))
 
