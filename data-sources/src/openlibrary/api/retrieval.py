@@ -1,7 +1,8 @@
-"""Retrieval endpoints: the five GETs an agent reaches for on day one, plus batch.
+"""Retrieval endpoints: the GETs an agent reaches for, plus batch.
 
     GET /works/{work_key}              full work record
     GET /works/{work_key}/editions      language, pages, publisher, year, ISBNs, binding
+    GET /editions/{edition_key}         one edition, its work, merged keys followed
     GET /authors/{author_key}
     GET /authors/{author_key}/works     the shelf -- paginated, popularity-ordered
     GET /identifiers/{type}/{value}     -> work(s), always a LIST
@@ -65,6 +66,7 @@ SOURCE = "openlibrary"
 
 WORK_KEY_PATTERN = r"^OL\d+W$"
 AUTHOR_KEY_PATTERN = r"^OL\d+A$"
+EDITION_KEY_PATTERN = r"^OL\d+M$"
 
 MAX_BATCH = 500
 
@@ -128,6 +130,13 @@ class EditionRecord(BaseModel):
     lccn: list[str] = Field(default_factory=list)
     asin: list[str] = Field(default_factory=list)
     goodreads: list[str] = Field(default_factory=list)
+
+
+class EditionDetail(EditionRecord):
+    """One edition looked up by its own key: the record plus its work."""
+
+    work: SourceKey | None = None
+    redirected_from: list[SourceKey] = Field(default_factory=list)
 
 
 class AuthorRecord(BaseModel):
@@ -462,6 +471,16 @@ def _fetch_editions_for_terminal(
         """,
         [terminal, terminal],
     ).fetchall()
+    return _edition_records(cur, paths, edition_rows)
+
+
+def _edition_records(
+    cur: duckdb.DuckDBPyConnection, paths: ArtifactPaths, edition_rows: list[tuple]
+) -> list[EditionRecord]:
+    """`editions` rows -> records with their identifiers joined, in the order
+    given. A row is (edition_key, title, subtitle, publish_year,
+    publish_date_raw, language_code, page_count, publisher, physical_format,
+    edition_name, series)."""
     if not edition_rows:
         return []
 
@@ -515,6 +534,47 @@ def _fetch_editions_for_terminal(
             )
         )
     return records
+
+
+def fetch_edition(
+    cur: duckdb.DuckDBPyConnection, paths: ArtifactPaths, edition_key: str
+) -> EditionDetail | None:
+    """One edition by key, or None when the artifact does not hold it.
+
+    Edition redirect rows carry a NULL `is_dangling`, so the hop here filters
+    on `is_cycle` alone; a redirect to a missing edition finds no `editions`
+    row. `work` is None when the edition names no work or one not held."""
+    redirect = cur.execute(
+        f"""
+        SELECT terminal_key FROM '{paths.table("redirects")}'
+        WHERE entity = 'edition' AND source_key = ? AND NOT is_cycle
+        """,
+        [edition_key],
+    ).fetchone()
+    terminal = redirect[0] if redirect else edition_key
+
+    row = cur.execute(
+        f"""
+        SELECT edition_key, title, subtitle, publish_year, publish_date_raw, language_code,
+               page_count, publisher, physical_format, edition_name, series, work_key
+        FROM '{paths.table("editions")}'
+        WHERE edition_key = ?
+        """,
+        [terminal],
+    ).fetchone()
+    if row is None:
+        return None
+    *edition_row, work_key = row
+
+    work_terminal = None
+    if work_key is not None:
+        work_terminal, _chain = resolve_work_key(cur, paths, work_key)
+    (record,) = _edition_records(cur, paths, [tuple(edition_row)])
+    return EditionDetail(
+        **record.model_dump(),
+        work=_key(work_terminal) if work_terminal else None,
+        redirected_from=[_key(edition_key)] if edition_key != terminal else [],
+    )
 
 
 # --------------------------------------------------------------------------- shelf
@@ -668,6 +728,18 @@ def get_work_editions(
             raise HTTPException(status_code=404, detail=f"unknown work: {work_key}")
         editions = _fetch_editions_for_terminal(cur, state.paths, terminal)
     return Envelope(source_version=state.source_version, data=editions)
+
+
+@router.get("/editions/{edition_key}", response_model=Envelope[EditionDetail])
+def get_edition(
+    edition_key: str = Path(pattern=EDITION_KEY_PATTERN),
+    state: ArtifactState = Depends(get_state),
+):
+    with cursor(state) as cur:
+        record = fetch_edition(cur, state.paths, edition_key)
+    if record is None:
+        raise HTTPException(status_code=404, detail=f"unknown edition: {edition_key}")
+    return Envelope(source_version=state.source_version, data=record)
 
 
 @router.get("/authors/{author_key}", response_model=Envelope[AuthorRecord])

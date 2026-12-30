@@ -390,6 +390,42 @@ def test_editions_for_an_unknown_work_is_a_404(client):
     assert client.get("/works/OL999999999W/editions").status_code == 404
 
 
+# --------------------------------------------------------------- /editions/{key}
+
+
+def test_an_edition_is_returned_by_key_with_its_source_version(client, an_edition_with_two_isbn13s):
+    work_key, edition_key, expected_isbn13s = an_edition_with_two_isbn13s
+    body = client.get(f"/editions/{edition_key}").json()
+    assert body["source_version"]["dump_date"]
+    assert body["data"]["key"] == {"source": "openlibrary", "key": edition_key}
+    assert body["data"]["work"]["key"] == work_key
+    assert body["data"]["isbn13"] == expected_isbn13s
+    assert body["data"]["redirected_from"] == []
+
+
+def test_an_edition_by_key_matches_its_row_in_the_works_edition_list(
+    client, an_edition_with_two_isbn13s
+):
+    work_key, edition_key, _ = an_edition_with_two_isbn13s
+    listed = next(
+        e
+        for e in client.get(f"/works/{work_key}/editions").json()["data"]
+        if e["key"]["key"] == edition_key
+    )
+    detail = client.get(f"/editions/{edition_key}").json()["data"]
+    assert {k: detail[k] for k in listed} == listed
+
+
+def test_an_unknown_edition_is_a_404_that_names_the_key(client):
+    response = client.get("/editions/OL999999999M")
+    assert response.status_code == 404
+    assert response.json() == {"detail": "unknown edition: OL999999999M"}
+
+
+def test_a_malformed_edition_key_is_a_422(client):
+    assert client.get("/editions/OL1W").status_code == 422
+
+
 # --------------------------------------------------------------- /authors/{key}
 
 
