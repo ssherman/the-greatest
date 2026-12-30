@@ -133,7 +133,7 @@ module PageFetcher
 
     test "upstream failures raise UpstreamError and never trip the breaker" do
       %w[upstream_unreachable html_too_large].each do |code|
-        stub_request(:post, FETCH_URL).to_return(status: 502, body: error_body(code))
+        stub_request(:post, FETCH_URL).to_return(status: 500, body: error_body(code))
 
         6.times do
           error = assert_raises(PageFetcher::Exceptions::UpstreamError) { @client.fetch(PAGE_URL) }
@@ -145,7 +145,7 @@ module PageFetcher
     end
 
     test "service failures raise ServerError" do
-      {502 => "browser_error", 503 => "browser_unavailable", 504 => "navigation_timeout"}.each do |status, code|
+      [[500, "browser_error"], [503, "browser_unavailable"], [500, "navigation_timeout"]].each do |status, code|
         stub_request(:post, FETCH_URL).to_return(status: status, body: error_body(code))
 
         error = assert_raises(PageFetcher::Exceptions::ServerError) { @client.fetch(PAGE_URL) }
@@ -155,8 +155,10 @@ module PageFetcher
       end
     end
 
-    test "a 502 whose body is not the service's is a ServerError" do
-      stub_request(:post, FETCH_URL).to_return(status: 502, body: "<html>Bad Gateway</html>")
+    # What Cloudflare sends in place of any origin 502 or 504, and what the tunnel answers when
+    # the service is off. The service itself never uses either status, for this reason.
+    test "a 502 whose body is not the service's is a ServerError with no code" do
+      stub_request(:post, FETCH_URL).to_return(status: 502, body: "error code: 502")
 
       error = assert_raises(PageFetcher::Exceptions::ServerError) { @client.fetch(PAGE_URL) }
 
@@ -164,7 +166,7 @@ module PageFetcher
     end
 
     test "five browser errors open the circuit; the sixth call raises PageFetcher's CircuitOpenError and makes no request" do
-      stub_request(:post, FETCH_URL).to_return(status: 502, body: error_body("browser_error"))
+      stub_request(:post, FETCH_URL).to_return(status: 500, body: error_body("browser_error"))
 
       5.times { assert_raises(PageFetcher::Exceptions::ServerError) { @client.fetch(PAGE_URL) } }
       assert @breaker.open?
@@ -303,7 +305,7 @@ module PageFetcher
     end
 
     test "file_too_large raises UpstreamError and never trips the breaker" do
-      stub_request(:post, FILE_FETCH_URL).to_return(status: 502, body: error_body("file_too_large"))
+      stub_request(:post, FILE_FETCH_URL).to_return(status: 500, body: error_body("file_too_large"))
 
       6.times do
         error = assert_raises(PageFetcher::Exceptions::UpstreamError) { @client.fetch_file(FILE_URL) }
@@ -315,7 +317,7 @@ module PageFetcher
 
     test "fetch_file maps 4xx and 5xx like fetch" do
       {400 => ["invalid_url", PageFetcher::Exceptions::ClientError],
-       502 => ["browser_error", PageFetcher::Exceptions::ServerError],
+       500 => ["browser_error", PageFetcher::Exceptions::ServerError],
        503 => ["browser_unavailable", PageFetcher::Exceptions::ServerError]}.each do |status, (code, klass)|
         stub_request(:post, FILE_FETCH_URL).to_return(status: status, body: error_body(code))
 
@@ -326,7 +328,7 @@ module PageFetcher
     end
 
     test "five browser errors on fetch_file open the circuit that fetch shares" do
-      stub_request(:post, FILE_FETCH_URL).to_return(status: 502, body: error_body("browser_error"))
+      stub_request(:post, FILE_FETCH_URL).to_return(status: 500, body: error_body("browser_error"))
 
       5.times { assert_raises(PageFetcher::Exceptions::ServerError) { @client.fetch_file(FILE_URL) } }
 
@@ -443,7 +445,7 @@ module PageFetcher
     end
 
     test "an interactive client fetches even when the shared breaker is open" do
-      stub_request(:post, FETCH_URL).to_return(status: 502, body: error_body("browser_error")).times(5)
+      stub_request(:post, FETCH_URL).to_return(status: 500, body: error_body("browser_error")).times(5)
         .then.to_return(status: 200, body: page_body)
       5.times { assert_raises(PageFetcher::Exceptions::ServerError) { @client.fetch(PAGE_URL) } }
       assert @breaker.open?
@@ -455,7 +457,7 @@ module PageFetcher
     end
 
     test "interactive failures never count against the breaker" do
-      stub_request(:post, FETCH_URL).to_return(status: 502, body: error_body("browser_error"))
+      stub_request(:post, FETCH_URL).to_return(status: 500, body: error_body("browser_error"))
       client = interactive_client
 
       6.times { assert_raises(PageFetcher::Exceptions::ServerError) { client.fetch(PAGE_URL) } }
@@ -468,7 +470,7 @@ module PageFetcher
       stub_request(:post, FETCH_URL).to_return(status: 422, body: error_body("bad"))
       assert_raises(PageFetcher::Exceptions::ClientError) { client.fetch(PAGE_URL) }
 
-      stub_request(:post, FETCH_URL).to_return(status: 502, body: error_body("upstream_unreachable"))
+      stub_request(:post, FETCH_URL).to_return(status: 500, body: error_body("upstream_unreachable"))
       assert_raises(PageFetcher::Exceptions::UpstreamError) { client.fetch(PAGE_URL) }
 
       stub_request(:post, FETCH_URL).to_raise(Faraday::TimeoutError)

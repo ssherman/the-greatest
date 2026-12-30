@@ -18,6 +18,7 @@ from fetcher.browser import (
     UpstreamUnreachable,
 )
 from fetcher.fetcher import (
+    ERROR_STATUS,
     LAUNCH_HANG_S,
     Fetcher,
     FetchError,
@@ -172,6 +173,28 @@ async def test_an_unparseable_selector_is_a_400_not_a_browser_error():
     assert (error.code, error.http_status) == ("invalid_selector", 400)
 
 
+# ------------------------------------------------------------ error statuses
+
+
+def test_no_error_code_uses_a_status_cloudflare_rewrites():
+    # Production reaches the service through a Cloudflare tunnel, and Cloudflare
+    # replaces the body of an origin 502 or 504 with its own ("error code: 502").
+    # A code sent under either status never reaches Rails, which then reads a
+    # dead site as the service being down (measured 2026-12-29).
+    assert set(ERROR_STATUS.values()).isdisjoint({502, 504})
+
+
+def test_an_error_takes_its_status_from_its_code():
+    assert FetchError("upstream_unreachable", "gone").http_status == 500
+    assert FetchError("browser_unavailable", "no display").http_status == 503
+    assert FetchError("invalid_url", "private").http_status == 400
+
+
+def test_an_error_code_without_a_status_cannot_be_raised():
+    with pytest.raises(KeyError):
+        FetchError("made_up_code", "x")
+
+
 # ------------------------------------------------------------ URLs and hosts
 
 
@@ -186,7 +209,7 @@ async def test_a_private_address_is_refused_before_any_browser_launches():
 async def test_a_host_that_does_not_resolve_is_upstream_unreachable_without_a_launch():
     fetcher, browser, _ = build()
     error = await fetch_error(fetcher, url="https://gone.example/")
-    assert (error.code, error.http_status) == ("upstream_unreachable", 502)
+    assert (error.code, error.http_status) == ("upstream_unreachable", 500)
     assert browser.launch_timeouts == []
 
 
@@ -196,10 +219,10 @@ async def test_a_host_that_does_not_resolve_is_upstream_unreachable_without_a_la
         (
             UpstreamUnreachable("page.goto: NS_ERROR_CONNECTION_REFUSED"),
             "upstream_unreachable",
-            502,
+            500,
         ),
-        (BrowserError("page.goto: Navigation interrupted"), "browser_error", 502),
-        (NavigationTimeout("page.goto: Timeout 30000ms exceeded."), "navigation_timeout", 504),
+        (BrowserError("page.goto: Navigation interrupted"), "browser_error", 500),
+        (NavigationTimeout("page.goto: Timeout 30000ms exceeded."), "navigation_timeout", 500),
     ],
 )
 async def test_navigation_failures_map_to_their_error_codes(failure, code, status):
@@ -242,7 +265,7 @@ async def test_a_navigation_the_filter_refused_for_a_dead_host_is_upstream_unrea
 ):
     fetcher, _, _ = build(Script(requests=[("http://gone.example/", "document", True)], **script))
     error = await fetch_error(fetcher, **request_kwargs)
-    assert (error.code, error.http_status) == ("upstream_unreachable", 502)
+    assert (error.code, error.http_status) == ("upstream_unreachable", 500)
     assert "gone.example" in error.detail
 
 
@@ -259,13 +282,13 @@ async def test_a_redirect_through_a_private_address_returns_no_page():
 
 async def test_a_redirect_hop_that_no_longer_resolves_is_upstream_unreachable():
     # Unlike a hop that resolves to a private address, this is the backstop's
-    # own DNS failing, not something wrong with the request -- retryable (502).
+    # own DNS failing, not something wrong with the request -- retryable.
     hops = ("https://books.example/go", "http://gone.example/")
     fetcher, browser, _ = build(
         Script(responses=[DocumentResponse(PAGE_URL, 200, redirect_chain=hops)])
     )
     error = await fetch_error(fetcher)
-    assert (error.code, error.http_status) == ("upstream_unreachable", 502)
+    assert (error.code, error.http_status) == ("upstream_unreachable", 500)
     assert "gone.example" in error.detail
     assert browser.sessions[0].closed
 
@@ -279,7 +302,7 @@ async def test_the_redirect_check_timing_out_is_upstream_unreachable(monkeypatch
 
     fetcher, browser, _ = build(resolver_fn=slow_resolver)
     error = await fetch_error(fetcher)
-    assert (error.code, error.http_status) == ("upstream_unreachable", 502)
+    assert (error.code, error.http_status) == ("upstream_unreachable", 500)
     assert "checked in time" in error.detail
     assert browser.sessions[0].closed
 
@@ -307,7 +330,7 @@ async def test_the_session_gets_a_filter_that_blocks_assets_and_private_hosts():
 async def test_no_document_response_is_a_browser_error():
     fetcher, _, _ = build(Script(responses=[]))
     error = await fetch_error(fetcher)
-    assert (error.code, error.http_status) == ("browser_error", 502)
+    assert (error.code, error.http_status) == ("browser_error", 500)
 
 
 async def test_the_html_cap_counts_bytes_not_characters():
@@ -318,7 +341,7 @@ async def test_the_html_cap_counts_bytes_not_characters():
     assert (await fetcher.fetch(FetchRequest(url=PAGE_URL))).html == "é" * 5
     error = await fetch_error(fetcher)
 
-    assert (error.code, error.http_status) == ("html_too_large", 502)
+    assert (error.code, error.http_status) == ("html_too_large", 500)
     assert "12 bytes" in error.detail
 
 
@@ -346,7 +369,7 @@ async def test_a_slow_dns_lookup_runs_the_budget_out_while_resolving():
         Settings(host_interval_ms=0), FakeBrowser(), resolver=slow, on_fatal=[].append
     )
     error = await fetch_error(fetcher, timeout_ms=100)
-    assert (error.code, error.http_status) == ("navigation_timeout", 504)
+    assert (error.code, error.http_status) == ("navigation_timeout", 500)
     assert error.detail == "the budget ran out while resolving the host"
 
 
@@ -361,7 +384,7 @@ async def test_a_slow_dns_lookup_runs_the_budget_out_while_resolving():
 async def test_the_budget_running_out_names_the_stage(script, stage):
     fetcher, _, _ = build(script)
     error = await fetch_error(fetcher, timeout_ms=100)
-    assert (error.code, error.http_status) == ("navigation_timeout", 504)
+    assert (error.code, error.http_status) == ("navigation_timeout", 500)
     assert error.detail == f"the budget ran out while {stage}"
 
 
@@ -697,7 +720,7 @@ async def test_a_declared_or_actual_size_over_the_cap_is_file_too_large(file_res
 
     error = await file_error(fetcher)
 
-    assert (error.code, error.http_status) == ("file_too_large", 502)
+    assert (error.code, error.http_status) == ("file_too_large", 500)
     assert str(size) in error.detail and str(cap) in error.detail
 
 
@@ -706,7 +729,7 @@ async def test_a_rejected_request_is_upstream_unreachable():
 
     error = await file_error(fetcher)
 
-    assert (error.code, error.http_status) == ("upstream_unreachable", 502)
+    assert (error.code, error.http_status) == ("upstream_unreachable", 500)
     assert "NetworkError when attempting to fetch resource." in error.detail
 
 
@@ -732,7 +755,7 @@ async def test_a_file_hop_that_no_longer_resolves_is_upstream_unreachable():
 
     error = await file_error(fetcher)
 
-    assert (error.code, error.http_status) == ("upstream_unreachable", 502)
+    assert (error.code, error.http_status) == ("upstream_unreachable", 500)
 
 
 async def test_a_success_with_no_recorded_file_response_fails_closed():
@@ -740,7 +763,7 @@ async def test_a_success_with_no_recorded_file_response_fails_closed():
 
     error = await file_error(fetcher)
 
-    assert (error.code, error.http_status) == ("browser_error", 502)
+    assert (error.code, error.http_status) == ("browser_error", 500)
 
 
 async def test_the_file_request_goes_through_the_address_filter():
@@ -757,7 +780,7 @@ async def test_the_budget_running_out_during_the_download_names_the_stage():
 
     error = await file_error(fetcher, timeout_ms=1000)
 
-    assert (error.code, error.http_status) == ("navigation_timeout", 504)
+    assert (error.code, error.http_status) == ("navigation_timeout", 500)
     assert error.detail.endswith("downloading the file")
 
 
@@ -767,7 +790,7 @@ async def test_a_page_navigating_away_is_upstream_unreachable_for_the_file():
 
     error = await file_error(fetcher)
 
-    assert (error.code, error.http_status) == ("upstream_unreachable", 502)
+    assert (error.code, error.http_status) == ("upstream_unreachable", 500)
     assert message in error.detail
 
 
@@ -776,7 +799,7 @@ async def test_a_failing_page_script_is_a_browser_error_for_the_file():
 
     error = await file_error(fetcher)
 
-    assert (error.code, error.http_status) == ("browser_error", 502)
+    assert (error.code, error.http_status) == ("browser_error", 500)
 
 
 @pytest.mark.parametrize(

@@ -16,10 +16,10 @@ from fetcher.api.schemas import (
     fetch_file_request_model,
     fetch_request_model,
 )
-from fetcher.fetcher import Fetcher, FetchRequest, FileFetchRequest
+from fetcher.fetcher import ERROR_STATUS, Fetcher, FetchRequest, FileFetchRequest
 from fetcher.limiter import Priority
 
-ERROR_RESPONSES = {status: {"model": ErrorBody} for status in (400, 502, 503, 504)}
+ERROR_RESPONSES = {status: {"model": ErrorBody} for status in sorted(set(ERROR_STATUS.values()))}
 
 
 def priority_from_header(value: str | None) -> Priority:

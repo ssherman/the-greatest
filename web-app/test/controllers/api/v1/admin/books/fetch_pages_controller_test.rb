@@ -208,10 +208,10 @@ module Api
 
           test "a page the fetcher could not get is a 502 carrying its code and message" do
             [
-              PageFetcher::Exceptions::UpstreamError.new("upstream_unreachable: dns", 502, nil, error_code: "upstream_unreachable"),
-              PageFetcher::Exceptions::UpstreamError.new("html_too_large", 502, nil, error_code: "html_too_large"),
-              PageFetcher::Exceptions::ServerError.new("browser_error: boom", 502, nil, error_code: "browser_error"),
-              PageFetcher::Exceptions::ServerError.new("navigation_timeout: slow", 504, nil, error_code: "navigation_timeout")
+              PageFetcher::Exceptions::UpstreamError.new("upstream_unreachable: dns", 500, nil, error_code: "upstream_unreachable"),
+              PageFetcher::Exceptions::UpstreamError.new("html_too_large", 500, nil, error_code: "html_too_large"),
+              PageFetcher::Exceptions::ServerError.new("browser_error: boom", 500, nil, error_code: "browser_error"),
+              PageFetcher::Exceptions::ServerError.new("navigation_timeout: slow", 500, nil, error_code: "navigation_timeout")
             ].each do |error|
               PageFetcher::Client.any_instance.stubs(:fetch).raises(error)
 
@@ -335,6 +335,56 @@ module Api
               fetch_page({url: url})
               assert_response 200, url
             end
+          end
+
+          # Agents were reading our own book pages as evidence for the book they were checking
+          # (263 fetches of thegreatestbooks.org in 72 hours, fetcher log 2026-12-29).
+          test "our own sites are refused without calling the fetcher, and the refusal names the admin tools" do
+            PageFetcher::Client.expects(:new).never
+            tools = ::Mcp::Catalog.for(document: :admin, domain: :books).operations.map(&:tool_name)
+
+            %w[https://thegreatestbooks.org/book/a-private-spy https://www.thegreatestbooks.org/ https://new.thegreatestbooks.org/lists/1
+              http://dev-new.thegreatestbooks.org/ https://THEGREATESTBOOKS.ORG/authors/1 https://thegreatestmusic.org/albums
+              https://www.thegreatest.games/games].each do |url|
+              fetch_page({url: url})
+              assert_api_response_conform(status: 422, api: :admin)
+              assert_includes json[:detail], "does not fetch our own sites", url
+              assert_includes json[:detail], "not evidence", url
+            end
+            named = json[:detail].scan(/\b(?:get|search)_admin_[a-z_]+\b/)
+            assert_equal %w[get_admin_author get_admin_book get_admin_list search_admin_authors search_admin_books search_admin_lists],
+              named.sort
+            assert_empty named - tools
+          end
+
+          test "other spellings of our own hosts are refused too" do
+            PageFetcher::Client.expects(:new).never
+
+            %w[https://thegreatestbooks.org./book/x https://thegreatestbooks%2Eorg/book/x https://thegreatestbooks。org/book/x].each do |url|
+              fetch_page({url: url})
+              assert_response 422, url
+              assert_includes json[:detail], "does not fetch our own sites", url
+            end
+          end
+
+          test "hosts that only look like ours are still fetched" do
+            %w[https://notthegreatestbooks.org/ https://thegreatestbooks.org.example.com/book/x https://thegreatestbooks.com/].each do |url|
+              PageFetcher::Client.any_instance.expects(:fetch).with(url, timeout_ms: 45_000).returns(page)
+              fetch_page({url: url})
+              assert_response 200, url
+            end
+          end
+
+          test "a refused own-site fetch is logged without the url" do
+            lines = []
+            Rails.logger.stubs(:info).with { |message| lines << message.to_s }
+
+            fetch_page({url: "https://thegreatestbooks.org/book/secret-title"})
+
+            line = lines.grep(/event=api_admin_fetch_page/).sole
+            assert_includes line, "host=thegreatestbooks.org"
+            assert_includes line, "outcome=refused_host status=422"
+            assert_not_includes line, "secret-title"
           end
 
           test "a refused host is logged without the url" do

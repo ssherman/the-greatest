@@ -23,9 +23,9 @@ module PageFetcher
     end
 
     test "an HTTP error carries the status, the body and the service's error code" do
-      error = Exceptions::UpstreamError.new("upstream_unreachable: gone", 502, "{}", error_code: "upstream_unreachable")
+      error = Exceptions::UpstreamError.new("upstream_unreachable: gone", 500, "{}", error_code: "upstream_unreachable")
 
-      assert_equal [502, "{}", "upstream_unreachable"], [error.status_code, error.response_body, error.error_code]
+      assert_equal [500, "{}", "upstream_unreachable"], [error.status_code, error.response_body, error.error_code]
     end
 
     test "the error code is optional" do

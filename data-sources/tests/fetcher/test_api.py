@@ -15,7 +15,7 @@ from fetcher.browser import (
     NavigationTimeout,
     UpstreamUnreachable,
 )
-from fetcher.fetcher import Fetcher
+from fetcher.fetcher import ERROR_STATUS, Fetcher
 from fetcher.settings import Settings
 from tests.fetcher.fakes import (
     FILE_BODY,
@@ -112,13 +112,13 @@ def test_timeout_bounds_and_default_come_from_settings():
         (
             Script(goto_error=UpstreamUnreachable("NS_ERROR_UNKNOWN_HOST")),
             {},
-            502,
+            500,
             "upstream_unreachable",
         ),
-        (Script(html="x" * 11), {}, 502, "html_too_large"),
-        (Script(goto_error=BrowserError("boom")), {}, 502, "browser_error"),
+        (Script(html="x" * 11), {}, 500, "html_too_large"),
+        (Script(goto_error=BrowserError("boom")), {}, 500, "browser_error"),
         (Script(launch_error=LaunchFailed("no display")), {}, 503, "browser_unavailable"),
-        (Script(goto_error=NavigationTimeout("Timeout")), {}, 504, "navigation_timeout"),
+        (Script(goto_error=NavigationTimeout("Timeout")), {}, 500, "navigation_timeout"),
     ],
 )
 def test_errors_use_the_stable_error_body(script, extra, status, code):
@@ -134,6 +134,15 @@ def test_errors_use_the_stable_error_body(script, extra, status, code):
     assert set(body) == {"error", "detail"}
     assert body["error"] == code
     assert isinstance(body["detail"], str) and body["detail"]
+
+
+def test_the_documented_error_statuses_are_the_ones_the_service_sends():
+    client, _ = make_client()
+    with client:
+        schema = client.get("/openapi.json").json()
+    for path in ("/fetch", "/fetch_file"):
+        documented = {int(s) for s in schema["paths"][path]["post"]["responses"] if s[0] in "45"}
+        assert documented == set(ERROR_STATUS.values()) | {422}
 
 
 def test_health_reports_versions_and_counters():
@@ -248,7 +257,7 @@ def test_invalid_fetch_file_bodies_are_422_and_launch_nothing(body):
         (
             file_script(file_result=FileResult(outcome="rejected", detail="blocked address")),
             {},
-            502,
+            500,
             "upstream_unreachable",
         ),
         (
@@ -258,12 +267,12 @@ def test_invalid_fetch_file_bodies_are_422_and_launch_nothing(body):
                 )
             ),
             {},
-            502,
+            500,
             "file_too_large",
         ),
         (file_script(), {"page_url": "https://other.example/x"}, 400, "invalid_url"),
         (file_script(launch_error=LaunchFailed("no display")), {}, 503, "browser_unavailable"),
-        (file_script(file_delay_s=5), {"timeout_ms": 1000}, 504, "navigation_timeout"),
+        (file_script(file_delay_s=5), {"timeout_ms": 1000}, 500, "navigation_timeout"),
     ],
 )
 def test_fetch_file_errors_use_the_stable_error_body(script, extra, status, code):

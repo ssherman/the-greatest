@@ -382,6 +382,8 @@ A 404 means our monthly copy lacks the record, and its detail says to check the 
 
 `fetch_page` refuses `openlibrary.org` and `www.openlibrary.org` with a 422 that names the tool to call, in any spelling of the host (a trailing dot, an encoded dot). The message repeats an ISBN from the URL only when it looks like one. A URL on another host that redirects there is not caught.
 
+`fetch_page` refuses our own sites the same way (a 422 naming `get_admin_book` and the other record tools): any host `config.domains` names and anything under the same registrable domain. A page of ours shows the agent the record it is checking, so it is not evidence. The prompts say so too (`config/mcp/books/prompts/_own_site_rule.md.erb`). A URL elsewhere that redirects to us, or an archived copy of one of our pages, is not caught by the refusal; the prompt rule covers the archived copies.
+
 The queue prompts and the admin server instructions tell agents to use these tools (`config/mcp/books/prompts/_open_library_rule.md.erb`, `config/mcp/books/admin_instructions.md`).
 
 ## News posts

@@ -100,13 +100,34 @@ class FileFetchResult:
     fetched_at: str
 
 
-class FetchError(Exception):
-    """A fetch that ends in the error body `{"error": code, "detail": detail}` (spec §2)."""
+# The HTTP status each error code is sent under. The code is the contract; the
+# status only has to get the body to the caller. Production reaches this service
+# through a Cloudflare tunnel, and Cloudflare replaces the body of an origin 502
+# or 504 with its own plain "error code: 502", so a code sent under either never
+# arrives. Rails then cannot tell a dead site from this service being down: until
+# 2026-12-29 every page failure reached it that way, and an agent was told to
+# retry a host that does not exist. So a fetch that failed is a 500, whatever the
+# reason. Never add 502 or 504 here.
+ERROR_STATUS = {
+    "invalid_url": 400,
+    "invalid_selector": 400,
+    "upstream_unreachable": 500,
+    "html_too_large": 500,
+    "file_too_large": 500,
+    "browser_error": 500,
+    "navigation_timeout": 500,
+    "browser_unavailable": 503,
+}
 
-    def __init__(self, code: str, http_status: int, detail: str) -> None:
+
+class FetchError(Exception):
+    """A fetch that ends in the error body `{"error": code, "detail": detail}` (spec §2).
+    Its status comes from ERROR_STATUS, so no call site can pick one."""
+
+    def __init__(self, code: str, detail: str) -> None:
         super().__init__(f"{code}: {detail}")
         self.code = code
-        self.http_status = http_status
+        self.http_status = ERROR_STATUS[code]
         self.detail = detail
 
 
@@ -153,11 +174,11 @@ def _raise_for_refused_navigation(request_filter: RequestFilter) -> None:
     if request_filter.blocked_navigations:
         host = request_filter.blocked_navigations[0]
         detail = f"navigation to {host} was blocked: it resolves to a non-public address"
-        raise FetchError("invalid_url", 400, detail) from None
+        raise FetchError("invalid_url", detail) from None
     if request_filter.unresolved_navigations:
         host = request_filter.unresolved_navigations[0]
         detail = f"navigation to {host} failed: the host does not resolve"
-        raise FetchError("upstream_unreachable", 502, detail) from None
+        raise FetchError("upstream_unreachable", detail) from None
 
 
 def _drop_lone_surrogates(text: str) -> str:
@@ -230,7 +251,7 @@ class Fetcher:
                 parts = urlsplit(request.url)
                 page_url = f"{parts.scheme}://{parts.netloc}/robots.txt"
             elif origin(page_url) != origin(request.url):
-                raise FetchError("invalid_url", 400, "page_url must have the same origin as url")
+                raise FetchError("invalid_url", "page_url must have the same origin as url")
 
         async def work(session, budget, request_filter):
             return await self._read_file(
@@ -300,16 +321,16 @@ class Fetcher:
                 if before_launch is not None:
                     before_launch()
             except InvalidUrl as exc:
-                raise FetchError("invalid_url", 400, str(exc)) from None
+                raise FetchError("invalid_url", str(exc)) from None
             except Unresolvable as exc:
-                raise FetchError("upstream_unreachable", 502, str(exc)) from None
+                raise FetchError("upstream_unreachable", str(exc)) from None
             line.host = target.host
             async with self._limiter.slot(target.host, budget, priority) as waited:
                 line.waited = waited
                 return await self._in_browser(budget, hosts, line, work)
         except StageTimeout as exc:
             detail = f"the budget ran out while {exc.stage}"
-            raise FetchError("navigation_timeout", 504, detail) from None
+            raise FetchError("navigation_timeout", detail) from None
 
     async def _in_browser(
         self,
@@ -333,7 +354,7 @@ class Fetcher:
             raise
         except LaunchFailed as exc:
             self._launch_failed()
-            raise FetchError("browser_unavailable", 503, str(exc)) from None
+            raise FetchError("browser_unavailable", str(exc)) from None
         self._launch_failures = 0
         line.launch_ms = _ms_since(launch_started)
         try:
@@ -354,11 +375,11 @@ class Fetcher:
             detail = f"the {what} went through {host}, which {reason}"
             # The backstop failed closed rather than found a non-public address:
             # that is this service's own DNS coming up empty or too slow, not
-            # something wrong with the request, so it is retryable (502) rather
+            # something wrong with the request, so it is retryable rather
             # than the caller's fault (400).
             if reason in ("no longer resolves", "could not be checked in time"):
-                raise FetchError("upstream_unreachable", 502, detail)
-            raise FetchError("invalid_url", 400, detail)
+                raise FetchError("upstream_unreachable", detail)
+            raise FetchError("invalid_url", detail)
 
     async def _read(
         self,
@@ -389,14 +410,12 @@ class Fetcher:
         responses = session.document_responses()
         await self._check_hops(responses, "page")
         if not responses:
-            raise FetchError("browser_error", 502, "navigation produced no document response")
+            raise FetchError("browser_error", "navigation produced no document response")
 
         size = len(html.encode("utf-8"))
         cap = self.settings.max_html_bytes
         if size > cap:
-            raise FetchError(
-                "html_too_large", 502, f"the HTML is {size} bytes, over the {cap}-byte cap"
-            )
+            raise FetchError("html_too_large", f"the HTML is {size} bytes, over the {cap}-byte cap")
 
         last = responses[-1]
         return FetchResult(
@@ -429,12 +448,12 @@ class Fetcher:
                     "page_url is not a displayable page: loading it started a download; "
                     "pass a different page_url"
                 )
-                raise FetchError("invalid_url", 400, detail) from None
+                raise FetchError("invalid_url", detail) from None
 
         responses = session.document_responses()
         await self._check_hops(responses, "page")
         if not responses:
-            raise FetchError("browser_error", 502, "navigation produced no document response")
+            raise FetchError("browser_error", "navigation produced no document response")
         landed = responses[-1].url
         try:
             same_origin = origin(landed) == origin(request.url)
@@ -447,7 +466,7 @@ class Fetcher:
                 "pass a page_url on url's origin, or request the file from the origin "
                 "the site redirects to"
             )
-            raise FetchError("invalid_url", 400, detail)
+            raise FetchError("invalid_url", detail)
 
         cap = self.settings.max_file_bytes
         with self._mapped("downloading the file", request_filter):
@@ -457,14 +476,12 @@ class Fetcher:
         await self._check_hops(file_responses, "file request")
         if outcome.outcome == "rejected":
             detail = f"the in-page request for the file was rejected: {outcome.detail}"
-            raise FetchError("upstream_unreachable", 502, detail)
+            raise FetchError("upstream_unreachable", detail)
         size = outcome.size_bytes if outcome.outcome == "too_large" else len(outcome.body)
         if outcome.outcome == "too_large" or size > cap:
-            raise FetchError(
-                "file_too_large", 502, f"the file is {size} bytes, over the {cap}-byte cap"
-            )
+            raise FetchError("file_too_large", f"the file is {size} bytes, over the {cap}-byte cap")
         if not file_responses:
-            raise FetchError("browser_error", 502, "the file request produced no recorded response")
+            raise FetchError("browser_error", "the file request produced no recorded response")
 
         return FileFetchResult(
             url=request.url,
@@ -504,14 +521,14 @@ class Fetcher:
             _raise_for_refused_navigation(request_filter)
             raise StageTimeout(stage) from None
         except UpstreamUnreachable as exc:
-            raise FetchError("upstream_unreachable", 502, str(exc)) from None
+            raise FetchError("upstream_unreachable", str(exc)) from None
         except InvalidSelector as exc:
-            raise FetchError("invalid_selector", 400, str(exc)) from None
+            raise FetchError("invalid_selector", str(exc)) from None
         except BrowserError as exc:
             _raise_for_refused_navigation(request_filter)
-            raise FetchError("browser_error", 502, str(exc)) from None
+            raise FetchError("browser_error", str(exc)) from None
         except BrowserFailure as exc:
-            raise FetchError("browser_error", 502, str(exc)) from None
+            raise FetchError("browser_error", str(exc)) from None
 
     async def _close(self, session: BrowserSession) -> None:
         try:
