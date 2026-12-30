@@ -475,7 +475,8 @@ docs:
     summary: >-
       The read-only Open Library API in data-sources/: monthly dumps distilled into ten Parquet
       tables queried by DuckDB behind FastAPI. Covers building and promoting an artifact, sort
-      order, measured gates and the matcher's calibration versions.
+      order, measured gates, the matcher's calibration versions and the edition and paged
+      lookup routes.
     domains: [books]
     kind: data-service
   - path: docs/features/opensearch-server.md

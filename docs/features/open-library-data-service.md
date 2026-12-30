@@ -16,8 +16,8 @@ convention:
    or later an agent decides.
 2. **It holds nothing that is not rebuildable from a dump.** A rebuild proposes; it can never
    overwrite a decision recorded elsewhere.
-3. **It is never on a public request path.** Background and import jobs only, with timeouts and a
-   circuit breaker -- see "Rails client (Increment 5)" below.
+3. **It is never on a public request path.** Background jobs and admin API calls only, with
+   timeouts and a circuit breaker -- see "Rails client (Increment 5)" below.
 4. **No covers, no public search, no serving.**
 
 ### The ten tables
@@ -683,8 +683,11 @@ shapes and curl examples are in `data-sources/README.md`, "Running the API"):
     GET  /version
     GET  /works/{key}
     GET  /works/{key}/editions
+    GET  /works/{key}/editions/page
+    GET  /editions/{key}
     GET  /authors/{key}
     GET  /authors/{key}/works
+    GET  /authors/{key}/works/page
     GET  /identifiers/{type}/{value}
     POST /works/batch
     POST /authors/batch
@@ -824,6 +827,45 @@ common reason a list row still abstains. Neither result is a bug:
 `weights.json`'s thresholds and margin are the calibrated matcher's real,
 measured behaviour (see "Matcher, measured" above). Tightening or loosening
 them is a calibration decision for whoever operates the service.
+
+### Edition and paged lookups
+
+| Route | Parameters | 404 `detail` |
+|---|---|---|
+| `GET /editions/{key}` | none | `unknown edition: <key>` |
+| `GET /works/{key}/editions/page` | `limit` 1-100 (default 25), `offset` 0 to 10^12 (default 0), `language` (exact `language_code`, 1-16 characters), `year` 0-9999 (exact `publish_year`) | `unknown work: <key>` |
+| `GET /authors/{key}/works/page` | `limit` 1-100 (default 25), `offset` 0 to 10^12 (default 0) | `unknown author: <key>` |
+
+A parameter outside its bounds is a 422. `GET /editions/{key}` returns the
+edition's record plus `work` (null when the edition names no work, or one the
+artifact does not hold) and `redirected_from`. Each paged route returns
+`total`, counted over everything that matches, with its page: `editions` in the
+order of the unpaged editions list, `works` in shelf order.
+
+None of the three takes a resolve slot or has a deadline. Measured on the
+2026-09-30 artifact, on a development machine with 8 threads, idle:
+
+| Lookup | Wall clock |
+|---|---|
+| One edition by key | 0.07-0.22 s |
+| The identifiers of one edition | 0.3-0.6 s |
+| The identifiers of a 25-edition page | 0.8 s |
+| A filtered page of a 1,146-edition work (`OL52267W`) | 0.3 s |
+
+The rows add up to a route's time. `GET /editions/{key}` is the edition lookup
+plus the identifiers of one edition, about 0.4 to 0.8 s, and a 25-edition page is
+the filtered page plus the identifiers of 25 editions, about 1.1 s. The
+author-works page has not been measured on a full artifact yet.
+
+`editions` is not a sorted table at all, and `identifiers` is sorted by
+`(id_type, value)`, not by edition key, so all four measured lookups are full
+column scans. They slow down while a `/resolve` holds the threads.
+`GET /identifiers/{type}/{value}` looks up by the sorted columns, so it is not a
+full scan.
+
+An edition redirect is followed with `NOT is_cycle` only, because edition rows
+carry `is_dangling = NULL` (see "Measured build" above). The lookup checks that
+the terminal edition exists instead.
 
 ## Rails client (Increment 5)
 
