@@ -480,6 +480,19 @@ module Api
           stub_open_library(:author_works_page, ::Books::OpenLibrary::Exceptions::CircuitOpenError.new("open"))
           get "/api/v1/admin/open_library/author_works", params: {author: "OL1A"}, headers: bearer(READ)
         },
+        ["GET", "/api/v1/admin/open_library/identifier", "200"] => -> {
+          stub_open_library(:identifier_hits, open_library_identifier_hits)
+          get "/api/v1/admin/open_library/identifier", params: {type: "oclc", value: "1"}, headers: bearer(READ)
+        },
+        ["GET", "/api/v1/admin/open_library/identifier", "400"] => -> { get "/api/v1/admin/open_library/identifier", headers: bearer(READ) },
+        ["GET", "/api/v1/admin/open_library/identifier", "401"] => -> { get "/api/v1/admin/open_library/identifier", params: {type: "oclc", value: "1"} },
+        ["GET", "/api/v1/admin/open_library/identifier", "403"] => -> { get "/api/v1/admin/open_library/identifier", params: {type: "oclc", value: "1"}, headers: bearer(MEMBER) },
+        ["GET", "/api/v1/admin/open_library/identifier", "422"] => -> { get "/api/v1/admin/open_library/identifier", params: {type: "isbn", value: "1"}, headers: bearer(READ) },
+        ["GET", "/api/v1/admin/open_library/identifier", "429"] => -> { with_exhausted_limit { get "/api/v1/admin/open_library/identifier", params: {type: "oclc", value: "1"}, headers: bearer(READ) } },
+        ["GET", "/api/v1/admin/open_library/identifier", "503"] => -> {
+          stub_open_library(:identifier_hits, ::Books::OpenLibrary::Exceptions::CircuitOpenError.new("open"))
+          get "/api/v1/admin/open_library/identifier", params: {type: "oclc", value: "1"}, headers: bearer(READ)
+        },
         ["POST", "/api/v1/admin/list_audits", "200"] => -> { post "/api/v1/admin/list_audits", params: {list_id: coverage_list.id}, as: :json, headers: bearer(MERGE) },
         ["POST", "/api/v1/admin/list_audits", "400"] => -> { post "/api/v1/admin/list_audits", params: {list_id: "x"}, as: :json, headers: bearer(MERGE) },
         ["POST", "/api/v1/admin/list_audits", "401"] => -> { post "/api/v1/admin/list_audits", params: {}, as: :json },
@@ -1162,6 +1175,11 @@ module Api
       def open_library_author_works
         entry = ::Books::OpenLibrary::ShelfEntry.from_record({"key" => {"key" => "OL1W"}, "title" => "T"})
         ::Books::OpenLibrary::Listing.new(records: [entry], total: 1, source_version: {dump_date: "2026-11-30"})
+      end
+
+      def open_library_identifier_hits
+        hit = ::Books::OpenLibrary::IdentifierHit.from_record({"work" => {"key" => "OL1W"}, "editions" => [{"key" => "OL1M"}], "id_type" => "oclc", "value" => "1"})
+        ::Books::OpenLibrary::Listing.new(records: [hit], total: 1, source_version: {dump_date: "2026-11-30"})
       end
 
       # A books list nobody has audited, optionally already held by someone else.

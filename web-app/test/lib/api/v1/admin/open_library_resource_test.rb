@@ -66,6 +66,15 @@ module Api
           assert_equal ["author", "https://openlibrary.org/authors/OL1A"], row.values_at(:type, :url)
         end
 
+        test ".identifier_hit" do
+          hit = ::Books::OpenLibrary::IdentifierHit.from_record({"work" => {"key" => "OL1W", "source" => "openlibrary"},
+            "redirected_from" => [{"key" => "OL2W"}], "editions" => [{"key" => "OL1M"}], "id_type" => "oclc", "value" => "7"})
+
+          assert_equal({work: {key: "OL1W", url: "https://openlibrary.org/works/OL1W"}, redirected_from: ["OL2W"],
+                        editions: [{key: "OL1M", url: "https://openlibrary.org/books/OL1M"}], id_type: "oclc", value: "7"},
+            OpenLibraryResource.identifier_hit(hit))
+        end
+
         test ".dump_date" do
           assert_equal "2026-11-30", OpenLibraryResource.dump_date({dump_date: "2026-11-30"})
           assert_nil OpenLibraryResource.dump_date(nil)

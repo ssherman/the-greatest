@@ -7,6 +7,7 @@ module Api
         # GET /api/v1/admin/open_library/record?ref=  -- one work, edition or author
         # GET /api/v1/admin/open_library/editions?work=  -- a work's editions, paged
         # GET /api/v1/admin/open_library/author_works?author=  -- an author's works, paged
+        # GET /api/v1/admin/open_library/identifier?type=&value=  -- the works an identifier is on
         #
         # Reads our copy of Open Library's monthly dump through the data service
         # (Books::OpenLibrary::AdminLookup, which has its own circuit breaker). No
@@ -18,6 +19,11 @@ module Api
         class OpenLibraryLookupsController < BaseController
           REF_LIMIT = 2000
           LANGUAGE_LIMIT = 16
+          VALUE_LIMIT = 255
+          # "isbn" is this API's own: the service knows the two lengths apart.
+          TYPES = %w[isbn isbn13 isbn10 oclc lccn asin goodreads].freeze
+          ISBN_TYPES_BY_LENGTH = {10 => "isbn10", 13 => "isbn13"}.freeze
+          ISBN_LENGTH_DETAIL = "value is not a 10- or 13-character ISBN"
           ISBN_DETAIL = "This is an ISBN link. Call find_open_library_by_identifier with type `isbn` and the value."
           UNAVAILABLE_DETAIL = "The Open Library data service is unavailable. Retry shortly."
           REJECTED_DETAIL = "The Open Library data service rejected the value."
@@ -60,7 +66,30 @@ module Api
             end
           end
 
+          def identifier
+            with_service("identifier") do
+              type = enum_param!(:type, TYPES)
+              raise ::Api::Page::InvalidParameter, "type is required" if type.nil?
+
+              @kind = type
+              value = text_param!(:value, required: true, max_length: VALUE_LIMIT)
+              type, value = isbn_by_length(value) if type == "isbn"
+              @kind = type
+
+              listing = lookup.identifier_hits(type, value)
+              render json: {data: listing.records.map { |hit| resource.identifier_hit(hit) },
+                            meta: {source_version: resource.dump_date(listing.source_version)}}
+            end
+          end
+
           private
+
+          # An ISBN as printed, as [service type, bare value].
+          def isbn_by_length(value)
+            isbn = value.delete(" -").upcase
+            type = ISBN_TYPES_BY_LENGTH.fetch(isbn.length) { raise ::Books::OpenLibrary::Ref::Invalid, ISBN_LENGTH_DETAIL }
+            [type, isbn]
+          end
 
           # The page asked for, validated before the service is called. The total
           # is only known from the service's answer.

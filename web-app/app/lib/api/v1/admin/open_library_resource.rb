@@ -47,6 +47,13 @@ module Api
            death_year: author.death_year, redirected_from: author.redirected_from}
         end
 
+        # A work an identifier is on, with the editions of it that carry the identifier.
+        def self.identifier_hit(hit)
+          {work: {key: hit.work_key, url: url(:work, hit.work_key)}, redirected_from: hit.redirected_from,
+           editions: hit.edition_keys.map { |key| {key: key, url: url(:edition, key)} },
+           id_type: hit.id_type, value: hit.value}
+        end
+
         # The date of the dump an answer was read from, e.g. "2026-11-30".
         def self.dump_date(source_version) = source_version&.dig(:dump_date)
 

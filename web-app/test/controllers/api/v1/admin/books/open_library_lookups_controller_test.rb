@@ -54,6 +54,16 @@ module Api
               readinglog_count: 900, edition_count: 42, ratings_count: 80, declared_year: 1970)
           end
 
+          def hit_value
+            ::Books::OpenLibrary::IdentifierHit.from_record({"work" => {"key" => "OL45804W", "source" => "openlibrary"},
+              "redirected_from" => [{"key" => "OL999W"}], "editions" => [{"key" => "OL7353617M"}],
+              "id_type" => "isbn13", "value" => "9780140328721"})
+          end
+
+          def find_identifier(params)
+            get "/api/v1/admin/open_library/identifier", params: params, headers: bearer(READ)
+          end
+
           test "a work key answers with the work, its url and the dump date" do
             AdminLookup.any_instance.expects(:work).with("OL45804W").returns(work_value)
 
@@ -308,6 +318,103 @@ module Api
 
             assert_equal ["op=author_works kind=author outcome=ok status=200",
               "op=editions kind=work outcome=invalid status=400"],
+              lines.grep(/event=api_admin_open_library /).map { |line| line[/op=.*/] }
+          end
+
+          test "isbn picks isbn13 or isbn10 by the cleaned value's length" do
+            {"978-0-14-032872-1" => ["isbn13", "9780140328721"], "0 14 032872 x" => ["isbn10", "014032872X"]}.each do |value, (type, clean)|
+              AdminLookup.any_instance.expects(:identifier_hits).with(type, clean)
+                .returns(Listing.new(records: [hit_value], total: 1, source_version: VERSION))
+
+              find_identifier(type: "isbn", value: value)
+
+              assert_api_response_conform(status: 200, api: :admin)
+            end
+          end
+
+          test "an isbn that is neither 10 nor 13 characters is a 422 and never reaches the service" do
+            AdminLookup.any_instance.expects(:identifier_hits).never
+
+            ["123456789", "97801403287210", "x", "- -"].each do |value|
+              find_identifier(type: "isbn", value: value)
+
+              assert_api_response_conform(status: 422, api: :admin)
+            end
+          end
+
+          test "the six service types pass through with the value as sent" do
+            %w[isbn13 isbn10 oclc lccn asin goodreads].each do |type|
+              AdminLookup.any_instance.expects(:identifier_hits).with(type, "ab-12 345")
+                .returns(Listing.new(records: [], total: 0, source_version: VERSION))
+
+              find_identifier(type: type, value: " ab-12 345 ")
+
+              assert_response 200
+            end
+          end
+
+          test "a hit lists the work and the editions that carry the identifier, with urls" do
+            AdminLookup.any_instance.stubs(:identifier_hits).returns(Listing.new(records: [hit_value], total: 1, source_version: VERSION))
+
+            find_identifier(type: "isbn13", value: "9780140328721")
+
+            assert_api_response_conform(status: 200, api: :admin)
+            hit = json[:data].first
+            assert_equal({key: "OL45804W", url: "https://openlibrary.org/works/OL45804W"}, hit[:work])
+            assert_equal [{key: "OL7353617M", url: "https://openlibrary.org/books/OL7353617M"}], hit[:editions]
+            assert_equal [["OL999W"], "isbn13", "9780140328721"], hit.values_at(:redirected_from, :id_type, :value)
+            assert_equal "2026-11-30", json[:meta][:source_version]
+          end
+
+          test "an identifier on no work is a 200 with an empty list" do
+            AdminLookup.any_instance.stubs(:identifier_hits).returns(Listing.new(records: [], total: 0, source_version: VERSION))
+
+            find_identifier(type: "oclc", value: "1")
+
+            assert_api_response_conform(status: 200, api: :admin)
+            assert_equal [], json[:data]
+          end
+
+          test "a missing or unknown type and a missing value are 400s" do
+            AdminLookup.expects(:new).never
+
+            [{value: "1"}, {type: "ean", value: "1"}, {type: "oclc"}, {type: "oclc", value: "1" * 256}].each do |params|
+              find_identifier(params)
+
+              assert_api_response_conform(status: 400, api: :admin)
+            end
+          end
+
+          test "a value the service rejects for its type is a 422 carrying the service's detail" do
+            AdminLookup.any_instance.stubs(:identifier_hits)
+              .raises(Exceptions::ClientError.new("Client error: 422", 422, %({"detail":"'abc' is not a valid isbn13 identifier"})))
+
+            find_identifier(type: "isbn13", value: "abc")
+
+            assert_api_response_conform(status: 422, api: :admin)
+            assert_includes json[:detail], "not a valid isbn13"
+          end
+
+          test "an identifier lookup on an unreachable service is a 503" do
+            AdminLookup.any_instance.stubs(:identifier_hits).raises(Exceptions::TimeoutError.new("t"))
+
+            find_identifier(type: "oclc", value: "1")
+
+            assert_api_response_conform(status: 503, api: :admin)
+          end
+
+          test "an identifier call writes its log line with the type, a 400 included" do
+            AdminLookup.any_instance.stubs(:identifier_hits).returns(Listing.new(records: [], total: 0, source_version: VERSION))
+            lines = []
+            Rails.logger.stubs(:info).with { |line| lines << line.to_s }
+
+            find_identifier(type: "isbn", value: "9780140328721")
+            find_identifier(type: "oclc")
+            find_identifier(value: "1")
+
+            assert_equal ["op=identifier kind=isbn13 outcome=ok status=200",
+              "op=identifier kind=oclc outcome=invalid status=400",
+              "op=identifier kind=- outcome=invalid status=400"],
               lines.grep(/event=api_admin_open_library /).map { |line| line[/op=.*/] }
           end
 
