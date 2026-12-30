@@ -476,7 +476,19 @@ def test_an_edition_page_for_an_unknown_work_is_a_404(client):
     assert response.json() == {"detail": "unknown work: OL999999999W"}
 
 
-@pytest.mark.parametrize("query", ["limit=0", "limit=101", "offset=-1", "language="])
+@pytest.mark.parametrize(
+    "query",
+    [
+        "limit=0",
+        "limit=101",
+        "offset=-1",
+        "offset=1000000000001",
+        "language=",
+        "year=10000",
+        "year=-1",
+        "year=" + "9" * 41,
+    ],
+)
 def test_an_edition_page_rejects_out_of_range_paging(client, a_work_with_multiple_editions, query):
     assert (
         client.get(f"/works/{a_work_with_multiple_editions}/editions/page?{query}").status_code

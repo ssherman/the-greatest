@@ -784,9 +784,9 @@ def get_work_editions(
 def get_work_editions_page(
     work_key: str = Path(pattern=WORK_KEY_PATTERN),
     limit: int = Query(25, ge=1, le=100),
-    offset: int = Query(0, ge=0),
+    offset: int = Query(0, ge=0, le=10**12),
     language: str | None = Query(None, min_length=1, max_length=16),
-    year: int | None = Query(None),
+    year: int | None = Query(None, ge=0, le=9999),
     state: ArtifactState = Depends(get_state),
 ):
     with cursor(state) as cur:

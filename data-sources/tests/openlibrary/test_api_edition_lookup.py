@@ -26,7 +26,10 @@ _TABLES = {
              NULL::VARCHAR, NULL::INTEGER, NULL::VARCHAR, NULL::VARCHAR, NULL::VARCHAR,
              []::VARCHAR[]),
             ('OL4M', 'OL77W', 'Work not held', NULL::VARCHAR, 1950, '1950', 'eng', NULL::INTEGER,
-             NULL::VARCHAR, NULL::VARCHAR, NULL::VARCHAR, []::VARCHAR[])
+             NULL::VARCHAR, NULL::VARCHAR, NULL::VARCHAR, []::VARCHAR[]),
+            ('OL0M', 'OL10W', 'Undated', NULL::VARCHAR, NULL::INTEGER, NULL::VARCHAR,
+             NULL::VARCHAR, NULL::INTEGER, NULL::VARCHAR, NULL::VARCHAR, NULL::VARCHAR,
+             []::VARCHAR[])
         ) t(edition_key, work_key, title, subtitle, publish_year, publish_date_raw, language_code,
             page_count, publisher, physical_format, edition_name, series)
     """,
@@ -111,11 +114,13 @@ def test_an_unknown_edition_is_none(tables):
 def test_a_page_includes_editions_filed_under_a_merged_work_key(tables):
     cur, paths = tables
     page = _fetch_edition_page(cur, paths, "OL10W", limit=25, offset=0, language=None, year=None)
-    assert page.total == 2
-    assert [e.key.key for e in page.editions] == ["OL1M", "OL2M"]
+    assert page.total == 3
+    assert [e.key.key for e in page.editions] == ["OL1M", "OL2M", "OL0M"]
 
 
 def test_a_pages_total_counts_the_filter_not_the_page(tables):
     cur, paths = tables
     page = _fetch_edition_page(cur, paths, "OL10W", limit=1, offset=0, language="ger", year=None)
     assert (page.total, [e.key.key for e in page.editions]) == (1, ["OL2M"])
+    page = _fetch_edition_page(cur, paths, "OL10W", limit=1, offset=0, language=None, year=None)
+    assert (page.total, [e.key.key for e in page.editions]) == (3, ["OL1M"])
