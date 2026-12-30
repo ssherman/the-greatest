@@ -5592,7 +5592,7 @@ paths:
       security: [{bearerAuth: ["books:admin:read"]}]
       summary: List an Open Library work's editions
       description: |
-        A work's editions from our copy of Open Library's monthly dump, earliest first and paged. `work` is the work's key or its openlibrary.org path or URL; `language` and `year` narrow the list, and `meta.total_count` counts the editions that match. `meta.source_version` is the date of the dump. A missing `work`, or a bad `page`, `per_page`, `language` or `year`, is 400; a `work` that does not name a work is 422; a work the dump does not hold is 404; the data service being unreachable or unhealthy is 503 `service_unavailable`. Requires `books:admin:read`.
+        A work's editions from our copy of Open Library's monthly dump, earliest first and paged. `work` is the work's key or its openlibrary.org path or URL; `language` and `year` narrow the list, and `meta.total_count` counts the editions that match. `meta.source_version` is the date of the dump. A missing `work`, a bad `page`, `per_page` or `year`, or a blank or over-long `language`, is 400; a `work` that does not name a work, or a `language` that is not a three-letter code, is 422; a work the dump does not hold is 404; the data service being unreachable or unhealthy is 503 `service_unavailable`. Requires `books:admin:read`.
       x-mcp:
         description: >-
           Lists a work's editions from our copy of Open Library's monthly dump. `work` is a work key (`OL45804W`) or its
@@ -5600,7 +5600,8 @@ paths:
           have over a thousand editions, so filter with `language` (the stored code, such as `eng`) or `year` rather than paging
           through them. Undated editions come last, and a filter leaves out editions with no stored language or year. Each
           edition carries its ISBNs and other identifiers. `meta.source_version` is the dump's date: a record added or edited
-          since may be missing or old. Cite the edition's `url` as the source.
+          since may be missing or old. Tables of contents, author biographies and covers are not in it. Cite the edition's
+          `url` as the source.
       parameters:
         - name: work
           in: query
@@ -5613,7 +5614,7 @@ paths:
         - name: language
           in: query
           required: false
-          description: Only editions in this language, by the stored code, such as `eng`.
+          description: Only editions in this language, by its three-letter code, such as `eng`. Upper case is accepted; any other form is 422.
           schema:
             type: string
             minLength: 1
@@ -5675,7 +5676,8 @@ paths:
           Lists an author's works from our copy of Open Library's monthly dump. `author` is an author key (`OL23919A`) or their
           openlibrary.org URL. Works are ordered by how many readers logged the work, then by edition count; both counts are Open
           Library's. One author key can mix several people, so check the titles. `meta.source_version` is the dump's date: a
-          record added or edited since may be missing or old. Cite the work's `url` as the source.
+          record added or edited since may be missing or old. Tables of contents, author biographies and covers are not in it.
+          Cite the work's `url` as the source.
       parameters:
         - name: author
           in: query
@@ -5735,8 +5737,8 @@ paths:
           monthly dump. `type` `isbn` accepts either length, with or without hyphens. An empty list means our copy has no work
           with an edition carrying it. More than one work is normal, since editions of different works sometimes share an
           identifier, so read each before choosing. To find who holds an identifier in our own catalogue use find_by_identifier
-          instead. `meta.source_version` is the dump's date: a record added or edited since may be missing or old. Cite the
-          work's or edition's `url` as the source.
+          instead. `meta.source_version` is the dump's date: a record added or edited since may be missing or old. Tables of
+          contents, author biographies and covers are not in it. Cite the work's or edition's `url` as the source.
       parameters:
         - name: type
           in: query
@@ -7860,7 +7862,11 @@ components:
               required: [source_version, work]
               properties:
                 source_version: {type: string, description: "The date of the dump the records were read from."}
-                work: {type: object, required: [key, url], properties: {key: {type: string}, url: {type: string}}}
+                work:
+                  type: object
+                  description: "The work as asked for. When that key was merged into another record, the rows belong to the surviving record; read the key with `get_open_library_record` to see the merge."
+                  required: [key, url]
+                  properties: {key: {type: string}, url: {type: string}}
         links:
           $ref: "#/components/schemas/PaginationLinks"
     AdminOpenLibraryListedEdition:
@@ -7900,7 +7906,11 @@ components:
               required: [source_version, author]
               properties:
                 source_version: {type: string, description: "The date of the dump the records were read from."}
-                author: {type: object, required: [key, url], properties: {key: {type: string}, url: {type: string}}}
+                author:
+                  type: object
+                  description: "The author as asked for. When that key was merged into another record, the rows belong to the surviving record; read the key with `get_open_library_record` to see the merge."
+                  required: [key, url]
+                  properties: {key: {type: string}, url: {type: string}}
         links:
           $ref: "#/components/schemas/PaginationLinks"
     AdminOpenLibraryShelfEntry:

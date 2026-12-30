@@ -11,8 +11,8 @@ module Api
         # Admin::Books only because every admin endpoint does; it needs the admin read scope. It is a
         # POST because it does work outside our servers.
         #
-        # openlibrary.org (Ref.host?, on the normalized host) is not fetched: a 422 whose detail names the Open Library tool to
-        # call instead. Those tools read the project's own data service.
+        # openlibrary.org (Ref.host?, on the normalized host) is not fetched: a 422 whose detail names
+        # the Open Library tool to call instead. Those tools read the project's own data service.
         #
         # Fetcher failures: the fetcher refusing the address is a 422; the fetcher answering but not
         # getting the page is a 502; the fetcher being unreachable or unhealthy is a 503. None of them is
@@ -31,7 +31,7 @@ module Api
           ECHOABLE_ISBN = /\A[0-9Xx-]{10,17}\z/
           ALL_TOOLS = "Use get_open_library_record, list_open_library_editions, list_open_library_author_works " \
             "or find_open_library_by_identifier."
-          OWN_SEARCH = " For anything the tools do not hold (a cover, a table of contents, a biography, " \
+          OWN_SEARCH = " For anything the tools do not hold or cannot answer (a cover, a table of contents, a biography, " \
             "a recent edit), open the page with your own web search."
 
           def create

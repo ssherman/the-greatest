@@ -172,6 +172,8 @@ module Api
               get_record("OL1W")
 
               assert_api_response_conform(status: 503, api: :admin)
+              assert_includes json[:detail], "says nothing about whether the record exists"
+              assert_includes json[:detail], "your own web search"
             end
           end
 
@@ -238,6 +240,39 @@ module Api
               get "/api/v1/admin/open_library/editions", params: {work: ref}, headers: bearer(READ)
 
               assert_api_response_conform(status: 422, api: :admin)
+            end
+          end
+
+          test "an unreadable work or author is told what that parameter takes" do
+            AdminLookup.expects(:new).never
+
+            [["editions", :work], ["author_works", :author]].each do |path, name|
+              get "/api/v1/admin/open_library/#{path}", params: {name => "War and Peace"}, headers: bearer(READ)
+
+              assert_api_response_conform(status: 422, api: :admin)
+              assert_includes json[:detail], "#{name} must be"
+              refute_includes json[:detail], "edition"
+            end
+          end
+
+          test "a language code is sent lowercased, and meta and links carry it that way" do
+            AdminLookup.any_instance.expects(:editions_page).with("OL1W", limit: 50, offset: 0, language: "eng", year: nil)
+              .returns(Listing.new(records: [], total: 0, source_version: VERSION))
+
+            get "/api/v1/admin/open_library/editions", params: {work: "OL1W", language: "ENG"}, headers: bearer(READ)
+
+            assert_api_response_conform(status: 200, api: :admin)
+            assert_equal "eng", Rack::Utils.parse_query(URI.parse(json[:links][:self]).query)["language"]
+          end
+
+          test "a language that is not a three-letter code is a 422 and never reaches the service" do
+            AdminLookup.expects(:new).never
+
+            ["en", "English", "e1g", "en\u212A"].each do |language|
+              get "/api/v1/admin/open_library/editions", params: {work: "OL1W", language: language}, headers: bearer(READ)
+
+              assert_api_response_conform(status: 422, api: :admin)
+              assert_includes json[:detail], "three-letter"
             end
           end
 

@@ -27,7 +27,9 @@ module Api
           BARE_VALUE_DETAIL = "value must be the bare identifier, not a URL, and cannot contain a slash. " \
             "For an LCCN, leave off anything after a slash."
           ISBN_DETAIL = "This is an ISBN link. Call find_open_library_by_identifier with type `isbn` and the value."
-          UNAVAILABLE_DETAIL = "The Open Library data service is unavailable. Retry shortly."
+          UNAVAILABLE_DETAIL = "The Open Library data service is unavailable. This says nothing about whether " \
+            "the record exists. Try again in a minute. If it still fails, open the page with your own web search."
+          LANGUAGE_DETAIL = "language must be a three-letter code such as `eng`"
           REJECTED_DETAIL = "The Open Library data service rejected the value."
           NOT_FOUND_DETAIL = "Our copy of Open Library's monthly dump has no such record. Check the key. " \
             "A record added since the dump is not in it, so open the page with your own web search."
@@ -47,7 +49,7 @@ module Api
           def editions
             with_service("editions", "work") do
               page = requested_page
-              language = text_param!(:language, required: false, max_length: LANGUAGE_LIMIT)
+              language = language_code
               year = ::Api::Page.integer(params[:year], name: "year", default: nil, min: 0, max: 9999)
               work = keyed_ref(:work, :work)
 
@@ -107,10 +109,28 @@ module Api
           # is only known from the service's answer.
           def requested_page = ::Api::Page.from_params(params, total_count: 0)
 
-          # The parameter `name` as a Ref, which must be a key or URL of `kind`.
+          # The `language` filter as the service stores it, or nil when not given. The
+          # service matches the three-letter code exactly, so anything else would
+          # answer as "no editions in that language".
+          def language_code
+            value = text_param!(:language, required: false, max_length: LANGUAGE_LIMIT)
+            return if value.nil?
+            raise ::Books::OpenLibrary::Ref::Invalid, LANGUAGE_DETAIL unless value.match?(/\A[A-Za-z]{3}\z/)
+
+            value.downcase
+          end
+
+          # The parameter `name` as a Ref, which must be a key or URL of `kind`. A
+          # value Ref cannot read gets the same answer as one of another kind: Ref's
+          # own message offers keys this parameter would refuse.
           def keyed_ref(name, kind)
-            ref = ::Books::OpenLibrary::Ref.parse(text_param!(name, required: true, max_length: REF_LIMIT))
-            return ref if ref.kind == kind
+            text = text_param!(name, required: true, max_length: REF_LIMIT)
+            begin
+              ref = ::Books::OpenLibrary::Ref.parse(text)
+              return ref if ref.kind == kind
+            rescue ::Books::OpenLibrary::Ref::Invalid
+              # Answered below.
+            end
 
             raise ::Books::OpenLibrary::Ref::Invalid, "#{name} must be an Open Library #{kind} key or #{kind} URL"
           end

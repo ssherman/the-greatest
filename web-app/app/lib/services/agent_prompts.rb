@@ -128,9 +128,10 @@ module Services
       ERB.new(file.read, trim_mode: "-").result_with_hash(locals)
     end
 
-    # The one sentence every prompt that sends an agent to the web carries (the six enrichment
-    # prompts and the five queue prompts that say "your own web search"): a page the agent's
-    # own fetch cannot open is read through fetch_page before the agent skips or guesses.
+    # The web-reading rules every prompt that sends an agent to the web carries (the six
+    # enrichment prompts and the five queue prompts that say "your own web search"): a page the
+    # agent's own fetch cannot open is read through fetch_page before the agent skips or guesses,
+    # and Open Library is read with the lookup tools (open_library_rule, which this includes).
     def self.page_rule = render_partial("page_reading_rule", open_library_rule: open_library_rule).strip
 
     # How an agent reads Open Library: the admin lookup tools, not the page. page_rule carries
