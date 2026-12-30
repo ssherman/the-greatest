@@ -2,6 +2,7 @@
 
     GET /works/{work_key}              full work record
     GET /works/{work_key}/editions      language, pages, publisher, year, ISBNs, binding
+    GET /works/{work_key}/editions/page the same records, paged, by language and year
     GET /editions/{edition_key}         one edition, its work, merged keys followed
     GET /authors/{author_key}
     GET /authors/{author_key}/works     the shelf -- paginated, popularity-ordered
@@ -69,6 +70,12 @@ AUTHOR_KEY_PATTERN = r"^OL\d+A$"
 EDITION_KEY_PATTERN = r"^OL\d+M$"
 
 MAX_BATCH = 500
+
+# The `editions` columns `_edition_records` reads by position, in that order.
+_EDITION_COLUMNS = (
+    "edition_key, title, subtitle, publish_year, publish_date_raw, language_code, "
+    "page_count, publisher, physical_format, edition_name, series"
+)
 
 
 def _key(key: str) -> SourceKey:
@@ -139,6 +146,14 @@ class EditionDetail(EditionRecord):
     redirected_from: list[SourceKey] = Field(default_factory=list)
 
 
+class EditionPage(BaseModel):
+    """One page of a work's editions; `total` counts every edition the filters
+    match, not just the ones on the page."""
+
+    total: int
+    editions: list[EditionRecord]
+
+
 class AuthorRecord(BaseModel):
     key: SourceKey
     redirected_from: list[SourceKey] = Field(default_factory=list)
@@ -198,7 +213,7 @@ def _terminal_join(paths: ArtifactPaths, source_expr: str, *, entity: str, alias
 def _sources_of(paths: ArtifactPaths, *, entity: str) -> str:
     """The terminal -> sources direction as a SQL subquery: every key merged
     into the terminal bound to the fragment's one `?` placeholder. Used by
-    `_fetch_editions_for_terminal` (R83) and `_fetch_shelf` (R87) so rows
+    `_fetch_editions_for_terminal`, `_fetch_edition_page` (R83) and `_fetch_shelf` (R87) so rows
     filed under a stale key still reach the terminal's editions and shelf."""
     if entity not in _ENTITIES:
         raise ValueError(f"unknown redirect entity {entity!r}")
@@ -463,8 +478,7 @@ def _fetch_editions_for_terminal(
     terminal is this one."""
     edition_rows = cur.execute(
         f"""
-        SELECT edition_key, title, subtitle, publish_year, publish_date_raw, language_code,
-               page_count, publisher, physical_format, edition_name, series
+        SELECT {_EDITION_COLUMNS}
         FROM '{paths.table("editions")}'
         WHERE work_key = ? OR work_key IN {_sources_of(paths, entity="work")}
         ORDER BY publish_year NULLS LAST, edition_key
@@ -474,13 +488,50 @@ def _fetch_editions_for_terminal(
     return _edition_records(cur, paths, edition_rows)
 
 
+def _fetch_edition_page(
+    cur: duckdb.DuckDBPyConnection,
+    paths: ArtifactPaths,
+    terminal: str,
+    *,
+    limit: int,
+    offset: int,
+    language: str | None,
+    year: int | None,
+) -> EditionPage:
+    """`_fetch_editions_for_terminal` one page at a time, in the same order,
+    with exact-match filters on `language_code` and `publish_year`. Count and
+    page share one WHERE, and identifiers are joined for the page only."""
+    where = f"(work_key = ? OR work_key IN {_sources_of(paths, entity='work')})"
+    params: list[str | int] = [terminal, terminal]
+    if language is not None:
+        where += " AND language_code = ?"
+        params.append(language)
+    if year is not None:
+        where += " AND publish_year = ?"
+        params.append(year)
+
+    (total,) = cur.execute(
+        f"SELECT count(*) FROM '{paths.table('editions')}' WHERE {where}",
+        params,
+    ).fetchone()
+    edition_rows = cur.execute(
+        f"""
+        SELECT {_EDITION_COLUMNS}
+        FROM '{paths.table("editions")}'
+        WHERE {where}
+        ORDER BY publish_year NULLS LAST, edition_key
+        LIMIT ? OFFSET ?
+        """,
+        [*params, limit, offset],
+    ).fetchall()
+    return EditionPage(total=total, editions=_edition_records(cur, paths, edition_rows))
+
+
 def _edition_records(
     cur: duckdb.DuckDBPyConnection, paths: ArtifactPaths, edition_rows: list[tuple]
 ) -> list[EditionRecord]:
     """`editions` rows -> records with their identifiers joined, in the order
-    given. A row is (edition_key, title, subtitle, publish_year,
-    publish_date_raw, language_code, page_count, publisher, physical_format,
-    edition_name, series)."""
+    given. A row holds `_EDITION_COLUMNS`."""
     if not edition_rows:
         return []
 
@@ -541,8 +592,8 @@ def fetch_edition(
 ) -> EditionDetail | None:
     """One edition by key, or None when the artifact does not hold it.
 
-    Edition redirect rows carry a NULL `is_dangling`, so the hop here filters
-    on `is_cycle` alone; a redirect to a missing edition finds no `editions`
+    Non-cyclic edition redirect rows carry a NULL `is_dangling`, so the hop here
+    filters on `is_cycle` alone; a redirect to a missing edition finds no `editions`
     row. `work` is None when the edition names no work or one not held."""
     redirect = cur.execute(
         f"""
@@ -555,8 +606,7 @@ def fetch_edition(
 
     row = cur.execute(
         f"""
-        SELECT edition_key, title, subtitle, publish_year, publish_date_raw, language_code,
-               page_count, publisher, physical_format, edition_name, series, work_key
+        SELECT {_EDITION_COLUMNS}, work_key
         FROM '{paths.table("editions")}'
         WHERE edition_key = ?
         """,
@@ -728,6 +778,25 @@ def get_work_editions(
             raise HTTPException(status_code=404, detail=f"unknown work: {work_key}")
         editions = _fetch_editions_for_terminal(cur, state.paths, terminal)
     return Envelope(source_version=state.source_version, data=editions)
+
+
+@router.get("/works/{work_key}/editions/page", response_model=Envelope[EditionPage])
+def get_work_editions_page(
+    work_key: str = Path(pattern=WORK_KEY_PATTERN),
+    limit: int = Query(25, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    language: str | None = Query(None, min_length=1, max_length=16),
+    year: int | None = Query(None),
+    state: ArtifactState = Depends(get_state),
+):
+    with cursor(state) as cur:
+        terminal, _chain = resolve_work_key(cur, state.paths, work_key)
+        if terminal is None:
+            raise HTTPException(status_code=404, detail=f"unknown work: {work_key}")
+        page = _fetch_edition_page(
+            cur, state.paths, terminal, limit=limit, offset=offset, language=language, year=year
+        )
+    return Envelope(source_version=state.source_version, data=page)
 
 
 @router.get("/editions/{edition_key}", response_model=Envelope[EditionDetail])

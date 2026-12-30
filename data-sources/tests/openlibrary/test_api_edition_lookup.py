@@ -1,4 +1,4 @@
-"""`fetch_edition` over a hand-built version directory of Parquet tables.
+"""`fetch_edition` and `_fetch_edition_page` over a hand-built version directory of Parquet tables.
 
 Only the columns the lookup reads are written. The shapes covered are the ones
 the fixture corpus does not pin down: a merged edition key, a cyclic and a
@@ -11,7 +11,7 @@ from __future__ import annotations
 import duckdb
 import pytest
 
-from openlibrary.api.retrieval import fetch_edition
+from openlibrary.api.retrieval import _fetch_edition_page, fetch_edition
 from openlibrary.pipeline.paths import ArtifactPaths
 
 _TABLES = {
@@ -31,11 +31,14 @@ _TABLES = {
             page_count, publisher, physical_format, edition_name, series)
     """,
     # OL9M merged into OL1M. OL8M is a cycle. OL7M points at an edition the
-    # artifact lacks. Edition rows carry is_dangling = NULL, as the build writes them.
+    # artifact lacks. Non-cyclic edition rows carry is_dangling = NULL and cyclic
+    # ones false, as the build writes them. The cycle's terminal is artificial:
+    # the real build writes NULL, and OL1M is chosen so that dropping the cycle
+    # filter would return OL1M and fail the test.
     "redirects": """
         SELECT * FROM (VALUES
             ('edition', 'OL9M', 'OL1M', 1::SMALLINT, false, NULL::BOOLEAN),
-            ('edition', 'OL8M', 'OL8M', 2::SMALLINT, true, NULL::BOOLEAN),
+            ('edition', 'OL8M', 'OL1M', 2::SMALLINT, true, false),
             ('edition', 'OL7M', 'OL70M', 1::SMALLINT, false, NULL::BOOLEAN),
             ('work', 'OL19W', 'OL10W', 1::SMALLINT, false, false)
         ) t(entity, source_key, terminal_key, depth, is_cycle, is_dangling)
@@ -103,3 +106,16 @@ def test_an_edition_whose_work_the_artifact_lacks_has_a_null_work(tables):
 
 def test_an_unknown_edition_is_none(tables):
     assert fetch_edition(*tables, "OL999M") is None
+
+
+def test_a_page_includes_editions_filed_under_a_merged_work_key(tables):
+    cur, paths = tables
+    page = _fetch_edition_page(cur, paths, "OL10W", limit=25, offset=0, language=None, year=None)
+    assert page.total == 2
+    assert [e.key.key for e in page.editions] == ["OL1M", "OL2M"]
+
+
+def test_a_pages_total_counts_the_filter_not_the_page(tables):
+    cur, paths = tables
+    page = _fetch_edition_page(cur, paths, "OL10W", limit=1, offset=0, language="ger", year=None)
+    assert (page.total, [e.key.key for e in page.editions]) == (1, ["OL2M"])
