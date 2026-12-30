@@ -53,8 +53,11 @@ the same host, and never put the service on a public request path.
     GET  /version                          curl localhost:8080/version
     GET  /works/{key}                      curl localhost:8080/works/OL81205W
     GET  /works/{key}/editions             curl localhost:8080/works/OL81205W/editions
+    GET  /works/{key}/editions/page        curl 'localhost:8080/works/OL52267W/editions/page?limit=25&language=eng'
+    GET  /editions/{key}                   curl localhost:8080/editions/OL3955085M
     GET  /authors/{key}                    curl localhost:8080/authors/OL19964A
     GET  /authors/{key}/works              curl 'localhost:8080/authors/OL19964A/works?limit=10'
+    GET  /authors/{key}/works/page         curl 'localhost:8080/authors/OL13066A/works/page?limit=25'
     GET  /identifiers/{type}/{value}       curl localhost:8080/identifiers/isbn13/9780141181722
     POST /works/batch                      curl -X POST localhost:8080/works/batch \
                                               -H 'content-type: application/json' -d '{"keys":["OL81205W"]}'

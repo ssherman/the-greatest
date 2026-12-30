@@ -118,6 +118,30 @@ def a_work_with_multiple_editions(fixture_artifact) -> str:
 
 
 @pytest.fixture(scope="module")
+def a_work_with_editions_in_two_years(fixture_artifact) -> tuple[str, int, int]:
+    """(work_key, publish_year, editions of that work in that year) for a work
+    with 2+ distinct publish years, so a year filter has something to leave out."""
+    con = _con()
+    editions = fixture_artifact.table("editions")
+    row = con.execute(
+        f"""
+        SELECT work_key, publish_year, count(*)
+        FROM '{editions}'
+        WHERE publish_year IS NOT NULL AND work_key IN (
+            SELECT e.work_key FROM '{editions}' e
+            JOIN '{fixture_artifact.table("works")}' w USING (work_key)
+            GROUP BY e.work_key HAVING count(DISTINCT e.publish_year) >= 2
+        )
+        GROUP BY work_key, publish_year HAVING count(*) >= 1
+        ORDER BY work_key, publish_year LIMIT 1
+        """
+    ).fetchone()
+    con.close()
+    assert row is not None, "fixture corpus lost its work with editions in two years"
+    return row
+
+
+@pytest.fixture(scope="module")
 def an_edition_with_two_isbn13s(fixture_artifact) -> tuple[str, str, list[str]]:
     """(work_key, edition_key, sorted isbn13 values) for an edition carrying
     2+ distinct isbn13 values -- proof the isbn13 list is deduplicated and
@@ -390,6 +414,124 @@ def test_editions_for_an_unknown_work_is_a_404(client):
     assert client.get("/works/OL999999999W/editions").status_code == 404
 
 
+# ----------------------------------------------------- /works/{key}/editions/page
+
+
+def test_an_edition_page_holds_the_same_records_as_the_unpaged_list(
+    client, a_work_with_multiple_editions
+):
+    unpaged = client.get(f"/works/{a_work_with_multiple_editions}/editions").json()["data"]
+    assert len(unpaged) <= 100, "pick a smaller fixture work"
+    body = client.get(f"/works/{a_work_with_multiple_editions}/editions/page?limit=100").json()
+    assert body["source_version"]["dump_date"]
+    assert body["data"] == {"total": len(unpaged), "editions": unpaged}
+
+
+def test_an_edition_page_offset_returns_the_next_slice(client, a_work_with_multiple_editions):
+    unpaged = client.get(f"/works/{a_work_with_multiple_editions}/editions").json()["data"]
+    page = client.get(
+        f"/works/{a_work_with_multiple_editions}/editions/page?limit=1&offset=1"
+    ).json()["data"]
+    assert page == {"total": len(unpaged), "editions": [unpaged[1]]}
+
+
+def test_an_edition_page_past_the_end_is_empty_with_the_true_total(
+    client, a_work_with_multiple_editions
+):
+    unpaged = client.get(f"/works/{a_work_with_multiple_editions}/editions").json()["data"]
+    page = client.get(f"/works/{a_work_with_multiple_editions}/editions/page?offset=100000").json()[
+        "data"
+    ]
+    assert page == {"total": len(unpaged), "editions": []}
+
+
+def test_an_edition_page_filters_by_year(client, a_work_with_editions_in_two_years):
+    work_key, year, count = a_work_with_editions_in_two_years
+    page = client.get(f"/works/{work_key}/editions/page?year={year}&limit=100").json()["data"]
+    assert page["total"] == count
+    assert {e["publish_year"] for e in page["editions"]} == {year}
+
+
+def test_an_edition_page_filters_by_language(client, a_work_with_multiple_editions):
+    unpaged = client.get(f"/works/{a_work_with_multiple_editions}/editions").json()["data"]
+    language = next(e["language_code"] for e in unpaged if e["language_code"])
+    expected = [e for e in unpaged if e["language_code"] == language]
+    page = client.get(
+        f"/works/{a_work_with_multiple_editions}/editions/page?language={language}&limit=100"
+    ).json()["data"]
+    assert page == {"total": len(expected), "editions": expected}
+
+
+def test_a_filter_that_matches_nothing_is_an_empty_page_not_a_404(
+    client, a_work_with_multiple_editions
+):
+    page = client.get(f"/works/{a_work_with_multiple_editions}/editions/page?language=zzz")
+    assert page.status_code == 200
+    assert page.json()["data"] == {"total": 0, "editions": []}
+
+
+def test_an_edition_page_for_an_unknown_work_is_a_404(client):
+    response = client.get("/works/OL999999999W/editions/page")
+    assert response.status_code == 404
+    assert response.json() == {"detail": "unknown work: OL999999999W"}
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "limit=0",
+        "limit=101",
+        "offset=-1",
+        "offset=1000000000001",
+        "language=",
+        "year=10000",
+        "year=-1",
+        "year=" + "9" * 41,
+    ],
+)
+def test_an_edition_page_rejects_out_of_range_paging(client, a_work_with_multiple_editions, query):
+    assert (
+        client.get(f"/works/{a_work_with_multiple_editions}/editions/page?{query}").status_code
+        == 422
+    )
+
+
+# --------------------------------------------------------------- /editions/{key}
+
+
+def test_an_edition_is_returned_by_key_with_its_source_version(client, an_edition_with_two_isbn13s):
+    work_key, edition_key, expected_isbn13s = an_edition_with_two_isbn13s
+    body = client.get(f"/editions/{edition_key}").json()
+    assert body["source_version"]["dump_date"]
+    assert body["data"]["key"] == {"source": "openlibrary", "key": edition_key}
+    assert body["data"]["work"]["key"] == work_key
+    assert body["data"]["isbn13"] == expected_isbn13s
+    assert body["data"]["redirected_from"] == []
+
+
+def test_an_edition_by_key_matches_its_row_in_the_works_edition_list(
+    client, an_edition_with_two_isbn13s
+):
+    work_key, edition_key, _ = an_edition_with_two_isbn13s
+    listed = next(
+        e
+        for e in client.get(f"/works/{work_key}/editions").json()["data"]
+        if e["key"]["key"] == edition_key
+    )
+    detail = client.get(f"/editions/{edition_key}").json()["data"]
+    assert {k: detail[k] for k in listed} == listed
+
+
+def test_an_unknown_edition_is_a_404_that_names_the_key(client):
+    response = client.get("/editions/OL999999999M")
+    assert response.status_code == 404
+    assert response.json() == {"detail": "unknown edition: OL999999999M"}
+
+
+def test_a_malformed_edition_key_is_a_422(client):
+    assert client.get("/editions/OL1W").status_code == 422
+
+
 # --------------------------------------------------------------- /authors/{key}
 
 
@@ -522,3 +664,48 @@ def test_a_redirected_identifiers_work_key_resolves_to_the_terminal(client, fixt
     data = client.get(f"/identifiers/{id_type}/{value}").json()["data"]
     assert data
     assert data[0]["redirected_from"]
+
+
+# ----------------------------------------------------- /authors/{key}/works/page
+
+
+def test_a_shelf_page_holds_the_same_works_as_the_unpaged_shelf(
+    client, author_with_the_biggest_shelf
+):
+    shelf = client.get(f"/authors/{author_with_the_biggest_shelf}/works?limit=500").json()["data"]
+    assert len(shelf) < 500, "the fixture shelf outgrew this test"
+    body = client.get(f"/authors/{author_with_the_biggest_shelf}/works/page?limit=100").json()
+    assert body["source_version"]["dump_date"]
+    assert body["data"] == {"total": len(shelf), "works": shelf[:100]}
+
+
+def test_a_shelf_page_offset_returns_the_next_slice(client, author_with_the_biggest_shelf):
+    shelf = client.get(f"/authors/{author_with_the_biggest_shelf}/works?limit=500").json()["data"]
+    page = client.get(
+        f"/authors/{author_with_the_biggest_shelf}/works/page?limit=1&offset=1"
+    ).json()["data"]
+    assert page == {"total": len(shelf), "works": [shelf[1]]}
+
+
+def test_a_shelf_page_past_the_end_is_empty_with_the_true_total(
+    client, author_with_the_biggest_shelf
+):
+    shelf = client.get(f"/authors/{author_with_the_biggest_shelf}/works?limit=500").json()["data"]
+    page = client.get(f"/authors/{author_with_the_biggest_shelf}/works/page?offset=100000").json()[
+        "data"
+    ]
+    assert page == {"total": len(shelf), "works": []}
+
+
+def test_a_shelf_page_for_an_unknown_author_is_a_404(client):
+    response = client.get("/authors/OL999999999A/works/page")
+    assert response.status_code == 404
+    assert response.json() == {"detail": "unknown author: OL999999999A"}
+
+
+@pytest.mark.parametrize("query", ["limit=0", "limit=101", "offset=-1", "offset=1000000000001"])
+def test_a_shelf_page_rejects_out_of_range_paging(client, author_with_the_biggest_shelf, query):
+    assert (
+        client.get(f"/authors/{author_with_the_biggest_shelf}/works/page?{query}").status_code
+        == 422
+    )

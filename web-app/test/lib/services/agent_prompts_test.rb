@@ -1105,6 +1105,16 @@ module Services
       end
     end
 
+    test "all three list prompts apply penalty 3 to a closed vote when the nominations qualify" do
+      [AgentPrompts.for_list_audit, AgentPrompts.for_unapproved_lists,
+        AgentPrompts.for_new_lists(ranking_configuration: ranking_configurations(:books_global))].each do |prompt|
+        rule = prompt.lines.find { |line| line.match?(/closed ballot/i) && line.match?(/penalty 3/i) }
+        assert rule, "The auditor must check how the ballot was chosen"
+        assert_match(/nominations.*apply 3.*results.*favourites/i, rule)
+        assert_match(/write-ins/i, rule)
+      end
+    end
+
     test "all three list prompts carry the covered_year rule and the range of years with a year ranking" do
       ::Books::RankingConfiguration.create!(name: "Best of 1970", global: true, primary: false, year: 1970, algorithm_version: 1, exponent: 3.0, bonus_pool_percentage: 6.0, min_list_weight: 1)
       ::Books::RankingConfiguration.create!(name: "Best of this year", global: true, primary: false, year: Date.current.year, algorithm_version: 1, exponent: 3.0, bonus_pool_percentage: 6.0, min_list_weight: 1)
@@ -1231,6 +1241,7 @@ module Services
       prompts.each do |name, prompt|
         assert_match(/web search|search the web/, prompt, name)
         assert_equal 1, prompt.scan(AgentPrompts.page_rule).size, name
+        assert_equal 1, prompt.scan(AgentPrompts.open_library_rule).size, name
         refute_includes prompt, "page_rule", name
       end
     end
@@ -1245,6 +1256,43 @@ module Services
       assert_includes rule, "does not search"
       assert_includes rule, "is not evidence"
       refute_includes rule, "\n"
+    end
+
+    test "the open library rule names the four tools, the citation, the refusal and the fallback, on one line" do
+      rule = AgentPrompts.open_library_rule
+      tools = ::Mcp::Catalog.for(document: :admin, domain: :books).operations.map(&:tool_name)
+
+      %w[get_open_library_record list_open_library_editions list_open_library_author_works
+        find_open_library_by_identifier fetch_page].each do |tool|
+        assert_match(/\b#{tool}\b/, rule)
+        assert_includes tools, tool
+      end
+      assert_empty rule.scan(/\b[a-z]+_open_library[a-z_]*\b/) - tools
+      assert_includes rule, "`url`"
+      assert_includes rule, "openlibrary.org"
+      assert_includes rule, "your own web search"
+      refute_includes rule, "\n"
+    end
+
+    test "the page rule carries the open library rule" do
+      assert_includes AgentPrompts.page_rule, AgentPrompts.open_library_rule
+    end
+
+    test "the corrections and book submissions prompts carry the open library rule once" do
+      %i[corrections book_submissions].each do |queue|
+        prompt = AgentPrompts.call(domain: :books, queue: queue)
+
+        assert_equal 1, prompt.scan(AgentPrompts.open_library_rule).size, queue
+      end
+    end
+
+    test "the cover prompt sends agents to the Open Library page through their own web search" do
+      prompt = AgentPrompts.for_enrichment(Services::Books::QueueTypes::Cover)
+      own_text = prompt.split(AgentPrompts.page_rule).first
+
+      refute_match(/the Goodreads and Open Library pages/, own_text)
+      assert_match(/Open Library page[^.]*your own web search/, own_text)
+      assert_includes own_text, "covers.openlibrary.org"
     end
 
     test "unapproved lists queue prompt names the url, the counts and the tools" do
