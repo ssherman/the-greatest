@@ -422,6 +422,14 @@ module Mcp
         end
       end
 
+      test "the Open Library lookup tools are admin only" do
+        public_names = Mcp::Catalog.for(document: :public, domain: :books).operations.map(&:tool_name)
+        assert_empty public_names.grep(/open_library/)
+        admin_names = Mcp::Catalog.for(document: :admin, domain: :books).operations.map(&:tool_name)
+        assert_equal %w[find_open_library_by_identifier get_open_library_record list_open_library_author_works list_open_library_editions],
+          admin_names.grep(/open_library/).sort
+      end
+
       test "the music host's catalogue has no tool" do
         assert_empty Mcp::Catalog.for(document: :public, domain: :music).operations
       end

@@ -47,6 +47,11 @@ module Books
 
       class NotFoundError < ClientError; end
 
+      # A 404 that is not the service saying "unknown <thing>": the route is
+      # not there (an older service, a wrong base URL). Not a NotFoundError,
+      # so it is never read as a missing record.
+      class RouteMissingError < HttpError; end
+
       class ParseError < Error
         attr_reader :response_body
 

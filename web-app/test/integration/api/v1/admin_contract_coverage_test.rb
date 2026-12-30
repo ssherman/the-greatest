@@ -429,6 +429,70 @@ module Api
           stub_fetch_page(PageFetcher::Exceptions::CircuitOpenError.new("open"))
           post "/api/v1/admin/fetch_page", params: {url: "https://example.org/x"}, as: :json, headers: bearer(READ)
         },
+        ["GET", "/api/v1/admin/open_library/record", "200"] => -> {
+          stub_open_library(:work, open_library_work)
+          get "/api/v1/admin/open_library/record", params: {ref: "OL1W"}, headers: bearer(READ)
+        },
+        ["GET", "/api/v1/admin/open_library/record", "400"] => -> { get "/api/v1/admin/open_library/record", headers: bearer(READ) },
+        ["GET", "/api/v1/admin/open_library/record", "401"] => -> { get "/api/v1/admin/open_library/record", params: {ref: "OL1W"} },
+        ["GET", "/api/v1/admin/open_library/record", "403"] => -> { get "/api/v1/admin/open_library/record", params: {ref: "OL1W"}, headers: bearer(MEMBER) },
+        ["GET", "/api/v1/admin/open_library/record", "404"] => -> {
+          stub_open_library(:work, ::Books::OpenLibrary::Exceptions::NotFoundError.new("Not found", 404, '{"detail":"unknown work: OL1W"}'))
+          get "/api/v1/admin/open_library/record", params: {ref: "OL1W"}, headers: bearer(READ)
+        },
+        ["GET", "/api/v1/admin/open_library/record", "422"] => -> { get "/api/v1/admin/open_library/record", params: {ref: "War and Peace"}, headers: bearer(READ) },
+        ["GET", "/api/v1/admin/open_library/record", "429"] => -> { with_exhausted_limit { get "/api/v1/admin/open_library/record", params: {ref: "OL1W"}, headers: bearer(READ) } },
+        ["GET", "/api/v1/admin/open_library/record", "503"] => -> {
+          stub_open_library(:work, ::Books::OpenLibrary::Exceptions::CircuitOpenError.new("open"))
+          get "/api/v1/admin/open_library/record", params: {ref: "OL1W"}, headers: bearer(READ)
+        },
+        ["GET", "/api/v1/admin/open_library/editions", "200"] => -> {
+          stub_open_library(:editions_page, open_library_editions)
+          get "/api/v1/admin/open_library/editions", params: {work: "OL1W"}, headers: bearer(READ)
+        },
+        ["GET", "/api/v1/admin/open_library/editions", "400"] => -> { get "/api/v1/admin/open_library/editions", headers: bearer(READ) },
+        ["GET", "/api/v1/admin/open_library/editions", "401"] => -> { get "/api/v1/admin/open_library/editions", params: {work: "OL1W"} },
+        ["GET", "/api/v1/admin/open_library/editions", "403"] => -> { get "/api/v1/admin/open_library/editions", params: {work: "OL1W"}, headers: bearer(MEMBER) },
+        ["GET", "/api/v1/admin/open_library/editions", "404"] => -> {
+          stub_open_library(:editions_page, ::Books::OpenLibrary::Exceptions::NotFoundError.new("Not found", 404, '{"detail":"unknown work: OL1W"}'))
+          get "/api/v1/admin/open_library/editions", params: {work: "OL1W"}, headers: bearer(READ)
+        },
+        ["GET", "/api/v1/admin/open_library/editions", "422"] => -> { get "/api/v1/admin/open_library/editions", params: {work: "OL1A"}, headers: bearer(READ) },
+        ["GET", "/api/v1/admin/open_library/editions", "429"] => -> { with_exhausted_limit { get "/api/v1/admin/open_library/editions", params: {work: "OL1W"}, headers: bearer(READ) } },
+        ["GET", "/api/v1/admin/open_library/editions", "503"] => -> {
+          stub_open_library(:editions_page, ::Books::OpenLibrary::Exceptions::CircuitOpenError.new("open"))
+          get "/api/v1/admin/open_library/editions", params: {work: "OL1W"}, headers: bearer(READ)
+        },
+        ["GET", "/api/v1/admin/open_library/author_works", "200"] => -> {
+          stub_open_library(:author_works_page, open_library_author_works)
+          get "/api/v1/admin/open_library/author_works", params: {author: "OL1A"}, headers: bearer(READ)
+        },
+        ["GET", "/api/v1/admin/open_library/author_works", "400"] => -> { get "/api/v1/admin/open_library/author_works", headers: bearer(READ) },
+        ["GET", "/api/v1/admin/open_library/author_works", "401"] => -> { get "/api/v1/admin/open_library/author_works", params: {author: "OL1A"} },
+        ["GET", "/api/v1/admin/open_library/author_works", "403"] => -> { get "/api/v1/admin/open_library/author_works", params: {author: "OL1A"}, headers: bearer(MEMBER) },
+        ["GET", "/api/v1/admin/open_library/author_works", "404"] => -> {
+          stub_open_library(:author_works_page, ::Books::OpenLibrary::Exceptions::NotFoundError.new("Not found", 404, '{"detail":"unknown author: OL1A"}'))
+          get "/api/v1/admin/open_library/author_works", params: {author: "OL1A"}, headers: bearer(READ)
+        },
+        ["GET", "/api/v1/admin/open_library/author_works", "422"] => -> { get "/api/v1/admin/open_library/author_works", params: {author: "OL1W"}, headers: bearer(READ) },
+        ["GET", "/api/v1/admin/open_library/author_works", "429"] => -> { with_exhausted_limit { get "/api/v1/admin/open_library/author_works", params: {author: "OL1A"}, headers: bearer(READ) } },
+        ["GET", "/api/v1/admin/open_library/author_works", "503"] => -> {
+          stub_open_library(:author_works_page, ::Books::OpenLibrary::Exceptions::CircuitOpenError.new("open"))
+          get "/api/v1/admin/open_library/author_works", params: {author: "OL1A"}, headers: bearer(READ)
+        },
+        ["GET", "/api/v1/admin/open_library/identifier", "200"] => -> {
+          stub_open_library(:identifier_hits, open_library_identifier_hits)
+          get "/api/v1/admin/open_library/identifier", params: {type: "oclc", value: "1"}, headers: bearer(READ)
+        },
+        ["GET", "/api/v1/admin/open_library/identifier", "400"] => -> { get "/api/v1/admin/open_library/identifier", headers: bearer(READ) },
+        ["GET", "/api/v1/admin/open_library/identifier", "401"] => -> { get "/api/v1/admin/open_library/identifier", params: {type: "oclc", value: "1"} },
+        ["GET", "/api/v1/admin/open_library/identifier", "403"] => -> { get "/api/v1/admin/open_library/identifier", params: {type: "oclc", value: "1"}, headers: bearer(MEMBER) },
+        ["GET", "/api/v1/admin/open_library/identifier", "422"] => -> { get "/api/v1/admin/open_library/identifier", params: {type: "isbn", value: "1"}, headers: bearer(READ) },
+        ["GET", "/api/v1/admin/open_library/identifier", "429"] => -> { with_exhausted_limit { get "/api/v1/admin/open_library/identifier", params: {type: "oclc", value: "1"}, headers: bearer(READ) } },
+        ["GET", "/api/v1/admin/open_library/identifier", "503"] => -> {
+          stub_open_library(:identifier_hits, ::Books::OpenLibrary::Exceptions::CircuitOpenError.new("open"))
+          get "/api/v1/admin/open_library/identifier", params: {type: "oclc", value: "1"}, headers: bearer(READ)
+        },
         ["POST", "/api/v1/admin/list_audits", "200"] => -> { post "/api/v1/admin/list_audits", params: {list_id: coverage_list.id}, as: :json, headers: bearer(MERGE) },
         ["POST", "/api/v1/admin/list_audits", "400"] => -> { post "/api/v1/admin/list_audits", params: {list_id: "x"}, as: :json, headers: bearer(MERGE) },
         ["POST", "/api/v1/admin/list_audits", "401"] => -> { post "/api/v1/admin/list_audits", params: {}, as: :json },
@@ -1091,6 +1155,31 @@ module Api
             html: "<html><body><h2>Hi</h2></body></html>", selector_found: nil, elapsed_ms: 1, fetched_at: Time.current)
           PageFetcher::Client.any_instance.stubs(:fetch).returns(page)
         end
+      end
+
+      # The Open Library data service is never called for real: a value, or the error to raise.
+      def stub_open_library(method, value_or_error)
+        expectation = ::Books::OpenLibrary::AdminLookup.any_instance.stubs(method)
+        value_or_error.is_a?(Exception) ? expectation.raises(value_or_error) : expectation.returns(value_or_error)
+      end
+
+      def open_library_work
+        ::Books::OpenLibrary::Work.from_record({"key" => {"key" => "OL1W"}, "title" => "T"}, source_version: {"dump_date" => "2026-11-30"})
+      end
+
+      def open_library_editions
+        edition = ::Books::OpenLibrary::Edition.from_record({"key" => {"key" => "OL1M"}, "title" => "T"})
+        ::Books::OpenLibrary::Listing.new(records: [edition], total: 1, source_version: {dump_date: "2026-11-30"})
+      end
+
+      def open_library_author_works
+        entry = ::Books::OpenLibrary::ShelfEntry.from_record({"key" => {"key" => "OL1W"}, "title" => "T"})
+        ::Books::OpenLibrary::Listing.new(records: [entry], total: 1, source_version: {dump_date: "2026-11-30"})
+      end
+
+      def open_library_identifier_hits
+        hit = ::Books::OpenLibrary::IdentifierHit.from_record({"work" => {"key" => "OL1W"}, "editions" => [{"key" => "OL1M"}], "id_type" => "oclc", "value" => "1"})
+        ::Books::OpenLibrary::Listing.new(records: [hit], total: 1, source_version: {dump_date: "2026-11-30"})
       end
 
       # A books list nobody has audited, optionally already held by someone else.

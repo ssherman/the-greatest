@@ -718,8 +718,10 @@ without that adjustment.
   for a real labelled case against the real artifact on a 27-core box; a
   colder or smaller box, or a query that blocks wider, has real room to run
   longer) and at least 10 s for any retrieval endpoint
-  (`/works/{key}/editions` is the slowest single lookup at up to 2.2 s, and
-  that number moves with cores, not with request size). The plan's Task 35
+  (`/works/{key}/editions` took up to 2.2 s here, and the paged routes have
+  since been measured slower, up to 2.8 s idle on the development machine and
+  up to 4.4 s on the `ol` VM under load; see "Edition and paged lookups").
+  These numbers move with cores, not with request size. The plan's Task 35
   default `timeout` of 10 s is too short for `/resolve`: the client needs a
   per-call timeout -- at least 30 s for `/resolve`, 10 s for retrieval --
   not one number for the whole client.
@@ -842,23 +844,23 @@ artifact does not hold) and `redirected_from`. Each paged route returns
 `total`, counted over everything that matches, with its page: `editions` in the
 order of the unpaged editions list, `works` in shelf order.
 
-None of the three takes a resolve slot or has a deadline. Measured on the
-2026-09-30 artifact, on a development machine with 8 threads, idle:
+None of the three takes a resolve slot or has a deadline. An editions page runs
+three full scans (the count, the page, then the identifiers of the page's
+editions) and an author-works page runs two (the count and the page).
+Whole-route times:
 
-| Lookup | Wall clock |
-|---|---|
-| One edition by key | 0.07-0.22 s |
-| The identifiers of one edition | 0.3-0.6 s |
-| The identifiers of a 25-edition page | 0.8 s |
-| A filtered page of a 1,146-edition work (`OL52267W`) | 0.3 s |
+| Where | Editions page of `OL52267W` | Author-works page of `OL13066A` |
+|---|---|---|
+| Development machine, idle, 8 threads, 2026-09-30 artifact | 1.8-2.8 s (count 0.2-0.5 s, page 0.8-1.4 s, identifiers 0.75-1.0 s) | 1.5-2.1 s (count 0.4-0.5 s, page 1.1-1.6 s) |
+| `ol` VM, 2026-12-30, 2026-11-30 artifact, an import running searches | 2.4-4.4 s | 3.5-4.0 s |
 
-The rows add up to a route's time. `GET /editions/{key}` is the edition lookup
-plus the identifiers of one edition, about 0.4 to 0.8 s, and a 25-edition page is
-the filtered page plus the identifiers of 25 editions, about 1.1 s. The
-author-works page has not been measured on a full artifact yet.
+On the `ol` VM in the same conditions, `GET /editions/{key}` took 0.4-1.4 s.
+Rewriting the work filter as a literal key list made no difference, and getting
+the count from a window function was slower (about 5 s), so the remaining cost
+is the unsorted tables.
 
 `editions` is not a sorted table at all, and `identifiers` is sorted by
-`(id_type, value)`, not by edition key, so all four measured lookups are full
+`(id_type, value)`, not by edition key, so the edition and paged lookups are full
 column scans. They slow down while a `/resolve` holds the threads.
 `GET /identifiers/{type}/{value}` looks up by the sorted columns, so it is not a
 full scan.
@@ -870,7 +872,8 @@ the terminal edition exists instead.
 ## Rails client (Increment 5)
 
 `web-app/app/lib/books/open_library/{configuration,exceptions,circuit_breaker,base_client,client,
-work,author,candidate,resolution,edition,shelf_entry,identifier_hit}.rb` and
+work,author,candidate,resolution,edition,edition_detail,shelf_entry,identifier_hit,listing,ref,
+admin_lookup}.rb` and
 `web-app/app/lib/data_importers/books/book/{import_query,finder,importer,providers/open_library}.rb`.
 
 ### Layering
@@ -879,16 +882,30 @@ work,author,candidate,resolution,edition,shelf_entry,identifier_hit}.rb` and
 once per `BaseClient`/`Client`. `BaseClient` is the Faraday layer: `#get`/`#post` run every request
 through a `CircuitBreaker`, classify the HTTP response into `Exceptions::*`, and parse JSON.
 `Client` wraps `BaseClient` and returns typed value objects -- `Work`, `Author`, `Edition`,
-`ShelfEntry`, `IdentifierHit`, `Candidate` (nests `DiffEntry`), and `Resolution` (nests `Decision`;
+`EditionDetail`, `ShelfEntry`, `IdentifierHit`, `Listing`, `Candidate` (nests `DiffEntry`), and `Resolution` (nests `Decision`;
 `#candidates` holds a list of `Candidate`) -- instead of raw parsed-JSON hashes, so a caller cannot
 come to depend on a wire key name that moves under it.
 `DataImporters::Books::Book` (`ImportQuery`, `Finder`, `Importer`, `Providers::OpenLibrary`) sits
 above `Client` and is the only caller of `#resolve`.
 
+### Admin API calls
+
+The admin API is a second kind of caller, beside the import and verification jobs ("Open Library
+tools" in `docs/features/mcp-server.md`). Six client methods serve it: `#work`, `#author`, and four added for it: `#edition` (one edition by
+key, an `EditionDetail`), `#editions_page` and `#author_works_page` (a `Listing`: the page's records,
+the total of everything that matches, and `source_version`), and `#identifier_hits` (`#identifier`
+with `source_version` kept). `Ref` reads a key, path or openlibrary.org URL into a kind and a key.
+
+`AdminLookup` is what the controller calls. It builds its client with a separate breaker, key
+`circuit:books:open_library:admin`, so failures from admin calls and from jobs do not cut each other
+off. It passes a 404 through only when the service's `detail` starts `unknown `, and raises
+`RouteMissingError` for any other 404.
+
 ### Timeouts (R95)
 
 `Configuration` carries three numbers, not one: `timeout` 10 s (retrieval calls --
-`GET /works/{key}/editions` is the slowest single lookup at up to 2.2 s, measured above),
+the paged routes are the slowest lookups measured, up to 2.8 s idle on the development machine and up
+to 4.4 s on the `ol` VM under load ("Edition and paged lookups" above), and 4.4 s is still under 10 s),
 `open_timeout` 3 s (TCP connect), and `resolve_timeout` 60 s, passed as a per-request override on
 `POST /resolve` only. A single 10 s default for the whole client would have been too short:
 "Service, measured" above puts `/resolve` at 5-6 s on a 27-core box, and a smaller or colder

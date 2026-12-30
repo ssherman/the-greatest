@@ -1,7 +1,7 @@
 # Open Library lookup tools for agents
 
 Date: 2026-12-29
-Status: design, awaiting approval
+Status: approved 2026-12-29 and built. Part 1 (the service routes) merged as PR #683; part 2 (the Rails tools) is this branch. See "As built" at the end.
 
 ## Intent
 
@@ -371,3 +371,20 @@ Capacity and search: find what sends about 14,000 `/resolve` calls a day (Goodre
 first suspect), measure concurrency, threads and memory on the `ol` VM, size the VM for the host
 (24 cores, 62 GB now, 128 GB planned), consider sorted copies for edition-keyed lookups, then give
 agents a search tool with a slot kept for them.
+
+## As built
+
+- The cost figures in Constraints were measured on narrower queries than the routes run. Whole-route
+  figures are in `docs/features/open-library-data-service.md`, "Edition and paged lookups": an editions
+  page is three full scans and an author-works page two.
+- Rails validates identifier values in two cases the design did not have. A value containing a slash,
+  or that is `.` or `..`, is refused with a 422 for every type but `isbn`. For `isbn`, everything that is not a
+  letter or digit is removed before the length is checked.
+- `language` must be a three-letter code (the data holds MARC codes such as `eng`, `fre`, `ger`) and is
+  lowercased before it is sent.
+- The `fetch_page` refusal repeats an ISBN from the URL only when it looks like one, and treats other
+  spellings of the host (a trailing dot, an encoded dot) as the same host. A URL on another host that
+  redirects there is still fetched.
+- A 404 and a 503 from the tools each tell the agent what to do next. The 503 says it is no evidence
+  about the record.
+- `Ref` and `AdminLookup` are the two classes the design left unnamed.
