@@ -3,7 +3,8 @@
 module Books
   module OpenLibrary
     # Typed wrapper over BaseClient: every call returns a value object
-    # (Work, Author, Edition, ShelfEntry, IdentifierHit, Resolution) rather
+    # (Work, Author, Edition, EditionDetail, ShelfEntry, IdentifierHit,
+    # Listing, Resolution) rather
     # than the raw parsed-JSON Hash, so a caller can't silently come to
     # depend on a JSON key name that moves under it.
     class Client
@@ -40,22 +41,43 @@ module Books
         Author.from_response(get("/authors/#{key}"))
       end
 
+      def edition(key)
+        EditionDetail.from_response(get("/editions/#{key}"))
+      end
+
+      def editions_page(key, limit:, offset:, language: nil, year: nil)
+        params = {limit: limit, offset: offset, language: language, year: year}.compact
+        listing(get("/works/#{key}/editions/page", params), "editions", Edition)
+      end
+
+      def author_works_page(key, limit:, offset:)
+        listing(get("/authors/#{key}/works/page", limit: limit, offset: offset), "works", ShelfEntry)
+      end
+
       def author_works(key, limit: 50, offset: 0)
         (get("/authors/#{key}/works", limit: limit, offset: offset)["data"] || [])
           .map { |record| ShelfEntry.from_record(record) }
       end
 
+      def identifier(type, value)
+        identifier_hits(type, value).records
+      end
+
+      # `#identifier` with the envelope's source_version kept.
+      #
       # `type` is checked before any request goes out: an invalid type would
       # 422 anyway, but this way a typo never counts as a failure against
       # the circuit breaker.
-      def identifier(type, value)
+      def identifier_hits(type, value)
         unless IDENTIFIER_TYPES.include?(type.to_s)
           raise ArgumentError, "invalid identifier type: #{type.inspect}"
         end
 
         # Escaped: legacy data holds values like "Twelfth Night" under isbn13,
         # and a raw space is an invalid URI that no caller expects.
-        (get("/identifiers/#{type}/#{ERB::Util.url_encode(value.to_s)}")["data"] || []).map { |record| IdentifierHit.from_record(record) }
+        envelope = get("/identifiers/#{type}/#{ERB::Util.url_encode(value.to_s)}")
+        records = (envelope["data"] || []).map { |record| IdentifierHit.from_record(record) }
+        Listing.new(records: records, total: records.size, source_version: envelope["source_version"]&.deep_symbolize_keys)
       end
 
       # The service counts raw keys against MAX_BATCH before dedup, so this
@@ -108,6 +130,16 @@ module Books
       end
 
       private
+
+      # A paged envelope: `data` holds the total and, under `name`, one page.
+      def listing(envelope, name, record_class)
+        data = envelope["data"]
+        Listing.new(
+          records: data[name].map { |record| record_class.from_record(record) },
+          total: data["total"],
+          source_version: envelope["source_version"]&.deep_symbolize_keys
+        )
+      end
 
       def get(path, params = {})
         base_client.get(path, params)[:data]

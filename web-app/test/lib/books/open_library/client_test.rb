@@ -134,6 +134,24 @@ module Books
         }
       end
 
+      def stub_get(path, body, query: nil)
+        stub = stub_request(:get, "#{BASE_URL}#{path}")
+        stub = stub.with(query: query) if query
+        stub.to_return(status: 200, body: body.to_json)
+      end
+
+      def edition_record(key)
+        edition_record_hash(key: key)
+      end
+
+      def shelf_record(key)
+        shelf_entry_hash(key: key)
+      end
+
+      def hit_record(work_key)
+        identifier_hit_hash(work_key: work_key)
+      end
+
       # ------------------------------------------------------------------ #work
 
       test "#work returns a Work built from the enveloped record" do
@@ -254,6 +272,82 @@ module Books
         assert_raises(ArgumentError) { @client.identifier("issn", "1234-5678") }
 
         assert_not_requested :get, "#{BASE_URL}/identifiers/issn/1234-5678"
+      end
+
+      # -------------------------------------------------------------- #edition
+
+      test "#edition returns the record with its work, redirects and source version" do
+        stub_get("/editions/OL9M", envelope(edition_record("OL1M").merge(
+          "work" => {"source" => "openlibrary", "key" => "OL10W"},
+          "redirected_from" => [{"source" => "openlibrary", "key" => "OL9M"}]
+        )))
+
+        edition = @client.edition("OL9M")
+
+        assert_instance_of Books::OpenLibrary::EditionDetail, edition
+        assert_equal ["OL1M", "OL10W", ["OL9M"], "2026-07-31"],
+          [edition.key, edition.work_key, edition.redirected_from, edition.source_version[:dump_date]]
+        assert_equal ["The Great Gatsby", 1925, ["9780743273565"]], [edition.title, edition.publish_year, edition.isbn13]
+      end
+
+      test "#edition has a nil work_key when the service says the work is null" do
+        stub_get("/editions/OL3M", envelope(edition_record("OL3M").merge("work" => nil, "redirected_from" => [])))
+
+        assert_nil @client.edition("OL3M").work_key
+      end
+
+      # -------------------------------------------------------- #editions_page
+
+      test "#editions_page sends limit, offset and only the filters given" do
+        stub_get("/works/OL10W/editions/page", envelope("total" => 41, "editions" => [edition_record("OL1M")]),
+          query: {"limit" => "25", "offset" => "50", "language" => "eng"})
+
+        page = @client.editions_page("OL10W", limit: 25, offset: 50, language: "eng")
+
+        assert_instance_of Books::OpenLibrary::Edition, page.records.first
+        assert_equal [41, ["OL1M"], "2026-07-31"], [page.total, page.records.map(&:key), page.source_version[:dump_date]]
+      end
+
+      test "#editions_page sends the year filter" do
+        stub_get("/works/OL10W/editions/page", envelope("total" => 0, "editions" => []),
+          query: {"limit" => "25", "offset" => "0", "year" => "1904"})
+
+        assert_equal 0, @client.editions_page("OL10W", limit: 25, offset: 0, year: 1904).total
+      end
+
+      # ---------------------------------------------------- #author_works_page
+
+      test "#author_works_page returns shelf entries with the total" do
+        stub_get("/authors/OL1A/works/page", envelope("total" => 3, "works" => [shelf_record("OL10W")]),
+          query: {"limit" => "25", "offset" => "0"})
+
+        page = @client.author_works_page("OL1A", limit: 25, offset: 0)
+
+        assert_instance_of Books::OpenLibrary::ShelfEntry, page.records.first
+        assert_equal [3, ["OL10W"], "2026-07-31"], [page.total, page.records.map(&:key), page.source_version[:dump_date]]
+      end
+
+      # ------------------------------------------------------ #identifier_hits
+
+      test "#identifier_hits keeps the source version that #identifier drops" do
+        stub_get("/identifiers/isbn13/9780140328721", envelope([hit_record("OL45804W")]))
+
+        hits = @client.identifier_hits("isbn13", "9780140328721")
+
+        assert_equal [1, ["OL45804W"], "2026-07-31"],
+          [hits.total, hits.records.map(&:work_key), hits.source_version[:dump_date]]
+      end
+
+      test "#identifier_hits escapes the value into one path segment" do
+        stub_get("/identifiers/isbn13/Twelfth%20Night%2F2", envelope([]))
+
+        assert_equal 0, @client.identifier_hits("isbn13", "Twelfth Night/2").total
+      end
+
+      test "#identifier_hits refuses an unknown type before any request" do
+        assert_raises(ArgumentError) { @client.identifier_hits("isbn", "x") }
+
+        assert_not_requested :get, "#{BASE_URL}/identifiers/isbn/x"
       end
 
       # ----------------------------------------------------------- #works_batch
