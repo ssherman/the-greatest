@@ -25,5 +25,25 @@ module Api
       Current.domain = nil
       assert_equal "https://dev-new.thegreatestbooks.org", Host.base_url
     end
+
+    test "own? is true for a configured host and anything under its registrable domain" do
+      %w[dev-new.thegreatestbooks.org thegreatestbooks.org www.thegreatestbooks.org new.thegreatestbooks.org
+        THEGREATESTBOOKS.ORG thegreatestbooks.org. thegreatestmusic.org www.thegreatest.games
+        thegreatestmovies.org].each { |host| assert Host.own?(host), host }
+    end
+
+    test "own? is false for other hosts, lookalikes included" do
+      %w[example.org notthegreatestbooks.org thegreatestbooks.org.example.com thegreatestbooks.com games org
+        openlibrary.org].each { |host| refute Host.own?(host), host }
+      refute Host.own?(nil)
+      refute Host.own?("")
+    end
+
+    test "own? reads every host of a comma-separated domain setting" do
+      Rails.application.config.stubs(:domains).returns(books: "a.example.org,www.other.net", music: "localhost")
+
+      %w[example.org x.example.org other.net localhost].each { |host| assert Host.own?(host), host }
+      refute Host.own?("example.net")
+    end
   end
 end

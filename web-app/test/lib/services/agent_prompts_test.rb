@@ -1242,6 +1242,7 @@ module Services
         assert_match(/web search|search the web/, prompt, name)
         assert_equal 1, prompt.scan(AgentPrompts.page_rule).size, name
         assert_equal 1, prompt.scan(AgentPrompts.open_library_rule).size, name
+        assert_equal 1, prompt.scan(AgentPrompts.own_site_rule).size, name
         refute_includes prompt, "page_rule", name
       end
     end
@@ -1278,11 +1279,32 @@ module Services
       assert_includes AgentPrompts.page_rule, AgentPrompts.open_library_rule
     end
 
-    test "the corrections and book submissions prompts carry the open library rule once" do
+    # A page of ours shows the record the agent is checking, so reading it proves nothing.
+    test "the own site rule names our sites, the tools to use instead and the refusal, on one line" do
+      rule = AgentPrompts.own_site_rule
+      tools = ::Mcp::Catalog.for(document: :admin, domain: :books).operations.map(&:tool_name)
+
+      %w[thegreatestbooks.org thegreatestmusic.org thegreatest.games].each { |site| assert_includes rule, site }
+      named = rule.scan(/\b(?:get|search)_admin_[a-z_]+\b/)
+      assert_equal %w[get_admin_author get_admin_book get_admin_list search_admin_authors search_admin_books search_admin_lists],
+        named.sort
+      assert_empty named - tools
+      assert_match(/\bfetch_page\b/, rule)
+      assert_includes rule, "archived copies"
+      assert_includes rule, "your own web search"
+      refute_includes rule, "\n"
+    end
+
+    test "the page rule carries the own site rule" do
+      assert_includes AgentPrompts.page_rule, AgentPrompts.own_site_rule
+    end
+
+    test "the corrections and book submissions prompts carry the open library and own site rules once" do
       %i[corrections book_submissions].each do |queue|
         prompt = AgentPrompts.call(domain: :books, queue: queue)
 
         assert_equal 1, prompt.scan(AgentPrompts.open_library_rule).size, queue
+        assert_equal 1, prompt.scan(AgentPrompts.own_site_rule).size, queue
       end
     end
 

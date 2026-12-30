@@ -14,6 +14,11 @@ module Api
         # openlibrary.org (Ref.host?, on the normalized host) is not fetched: a 422 whose detail names
         # the Open Library tool to call instead. Those tools read the project's own data service.
         #
+        # Our own sites (Api::Host.own?, on the normalized host) are not fetched either: a 422 whose
+        # detail names the admin tools. A page of ours shows the record the agent is checking back to
+        # it, so it is never evidence, and agents were reading them as if it were (263 fetches of
+        # thegreatestbooks.org in 72 hours, fetcher log 2026-12-29).
+        #
         # Fetcher failures: the fetcher refusing the address is a 422; the fetcher answering but not
         # getting the page is a 502; the fetcher being unreachable or unhealthy is a 503. None of them is
         # a 500. The call is interactive: it gets the fetcher's reserved browser slot and bypasses the
@@ -31,6 +36,9 @@ module Api
           ECHOABLE_ISBN = /\A[0-9Xx-]{10,17}\z/
           ALL_TOOLS = "Use get_open_library_record, list_open_library_editions, list_open_library_author_works " \
             "or find_open_library_by_identifier."
+          OWN_SITE = "fetch_page does not fetch our own sites. A page of ours only shows our own record back to you, " \
+            "so it is not evidence. Read our records with get_admin_book, get_admin_author, get_admin_list, " \
+            "search_admin_books, search_admin_authors and search_admin_lists, and look for evidence on other sites."
           OWN_SEARCH = " For anything the tools do not hold or cannot answer (a cover, a table of contents, a biography, " \
             "a recent edit), open the page with your own web search."
 
@@ -54,6 +62,7 @@ module Api
 
             host = http_host(url.strip) or return reject_unprocessable("url must be an absolute http or https URL")
             return refuse_open_library(url.strip, host, format) if open_library?(url.strip)
+            return refuse_own_site(host, format) if own_site?(url.strip)
 
             page = fetch(url.strip, host, format) or return
             content = ::Services::PageContent.call(html: page.html, format: format).data
@@ -89,6 +98,16 @@ module Api
           # (openlibrary%2Eorg) as the host itself.
           def open_library?(url)
             ::Books::OpenLibrary::Ref.host?(Addressable::URI.parse(url).normalized_host)
+          end
+
+          # As open_library?: only for a URL http_host has accepted, and on the normalized host.
+          def own_site?(url)
+            ::Api::Host.own?(Addressable::URI.parse(url).normalized_host)
+          end
+
+          def refuse_own_site(host, format)
+            log(host, format, "refused_host", 422)
+            unprocessable(OWN_SITE)
           end
 
           def refuse_open_library(url, host, format)
