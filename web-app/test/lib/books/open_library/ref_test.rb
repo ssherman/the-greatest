@@ -18,7 +18,10 @@ module Books
         "https://openlibrary.org/works/OL45804W/editions.json" => [:work, "OL45804W"],
         "https://openlibrary.org/works/OL45804W/Fantastic_Mr_Fox?edition=key%3A/books/OL7353617M#x" => [:work, "OL45804W"],
         "https://openlibrary.org/isbn/9780140328721" => [:isbn, "9780140328721"],
-        "https://openlibrary.org/isbn/0-14-032872-X.json" => [:isbn, "0-14-032872-X"]
+        "https://openlibrary.org/isbn/0-14-032872-X.json" => [:isbn, "0-14-032872-X"],
+        "/works/OL45804W?edition=x" => [:work, "OL45804W"],
+        "HTTPS://openlibrary.org/works/OL45804W" => [:work, "OL45804W"],
+        "https://openlibrary.org/books/OL7353617M.rdf" => [:edition, "OL7353617M"]
       }.freeze
 
       INVALID = [
@@ -29,7 +32,11 @@ module Books
         "https://notopenlibrary.org/works/OL45804W",
         "https://covers.openlibrary.org/b/id/1-S.jpg",
         "https://www.goodreads.com/book/show/OL45804W",
-        "ftp://openlibrary.org/works/OL45804W"
+        "ftp://openlibrary.org/works/OL45804W",
+        "//evil.com/works/OL1W",
+        "https://openlibrary.org:abc/works/OL45804W",
+        "OL45804W\nfoo",
+        "OL45804WX"
       ].freeze
 
       test "parses keys, paths and openlibrary.org URLs" do
@@ -41,6 +48,13 @@ module Books
 
       test "refuses what is not an Open Library work, edition, author or isbn reference" do
         INVALID.each { |text| assert_raises(Ref::Invalid, text.inspect) { Ref.parse(text) } }
+      end
+
+      test "text that is not valid UTF-8 is refused like any other unreadable text" do
+        text = "OL1W\xFF".dup.force_encoding("UTF-8")
+        refute text.valid_encoding?
+
+        assert_raises(Ref::Invalid) { Ref.parse(text) }
       end
 
       test "host? is true only for openlibrary.org and www, in any case" do

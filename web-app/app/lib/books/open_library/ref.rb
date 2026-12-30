@@ -16,12 +16,15 @@ module Books
       KEY = /\AOL\d+[WMA]\z/i
       KINDS = {"W" => :work, "M" => :edition, "A" => :author}.freeze
       SEGMENTS = {work: "works", edition: "books", author: "authors"}.freeze
-      ACCEPTED = "expected an Open Library work, edition or author key, or an openlibrary.org " \
-        "works, books, authors or isbn path or URL"
+      # What an agent should send. parse also reads paths and isbn links, but the
+      # admin tools that take a ref refuse an isbn link, so the message leaves it out.
+      ACCEPTED = "expected an Open Library work, edition or author key (for example OL45804W, " \
+        "OL7353617M or OL23919A), or that record's openlibrary.org URL"
 
       class << self
         def parse(text)
-          text = text.to_s.strip
+          # scrub first: strip and the matches below raise on invalid UTF-8.
+          text = text.to_s.scrub.strip
           from_key(text) || from_path(path_of(text)) || raise(Invalid, ACCEPTED)
         end
 
