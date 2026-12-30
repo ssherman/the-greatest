@@ -1241,6 +1241,7 @@ module Services
       prompts.each do |name, prompt|
         assert_match(/web search|search the web/, prompt, name)
         assert_equal 1, prompt.scan(AgentPrompts.page_rule).size, name
+        assert_equal 1, prompt.scan(AgentPrompts.open_library_rule).size, name
         refute_includes prompt, "page_rule", name
       end
     end
@@ -1291,6 +1292,7 @@ module Services
 
       refute_match(/the Goodreads and Open Library pages/, own_text)
       assert_match(/Open Library page[^.]*your own web search/, own_text)
+      assert_includes own_text, "covers.openlibrary.org"
     end
 
     test "unapproved lists queue prompt names the url, the counts and the tools" do

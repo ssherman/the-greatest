@@ -718,8 +718,10 @@ without that adjustment.
   for a real labelled case against the real artifact on a 27-core box; a
   colder or smaller box, or a query that blocks wider, has real room to run
   longer) and at least 10 s for any retrieval endpoint
-  (`/works/{key}/editions` is the slowest single lookup at up to 2.2 s, and
-  that number moves with cores, not with request size). The plan's Task 35
+  (`/works/{key}/editions` took up to 2.2 s here, and the paged routes have
+  since been measured slower, up to 2.8 s idle on the development machine and
+  up to 4.4 s on the `ol` VM under load; see "Edition and paged lookups").
+  These numbers move with cores, not with request size. The plan's Task 35
   default `timeout` of 10 s is too short for `/resolve`: the client needs a
   per-call timeout -- at least 30 s for `/resolve`, 10 s for retrieval --
   not one number for the whole client.
@@ -889,7 +891,7 @@ above `Client` and is the only caller of `#resolve`.
 ### Admin API calls
 
 The admin API is a second kind of caller, beside the import and verification jobs ("Open Library
-tools" in `docs/features/mcp-server.md`). Four client methods serve it: `#edition` (one edition by
+tools" in `docs/features/mcp-server.md`). Six client methods serve it: `#work`, `#author`, and four added for it: `#edition` (one edition by
 key, an `EditionDetail`), `#editions_page` and `#author_works_page` (a `Listing`: the page's records,
 the total of everything that matches, and `source_version`), and `#identifier_hits` (`#identifier`
 with `source_version` kept). `Ref` reads a key, path or openlibrary.org URL into a kind and a key.
@@ -902,7 +904,8 @@ off. It passes a 404 through only when the service's `detail` starts `unknown `,
 ### Timeouts (R95)
 
 `Configuration` carries three numbers, not one: `timeout` 10 s (retrieval calls --
-`GET /works/{key}/editions` is the slowest single lookup at up to 2.2 s, measured above),
+the paged routes are the slowest lookups measured, up to 2.8 s idle on the development machine and up
+to 4.4 s on the `ol` VM under load ("Edition and paged lookups" above), and 4.4 s is still under 10 s),
 `open_timeout` 3 s (TCP connect), and `resolve_timeout` 60 s, passed as a per-request override on
 `POST /resolve` only. A single 10 s default for the whole client would have been too short:
 "Service, measured" above puts `/resolve` at 5-6 s on a 27-core box, and a smaller or colder

@@ -150,6 +150,8 @@ module Mcp
 
         %w[get_open_library_record list_open_library_editions list_open_library_author_works
           find_open_library_by_identifier openlibrary.org].each { |name| assert_includes text, name }
+        # The instructions are plain text, so they hold the prompts' rule without its backticks.
+        assert_includes text, Services::AgentPrompts.open_library_rule.delete("`")
         assert_not_includes text, "\n"
       end
 
