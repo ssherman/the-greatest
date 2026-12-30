@@ -314,7 +314,7 @@ The tests that pin these texts are updated to pin the new rule.
 
 ### 7. Documentation
 
-- `docs/features/open-library-data-service.md`: the two routes, their measured cost, and the
+- `docs/features/open-library-data-service.md`: the three routes, their measured cost, and the
   reworded boundary.
 - `docs/features/mcp-server.md`: an "Open Library tools" section, the tool count, and the
   `fetch_page` refusal.
