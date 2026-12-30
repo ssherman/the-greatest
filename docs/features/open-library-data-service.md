@@ -852,9 +852,16 @@ None of the three takes a resolve slot or has a deadline. Measured on the
 | The identifiers of a 25-edition page | 0.8 s |
 | A filtered page of a 1,146-edition work (`OL52267W`) | 0.3 s |
 
-`editions` and `identifiers` are not sorted by edition key, so the edition and
-identifier lookups are full column scans. They slow down while a `/resolve`
-holds the threads.
+The rows add up to a route's time. `GET /editions/{key}` is the edition lookup
+plus the identifiers of one edition, about 0.4 to 0.8 s, and a 25-edition page is
+the filtered page plus the identifiers of 25 editions, about 1.1 s. The
+author-works page has not been measured on a full artifact yet.
+
+`editions` is not a sorted table at all, and `identifiers` is sorted by
+`(id_type, value)`, not by edition key, so all four measured lookups are full
+column scans. They slow down while a `/resolve` holds the threads.
+`GET /identifiers/{type}/{value}` looks up by the sorted columns, so it is not a
+full scan.
 
 An edition redirect is followed with `NOT is_cycle` only, because edition rows
 carry `is_dangling = NULL` (see "Measured build" above). The lookup checks that

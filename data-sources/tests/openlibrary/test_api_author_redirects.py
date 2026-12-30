@@ -53,6 +53,8 @@ _TABLES = {
             ('author', 'OL7A', 'OL77A', 1::SMALLINT, false, true)
         ) t(entity, source_key, terminal_key, depth, is_cycle, is_dangling)
     """,
+    # OL16W has no `works` row: a work the artifact does not hold must not be
+    # counted or listed on a shelf.
     "work_authors": """
         SELECT * FROM (VALUES
             ('OL10W', 'OL9A', 0::SMALLINT),
@@ -65,7 +67,8 @@ _TABLES = {
             ('OL14W', 'OL9A', 0::SMALLINT),
             ('OL14W', 'OL2A', 1::SMALLINT),
             ('OL15W', 'OL3A', 0::SMALLINT),
-            ('OL15W', 'OL2A', 1::SMALLINT)
+            ('OL15W', 'OL2A', 1::SMALLINT),
+            ('OL16W', 'OL1A', 0::SMALLINT)
         ) t(work_key, author_key, position)
     """,
     "year_evidence": """

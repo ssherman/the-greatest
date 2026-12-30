@@ -222,14 +222,25 @@ def _terminal_join(paths: ArtifactPaths, source_expr: str, *, entity: str, alias
 def _sources_of(paths: ArtifactPaths, *, entity: str) -> str:
     """The terminal -> sources direction as a SQL subquery: every key merged
     into the terminal bound to the fragment's one `?` placeholder. Used by
-    `_fetch_editions_for_terminal`, `_fetch_edition_page` (R83), `_fetch_shelf`
-    and `_count_shelf` (R87) so rows filed under a stale key still reach the
+    `_fetch_editions_for_terminal`, `_fetch_edition_page` (R83) and
+    `_shelf_work_keys` (R87) so rows filed under a stale key still reach the
     terminal's editions and shelf."""
     if entity not in _ENTITIES:
         raise ValueError(f"unknown redirect entity {entity!r}")
     return (
         f"(SELECT source_key FROM '{paths.table('redirects')}' "
         f"WHERE terminal_key = ? AND entity = '{entity}' AND NOT is_cycle)"
+    )
+
+
+def _shelf_work_keys(paths: ArtifactPaths) -> str:
+    """The distinct work keys on a terminal author's shelf as a SQL subquery,
+    with two `?` placeholders that both take the terminal key. Shared by
+    `_fetch_shelf` and `_count_shelf` so a page's `total` counts what it pages
+    over."""
+    return (
+        f"(SELECT DISTINCT wa.work_key FROM '{paths.table('work_authors')}' wa "
+        f"WHERE wa.author_key = ? OR wa.author_key IN {_sources_of(paths, entity='author')})"
     )
 
 
@@ -660,11 +671,7 @@ def _fetch_shelf(
                COALESCE(p.edition_count, 0) AS edition_count,
                COALESCE(p.ratings_count, 0) AS ratings_count,
                wd.declared_year
-        FROM (
-          SELECT DISTINCT wa.work_key
-          FROM '{paths.table("work_authors")}' wa
-          WHERE wa.author_key = ? OR wa.author_key IN {_sources_of(paths, entity="author")}
-        ) s
+        FROM {_shelf_work_keys(paths)} s
         JOIN '{paths.table("works")}' w ON w.work_key = s.work_key
         LEFT JOIN '{paths.table("popularity")}' p ON p.work_key = s.work_key
         LEFT JOIN '{paths.table("work_details")}' wd ON wd.work_key = s.work_key
@@ -693,11 +700,7 @@ def _count_shelf(cur: duckdb.DuckDBPyConnection, paths: ArtifactPaths, author_te
     (total,) = cur.execute(
         f"""
         SELECT count(*)
-        FROM (
-          SELECT DISTINCT wa.work_key
-          FROM '{paths.table("work_authors")}' wa
-          WHERE wa.author_key = ? OR wa.author_key IN {_sources_of(paths, entity="author")}
-        ) s
+        FROM {_shelf_work_keys(paths)} s
         JOIN '{paths.table("works")}' w ON w.work_key = s.work_key
         """,
         [author_terminal, author_terminal],
