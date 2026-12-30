@@ -664,3 +664,48 @@ def test_a_redirected_identifiers_work_key_resolves_to_the_terminal(client, fixt
     data = client.get(f"/identifiers/{id_type}/{value}").json()["data"]
     assert data
     assert data[0]["redirected_from"]
+
+
+# ----------------------------------------------------- /authors/{key}/works/page
+
+
+def test_a_shelf_page_holds_the_same_works_as_the_unpaged_shelf(
+    client, author_with_the_biggest_shelf
+):
+    shelf = client.get(f"/authors/{author_with_the_biggest_shelf}/works?limit=500").json()["data"]
+    assert len(shelf) < 500, "the fixture shelf outgrew this test"
+    body = client.get(f"/authors/{author_with_the_biggest_shelf}/works/page?limit=100").json()
+    assert body["source_version"]["dump_date"]
+    assert body["data"] == {"total": len(shelf), "works": shelf[:100]}
+
+
+def test_a_shelf_page_offset_returns_the_next_slice(client, author_with_the_biggest_shelf):
+    shelf = client.get(f"/authors/{author_with_the_biggest_shelf}/works?limit=500").json()["data"]
+    page = client.get(
+        f"/authors/{author_with_the_biggest_shelf}/works/page?limit=1&offset=1"
+    ).json()["data"]
+    assert page == {"total": len(shelf), "works": [shelf[1]]}
+
+
+def test_a_shelf_page_past_the_end_is_empty_with_the_true_total(
+    client, author_with_the_biggest_shelf
+):
+    shelf = client.get(f"/authors/{author_with_the_biggest_shelf}/works?limit=500").json()["data"]
+    page = client.get(f"/authors/{author_with_the_biggest_shelf}/works/page?offset=100000").json()[
+        "data"
+    ]
+    assert page == {"total": len(shelf), "works": []}
+
+
+def test_a_shelf_page_for_an_unknown_author_is_a_404(client):
+    response = client.get("/authors/OL999999999A/works/page")
+    assert response.status_code == 404
+    assert response.json() == {"detail": "unknown author: OL999999999A"}
+
+
+@pytest.mark.parametrize("query", ["limit=0", "limit=101", "offset=-1", "offset=1000000000001"])
+def test_a_shelf_page_rejects_out_of_range_paging(client, author_with_the_biggest_shelf, query):
+    assert (
+        client.get(f"/authors/{author_with_the_biggest_shelf}/works/page?{query}").status_code
+        == 422
+    )
