@@ -113,6 +113,16 @@ class DevelopersControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "app-only problem codes are not on the page" do
+    host! host_for(:books)
+
+    get developers_path
+
+    Api::Problem::APP_CODES.each do |code|
+      assert_select "[id=?]", "errors-#{code}", 0
+    end
+  end
+
   test "links to the contract, the membership page and the token page" do
     host! host_for(:books)
 
