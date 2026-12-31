@@ -99,13 +99,42 @@ module Services
         AppCheckTokenHelper.expect_key_fetches(2)
         AppCheck.verify(AppCheckTokenHelper.token)
 
-        travel AppCheck::KEY_TTL - 1.minute do
+        travel AppCheck::KEY_REFRESH_AFTER - 1.minute do
           assert AppCheck.verify(AppCheckTokenHelper.token).success?
         end
 
         AppCheckTokenHelper.stub_key_fetch_failure!
         travel AppCheck::KEY_TTL + 1.minute do
           assert_equal [:keys_unavailable], AppCheck.verify(AppCheckTokenHelper.token).errors
+        end
+      end
+
+      test "keys past five hours are refetched, and still used until six when that fails" do
+        AppCheckTokenHelper.expect_key_fetches(3)
+        assert AppCheck.verify(AppCheckTokenHelper.token).success?
+        AppCheckTokenHelper.stub_key_fetch_failure!
+
+        # Twice, inside the cooldown: only the first fetches.
+        travel 5.hours + 1.minute do
+          2.times { assert AppCheck.verify(AppCheckTokenHelper.token).success? }
+        end
+        travel 6.hours + 1.minute do
+          assert_equal [:keys_unavailable], AppCheck.verify(AppCheckTokenHelper.token).errors
+        end
+      end
+
+      test "a refetch past five hours replaces the keys" do
+        AppCheckTokenHelper.expect_key_fetches(2)
+        assert AppCheck.verify(AppCheckTokenHelper.token).success?
+        rotated = OpenSSL::PKey::RSA.new(2048)
+
+        travel 5.hours + 1.minute do
+          AppCheckTokenHelper.stubs(:key).returns(rotated)
+          assert AppCheck.verify(AppCheckTokenHelper.token).success?
+        end
+        # The new keys count their own six hours, not the old ones'.
+        travel 6.hours + 1.minute do
+          assert AppCheck.verify(AppCheckTokenHelper.token).success?
         end
       end
 

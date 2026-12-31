@@ -26,6 +26,11 @@ module Services
       # Firebase's documented maximum. Keys older than this are not used, even
       # when Google cannot be reached for new ones.
       KEY_TTL = 6.hours
+
+      # New keys are asked for from this age on, while the held ones can still be
+      # used: a fetch that fails then costs nobody anything, and there is an hour
+      # to try again in.
+      KEY_REFRESH_AFTER = 5.hours
       UNKNOWN_KID_REFETCH_COOLDOWN = 30.seconds
       KEY_CACHE_LOCK = Monitor.new
 
@@ -76,7 +81,7 @@ module Services
       def self.reset_key_cache!
         KEY_CACHE_LOCK.synchronize do
           @keys = nil
-          @keys_expire_at = nil
+          @keys_fetched_at = nil
           @last_fetch_at = nil
         end
       end
@@ -106,15 +111,15 @@ module Services
       def self.signing_key(kid)
         KEY_CACHE_LOCK.synchronize do
           cooling_down = @last_fetch_at && Time.current < @last_fetch_at + UNKNOWN_KID_REFETCH_COOLDOWN
-          known = keys_fresh? && @keys.key?(kid)
+          known = keys_younger_than?(KEY_REFRESH_AFTER) && @keys.key?(kid)
           fetch_keys unless known || cooling_down
-          raise KeysUnavailable unless keys_fresh?
+          raise KeysUnavailable unless keys_younger_than?(KEY_TTL)
 
           @keys[kid]
         end
       end
 
-      def self.keys_fresh? = @keys.present? && Time.current < @keys_expire_at
+      def self.keys_younger_than?(age) = @keys.present? && Time.current < @keys_fetched_at + age
 
       # Replaces the cached keys. When the fetch fails the cached ones stay, and
       # signing_key decides whether they are still young enough to use.
@@ -132,7 +137,7 @@ module Services
         raise KeysUnavailable, "empty key set" if keys.empty?
 
         @keys = keys
-        @keys_expire_at = Time.current + KEY_TTL
+        @keys_fetched_at = Time.current
       rescue KeysUnavailable, Faraday::Error, JSON::ParserError, JWT::Error, ArgumentError, OpenSSL::OpenSSLError => e
         Rails.logger.warn("App Check keys could not be fetched: #{e.class}: #{e.message}")
       end
@@ -141,7 +146,7 @@ module Services
 
       def self.failure(reason) = Result.new(success?: false, data: nil, errors: [reason])
 
-      private_class_method :verified_claims, :signing_key, :keys_fresh?, :fetch_keys, :success, :failure
+      private_class_method :verified_claims, :signing_key, :keys_younger_than?, :fetch_keys, :success, :failure
     end
   end
 end
