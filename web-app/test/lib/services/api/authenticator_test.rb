@@ -39,6 +39,23 @@ module Services
         assert Authenticator.call(request_with("bearer  #{ApiTokenSecrets::MEMBER} ")).success?
       end
 
+      test "bearer_value is the bearer credential of a request, or nil" do
+        {
+          "Bearer abc" => "abc",
+          "  bearer \t abc  " => "abc",
+          "Bearer abc def" => "abc def",
+          "Bearer \xFF" => "\xFF".b,
+          nil => nil,
+          "" => nil,
+          "Bearer" => nil,
+          "Bearer  " => nil,
+          "Basic abc" => nil,
+          "abc" => nil
+        }.each do |header, expected|
+          assert_equal [expected], [Authenticator.bearer_value(request_with(header))], header.inspect
+        end
+      end
+
       test "a dispatched request returns the env principal without a token lookup or record_use" do
         principal = Authenticator.call(request_with("Bearer #{ApiTokenSecrets::MEMBER}")).data
         env = ::Api::DispatchedRequest.mark(Rack::MockRequest.env_for("/"), principal)

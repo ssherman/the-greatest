@@ -42,11 +42,9 @@ module Services
         session.update_column(:last_active_at, Time.current)
       end
 
-      # Silent for a secret that names no row: signing out twice is not an error.
-      def self.revoke(secret)
-        find(secret)&.destroy
-        nil
-      end
+      # The session it ended, live or expired, or nil for a secret that names no
+      # row: signing out twice is not an error.
+      def self.revoke(secret) = find(secret)&.destroy
 
       # Whether this is meant to be an app token. Says nothing about whether it
       # is live. Compared as bytes: start_with? raises on some encodings.

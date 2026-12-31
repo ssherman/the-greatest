@@ -54,6 +54,15 @@ module Services
         path.start_with?("/api/v1/") && path != "/api/v1/admin" && !path.start_with?("/api/v1/admin/")
       end
 
+      # The value after the Bearer scheme, or nil when the request has none. As
+      # bytes: strip and split raise on invalid UTF-8.
+      def self.bearer_value(request)
+        scheme, value = request.authorization.to_s.b.strip.split(/\s+/, 2)
+        return nil unless scheme&.casecmp?("Bearer")
+
+        value&.strip.presence
+      end
+
       def initialize(request)
         @request = request
       end
@@ -63,7 +72,7 @@ module Services
         return success(dispatched) if dispatched
 
         header = @request.authorization
-        secret = bearer_value(header) if header.present?
+        secret = self.class.bearer_value(@request)
         return authenticate_app(header, secret) if app_request?(secret)
 
         return failure(:unauthenticated) if header.blank?
@@ -165,13 +174,6 @@ module Services
         return :system if user.service?
 
         (scopes.any? { |scope| ::Api::Scopes.admin?(scope) }) ? :admin : :member
-      end
-
-      def bearer_value(header)
-        scheme, value = header.strip.split(/\s+/, 2)
-        return nil unless scheme&.casecmp?("Bearer")
-
-        value&.strip.presence
       end
 
       def success(principal, app_verified: false)

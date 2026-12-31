@@ -59,6 +59,14 @@ module Services
         end
       end
 
+      test "revoke answers the session it ended, expired or not, and nil when there was none" do
+        made = AppSessions.create(user: @user, client: "ios", ip: nil, user_agent: nil)
+        made[:session].update_columns(last_active_at: 91.days.ago)
+
+        assert_equal made[:session], AppSessions.revoke(made[:secret])
+        assert_nil AppSessions.revoke(made[:secret])
+      end
+
       test "destroying a user's sessions ends their app session" do
         made = AppSessions.create(user: @user, client: "ios", ip: nil, user_agent: nil)
         @user.sessions.destroy_all

@@ -102,31 +102,13 @@ class AuthController < ApplicationController
   end
 
   def check_provider
-    email = params[:email]
+    hint = Services::AuthProviderHint.call(params[:email])
 
-    if email.blank?
-      render json: {has_oauth_provider: false, provider: nil, message: nil}
-      return
-    end
-
-    user = User.find_by("LOWER(email) = ?", email.downcase)
-
-    # Only reveal OAuth providers, not password accounts (to avoid email
-    # enumeration).
-    #
-    # .all, not enabled: a provider whose button is turned off still
-    # has users who need this hint. 1,521 Apple accounts are in exactly that
-    # position, and the legacy site can still mint their tokens.
-    registry = Services::AuthProviderRegistry.all
-
-    if user && registry.key?(user.external_provider)
-      # The registry label, not the enum name capitalised -- otherwise X reads
-      # as "Twitter" and names a button that does not exist.
-      provider_name = registry.fetch(user.external_provider).fetch("label")
+    if hint
       render json: {
         has_oauth_provider: true,
-        provider: user.external_provider,
-        message: "This email is associated with a #{provider_name} account. Please use 'Sign in with #{provider_name}' instead."
+        provider: hint[:provider],
+        message: "This email is associated with a #{hint[:label]} account. Please use 'Sign in with #{hint[:label]}' instead."
       }
     else
       render json: {has_oauth_provider: false, provider: nil, message: nil}

@@ -64,7 +64,7 @@ module Api
     def app_check_decides?
       Services::Api::Authenticator.app_path?(request.path) &&
         request.headers[Services::Api::AppCheck::HEADER].present? &&
-        !Services::Api::Tokens::SECRET_FORMAT.match?(request.authorization.to_s.b.split.last.to_s)
+        !Services::Api::Tokens::SECRET_FORMAT.match?(Services::Api::Authenticator.bearer_value(request).to_s)
     end
 
     # A guest also counts on its address, a ceiling against floods. Its headers
