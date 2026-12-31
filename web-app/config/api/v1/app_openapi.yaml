@@ -139,7 +139,7 @@ paths:
       operationId: deleteAppSession
       security: [{appCheck: [], bearerAuth: []}]
       summary: Sign out
-      description: Ends the session of the app token sent as the bearer. The answer is 204 whatever the bearer was, including a token that had already expired or been ended. Of the requests that verify as coming from the app, only sign-outs that end nothing are counted towards the 429.
+      description: Ends the session of the app token sent as the bearer. The answer is 204 whatever the bearer was, including a token that had already expired or been ended. A sign-out that ends a session is not counted. One that ends nothing is counted on the per-address window that the app's signed-out traffic from that address also counts on, and that window is what answers the 429.
       responses:
         "204":
           description: The token no longer works.

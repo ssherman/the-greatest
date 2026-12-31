@@ -28,8 +28,9 @@ module Services
       KEY_TTL = 6.hours
 
       # New keys are asked for from this age on, while the held ones can still be
-      # used: a fetch that fails then costs nobody anything, and there is an hour
-      # to try again in.
+      # used: a fetch that fails then refuses nobody, and there is an hour to try
+      # again in. Requests in this process still wait on the lock while that
+      # fetch times out.
       KEY_REFRESH_AFTER = 5.hours
       UNKNOWN_KID_REFETCH_COOLDOWN = 30.seconds
       KEY_CACHE_LOCK = Monitor.new
