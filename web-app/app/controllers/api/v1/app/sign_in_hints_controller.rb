@@ -16,14 +16,18 @@ module Api
 
         private
 
-        # Postgres refuses a null byte, which would otherwise be a 500.
+        # Stripped, because a phone keyboard's completion leaves a space behind.
+        # Postgres refuses a null byte, which would otherwise be a 500; looked
+        # for first, because strip takes one off the ends.
         def email
           value = params[:email]
           raise ::Api::Page::InvalidParameter, "email is required and must be a string" unless value.is_a?(String) && value.present?
-          raise ::Api::Page::InvalidParameter, "email must be at most #{MAX_EMAIL_LENGTH} characters" if value.length > MAX_EMAIL_LENGTH
           raise ::Api::Page::InvalidParameter, "email must not contain a null byte" if value.include?("\u0000")
 
-          value
+          address = value.strip
+          raise ::Api::Page::InvalidParameter, "email must be at most #{MAX_EMAIL_LENGTH} characters" if address.length > MAX_EMAIL_LENGTH
+
+          address
         end
       end
     end

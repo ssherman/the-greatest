@@ -51,6 +51,15 @@ module Api
           assert_response :success
         end
 
+        test "space around the address is ignored, and does not count towards its length" do
+          hint({email: " #{users(:google_user).email} "})
+          assert_response :success
+          assert_equal "google", response.parsed_body.dig("data", "provider")
+
+          hint({email: "#{"a" * 242}@example.com  "})
+          assert_response :success
+        end
+
         test "without App Check it is app_check_failed and nothing is looked up" do
           ::Services::AuthProviderHint.expects(:call).never
 
