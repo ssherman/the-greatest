@@ -60,7 +60,12 @@ Shane's, 2026-12-28 and 2026-12-29:
   and email with a password.
 - Saved searches are wanted but come last in the first version, if they fit.
 
+- A signed-out reader should not run into errors because of API limits (2026-12-30).
+
 Claude's calls (not yet confirmed line by line):
+
+- The app never shows a rate-limit error for ordinary use. If the API answers 429 it keeps what is on
+  screen, waits the time the API names, and tries again.
 
 - The app lives in `ios/` at the repository root, a sibling of `web-app/`. An API change and the screen
   that uses it then land in one pull request.

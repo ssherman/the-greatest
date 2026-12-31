@@ -16,6 +16,9 @@ before signing in. The API also has to stay a paid benefit for everyone who is n
 ## Goals
 
 - The app, and only the app, reads the catalogue signed out.
+- A signed-out reader using the app normally does not meet a rate-limit error, including on a mobile
+  network where thousands of phones share one address. Shane, 2026-12-30: "i just don't want anonymous
+  users who use the app to run into errors because of api limits".
 - A reader signs in to the app with their existing account and gets their library, member or not.
 - Scripts, other apps and personal tokens behave exactly as they do today.
 - Android can use all of it unchanged.
@@ -28,7 +31,8 @@ before signing in. The API also has to stay a paid benefit for everyone who is n
 - Stopping a determined attacker with a jailbroken phone. The bar is that using the API for free takes
   real effort and is rate limited, not that it is impossible.
 
-**It has failed if** a non-member can script the API with a token lifted from the app and nothing slows
+**It has failed if** signed-out readers see limit errors because strangers on their network used the app,
+if a non-member can script the API with a token lifted from the app and nothing slows
 them down, if an existing personal token or MCP connection changes behaviour, or if a reader with an
 account on the site cannot sign in to it from the app.
 
@@ -40,7 +44,7 @@ How Rails knows a request comes from the real app:
    app and gets a short-lived signed token. Rails checks the signature with Google's public keys, the
    same kind of check `JwtValidationService` already does for sign-in tokens. One mechanism covers
    iPhone now and Android (Play Integrity) later. No cost. The token names the app, not the phone, so it
-   cannot be a rate-limit key.
+   cannot be a rate-limit key; the guest pass below supplies one.
 2. Apple App Attest directly. Rails verifies Apple's attestations itself and keeps a key per install,
    which would give a per-install rate-limit key. Android then needs a second, different mechanism, and
    Rails takes on attestation parsing that App Check does for us.
@@ -60,19 +64,21 @@ How a signed-in reader is recognised on each call:
 
 ### Two credentials
 
-Every request from the app carries an App Check token in the `X-Firebase-AppCheck` header. A signed-in
-request also carries `Authorization: Bearer <app token>`.
+Every request from the app carries an App Check token in the `X-Firebase-AppCheck` header, and a bearer
+token in `Authorization`: a guest pass when signed out, an app token when signed in.
 
 | Request carries | Rails sees |
 | --- | --- |
 | A personal token or an MCP OAuth token | What it sees today. App Check is not looked at. |
-| A valid App Check token, no `Authorization` | An app guest. |
+| A valid App Check token and a valid guest pass | An app guest: that install of the app. |
 | A valid App Check token and a live app token | An app reader: that user. |
-| An app token with no valid App Check token | 401. |
-| An App Check token that fails verification, and no personal or OAuth token | 401. It is never treated as a guest. |
+| A valid App Check token and no bearer token | Nobody. Only the endpoints that hand out a guest pass or an app token accept this. |
+| A guest pass or an app token with no valid App Check token | 401. |
+| An App Check token that fails verification, and no personal or OAuth token | 401. |
 
-`Services::Api::Authenticator` stays the only code that decides who is calling. App tokens have their own
-prefix so they are told apart from personal tokens (`tg_`) by shape, before any database read.
+`Services::Api::Authenticator` stays the only code that decides who is calling. Guest passes and app
+tokens each have their own prefix, so they are told apart from personal tokens (`tg_`) and from each
+other by shape, before any database read.
 
 App credentials work on `/api/v1` only. On `/api/mcp`, `/api/mcp/admin` and `/api/v1/admin` they are a
 401, guest or reader: `Api::McpController` asks only for `books:read`, so without this rule a free
@@ -116,11 +122,35 @@ API can be called with curl; with it off, any `X-Firebase-AppCheck` value is acc
   - `hide_read=true` on discover. Today a nil owner is silently ignored
     (`Books::SavedSearchQuery.read_book_ids`); for a guest it must be the "sign in" 401, by an explicit
     check.
-- Rate limited per visitor IP on a new `app_guest` tier, through the same `visitor_ip` every other IP
-  limit uses. Phones on one mobile network can share an address, so the tier is generous.
+- Rate limited per install, through the guest pass (next section), on a new `app_guest` tier. The tier
+  is sized so that a person browsing and scanning does not reach it.
 - A guest who calls something that needs a reader (the library, `hide_read=true`) gets a 401 with a
   code that means "sign in", not today's 403 `insufficient_scope`. The app uses it to show the sign-in
   screen.
+
+### Guest pass
+
+Limiting guests by network address would break the goal above: mobile networks put thousands of phones
+behind one address, so any per-address limit low enough to mean something would sooner or later refuse
+an innocent reader. App Check cannot help, because its token is the same for every phone. So each
+install gets its own identity:
+
+- `POST /api/v1/app/guest`, with a valid App Check token and no bearer token, answers with a guest pass
+  and when it expires.
+- The pass is signed by Rails and holds a random install id and its issue time. Nothing is stored:
+  there may be far more guests than accounts, and there is nothing about a guest to keep. It lasts 90
+  days. When it expires the app asks for another, without the reader noticing.
+- Guest requests count on that install id.
+- Two per-address limits remain, as protection against floods and not as the working limit:
+  - a high ceiling on all guest requests from one address;
+  - a limit on new passes from one address, so that a lifted App Check token cannot mint identities
+    without bound. A phone asks for a pass about once in 90 days, so this can be far above what a busy
+    network needs.
+- A pass cannot be revoked on its own. Changing the signing purpose revokes all of them, and every app
+  quietly fetches a new one.
+
+Reaching either per-address limit still answers 429 with `Retry-After`. The app's side of the promise is
+in the overview: it waits and retries without showing an error.
 
 ### App reader
 
@@ -143,8 +173,8 @@ share that window, so one misbehaving phone could lock out its neighbours.
 
 - App Check is verified first. It needs no database read.
 - A request with a valid App Check token is neither refused by that window nor counted on it. A failure
-  after that point (an expired or unknown app token) counts on the `app_guest` window for the address
-  instead.
+  after that point (an expired pass, an expired or unknown app token) counts on the per-address guest
+  ceiling instead.
 - A request whose App Check token fails verification counts on the existing failure window, like any
   other junk.
 
@@ -167,6 +197,7 @@ token. The reader signs in again only when Firebase itself says so (password cha
 
 All under `/api/v1/app/`, books host only, all requiring a valid App Check token.
 
+- `POST /api/v1/app/guest`. Hands out a guest pass (see "Guest pass").
 - `POST /api/v1/app/session`. Body: the Firebase ID token. Runs `Services::AuthenticationService` exactly
   as `AuthController#sign_in` does, with `signup_domain` from the host, so finding, linking and creating
   the user follow the site's rules and nothing is re-implemented. Answers with the app token, when it
@@ -190,7 +221,7 @@ JavaScript does today. They need nothing from Rails.
 
 ### Contract
 
-The four endpoints are described in a new `web-app/config/api/v1/app_openapi.yaml`, served at
+The five endpoints are described in a new `web-app/config/api/v1/app_openapi.yaml`, served at
 `GET /api/v1/app/openapi.json`, following the admin API's precedent of a separate document. Reasons:
 
 - `/developers` and the MCP tool list are generated from the public document and must not advertise
@@ -237,6 +268,8 @@ registering a debug token.
   bad signature, wrong `alg`, key fetch failing with and without a cached copy.
 - Integration tests for each row of the credentials table, the guest and reader scope sets, the "sign
   in" 401, both rate-limit tiers, session expiry, and each sign-in error code.
+- Guest passes: a tampered pass, an expired pass, and two installs behind one address each keeping
+  their own full allowance. The last one is the test of the goal.
 - Existing API tests pass unchanged. That is the evidence that personal tokens and MCP are untouched.
 - No Playwright test: there is no new page.
 
@@ -259,8 +292,9 @@ here.
 ## Left to the builder
 
 - Names: the service classes, the problem codes, the token prefix, the configuration keys.
-- The numbers for the `app` and `app_guest` tiers. Start generous; they are one line in
-  `config/initializers/api.rb`.
+- The numbers for the `app` and `app_guest` tiers, the per-address guest ceiling and the limit on new
+  passes. Start generous; they are lines in `config/initializers/api.rb`. For scale: a member's token
+  gets 60 a minute today, and one screen of the app can take several calls.
 - Whether the project number and app ids are literals in Rails configuration or environment variables.
 - How the key set is cached, following `JwtValidationService`.
 - The exact shape of the user in the session and `me` responses.
