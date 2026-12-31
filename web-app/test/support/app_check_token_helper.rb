@@ -69,6 +69,19 @@ module AppCheckTokenHelper
       {"X-Firebase-AppCheck" => token(overrides)}
     end
 
+    # What a signed-out install sends, each call a new install. ip: makes the
+    # request come from that address.
+    def guest_headers(ip: nil)
+      headers = header.merge("Authorization" => "Bearer #{Services::Api::GuestPasses.issue[:token]}")
+      ip ? headers.merge("REMOTE_ADDR" => ip) : headers
+    end
+
+    # What a signed-in install sends, each call a new app session for `user`.
+    def reader_headers(user)
+      made = Services::Api::AppSessions.create(user: user, client: "ios", ip: "203.0.113.1", user_agent: "app test")
+      header.merge("Authorization" => "Bearer #{made[:secret]}")
+    end
+
     private
 
     # A method, not a constant: see FirebaseTokenHelper.certs_url.

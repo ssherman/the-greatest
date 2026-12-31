@@ -75,11 +75,21 @@ module Api
         scope = action_scopes ? action_scopes[action_name] : required_scope
         raise "#{self.class.name} declares no required scope for #{action_name}" if scope.nil?
         return if current_principal.scope?(scope)
+        # Signing in is what a guest is missing, whatever the scope.
+        return require_reader! if current_principal.guest?
 
         render_problem(
           ::Api::Problem.new(:insufficient_scope, detail: "This endpoint requires the #{scope} scope."),
           www_authenticate: %(Bearer error="insufficient_scope", scope="#{scope}")
         )
+      end
+
+      # For what only makes sense for a signed-in reader but asks for a scope an
+      # app guest holds. Every caller except a guest has a user.
+      def require_reader!
+        return if current_principal.user
+
+        render_problem(::Api::Problem.new(:sign_in_required, detail: "Sign in to use this."))
       end
 
       # Paginates a relation (or nil, when there is nothing to read from) and

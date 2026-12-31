@@ -20,6 +20,10 @@ module Api
 
         def index
           filters = ::Api::DiscoverBookFilters.call(params)
+          # The query ignores hide_read when there is no owner to have read anything.
+          require_reader! if filters.applied[:hide_read]
+          return if performed?
+
           page_number = ::Api::Page.integer(params[:page], name: "page", default: 1, min: 1, max: ::Api::Page::MAX_PAGE)
           per_page = ::Api::Page.integer(params[:per_page], name: "per_page", default: ::Api::Page::DEFAULT_PER_PAGE, min: 1, max: ::Api::Page::MAX_PER_PAGE)
 
