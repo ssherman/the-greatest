@@ -137,7 +137,8 @@ install gets its own identity:
 
 - `POST /api/v1/app/guest`, with a valid App Check token and no bearer token, answers with a guest pass
   and when it expires.
-- The pass is signed by Rails and holds a random install id and its issue time. Nothing is stored:
+- The pass is signed by Rails and holds a random install id and its expiry, inside the
+  signed payload. Nothing is stored:
   there may be far more guests than accounts, and there is nothing about a guest to keep. It lasts 90
   days. When it expires the app asks for another, without the reader noticing.
 - Guest requests count on that install id.
