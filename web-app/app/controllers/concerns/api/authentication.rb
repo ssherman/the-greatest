@@ -13,8 +13,9 @@ module Api
   #
   # The mobile app is the other exception. Phones on one mobile network share an
   # address, so a request whose App Check token verified is neither refused by
-  # the failure window nor counted on it: a guest, and an app credential that
-  # failed, count on the much larger per-address guest window instead. That is
+  # the failure window nor counted on it. One that then fails to authenticate
+  # counts on the much larger per-address guest window instead. (A guest who gets
+  # in is counted by Api::RateLimited.) Whether App Check verified is
   # only known after the authenticator has run, so an app request over the
   # failure window is refused then, not before. App Check needs no database read.
   # Having no keys to verify App Check with is our outage, not the caller's junk:
@@ -67,15 +68,7 @@ module Api
         !Services::Api::Tokens::SECRET_FORMAT.match?(Services::Api::Authenticator.bearer_value(request).to_s)
     end
 
-    # A guest also counts on its address, a ceiling against floods. Its headers
-    # are set only when it refuses: otherwise the guest's own window is the one
-    # to report, and Api::RateLimited does that.
     def accept_principal(principal)
-      if principal.guest?
-        verdict = Services::Api::RateLimiter.hit_ip(:app_guest_address, visitor_ip)
-        return refuse_over_limit(verdict) if verdict.exceeded?
-      end
-
       @current_principal = principal
       ::ErrorTracking.identify(principal.user.id) if principal.user
     end

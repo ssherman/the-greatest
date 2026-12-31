@@ -105,10 +105,15 @@ Rails.application.configure do
 
   # The mobile app, per visitor IP per minute. A mobile network puts thousands of
   # phones behind one address, so these are protection against floods, not the
-  # working limits (those are the app tiers above): all guest requests, new guest
-  # passes, sign-ins, and sign-in hints.
+  # working limits (those are the app tiers above): guest requests, new guest
+  # passes, sign-ins, and sign-in hints. A guest request counts here only while
+  # its install is within its own tier. The pass limit is high because nothing
+  # identifies an install before it has a pass, so one phone retrying in a loop
+  # would otherwise shut out every new install behind its address; a lower one
+  # would protect nothing, as 20 passes at 300 a minute already reach the ceiling
+  # on guest requests.
   config.x.api.app_guest_address_per_minute = 6_000
-  config.x.api.app_guest_pass_per_minute = 60
+  config.x.api.app_guest_pass_per_minute = 600
   config.x.api.app_session_per_minute = 30
   config.x.api.app_sign_in_hint_per_minute = 20
 end

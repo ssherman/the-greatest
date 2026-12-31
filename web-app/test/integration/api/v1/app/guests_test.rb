@@ -65,9 +65,9 @@ module Api
           refute_includes lines.join("\n"), headers["X-Firebase-AppCheck"]
         end
 
-        test "the 61st pass in a minute from one address is a 429, and another address is unaffected" do
+        test "the 601st pass in a minute from one address is a 429, and another address is unaffected" do
           freeze_time do
-            60.times do
+            600.times do
               post "/api/v1/app/guest", headers: AppCheckTokenHelper.header
               assert_response :created
             end
@@ -76,7 +76,7 @@ module Api
             assert_response :too_many_requests
             assert_equal "rate_limited", code
             assert response.headers["Retry-After"].present?
-            assert_equal %w[60 0], response.headers.values_at("X-RateLimit-Limit", "X-RateLimit-Remaining")
+            assert_equal %w[600 0], response.headers.values_at("X-RateLimit-Limit", "X-RateLimit-Remaining")
 
             post "/api/v1/app/guest", headers: AppCheckTokenHelper.header.merge("REMOTE_ADDR" => "203.0.113.9")
             assert_response :created

@@ -373,7 +373,7 @@ module Services
 
       test "the app windows count per address and ignore connector ranges" do
         connector_ip = "160.79.104.10"
-        limits = {app_guest_address: 6_000, app_guest_pass: 60, app_session: 30, app_sign_in_hint: 20}
+        limits = {app_guest_address: 6_000, app_guest_pass: 600, app_session: 30, app_sign_in_hint: 20}
 
         limits.each do |window, limit|
           verdict = RateLimiter.hit_ip(window, connector_ip, now: NOW)

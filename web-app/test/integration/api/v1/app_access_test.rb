@@ -246,6 +246,36 @@ module Api
         end
       end
 
+      test "an install over its own limit stops counting on its address, so its neighbour is still served" do
+        lower_tier(:app_guest, per_minute: 3)
+        Rails.application.config.x.api.stubs(:app_guest_address_per_minute).returns(5)
+        looping = AppCheckTokenHelper.guest_headers(ip: "203.0.113.7")
+
+        freeze_time do
+          statuses = Array.new(10) do
+            get "/api/v1/books?per_page=1", headers: looping
+            response.status
+          end
+          assert_equal [200] * 3 + [429] * 7, statuses
+          assert_equal "3", response.headers["X-RateLimit-Limit"]
+          assert_equal 2, RateLimiter.peek_ip(:app_guest_address, "203.0.113.7").minute.remaining
+
+          get "/api/v1/books?per_page=1", headers: AppCheckTokenHelper.guest_headers(ip: "203.0.113.7")
+          assert_response :success
+        end
+      end
+
+      test "a 429 from the guest address ceiling carries no daily headers" do
+        Rails.application.config.x.api.stubs(:app_guest_address_per_minute).returns(0)
+
+        get "/api/v1/books?per_page=1", headers: AppCheckTokenHelper.guest_headers
+
+        assert_response :too_many_requests
+        assert_equal "0", response.headers["X-RateLimit-Limit"]
+        assert response.headers["Retry-After"].present?
+        assert_empty response.headers.to_h.keys.grep(/\Ax-ratelimit-daily/i)
+      end
+
       test "a signed-in reader is not held to the guest address ceiling" do
         Rails.application.config.x.api.stubs(:app_guest_address_per_minute).returns(0)
 
