@@ -23,9 +23,16 @@ info:
     reader 403 `insufficient_scope`.
 
     On any of those operations the app can also be sent 401 `app_check_failed`,
-    401 `sign_in_required` and 503 `service_unavailable`, which the public document does not
-    list for every operation. The bodies are the `Problem` described here. Only 401
-    `unauthenticated` and 401 `invalid_token` carry `WWW-Authenticate`.
+    401 `sign_in_required` and 503 `service_unavailable`. The public document leaves gaps
+    here: the `code` enum of its `Problem` has neither `app_check_failed` nor
+    `sign_in_required`, and most of its operations list no 503. A client generated from it
+    with closed enums fails to decode what is missing, which includes the `sign_in_required` a
+    guest gets on every library operation. So the app must look at an error body before the generated
+    decoding does: read `code` as a plain string, decode these three with the `Problem`
+    described here, and leave every other code to the public document, whose `Problem` has
+    codes this one does not (`not_found`, for example).
+
+    Among the 401s, only `unauthenticated` and `invalid_token` carry `WWW-Authenticate`.
 
     App credentials are refused with a 401 on the admin endpoints (`/api/v1/admin/*`) and on
     the MCP endpoints (`/api/mcp`, `/api/mcp/admin`).
