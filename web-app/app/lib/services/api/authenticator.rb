@@ -8,6 +8,8 @@ module Services
     #   :unauthenticated     no Authorization header at all       -> 401, `Bearer`
     #   :invalid_token       wrong scheme, malformed, unknown, expired -> 401, `Bearer error="invalid_token"`
     #   :membership_required a person with no effective scope and no active membership -> 403, no challenge
+    #   :app_check_failed    an app credential without a valid App Check token
+    #   :app_check_unavailable no keys to verify an App Check token with, so nobody is let in
     #
     # The only place that knows what a token IS. A session cookie is never
     # consulted: the API is stateless by design.
@@ -20,6 +22,14 @@ module Services
     # :invalid_token on /api/v1/* and on the other MCP endpoint. An OAuth token whose
     # holder lost their membership is :invalid_token, never :membership_required.
     #
+    # The mobile app is the third kind of caller. It sends an App Check token
+    # (AppCheck: this is our app) and a bearer that is a guest pass (GuestPasses)
+    # or an app token (AppSessions). Both are worthless without the App Check
+    # token, and off the app's paths (app_path?) they are unknown bearers like
+    # any other. What an app reader may do is fixed: it never depends on the
+    # account's membership or role. A personal token is always just that,
+    # whatever other headers come with it.
+    #
     # One exception: a request dispatched in-process by the MCP server already
     # carries a principal in the Rack env (::Api::DispatchedRequest). It is
     # returned as is, with no second token lookup and no record_use. The MCP
@@ -29,9 +39,20 @@ module Services
     # NOTE the root anchor on ::Api::Principal -- inside Services::Api a bare
     # `Api::Principal` resolves to Services::Api::Principal and raises.
     class Authenticator
-      Result = Struct.new(:success?, :data, :errors, keyword_init: true)
+      # app_verified: the request carried an App Check token and it verified,
+      # whether or not the bearer beside it was any good.
+      Result = Struct.new(:success?, :data, :errors, :app_verified, keyword_init: true)
 
       def self.call(request) = new(request).call
+
+      # Where app credentials are accepted: /api/v1 except its admin API.
+      # Squeezed as the router squeezes, or /api/v1//admin would pass for an app
+      # path and still reach an admin controller. As bytes: squeeze raises on
+      # invalid UTF-8.
+      def self.app_path?(path)
+        path = path.b.squeeze("/")
+        path.start_with?("/api/v1/") && path != "/api/v1/admin" && !path.start_with?("/api/v1/admin/")
+      end
 
       def initialize(request)
         @request = request
@@ -42,9 +63,10 @@ module Services
         return success(dispatched) if dispatched
 
         header = @request.authorization
-        return failure(:unauthenticated) if header.blank?
+        secret = bearer_value(header) if header.present?
+        return authenticate_app(header, secret) if app_request?(secret)
 
-        secret = bearer_value(header)
+        return failure(:unauthenticated) if header.blank?
         return failure(:invalid_token) if secret.nil?
 
         personal = Tokens.authenticate(secret)
@@ -57,6 +79,64 @@ module Services
       end
 
       private
+
+      # A personal token is recognised first, so an App Check header beside it
+      # is never looked at.
+      def app_request?(secret)
+        return false if Tokens::SECRET_FORMAT.match?(secret.to_s)
+        return false unless self.class.app_path?(@request.path)
+
+        app_check_token.present? || GuestPasses.shape?(secret) || AppSessions.shape?(secret)
+      end
+
+      # App Check first: it needs no database read, so a request that is not from
+      # our app never reaches the sessions table.
+      def authenticate_app(header, secret)
+        return failure(:app_check_failed) if app_check_token.blank?
+
+        app_check = AppCheck.verify(app_check_token)
+        return refuse_app_check(app_check.errors.first) unless app_check.success?
+        return failure(:unauthenticated, app_verified: true) if header.blank?
+
+        principal = app_principal(secret)
+        return failure(:invalid_token, app_verified: true) if principal.nil?
+
+        success(principal, app_verified: true)
+      end
+
+      def refuse_app_check(reason)
+        return failure(:app_check_unavailable) if reason == :keys_unavailable
+
+        Rails.logger.info("event=api_app_check_refused reason=#{reason}")
+        failure(:app_check_failed)
+      end
+
+      def app_principal(secret)
+        if GuestPasses.shape?(secret)
+          guest_principal(secret)
+        elsif AppSessions.shape?(secret)
+          reader_principal(secret)
+        end
+      end
+
+      # The rate limiter counts a guest on install_id, so there is no guest
+      # without one.
+      def guest_principal(pass)
+        install_id = GuestPasses.verify(pass)
+        return if install_id.blank?
+
+        ::Api::Principal.new(user: nil, token: nil, scopes: ::Api::Principal::APP_GUEST_SCOPES, tier: :app_guest, install_id: install_id)
+      end
+
+      def reader_principal(secret)
+        session = AppSessions.authenticate(secret)
+        return if session.nil?
+
+        AppSessions.record_use(session)
+        ::Api::Principal.new(user: session.user, token: session, scopes: ::Api::Principal::APP_READER_SCOPES, tier: :app)
+      end
+
+      def app_check_token = @request.headers[AppCheck::HEADER]
 
       def authenticate_personal(token)
         user = token.user
@@ -94,9 +174,13 @@ module Services
         value&.strip.presence
       end
 
-      def success(principal) = Result.new(success?: true, data: principal, errors: [])
+      def success(principal, app_verified: false)
+        Result.new(success?: true, data: principal, errors: [], app_verified: app_verified)
+      end
 
-      def failure(code) = Result.new(success?: false, data: nil, errors: [code])
+      def failure(code, app_verified: false)
+        Result.new(success?: false, data: nil, errors: [code], app_verified: app_verified)
+      end
     end
   end
 end

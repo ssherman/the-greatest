@@ -306,6 +306,189 @@ module Services
 
         assert_nil api_tokens(:non_member_token).reload.last_used_at
       end
+
+      # --- The mobile app's credentials ---
+
+      # App Check keys are cached in the process, so a test that serves its own
+      # must not leave them behind.
+      setup { AppCheck.reset_key_cache! }
+      teardown { AppCheck.reset_key_cache! }
+
+      def app_request(bearer: nil, app_check: AppCheckTokenHelper.token, path: "/api/v1/books")
+        env = {}
+        env["HTTP_AUTHORIZATION"] = "Bearer #{bearer}" if bearer
+        env["HTTP_X_FIREBASE_APPCHECK"] = app_check if app_check
+        ActionDispatch::Request.new(Rack::MockRequest.env_for(path, env))
+      end
+
+      def app_session(user = users(:regular_user))
+        AppSessions.create(user: user, client: "ios", ip: nil, user_agent: nil)
+      end
+
+      def assert_refused(code, result, app_verified:)
+        assert_equal [false, nil, [code], app_verified],
+          [result.success?, result.data, result.errors, result.app_verified]
+      end
+
+      test "app check and a guest pass yield a guest principal" do
+        AppCheckTokenHelper.configure!
+        pass = GuestPasses.issue
+
+        result = Authenticator.call(app_request(bearer: pass[:token]))
+
+        assert result.success?
+        assert_equal true, result.app_verified
+        principal = result.data
+        assert_nil principal.user
+        assert_nil principal.token
+        assert_equal ["books:read"], principal.scopes
+        assert_equal :app_guest, principal.tier
+        assert_equal pass[:install_id], principal.install_id
+      end
+
+      test "app check and an app token yield an app reader" do
+        AppCheckTokenHelper.configure!
+        made = app_session
+
+        result = Authenticator.call(app_request(bearer: made[:secret]))
+
+        assert result.success?
+        assert_equal true, result.app_verified
+        principal = result.data
+        assert_equal users(:regular_user), principal.user
+        assert_equal made[:session], principal.token
+        assert_equal ::Api::Principal::APP_READER_SCOPES, principal.scopes
+        assert_equal :app, principal.tier
+        assert_nil principal.install_id
+      end
+
+      test "an admin's app token still carries only the three reader scopes" do
+        AppCheckTokenHelper.configure!
+
+        result = Authenticator.call(app_request(bearer: app_session(users(:admin_user))[:secret]))
+
+        assert_equal ["books:read", "books:library:read", "books:library:write"], result.data.scopes
+        assert_equal :app, result.data.tier
+      end
+
+      test "a non-member's app token carries the three reader scopes" do
+        AppCheckTokenHelper.configure!
+        user = users(:user_with_expired_membership)
+        refute user.member?
+
+        result = Authenticator.call(app_request(bearer: app_session(user)[:secret]))
+
+        assert result.success?
+        assert_equal ["books:read", "books:library:read", "books:library:write"], result.data.scopes
+      end
+
+      test "an app credential without an App Check header is :app_check_failed" do
+        AppCheckTokenHelper.configure!
+
+        [app_session[:secret], GuestPasses.issue[:token]].each do |bearer|
+          assert_refused :app_check_failed, Authenticator.call(app_request(bearer: bearer, app_check: nil)), app_verified: false
+        end
+      end
+
+      test "a guest pass with a failing App Check token is :app_check_failed" do
+        AppCheckTokenHelper.configure!
+        expired = AppCheckTokenHelper.token("exp" => 10.minutes.ago.to_i)
+
+        result = Authenticator.call(app_request(bearer: GuestPasses.issue[:token], app_check: expired))
+
+        assert_refused :app_check_failed, result, app_verified: false
+      end
+
+      test "a refused App Check token is logged by reason and never by value" do
+        AppCheckTokenHelper.configure!
+        expired = AppCheckTokenHelper.token("exp" => 10.minutes.ago.to_i)
+        Rails.logger.expects(:info).with("event=api_app_check_refused reason=expired").once
+
+        Authenticator.call(app_request(bearer: GuestPasses.issue[:token], app_check: expired))
+      end
+
+      test "no App Check keys to verify with is :app_check_unavailable" do
+        AppCheckTokenHelper.configure!
+        AppCheckTokenHelper.stub_key_fetch_failure!
+
+        result = Authenticator.call(app_request(bearer: GuestPasses.issue[:token]))
+
+        assert_refused :app_check_unavailable, result, app_verified: false
+      end
+
+      test "a valid app check and no bearer is :unauthenticated with the app verified" do
+        AppCheckTokenHelper.configure!
+
+        assert_refused :unauthenticated, Authenticator.call(app_request), app_verified: true
+      end
+
+      test "a valid app check with a dead or unknown bearer is :invalid_token with the app verified" do
+        AppCheckTokenHelper.configure!
+        made = app_session
+        made[:session].update_columns(last_active_at: 91.days.ago)
+        expired_pass = GuestPasses.issue(now: 91.days.ago)[:token]
+
+        [made[:secret], expired_pass, "tgg_forged", "not-a-real-token"].each do |bearer|
+          assert_refused :invalid_token, Authenticator.call(app_request(bearer: bearer)), app_verified: true
+        end
+      end
+
+      test "a personal token ignores the App Check header, valid or not" do
+        AppCheckTokenHelper.configure!
+        AppCheck.expects(:verify).never
+
+        ["junk", AppCheckTokenHelper.token].each do |app_check|
+          result = Authenticator.call(app_request(bearer: ApiTokenSecrets::MEMBER, app_check: app_check))
+
+          assert result.success?
+          assert_equal false, result.app_verified
+          assert_equal :member, result.data.tier
+          assert_equal api_tokens(:regular_user_token), result.data.token
+        end
+      end
+
+      test "a refused personal token is refused the same way beside an App Check header" do
+        AppCheckTokenHelper.configure!
+
+        assert_refused :membership_required, Authenticator.call(app_request(bearer: ApiTokenSecrets::NON_MEMBER)), app_verified: false
+        assert_refused :invalid_token, Authenticator.call(app_request(bearer: ApiTokenSecrets::EXPIRED)), app_verified: false
+      end
+
+      test "app credentials are :invalid_token off the app's paths" do
+        AppCheckTokenHelper.configure!
+
+        ["/api/mcp", "/api/mcp/admin", "/api/v1/admin/books", "/api/v1//admin/books"].each do |path|
+          [GuestPasses.issue[:token], app_session[:secret]].each do |bearer|
+            assert_refused :invalid_token, Authenticator.call(app_request(bearer: bearer, path: path)), app_verified: false
+          end
+        end
+      end
+
+      test "an App Check header alone on /api/mcp is :unauthenticated with nothing verified" do
+        AppCheckTokenHelper.configure!
+
+        assert_refused :unauthenticated, Authenticator.call(app_request(path: "/api/mcp")), app_verified: false
+      end
+
+      test "an app token's last use slides once it is more than a day old" do
+        AppCheckTokenHelper.configure!
+        made = app_session
+        made[:session].update_columns(last_active_at: 2.days.ago)
+
+        Authenticator.call(app_request(bearer: made[:secret]))
+
+        assert_in_delta Time.current, made[:session].reload.last_active_at, 5
+      end
+
+      test "app_path? is every /api/v1 path outside admin" do
+        %w[/api/v1/books /api/v1/app/me /api/v1/my/lists /api/v1/administrators].each do |path|
+          assert Authenticator.app_path?(path), path
+        end
+        # The router squeezes repeated slashes, so the last two reach admin controllers.
+        %w[/api/v1/admin /api/v1/admin/books /api/mcp /api/mcp/admin /api/v10/x /api/v1//admin/books //api/v1/admin].each do |path|
+          refute Authenticator.app_path?(path), path
+        end
+      end
     end
   end
 end
