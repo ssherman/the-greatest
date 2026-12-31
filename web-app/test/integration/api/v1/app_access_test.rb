@@ -38,6 +38,26 @@ module Api
         config.stubs(:rate_limits).returns(limits)
       end
 
+      # Yields a sample for each kind of path parameter, by the segment before it.
+      # The searches answer with a hit, so their row rendering runs too.
+      def with_catalogue_for_every_operation
+        book, author = books_books(:war_and_peace), books_authors(:tolstoy)
+        ranking = ranking_configurations(:books_global)
+        RankedItem.create!(item: book, ranking_configuration: ranking, rank: 1, score: 100)
+        RankedItem.create!(item: author, ranking_configuration: ranking_configurations(:books_authors_global), rank: 1, score: 100)
+        list = ::Books::List.create!(name: "Guest sweep list", status: :active)
+        ListItem.create!(list: list, listable: book, position: 1)
+        RankedList.create!(list: list, ranking_configuration: ranking, weight: 10)
+
+        ::Search::Books::Search::BookGeneral.stubs(:call).returns([{id: book.id.to_s, score: 1.0, source: {}}])
+        ::Search::Books::Search::BookSimilar.stubs(:call).returns([{id: books_books(:crime_and_punishment).id.to_s, score: 1.0, source: {}}])
+        ::Search::Books::Search::AuthorGeneral.stubs(:call).returns([{id: author.id.to_s, score: 1.0, source: {}}])
+        ::Search::Books::Search::BookAdvanced.stubs(:call).returns({ids: [book.id], total: 1, total_relation: "eq"})
+
+        yield({"books" => book.slug, "authors" => author.slug, "categories" => "novels",
+               "lists" => list.id, "ranking_configurations" => ranking.id})
+      end
+
       # --- who gets in -----------------------------------------------------------
 
       test "a guest reads the catalogue" do
@@ -194,6 +214,26 @@ module Api
 
         assert_response :forbidden
         assert_equal "insufficient_scope", code
+      end
+
+      # Runs over the document, not a list kept here, so an endpoint added later
+      # that assumes there is a user fails this without anyone thinking of guests.
+      # Only 200 and sign_in_required pass: a 404 would mean the made-up address
+      # never reached the code. A new kind of path parameter needs a sample below.
+      test "every operation of the public document answers a guest, with the data or a request to sign in" do
+        with_catalogue_for_every_operation do |samples|
+          headers = AppCheckTokenHelper.guest_headers
+
+          ::Api::OpenapiDocument.operations(::Api::OpenapiDocument.raw(:public)).each do |operation|
+            path = operation.path.gsub(%r{([^/]+)/\{\w+\}}) { "#{$1}/#{samples.fetch($1)}" }
+            path += "?q=war" if operation.path.start_with?("/api/v1/search/")
+            public_send(operation.http_method, path, headers: headers)
+
+            label = "#{operation.operation_id} #{path}: #{response.status} #{response.body.first(200)}"
+            assert_operator response.status, :<, 500, label
+            assert_includes [[200, nil], [401, "sign_in_required"]], [response.status, code], label
+          end
+        end
       end
 
       test "error tracking is told who a reader is, and nothing for a guest" do
