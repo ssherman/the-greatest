@@ -1,0 +1,429 @@
+openapi: 3.1.0
+info:
+  title: The Greatest API (mobile app)
+  version: "1"
+  description: |
+    The endpoints only The Greatest Books' own mobile app calls: getting a guest pass,
+    signing in and out, and asking who is signed in. The catalogue and the reader's lists
+    are in the public document, `/api/v1/openapi.json`.
+
+    The app sends two credentials. `X-Firebase-AppCheck` carries a Firebase App Check
+    token, which proves the request comes from the app. `Authorization: Bearer` carries
+    either a guest pass (from `createAppGuest`) or, once someone is signed in, an app token
+    (from `createAppSession`). Neither works without the other.
+
+    The books operations of the public document accept the same two credentials in place of
+    a personal access token, although their `security` does not say so. What a caller may do
+    there is fixed and does not depend on the account's membership or role:
+
+    - a guest pass holds `books:read`;
+    - an app token holds `books:read`, `books:library:read` and `books:library:write`.
+
+    An operation outside those scopes answers a guest 401 `sign_in_required` and a signed-in
+    reader 403 `insufficient_scope`.
+
+    On any of those operations the app can also be sent 401 `app_check_failed`,
+    401 `sign_in_required` and 503 `service_unavailable`, which the public document does not
+    list for every operation. The bodies are the `Problem` described here. Only 401
+    `unauthenticated` and 401 `invalid_token` carry `WWW-Authenticate`.
+
+    App credentials are refused with a 401 on the admin endpoints (`/api/v1/admin/*`) and on
+    the MCP endpoints (`/api/mcp`, `/api/mcp/admin`).
+
+    Version 1 evolves additively: fields are added, never renamed, removed or retyped.
+servers:
+  - url: https://thegreatestbooks.org
+paths:
+  /api/v1/app/openapi.json:
+    x-domain: books
+    get:
+      operationId: getAppOpenapi
+      security: []
+      summary: This document
+      responses:
+        "200":
+          description: The app's OpenAPI 3.1 document as JSON, with `servers` set to the host it was fetched from.
+          content:
+            application/json:
+              schema:
+                type: object
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/v1/app/guest:
+    x-domain: books
+    post:
+      operationId: createAppGuest
+      security: [{appCheck: []}]
+      summary: Get a guest pass
+      description: A guest pass for an install nobody is signed in on. Keep it and reuse it until it expires; requests are counted per pass. It cannot be renewed, so get a new one when it expires or is refused as `invalid_token`.
+      responses:
+        "201":
+          description: The new guest pass.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GuestPassItem"
+        "401":
+          $ref: "#/components/responses/AppCheckFailed"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/AppCheckUnavailable"
+  /api/v1/app/session:
+    x-domain: books
+    post:
+      operationId: createAppSession
+      security: [{appCheck: []}]
+      summary: Sign in
+      description: Trades a Firebase ID token for an app token. An account is created for someone signing in for the first time, by the same rules as on the website.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AppSessionCreateRequest"
+      responses:
+        "201":
+          description: The app token and the account it belongs to. The token is shown only here.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppSessionItem"
+        "400":
+          description: "`firebase_id_token` is missing, blank or not a string (`invalid_parameter`)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          description: The request was not verified as coming from the app (`app_check_failed`), or the Firebase ID token is malformed, expired or for another project (`invalid_firebase_token`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: An account already uses this address and Firebase has not verified it for this sign-in (`email_verification_required`). Verify the address, then sign in again.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: The sign-in matches more than one account (`ambiguous_account`). Trying again does not help; the reader has to contact us.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          description: The Firebase ID token comes from a sign-in method the site does not support (`unsupported_provider`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          description: App verification is unavailable (`service_unavailable`), or sign-in could not be completed on our side (`account_lookup_failed`, `user_creation_failed`, `authentication_failed`). Nobody was signed in; try again shortly.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    delete:
+      operationId: deleteAppSession
+      security: [{appCheck: [], bearerAuth: []}]
+      summary: Sign out
+      description: Ends the session of the app token sent as the bearer. The answer is 204 whatever the bearer was, including a token that had already expired or been ended.
+      responses:
+        "204":
+          description: The token no longer works.
+        "401":
+          $ref: "#/components/responses/AppCheckFailed"
+        "503":
+          $ref: "#/components/responses/AppCheckUnavailable"
+  /api/v1/app/sign_in_hint:
+    x-domain: books
+    post:
+      operationId: createAppSignInHint
+      security: [{appCheck: []}]
+      summary: Which provider an address signs in with
+      description: For someone about to use the wrong button. Names the Google, X, Facebook or Apple button the address's account uses.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SignInHintRequest"
+      responses:
+        "200":
+          description: The hint, or null when there is nothing to say.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SignInHintItem"
+        "400":
+          description: "`email` is missing, blank, too long, not a string or holds a null byte (`invalid_parameter`)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "401":
+          $ref: "#/components/responses/AppCheckFailed"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/AppCheckUnavailable"
+  /api/v1/app/me:
+    x-domain: books
+    get:
+      operationId: getAppMe
+      security: [{appCheck: [], bearerAuth: []}]
+      summary: Who is signed in
+      description: The account the app token belongs to.
+      responses:
+        "200":
+          description: The signed-in account.
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+            X-RateLimit-Daily-Limit:
+              $ref: "#/components/headers/X-RateLimit-Daily-Limit"
+            X-RateLimit-Daily-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Daily-Remaining"
+            X-RateLimit-Daily-Reset:
+              $ref: "#/components/headers/X-RateLimit-Daily-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppUserItem"
+        "401":
+          description: The bearer is a guest pass (`sign_in_required`); the request was not verified as coming from the app (`app_check_failed`); the bearer is malformed, unknown, ended or expired (`invalid_token`); or there is none (`unauthenticated`).
+          headers:
+            WWW-Authenticate:
+              $ref: "#/components/headers/WWW-Authenticate"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+            X-RateLimit-Daily-Limit:
+              $ref: "#/components/headers/X-RateLimit-Daily-Limit"
+            X-RateLimit-Daily-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Daily-Remaining"
+            X-RateLimit-Daily-Reset:
+              $ref: "#/components/headers/X-RateLimit-Daily-Reset"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          description: The caller is not the app. A personal access token gets `forbidden`, or `insufficient_scope` or `membership_required` when it could not read books either.
+          headers:
+            WWW-Authenticate:
+              $ref: "#/components/headers/WWW-Authenticate"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+            X-RateLimit-Daily-Limit:
+              $ref: "#/components/headers/X-RateLimit-Daily-Limit"
+            X-RateLimit-Daily-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Daily-Remaining"
+            X-RateLimit-Daily-Reset:
+              $ref: "#/components/headers/X-RateLimit-Daily-Reset"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "429":
+          description: A rate-limit window is exhausted (`rate_limited`). `Retry-After` says when it resets.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/Retry-After"
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+            X-RateLimit-Daily-Limit:
+              $ref: "#/components/headers/X-RateLimit-Daily-Limit"
+            X-RateLimit-Daily-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Daily-Remaining"
+            X-RateLimit-Daily-Reset:
+              $ref: "#/components/headers/X-RateLimit-Daily-Reset"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          $ref: "#/components/responses/AppCheckUnavailable"
+components:
+  securitySchemes:
+    appCheck:
+      type: apiKey
+      in: header
+      name: X-Firebase-AppCheck
+      description: A Firebase App Check token from the app's own attestation provider.
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: A guest pass (`tgg_…`) or an app token (`tga_…`).
+  # `required` is on the header itself, where OpenAPI reads it; beside a $ref it
+  # is ignored. The daily headers are missing when the caller was counted by
+  # address, which has no daily window.
+  headers:
+    X-RateLimit-Limit:
+      description: Requests allowed per calendar minute.
+      required: true
+      schema: {type: integer}
+    X-RateLimit-Remaining:
+      description: Requests left in the current minute.
+      required: true
+      schema: {type: integer}
+    X-RateLimit-Reset:
+      description: Unix time at which the minute window resets.
+      required: true
+      schema: {type: integer}
+    X-RateLimit-Daily-Limit:
+      description: Requests allowed per UTC day.
+      schema: {type: integer}
+    X-RateLimit-Daily-Remaining:
+      description: Requests left today.
+      schema: {type: integer}
+    X-RateLimit-Daily-Reset:
+      description: Unix time of the next 00:00 UTC.
+      schema: {type: integer}
+    Retry-After:
+      description: Seconds until the exhausted window resets.
+      required: true
+      schema: {type: integer}
+    WWW-Authenticate:
+      description: RFC 6750 challenge.
+      schema: {type: string}
+  responses:
+    AppCheckFailed:
+      description: The request was not verified as coming from the app (`app_check_failed`). Get a fresh App Check token and try again.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    AppCheckUnavailable:
+      description: App verification is unavailable right now (`service_unavailable`). Try again shortly.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    TooManyRequests:
+      description: Too many of these requests from one network address in a minute (`rate_limited`). `Retry-After` says when the window resets. Only this answer carries rate-limit headers.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/Retry-After"
+        X-RateLimit-Limit:
+          $ref: "#/components/headers/X-RateLimit-Limit"
+        X-RateLimit-Remaining:
+          $ref: "#/components/headers/X-RateLimit-Remaining"
+        X-RateLimit-Reset:
+          $ref: "#/components/headers/X-RateLimit-Reset"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+  schemas:
+    Problem:
+      description: RFC 9457 Problem Details with a stable `code`.
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        code:
+          type: string
+          enum: [unauthenticated, invalid_token, membership_required, insufficient_scope, forbidden, invalid_parameter, rate_limited, service_unavailable, app_check_failed, sign_in_required, invalid_firebase_token, email_verification_required, ambiguous_account, unsupported_provider, account_lookup_failed, user_creation_failed, authentication_failed]
+        detail:
+          type: string
+    GuestPassItem:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [token, expires_at]
+          properties:
+            token: {type: string, description: The guest pass. Opaque.}
+            expires_at: {type: string, format: date-time, description: When the pass stops working. Using it does not move this.}
+    AppSessionCreateRequest:
+      type: object
+      required: [firebase_id_token]
+      properties:
+        firebase_id_token:
+          type: string
+          minLength: 1
+          description: The ID token Firebase Authentication gave the app when the reader signed in.
+    AppSessionItem:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [token, expires_at, user]
+          properties:
+            token: {type: string, description: The app token. Opaque.}
+            expires_at:
+              type: string
+              format: date-time
+              description: When the token stops working if it is not used again. Use moves this later, up to a year after signing in.
+            user:
+              $ref: "#/components/schemas/AppUser"
+    AppUser:
+      type: object
+      required: [id, name, email, provider]
+      properties:
+        id: {type: integer}
+        name: {type: [string, "null"]}
+        email:
+          type: [string, "null"]
+          description: null for some X and Facebook accounts.
+        provider:
+          type: [string, "null"]
+          enum: [facebook, twitter, google, apple, password, null]
+          description: The method last used to sign in. `twitter` is X.
+    AppUserItem:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/AppUser"
+    SignInHintRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          minLength: 1
+          maxLength: 254
+    SignInHintItem:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: [object, "null"]
+          description: null both for an address with no account and for one that signs in with a password, so that it does not reveal which.
+          required: [provider, label]
+          properties:
+            provider:
+              type: string
+              enum: [google, twitter, facebook, apple]
+            label:
+              type: string
+              description: The name on the provider's button, for example "Google" or "X".
