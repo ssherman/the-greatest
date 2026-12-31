@@ -46,9 +46,9 @@ module Services
       def self.call(request) = new(request).call
 
       # Where app credentials are accepted: /api/v1 except its admin API.
-      # Squeezed as the router squeezes, or /api/v1//admin would pass for an app
-      # path and still reach an admin controller. As bytes: squeeze raises on
-      # invalid UTF-8.
+      # Squeezed so that a path the router has not normalised, such as
+      # /api/v1//admin, is judged like the one it stands for. As bytes: squeeze
+      # raises on invalid UTF-8.
       def self.app_path?(path)
         path = path.b.squeeze("/")
         path.start_with?("/api/v1/") && path != "/api/v1/admin" && !path.start_with?("/api/v1/admin/")

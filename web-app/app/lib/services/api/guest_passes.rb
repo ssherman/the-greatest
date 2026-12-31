@@ -44,9 +44,9 @@ module Services
       # signature. Compared as bytes: start_with? raises on some encodings.
       def self.shape?(token) = token.is_a?(String) && token.b.start_with?(PREFIX)
 
-      # Built here and not with Rails.application.message_verifier, which takes
-      # no options: its messages are not URL-safe, and changing that would change
-      # every verifier in the app. The key is derived the same way.
+      # Built here and not with Rails.application.message_verifier, so that its
+      # settings (URL-safe above all) stay beside the code that needs them and no
+      # initializer has to set them by name.
       def self.verifier
         key = Rails.application.key_generator.generate_key(PURPOSE)
         ActiveSupport::MessageVerifier.new(key, digest: "SHA256", serializer: :json, url_safe: true)

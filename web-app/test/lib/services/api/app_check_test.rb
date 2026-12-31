@@ -18,6 +18,14 @@ module Services
         assert_equal({app_id: AppCheckTokenHelper.app_id, client: "ios"}, result.data)
       end
 
+      test "a token names the client its own app id is configured as" do
+        android_id = "1:123456789012:android:fedcba"
+        Rails.application.config.x.api.stubs(:app_check_apps).returns({AppCheckTokenHelper.app_id => "ios", android_id => "android"})
+
+        assert_equal({app_id: android_id, client: "android"}, AppCheck.verify(AppCheckTokenHelper.token("sub" => android_id)).data)
+        assert_equal "ios", AppCheck.verify(AppCheckTokenHelper.token).data[:client]
+      end
+
       {
         wrong_issuer: {"iss" => "https://firebaseappcheck.googleapis.com/999"},
         wrong_audience: {"aud" => ["projects/999"]},
@@ -31,6 +39,18 @@ module Services
 
       test "refuses a token signed by another key" do
         assert_equal [:bad_signature], AppCheck.verify(AppCheckTokenHelper.token(signing_key: OpenSSL::PKey::RSA.new(2048))).errors
+      end
+
+      # Algorithm confusion: the public key is public, so a verifier that took the
+      # algorithm from the token would accept anyone's HMAC made with it. Signed
+      # by hand because the gem will not make such a token.
+      test "refuses an HS256 token signed with the public key as its secret" do
+        payload = AppCheckTokenHelper.token.split(".")[1]
+        header = Base64.urlsafe_encode64({typ: "JWT", alg: "HS256", kid: AppCheckTokenHelper::DEFAULT_KID}.to_json, padding: false)
+        signature = OpenSSL::HMAC.digest("SHA256", AppCheckTokenHelper.key.public_key.to_pem, "#{header}.#{payload}")
+        forged = "#{header}.#{payload}.#{Base64.urlsafe_encode64(signature, padding: false)}"
+
+        assert_equal [:malformed], AppCheck.verify(forged).errors
       end
 
       test "refuses alg none, a non-JWT typ, a non-string and an empty string as malformed" do

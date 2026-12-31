@@ -103,6 +103,15 @@ module Api
         assert_equal "unauthenticated", code
       end
 
+      test "a verified app with no bearer token is told what the app sends, and anyone else about personal tokens" do
+        get "/api/v1/books", headers: AppCheckTokenHelper.header
+        assert_equal "A guest pass or an app token is required. Send it as `Authorization: Bearer <token>`.", response.parsed_body["detail"]
+        assert_equal "Bearer", response.headers["WWW-Authenticate"]
+
+        get "/api/v1/books"
+        assert_equal "Send a personal access token as `Authorization: Bearer <token>`.", response.parsed_body["detail"]
+      end
+
       test "a bad App Check token is app_check_failed and never a guest" do
         get "/api/v1/books", headers: wrong_app_headers
 

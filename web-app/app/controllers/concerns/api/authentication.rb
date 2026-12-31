@@ -56,7 +56,7 @@ module Api
         return refuse_over_limit(verdict) if shared_window && verdict.exceeded?
       end
       apply_rate_limit_headers(verdict)
-      render_authentication_failure(result.errors.first)
+      render_authentication_failure(result.errors.first, app_verified: result.app_verified)
     end
 
     # Whether the authenticator will ask App Check about this request; says
@@ -78,7 +78,7 @@ module Api
       render_rate_limited(verdict)
     end
 
-    def render_authentication_failure(code)
+    def render_authentication_failure(code, app_verified: false)
       case code
       when :membership_required
         render_problem(::Api::Problem.new(
@@ -86,8 +86,12 @@ module Api
           detail: "API access is a membership benefit. Membership covers every site."
         ))
       when :unauthenticated
-        render_problem(::Api::Problem.new(:unauthenticated, detail: "Send a personal access token as `Authorization: Bearer <token>`."),
-          www_authenticate: bearer_challenge)
+        detail = if app_verified
+          "A guest pass or an app token is required. Send it as `Authorization: Bearer <token>`."
+        else
+          "Send a personal access token as `Authorization: Bearer <token>`."
+        end
+        render_problem(::Api::Problem.new(:unauthenticated, detail: detail), www_authenticate: bearer_challenge)
       when :app_check_failed
         render_problem(::Api::Problem.new(:app_check_failed, detail: "This request could not be verified as coming from the app."))
       when :app_check_unavailable

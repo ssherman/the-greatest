@@ -450,6 +450,39 @@ module Services
         end
       end
 
+      test "a valid app check beside a header that holds no bearer token is :invalid_token with the app verified" do
+        AppCheckTokenHelper.configure!
+
+        ["Basic dXNlcjpwYXNz", "Bearer", "Bearer  "].each do |authorization|
+          request = app_request
+          request.set_header("HTTP_AUTHORIZATION", authorization)
+
+          assert_refused :invalid_token, Authenticator.call(request), app_verified: true
+        end
+      end
+
+      test "a blank App Check header counts as none" do
+        AppCheck.expects(:verify).never
+
+        ["", "  "].each do |blank|
+          assert_refused :app_check_failed, Authenticator.call(app_request(bearer: GuestPasses.issue[:token], app_check: blank)), app_verified: false
+          assert_refused :unauthenticated, Authenticator.call(app_request(app_check: blank)), app_verified: false
+          assert_refused :invalid_token, Authenticator.call(app_request(bearer: "not-a-real-token", app_check: blank)), app_verified: false
+        end
+      end
+
+      test "an OAuth token on /api/mcp authenticates the same with an App Check header as without one" do
+        AppCheck.expects(:verify).never
+        secret = oauth_secret
+
+        without, with = [nil, "anything"].map do |app_check|
+          Authenticator.call(app_request(bearer: secret, app_check: app_check, path: "/api/mcp"))
+        end
+
+        assert without.success?
+        assert_equal without.to_h, with.to_h
+      end
+
       test "a personal token ignores the App Check header, valid or not" do
         AppCheckTokenHelper.configure!
         AppCheck.expects(:verify).never
@@ -501,7 +534,7 @@ module Services
         %w[/api/v1/books /api/v1/app/me /api/v1/my/lists /api/v1/administrators].each do |path|
           assert Authenticator.app_path?(path), path
         end
-        # The router squeezes repeated slashes, so the last two reach admin controllers.
+        # The last two are paths the router has not normalised.
         %w[/api/v1/admin /api/v1/admin/books /api/mcp /api/mcp/admin /api/v10/x /api/v1//admin/books //api/v1/admin].each do |path|
           refute Authenticator.app_path?(path), path
         end
