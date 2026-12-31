@@ -129,7 +129,7 @@ The Rails session is the one record of "signed in". Everything else derives from
 
 | Piece | Behaviour |
 |---|---|
-| `sessions` row | `user_id`, `user_agent`, `ip_address`, `last_active_at`. `User has_many :sessions, dependent: :destroy` |
+| `sessions` row | `user_id`, `user_agent`, `ip_address`, `last_active_at`, plus `client` (`web`, `ios`, `android`) and `token_digest`, which is null for a browser. `User has_many :sessions, dependent: :destroy` |
 | `tg_session` cookie | Signed, HttpOnly, SameSite=Lax, Secure in production. Holds the row id |
 | `tg_uid` cookie | Plain, JS-readable, same attributes minus HttpOnly, same `expires`. Holds only the user id. **Never trusted server-side**: forging it buys signed-in chrome on a cached page until a state endpoint answers 401 and clears it |
 | Idle limit | 90 days since `last_active_at` (`Session::IDLE_TIMEOUT`) |
@@ -142,6 +142,8 @@ The Rails session is the one record of "signed in". Everything else derives from
 **No `Set-Cookie` on cacheable responses.** Cloudflare bypasses its cache when a response sets a cookie, so when `request.session_options[:skip]` is set, `find_current_session` skips its stale-cookie clearing, and the cookie writers (sign-in, sign-out, renewal) only run on uncached responses. An expired or unknown `tg_session` seen there is cleared by the next uncached request.
 
 **Logout** destroys only this browser's row; the user's other devices stay signed in.
+
+**App sessions.** Signing in to the mobile app makes a row in the same table, so the rule above holds for the app too: whatever deletes a user's rows signs their phone out. The app holds an opaque token (`tga_…`) instead of a cookie. `POST /api/v1/app/session` trades a Firebase ID token for it through the same `AuthenticationService` as `/auth/sign_in`, and returns it once; the row keeps only its SHA-256 digest in `token_digest`, and `client` says `ios` or `android`. `Services::Api::AppSessions` creates, looks up and ends these rows. The idle and hard limits and the nightly pruning are the same as for a browser, and API use slides `last_active_at` at most once a day. An expired row is refused on lookup and left for the pruning job. `DELETE /api/v1/app/session` ends that one session. The token works only beside a Firebase App Check token and only on `/api/v1`; see [Public API](public-api.md) § "App access".
 
 **Cutover.** Sign-ins made before this scheme lived in the cookie-store session (`session[:user_id]`), which nothing reads now. They were not converted: everyone signed in again once.
 
@@ -185,7 +187,7 @@ request body carries the JWT and nothing else.
 | Cross-identity linking | Only when the token's `sign_in_provider` is in `AuthenticationService::TRUSTED_EMAIL_PROVIDERS` (or, for any provider, when the token asserts `email_verified: true`). The address is read from the Firebase **provider record** via `ProviderEmailResolver` on a uid miss, falling back to the token claim. `password` is deliberately absent from the allowlist, so a password token links only when it asserts `email_verified: true`; an unverified one whose email matches an existing account raises `UnverifiedEmailConflict` -- it never links and never creates a duplicate. See [OAuth providers](oauth-providers.md) § "Trust is not configuration" |
 | Session fixation | `reset_session` on both sign-in and sign-out; sign-in also destroys the browser's previous `Session` row |
 | Session theft after logout | Expiry and logout are enforced on the `sessions` row, not on the cookie, so a copied `tg_session` stops working when the row goes |
-| Brute force / enumeration | `rate_limit` on `sign_in` and `check_provider`, keyed by `visitor_ip` |
+| Brute force / enumeration | `rate_limit` on `sign_in` and `check_provider`, keyed by `visitor_ip`; the app's sign-in and sign-in hint have per-IP windows of their own at the same rates |
 
 Because `auth_uid` is a single column, a verified-email relink evicts the
 previous Firebase identity. Someone who signs up with an unverified password
@@ -233,6 +235,9 @@ token for any account.
 |------|---------|
 | `app/controllers/books/my/passwords_controller.rb` | The `/my/password` page: decides between the change-password form and the social-provider message. GET only |
 | `app/controllers/auth_controller.rb` | Auth endpoints: `sign_in` (validate JWT, create session), `sign_out` (end this browser's session), `check_provider` (detect OAuth conflicts). Skips CSRF for JSON requests |
+| `app/lib/services/auth_provider_hint.rb` | Which social provider an address signs in with, or nil. Used by `check_provider` and the app's `POST /api/v1/app/sign_in_hint` |
+| `app/controllers/api/v1/app/sessions_controller.rb` | Sign-in and sign-out for the mobile app |
+| `app/lib/services/api/app_sessions.rb` | Creates, looks up and ends the app's `sessions` rows from its opaque token |
 | `app/controllers/concerns/session_authentication.rb` | `current_user`, session start/end/renewal and the two cookies. Included by `ApplicationController`; `Admin::BaseController` renews on every admin request |
 | `app/models/session.rb` | The `sessions` row and the lifetime constants (`IDLE_TIMEOUT`, `MAX_LIFETIME`, `RENEW_AFTER`) |
 | `app/sidekiq/sessions/prune_expired_job.rb` | Nightly (03:15, `config/schedule.yml`) delete of expired rows |
