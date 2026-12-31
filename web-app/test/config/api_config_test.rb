@@ -4,7 +4,7 @@ class ApiConfigTest < ActiveSupport::TestCase
   test "every tier declares a per-minute and a per-day limit" do
     limits = Rails.application.config.x.api.rate_limits
 
-    assert_equal [:admin, :member, :system], limits.keys.sort
+    assert_equal [:admin, :app, :app_guest, :member, :system], limits.keys.sort
     limits.each_value do |tier|
       assert_operator tier.fetch(:per_minute), :>, 0
       assert_operator tier.fetch(:per_day), :>, tier.fetch(:per_minute)
