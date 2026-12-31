@@ -7,13 +7,15 @@
 # untagged paths (this document itself) appear everywhere. Memoised outside
 # development: the file changes only with a deploy.
 #
-# Two documents: the public one, and the admin one (served only to a token
-# holding books:admin:read). The public document never mentions an admin path.
+# Three documents: the public one, the admin one (served only to a token holding
+# books:admin:read), and the mobile app's own endpoints. The public document
+# never mentions an admin or an app path.
 module Api
   module OpenapiDocument
     PATHS = {
       public: Rails.root.join("config/api/v1/openapi.yaml"),
-      admin: Rails.root.join("config/api/v1/admin_openapi.yaml")
+      admin: Rails.root.join("config/api/v1/admin_openapi.yaml"),
+      app: Rails.root.join("config/api/v1/app_openapi.yaml")
     }.freeze
     DOMAIN_KEY = "x-domain"
     HTTP_METHODS = %w[get put post delete patch].freeze

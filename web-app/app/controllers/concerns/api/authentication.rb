@@ -9,8 +9,19 @@ module Api
   # before the lookup would let one caller's junk lock all of them out, valid
   # tokens included. There the (indexed) lookup runs first, a good token goes
   # through, and only a failed one is counted and, once the range window is
-  # over, answered 429. Requires VisitorIp and Api::RateLimited's
-  # apply_rate_limit_headers.
+  # over, answered 429.
+  #
+  # The mobile app is the other exception. Phones on one mobile network share an
+  # address, so a request whose App Check token verified is neither refused by
+  # the failure window nor counted on it. One that then fails to authenticate
+  # counts on the much larger per-address guest window instead. (A guest who gets
+  # in is counted by Api::RateLimited.) Whether App Check verified is
+  # only known after the authenticator has run, so an app request over the
+  # failure window is refused then, not before. App Check needs no database read.
+  # Having no keys to verify App Check with is our outage, not the caller's junk:
+  # that is a 503 and counts on no window.
+  #
+  # Requires VisitorIp, and apply_rate_limit_headers from Api::ErrorRendering.
   module Authentication
     extend ActiveSupport::Concern
 
@@ -26,35 +37,65 @@ module Api
       shared_window = Services::Api::RateLimiter.connector_range?(visitor_ip)
       unless shared_window
         peek = Services::Api::RateLimiter.peek_unauthenticated(visitor_ip)
-        if peek.exceeded?
-          apply_rate_limit_headers(peek)
-          return render_rate_limited(peek)
-        end
+        return refuse_over_limit(peek) if peek.exceeded? && !app_check_decides?
       end
 
       result = Services::Api::Authenticator.call(request)
-      if result.success?
-        @current_principal = result.data
-        ::ErrorTracking.identify(current_principal.user.id)
-        return
-      end
+      return render_authentication_failure(:app_check_unavailable) if result.errors.first == :app_check_unavailable
+      return refuse_over_limit(peek) if peek&.exceeded? && !result.app_verified
+      return accept_principal(result.data) if result.success?
 
-      # Every failed-auth outcome below -- membership_required included -- counts
-      # against the visitor-IP window, so a rejected token can't be replayed for
+      # Every other failed-auth outcome -- membership_required included -- counts
+      # against a visitor-IP window, so a rejected token can't be replayed for
       # free database load.
-      verdict = Services::Api::RateLimiter.hit_unauthenticated(visitor_ip)
+      if result.app_verified
+        verdict = Services::Api::RateLimiter.hit_ip(:app_guest_address, visitor_ip)
+        return refuse_over_limit(verdict) if verdict.exceeded?
+      else
+        verdict = Services::Api::RateLimiter.hit_unauthenticated(visitor_ip)
+        return refuse_over_limit(verdict) if shared_window && verdict.exceeded?
+      end
       apply_rate_limit_headers(verdict)
-      return render_rate_limited(verdict) if shared_window && verdict.exceeded?
+      render_authentication_failure(result.errors.first, app_verified: result.app_verified)
+    end
 
-      case result.errors.first
+    # Whether the authenticator will ask App Check about this request; says
+    # nothing about whether the token is any good. It ignores App Check beside a
+    # personal token, so that header must not buy one a database lookup here.
+    def app_check_decides?
+      Services::Api::Authenticator.app_path?(request.path) &&
+        request.headers[Services::Api::AppCheck::HEADER].present? &&
+        !Services::Api::Tokens::SECRET_FORMAT.match?(Services::Api::Authenticator.bearer_value(request).to_s)
+    end
+
+    def accept_principal(principal)
+      @current_principal = principal
+      ::ErrorTracking.identify(principal.user.id) if principal.user
+    end
+
+    def refuse_over_limit(verdict)
+      apply_rate_limit_headers(verdict)
+      render_rate_limited(verdict)
+    end
+
+    def render_authentication_failure(code, app_verified: false)
+      case code
       when :membership_required
         render_problem(::Api::Problem.new(
           :membership_required,
           detail: "API access is a membership benefit. Membership covers every site."
         ))
       when :unauthenticated
-        render_problem(::Api::Problem.new(:unauthenticated, detail: "Send a personal access token as `Authorization: Bearer <token>`."),
-          www_authenticate: bearer_challenge)
+        detail = if app_verified
+          "A guest pass or an app token is required. Send it as `Authorization: Bearer <token>`."
+        else
+          "Send a personal access token as `Authorization: Bearer <token>`."
+        end
+        render_problem(::Api::Problem.new(:unauthenticated, detail: detail), www_authenticate: bearer_challenge)
+      when :app_check_failed
+        render_problem(::Api::Problem.new(:app_check_failed, detail: "This request could not be verified as coming from the app."))
+      when :app_check_unavailable
+        render_problem(::Api::Problem.new(:service_unavailable, detail: "App verification is unavailable right now. Try again shortly."))
       else
         render_problem(::Api::Problem.new(:invalid_token, detail: "The token is malformed, unknown, revoked or expired."),
           www_authenticate: bearer_challenge("invalid_token"))

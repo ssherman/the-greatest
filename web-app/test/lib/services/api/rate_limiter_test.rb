@@ -326,6 +326,66 @@ module Services
 
         assert_equal Rails.application.config.x.api.rate_limits[:member][:per_minute], verdict.minute.limit
       end
+
+      # The mobile app's tiers and windows, against the app's own config.
+      test "an app reader counts on its own key, leaving the member key untouched" do
+        app = ::Api::Principal.new(user: @member.user, token: nil, scopes: [], tier: :app)
+        61.times { RateLimiter.hit(app, now: NOW) }
+
+        verdict = RateLimiter.hit(@member, now: NOW)
+
+        assert_equal 59, verdict.minute.remaining
+        assert_equal 4_999, verdict.day.remaining
+      end
+
+      test "two guest installs each keep a full allowance" do
+        one = ::Api::Principal.new(user: nil, scopes: [], tier: :app_guest, install_id: "a" * 32)
+        two = ::Api::Principal.new(user: nil, scopes: [], tier: :app_guest, install_id: "b" * 32)
+        300.times { RateLimiter.hit(one, now: NOW) }
+
+        assert RateLimiter.hit(one, now: NOW).exceeded?
+        assert_equal 299, RateLimiter.hit(two, now: NOW).minute.remaining
+      end
+
+      test "the app tiers read their own limits" do
+        app = RateLimiter.hit(::Api::Principal.new(user: @member.user, scopes: [], tier: :app), now: NOW)
+        guest = RateLimiter.hit(::Api::Principal.new(user: nil, scopes: [], tier: :app_guest, install_id: "a" * 32), now: NOW)
+
+        assert_equal [300, 30_000], app.windows.map(&:limit)
+        assert_equal [300, 20_000], guest.windows.map(&:limit)
+      end
+
+      test "each kind of principal has its own counter key" do
+        user = @member.user
+        install_id = "a" * 32
+        RateLimiter.hit(@member, now: NOW)
+        2.times { RateLimiter.hit(::Api::Principal.new(user: user, scopes: [], tier: :app), now: NOW) }
+        3.times { RateLimiter.hit(::Api::Principal.new(user: nil, scopes: [], tier: :app_guest, install_id: install_id), now: NOW) }
+
+        store = Rails.application.config.x.rate_limit_store
+        minute = Time.utc(2026, 9, 13, 10, 30, 0).to_i
+        counts = ["u:#{user.id}", "app:u:#{user.id}", "app:g:#{install_id}"].map do |subject|
+          store.read("api:rl:#{subject}:m:#{minute}", raw: true).to_i
+        end
+
+        assert_equal [1, 2, 3], counts
+      end
+
+      test "the app windows count per address and ignore connector ranges" do
+        connector_ip = "160.79.104.10"
+        limits = {app_guest_address: 6_000, app_guest_pass: 600, app_session: 30, app_sign_in_hint: 20}
+
+        limits.each do |window, limit|
+          verdict = RateLimiter.hit_ip(window, connector_ip, now: NOW)
+          assert_equal [limit, limit - 1], [verdict.minute.limit, verdict.minute.remaining]
+
+          neighbour = RateLimiter.peek_ip(window, "160.79.104.11", now: NOW)
+          assert_equal [limit, limit], [neighbour.minute.limit, neighbour.minute.remaining]
+
+          outside = RateLimiter.hit_ip(window, "203.0.113.9", now: NOW)
+          assert_equal [limit, limit - 1], [outside.minute.limit, outside.minute.remaining]
+        end
+      end
     end
   end
 end

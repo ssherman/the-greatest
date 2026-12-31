@@ -7,6 +7,7 @@ require "openapi_first"
 require_relative "support/turbo_frame_links"
 require_relative "support/stripe_webhook_helper"
 require_relative "support/firebase_token_helper"
+require_relative "support/app_check_token_helper"
 require_relative "support/api_token_secrets"
 require_relative "support/oauth_test_helper"
 require_relative "support/api_conformance"
@@ -51,6 +52,7 @@ WebMock.disable_net_connect!(allow_localhost: true)
 OpenapiFirst::Test.setup do |test|
   test.register(Rails.root.join("config/api/v1/openapi.yaml").to_s)
   test.register(Rails.root.join("config/api/v1/admin_openapi.yaml").to_s, as: :admin)
+  test.register(Rails.root.join("config/api/v1/app_openapi.yaml").to_s, as: :app)
   test.report_coverage = false
   # Without this, an invalid response raises inside the gem's own
   # after_response_validation hook (an ERROR), not through our assertion (a

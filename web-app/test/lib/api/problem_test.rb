@@ -39,5 +39,46 @@ module Api
     test "an unknown code raises at construction" do
       assert_raises(KeyError) { Problem.new(:teapot) }
     end
+
+    test "the public code list is unchanged" do
+      assert_equal %i[unauthenticated invalid_token membership_required insufficient_scope forbidden not_found
+        invalid_parameter conflict unprocessable rate_limited search_unavailable bad_gateway service_unavailable],
+        Problem::CODES
+    end
+
+    test "every app code has its status and title" do
+      expected = {
+        app_check_failed: [401, "App verification failed"],
+        sign_in_required: [401, "Sign in required"],
+        invalid_firebase_token: [401, "Invalid sign-in token"],
+        email_verification_required: [403, "Email verification required"],
+        ambiguous_account: [409, "Ambiguous account"],
+        unsupported_provider: [422, "Unsupported sign-in method"],
+        account_lookup_failed: [503, "Account lookup failed"],
+        user_creation_failed: [503, "Account creation failed"],
+        authentication_failed: [503, "Sign-in failed"]
+      }
+
+      actual = Problem::APP_CODES.to_h do |code|
+        problem = Problem.new(code)
+        [code, [problem.status, problem.title]]
+      end
+
+      assert_equal expected, actual
+    end
+
+    test "an app code points at the app document" do
+      body = Problem.new(:sign_in_required, detail: "Sign in to use your library.").to_h
+
+      assert_equal "https://dev-new.thegreatestbooks.org/api/v1/app/openapi.json", body[:type]
+      assert_equal "Sign in required", body[:title]
+      assert_equal 401, body[:status]
+      assert_equal "sign_in_required", body[:code]
+      assert_equal "Sign in to use your library.", body[:detail]
+    end
+
+    test "no code is in both lists" do
+      assert_empty Problem::CODES & Problem::APP_CODES
+    end
   end
 end

@@ -37,13 +37,17 @@ module Api
         end
 
         # Rankings a ranking-id read may address: active global ones, plus
-        # user-owned ones that are shared or belong to the token's user. STI
+        # user-owned ones that are shared or belong to the token's user. An app
+        # guest has no user, so it gets the global and shared ones only. STI
         # keeps music and the authors ranking out without a type predicate.
         def addressable_configurations
           scope = ::Books::RankingConfiguration.active
-          scope.global.where.not(id: hidden_year_ranking_ids).or(
-            scope.user_specific.where(user_shared: true).or(scope.user_specific.where(user_id: current_principal.user.id))
-          )
+          member_rankings = scope.user_specific.where(user_shared: true)
+          if (user = current_principal.user)
+            member_rankings = member_rankings.or(scope.user_specific.where(user_id: user.id))
+          end
+
+          scope.global.where.not(id: hidden_year_ranking_ids).or(member_rankings)
         end
 
         # Year rankings with no active list or no ranked book yet: not public.

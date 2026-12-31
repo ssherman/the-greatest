@@ -7,11 +7,18 @@
 # Limits are keyed on the ACCOUNT, never the token, so minting more tokens
 # never multiplies quota. The system tier is finite on purpose: it protects
 # Postgres from a runaway agent loop, not from us.
+#
+# The mobile app has two tiers on their own counters: app is a signed-in reader,
+# per account; app_guest is a signed-out install, per install. Both are sized so
+# that a person browsing never reaches them.
+# Spec: docs/superpowers/specs/2026-12-29-mobile-app-api-access-design.md
 Rails.application.configure do
   config.x.api.rate_limits = {
     member: {per_minute: 60, per_day: 5_000},
     system: {per_minute: 600, per_day: 200_000},
-    admin: {per_minute: 600, per_day: 200_000}
+    admin: {per_minute: 600, per_day: 200_000},
+    app: {per_minute: 300, per_day: 30_000},
+    app_guest: {per_minute: 300, per_day: 20_000}
   }
 
   # 401 responses per visitor IP per minute. Bounds database load from junk;
@@ -62,7 +69,8 @@ Rails.application.configure do
   }
 
   # Per-minute budget for each range above, keyed by window (the pre-auth 401
-  # window, dynamic client registration, the token endpoint).
+  # window, dynamic client registration, the token endpoint). A window left out
+  # here counts per address even inside a range; the mobile app's are.
   config.x.api.connector_range_per_minute = {
     unauthenticated: 3_000,
     oauth_register: 600,
@@ -81,4 +89,31 @@ Rails.application.configure do
 
   # Most list ids one ranking request may carry (exclude_list_ids, list_ids).
   config.x.api.ranking_lists_batch_max = 1000
+
+  # The mobile app proves it is our app with a Firebase App Check token
+  # (Services::Api::AppCheck). The project number and the app ids are public
+  # identifiers, not secrets; they are set in a later pull request, once the iOS
+  # app is registered in Firebase. app_check_apps maps a Firebase app id to
+  # "ios" or "android". While it is empty every App Check token is refused.
+  # Spec: docs/superpowers/specs/2026-12-29-mobile-app-api-access-design.md
+  config.x.api.app_check_project_number = nil
+  config.x.api.app_check_apps = {}
+
+  # Off in development only, so the API can be called with curl: any non-blank
+  # X-Firebase-AppCheck value is then accepted.
+  config.x.api.app_check_enforced = !Rails.env.development?
+
+  # The mobile app, per visitor IP per minute. A mobile network puts thousands of
+  # phones behind one address, so these are protection against floods, not the
+  # working limits (those are the app tiers above): guest requests, new guest
+  # passes, sign-ins, and sign-in hints. A guest request counts here only while
+  # its install is within its own tier. The pass limit is high because nothing
+  # identifies an install before it has a pass, so one phone retrying in a loop
+  # would otherwise shut out every new install behind its address; a lower one
+  # would protect nothing, as 20 passes at 300 a minute already reach the ceiling
+  # on guest requests.
+  config.x.api.app_guest_address_per_minute = 6_000
+  config.x.api.app_guest_pass_per_minute = 600
+  config.x.api.app_session_per_minute = 30
+  config.x.api.app_sign_in_hint_per_minute = 20
 end

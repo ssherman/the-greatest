@@ -755,6 +755,18 @@ Rails.application.routes.draw do
           end
         end
 
+        # The mobile app's own endpoints, for app credentials only (their
+        # contract, config/api/v1/app_openapi.yaml, needs none). Not under
+        # `scope module: :books`: they are about the caller, not the catalogue.
+        namespace :app do
+          get "openapi", to: "openapi#show"
+          post "guest", to: "guests#create"
+          post "session", to: "sessions#create"
+          delete "session", to: "sessions#destroy"
+          post "sign_in_hint", to: "sign_in_hints#create"
+          get "me", to: "me#show"
+        end
+
         # Admin API: needs a books:admin:* scope. Its contract is
         # config/api/v1/admin_openapi.yaml, served only from
         # /api/v1/admin/openapi.json, never from the public document.

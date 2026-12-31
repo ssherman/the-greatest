@@ -37,6 +37,11 @@ module Api
       "typical_list_length" => "an integer or null"
     }.freeze
 
+    # The reads here ask only for books:read, which an app guest holds.
+    included do
+      before_action :require_reader!
+    end
+
     private
 
     def ranking_user = current_principal.user

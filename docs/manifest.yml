@@ -171,7 +171,9 @@ docs:
     summary: >-
       Firebase sign-in (Google, Apple, Facebook, X, email/password) exchanged for a server-tracked
       Rails session: JWT validation, the sessions table and tg_session cookie, provider conflict
-      check, account selection when rows share a uid (and its cleanup task), sign-out, the books change-password page, and the frontend Stimulus controllers and singleton JS services.
+      check, account selection when rows share a uid (and its cleanup task), sign-out, the mobile app's
+      token sessions in the same table, the books change-password page, and the frontend Stimulus
+      controllers and singleton JS services.
     domains: [shared]
     kind: feature
   - path: docs/features/book-covers.md
@@ -509,8 +511,9 @@ docs:
     summary: >-
       The versioned JSON API under `/api/v1` and its OpenAPI contract: envelope, Api::Problem
       errors, score and rank, filters, discovery, authentication and scopes, library and
-      rankings endpoints, admin permissions, rate limits, service accounts and the /developers
-      pages.
+      rankings endpoints, admin permissions, rate limits, service accounts, the /developers pages,
+      and access for our mobile app (App Check, guest passes, app tokens, its own tiers,
+      endpoints and OpenAPI document).
     domains: [books]
     kind: feature
   - path: docs/features/publisher-intake.md
