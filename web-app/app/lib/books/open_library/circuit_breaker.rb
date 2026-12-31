@@ -8,6 +8,8 @@ module Books
     # instead, under one hash key with an expiry >= the cooldown so a dead
     # process cannot wedge the breaker open forever.
     class CircuitBreaker
+      attr_reader :key
+
       def initialize(key:, failure_threshold:, cooldown:, redis: nil)
         @key = key
         @failure_threshold = failure_threshold

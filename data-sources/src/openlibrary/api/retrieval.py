@@ -1,9 +1,12 @@
-"""Retrieval endpoints: the five GETs an agent reaches for on day one, plus batch.
+"""Retrieval endpoints: the GETs an agent reaches for, plus batch.
 
     GET /works/{work_key}              full work record
     GET /works/{work_key}/editions      language, pages, publisher, year, ISBNs, binding
+    GET /works/{work_key}/editions/page the same records, paged, by language and year
+    GET /editions/{edition_key}         one edition, its work, merged keys followed
     GET /authors/{author_key}
     GET /authors/{author_key}/works     the shelf -- paginated, popularity-ordered
+    GET /authors/{author_key}/works/page the same entries, paged, with a total
     GET /identifiers/{type}/{value}     -> work(s), always a LIST
     POST /works/batch                   up to MAX_BATCH keys -> {requested_key: record | null}
     POST /authors/batch                 same shape, for authors
@@ -65,8 +68,15 @@ SOURCE = "openlibrary"
 
 WORK_KEY_PATTERN = r"^OL\d+W$"
 AUTHOR_KEY_PATTERN = r"^OL\d+A$"
+EDITION_KEY_PATTERN = r"^OL\d+M$"
 
 MAX_BATCH = 500
+
+# The `editions` columns `_edition_records` reads by position, in that order.
+_EDITION_COLUMNS = (
+    "edition_key, title, subtitle, publish_year, publish_date_raw, language_code, "
+    "page_count, publisher, physical_format, edition_name, series"
+)
 
 
 def _key(key: str) -> SourceKey:
@@ -130,6 +140,21 @@ class EditionRecord(BaseModel):
     goodreads: list[str] = Field(default_factory=list)
 
 
+class EditionDetail(EditionRecord):
+    """One edition looked up by its own key: the record plus its work."""
+
+    work: SourceKey | None = None
+    redirected_from: list[SourceKey] = Field(default_factory=list)
+
+
+class EditionPage(BaseModel):
+    """One page of a work's editions; `total` counts every edition the filters
+    match, not just the ones on the page."""
+
+    total: int
+    editions: list[EditionRecord]
+
+
 class AuthorRecord(BaseModel):
     key: SourceKey
     redirected_from: list[SourceKey] = Field(default_factory=list)
@@ -146,6 +171,14 @@ class ShelfEntry(BaseModel):
     edition_count: int
     ratings_count: int
     declared_year: int | None = None
+
+
+class ShelfPage(BaseModel):
+    """One page of an author's shelf; `total` counts the whole shelf, not just
+    the works on the page."""
+
+    total: int
+    works: list[ShelfEntry]
 
 
 class IdentifierHit(BaseModel):
@@ -189,13 +222,25 @@ def _terminal_join(paths: ArtifactPaths, source_expr: str, *, entity: str, alias
 def _sources_of(paths: ArtifactPaths, *, entity: str) -> str:
     """The terminal -> sources direction as a SQL subquery: every key merged
     into the terminal bound to the fragment's one `?` placeholder. Used by
-    `_fetch_editions_for_terminal` (R83) and `_fetch_shelf` (R87) so rows
-    filed under a stale key still reach the terminal's editions and shelf."""
+    `_fetch_editions_for_terminal`, `_fetch_edition_page` (R83) and
+    `_shelf_work_keys` (R87) so rows filed under a stale key still reach the
+    terminal's editions and shelf."""
     if entity not in _ENTITIES:
         raise ValueError(f"unknown redirect entity {entity!r}")
     return (
         f"(SELECT source_key FROM '{paths.table('redirects')}' "
         f"WHERE terminal_key = ? AND entity = '{entity}' AND NOT is_cycle)"
+    )
+
+
+def _shelf_work_keys(paths: ArtifactPaths) -> str:
+    """The distinct work keys on a terminal author's shelf as a SQL subquery,
+    with two `?` placeholders that both take the terminal key. Shared by
+    `_fetch_shelf` and `_count_shelf` so a page's `total` counts what it pages
+    over."""
+    return (
+        f"(SELECT DISTINCT wa.work_key FROM '{paths.table('work_authors')}' wa "
+        f"WHERE wa.author_key = ? OR wa.author_key IN {_sources_of(paths, entity='author')})"
     )
 
 
@@ -454,14 +499,60 @@ def _fetch_editions_for_terminal(
     terminal is this one."""
     edition_rows = cur.execute(
         f"""
-        SELECT edition_key, title, subtitle, publish_year, publish_date_raw, language_code,
-               page_count, publisher, physical_format, edition_name, series
+        SELECT {_EDITION_COLUMNS}
         FROM '{paths.table("editions")}'
         WHERE work_key = ? OR work_key IN {_sources_of(paths, entity="work")}
         ORDER BY publish_year NULLS LAST, edition_key
         """,
         [terminal, terminal],
     ).fetchall()
+    return _edition_records(cur, paths, edition_rows)
+
+
+def _fetch_edition_page(
+    cur: duckdb.DuckDBPyConnection,
+    paths: ArtifactPaths,
+    terminal: str,
+    *,
+    limit: int,
+    offset: int,
+    language: str | None,
+    year: int | None,
+) -> EditionPage:
+    """`_fetch_editions_for_terminal` one page at a time, in the same order,
+    with exact-match filters on `language_code` and `publish_year`. Count and
+    page share one WHERE, and identifiers are joined for the page only."""
+    where = f"(work_key = ? OR work_key IN {_sources_of(paths, entity='work')})"
+    params: list[str | int] = [terminal, terminal]
+    if language is not None:
+        where += " AND language_code = ?"
+        params.append(language)
+    if year is not None:
+        where += " AND publish_year = ?"
+        params.append(year)
+
+    (total,) = cur.execute(
+        f"SELECT count(*) FROM '{paths.table('editions')}' WHERE {where}",
+        params,
+    ).fetchone()
+    edition_rows = cur.execute(
+        f"""
+        SELECT {_EDITION_COLUMNS}
+        FROM '{paths.table("editions")}'
+        WHERE {where}
+        ORDER BY publish_year NULLS LAST, edition_key
+        LIMIT ? OFFSET ?
+        """,
+        [*params, limit, offset],
+    ).fetchall()
+    return EditionPage(total=total, editions=_edition_records(cur, paths, edition_rows))
+
+
+def _edition_records(
+    cur: duckdb.DuckDBPyConnection, paths: ArtifactPaths, edition_rows: list[tuple]
+) -> list[EditionRecord]:
+    """`editions` rows -> records with their identifiers joined, in the order
+    given. A row holds `_EDITION_COLUMNS`."""
     if not edition_rows:
         return []
 
@@ -517,6 +608,46 @@ def _fetch_editions_for_terminal(
     return records
 
 
+def fetch_edition(
+    cur: duckdb.DuckDBPyConnection, paths: ArtifactPaths, edition_key: str
+) -> EditionDetail | None:
+    """One edition by key, or None when the artifact does not hold it.
+
+    Non-cyclic edition redirect rows carry a NULL `is_dangling`, so the hop here
+    filters on `is_cycle` alone; a redirect to a missing edition finds no `editions`
+    row. `work` is None when the edition names no work or one not held."""
+    redirect = cur.execute(
+        f"""
+        SELECT terminal_key FROM '{paths.table("redirects")}'
+        WHERE entity = 'edition' AND source_key = ? AND NOT is_cycle
+        """,
+        [edition_key],
+    ).fetchone()
+    terminal = redirect[0] if redirect else edition_key
+
+    row = cur.execute(
+        f"""
+        SELECT {_EDITION_COLUMNS}, work_key
+        FROM '{paths.table("editions")}'
+        WHERE edition_key = ?
+        """,
+        [terminal],
+    ).fetchone()
+    if row is None:
+        return None
+    *edition_row, work_key = row
+
+    work_terminal = None
+    if work_key is not None:
+        work_terminal, _chain = resolve_work_key(cur, paths, work_key)
+    (record,) = _edition_records(cur, paths, [tuple(edition_row)])
+    return EditionDetail(
+        **record.model_dump(),
+        work=_key(work_terminal) if work_terminal else None,
+        redirected_from=[_key(edition_key)] if edition_key != terminal else [],
+    )
+
+
 # --------------------------------------------------------------------------- shelf
 
 
@@ -540,11 +671,7 @@ def _fetch_shelf(
                COALESCE(p.edition_count, 0) AS edition_count,
                COALESCE(p.ratings_count, 0) AS ratings_count,
                wd.declared_year
-        FROM (
-          SELECT DISTINCT wa.work_key
-          FROM '{paths.table("work_authors")}' wa
-          WHERE wa.author_key = ? OR wa.author_key IN {_sources_of(paths, entity="author")}
-        ) s
+        FROM {_shelf_work_keys(paths)} s
         JOIN '{paths.table("works")}' w ON w.work_key = s.work_key
         LEFT JOIN '{paths.table("popularity")}' p ON p.work_key = s.work_key
         LEFT JOIN '{paths.table("work_details")}' wd ON wd.work_key = s.work_key
@@ -565,6 +692,20 @@ def _fetch_shelf(
         )
         for work_key, title, readinglog_count, edition_count, ratings_count, declared_year in rows
     ]
+
+
+def _count_shelf(cur: duckdb.DuckDBPyConnection, paths: ArtifactPaths, author_terminal: str) -> int:
+    """How many rows `_fetch_shelf` pages over: the same distinct work keys,
+    joined to `works` the same way."""
+    (total,) = cur.execute(
+        f"""
+        SELECT count(*)
+        FROM {_shelf_work_keys(paths)} s
+        JOIN '{paths.table("works")}' w ON w.work_key = s.work_key
+        """,
+        [author_terminal, author_terminal],
+    ).fetchone()
+    return total
 
 
 # ----------------------------------------------------------------------- identifiers
@@ -670,6 +811,37 @@ def get_work_editions(
     return Envelope(source_version=state.source_version, data=editions)
 
 
+@router.get("/works/{work_key}/editions/page", response_model=Envelope[EditionPage])
+def get_work_editions_page(
+    work_key: str = Path(pattern=WORK_KEY_PATTERN),
+    limit: int = Query(25, ge=1, le=100),
+    offset: int = Query(0, ge=0, le=10**12),
+    language: str | None = Query(None, min_length=1, max_length=16),
+    year: int | None = Query(None, ge=0, le=9999),
+    state: ArtifactState = Depends(get_state),
+):
+    with cursor(state) as cur:
+        terminal, _chain = resolve_work_key(cur, state.paths, work_key)
+        if terminal is None:
+            raise HTTPException(status_code=404, detail=f"unknown work: {work_key}")
+        page = _fetch_edition_page(
+            cur, state.paths, terminal, limit=limit, offset=offset, language=language, year=year
+        )
+    return Envelope(source_version=state.source_version, data=page)
+
+
+@router.get("/editions/{edition_key}", response_model=Envelope[EditionDetail])
+def get_edition(
+    edition_key: str = Path(pattern=EDITION_KEY_PATTERN),
+    state: ArtifactState = Depends(get_state),
+):
+    with cursor(state) as cur:
+        record = fetch_edition(cur, state.paths, edition_key)
+    if record is None:
+        raise HTTPException(status_code=404, detail=f"unknown edition: {edition_key}")
+    return Envelope(source_version=state.source_version, data=record)
+
+
 @router.get("/authors/{author_key}", response_model=Envelope[AuthorRecord])
 def get_author(
     author_key: str = Path(pattern=AUTHOR_KEY_PATTERN),
@@ -695,6 +867,22 @@ def get_author_works(
             raise HTTPException(status_code=404, detail=f"unknown author: {author_key}")
         shelf = _fetch_shelf(cur, state.paths, record.key.key, limit=limit, offset=offset)
     return Envelope(source_version=state.source_version, data=shelf)
+
+
+@router.get("/authors/{author_key}/works/page", response_model=Envelope[ShelfPage])
+def get_author_works_page(
+    author_key: str = Path(pattern=AUTHOR_KEY_PATTERN),
+    limit: int = Query(25, ge=1, le=100),
+    offset: int = Query(0, ge=0, le=10**12),
+    state: ArtifactState = Depends(get_state),
+):
+    with cursor(state) as cur:
+        record = fetch_authors(cur, state.paths, [author_key])[author_key]
+        if record is None:
+            raise HTTPException(status_code=404, detail=f"unknown author: {author_key}")
+        total = _count_shelf(cur, state.paths, record.key.key)
+        works = _fetch_shelf(cur, state.paths, record.key.key, limit=limit, offset=offset)
+    return Envelope(source_version=state.source_version, data=ShelfPage(total=total, works=works))
 
 
 @router.get("/identifiers/{id_type}/{value}", response_model=Envelope[list[IdentifierHit]])

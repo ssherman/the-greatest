@@ -215,12 +215,12 @@ module Services
             ::PageFetcher::Exceptions::ConfigurationError.new("no url") => :fetcher_down,
             ::PageFetcher::Exceptions::ClientError.new("invalid_url", 400) => :fetcher_down,
             ::PageFetcher::Exceptions::TimeoutError.new("slow") => :unavailable,
-            ::PageFetcher::Exceptions::UpstreamError.new("upstream_unreachable", 502) => :unavailable,
+            ::PageFetcher::Exceptions::UpstreamError.new("upstream_unreachable", 500) => :unavailable,
             ::PageFetcher::Exceptions::NetworkError.new("Connection failed: refused") => :fetcher_down,
             ::PageFetcher::Exceptions::ServerError.new("bad gateway", 502) => :fetcher_down,
             ::PageFetcher::Exceptions::ServerError.new("down", 503, nil, error_code: "browser_unavailable") => :fetcher_down,
             ::PageFetcher::Exceptions::ServerError.new("browser died", 500, nil, error_code: "browser_error") => :unavailable,
-            ::PageFetcher::Exceptions::ServerError.new("slow page", 504, nil, error_code: "navigation_timeout") => :unavailable,
+            ::PageFetcher::Exceptions::ServerError.new("slow page", 500, nil, error_code: "navigation_timeout") => :unavailable,
             ::PageFetcher::Exceptions::ParseError.new("bad json") => :unavailable
           }
 

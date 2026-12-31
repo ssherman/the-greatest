@@ -18,7 +18,7 @@ from __future__ import annotations
 import duckdb
 import pytest
 
-from openlibrary.api.retrieval import _fetch_shelf, fetch_works
+from openlibrary.api.retrieval import _count_shelf, _fetch_shelf, fetch_works
 from openlibrary.pipeline.paths import ArtifactPaths
 
 _TABLES = {
@@ -53,6 +53,8 @@ _TABLES = {
             ('author', 'OL7A', 'OL77A', 1::SMALLINT, false, true)
         ) t(entity, source_key, terminal_key, depth, is_cycle, is_dangling)
     """,
+    # OL16W has no `works` row: a work the artifact does not hold must not be
+    # counted or listed on a shelf.
     "work_authors": """
         SELECT * FROM (VALUES
             ('OL10W', 'OL9A', 0::SMALLINT),
@@ -65,7 +67,8 @@ _TABLES = {
             ('OL14W', 'OL9A', 0::SMALLINT),
             ('OL14W', 'OL2A', 1::SMALLINT),
             ('OL15W', 'OL3A', 0::SMALLINT),
-            ('OL15W', 'OL2A', 1::SMALLINT)
+            ('OL15W', 'OL2A', 1::SMALLINT),
+            ('OL16W', 'OL1A', 0::SMALLINT)
         ) t(work_key, author_key, position)
     """,
     "year_evidence": """
@@ -160,3 +163,9 @@ def test_the_shelf_pages_over_the_deduplicated_set(cur, synthetic_paths):
     second = _fetch_shelf(cur, synthetic_paths, "OL1A", limit=2, offset=2)
     assert [e.key.key for e in first] == ["OL10W", "OL11W"]
     assert [e.key.key for e in second] == ["OL12W", "OL14W"]
+
+
+def test_the_shelf_total_counts_a_work_filed_under_both_keys_once(cur, synthetic_paths):
+    shelf = _fetch_shelf(cur, synthetic_paths, "OL1A", limit=500, offset=0)
+    assert _count_shelf(cur, synthetic_paths, "OL1A") == len(shelf)
+    assert len({entry.key.key for entry in shelf}) == len(shelf)

@@ -27,6 +27,14 @@ class PenaltyGuidanceFileTest < ActiveSupport::TestCase
     assert_empty CONSOLIDATED_AWAY & ids
   end
 
+  test "penalty 3 distinguishes a closed influence ballot from an ordinary favourites shortlist" do
+    guidance = @entries.find { |entry| entry["id"] == 3 }.fetch("guidance")
+
+    assert_match(/closed ballot.*nominations.*apply 3.*results.*favourites/i, guidance)
+    assert_match(/influence on their own writing/i, guidance)
+    assert_match(/shortlist alone.*insufficient/i, guidance)
+  end
+
   test "penalty 50 covers a publication-market requirement, and 6 and 15 point to it" do
     by_id = @entries.index_by { |entry| entry["id"] }
 

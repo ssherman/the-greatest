@@ -128,10 +128,22 @@ module Services
       ERB.new(file.read, trim_mode: "-").result_with_hash(locals)
     end
 
-    # The one sentence every prompt that sends an agent to the web carries (the six enrichment
-    # prompts and the five queue prompts that say "your own web search"): a page the agent's
-    # own fetch cannot open is read through fetch_page before the agent skips or guesses.
-    def self.page_rule = render_partial("page_reading_rule").strip
+    # The web-reading rules every prompt that sends an agent to the web carries (the six
+    # enrichment prompts and the five queue prompts that say "your own web search"): a page the
+    # agent's own fetch cannot open is read through fetch_page before the agent skips or guesses,
+    # Open Library is read with the lookup tools (open_library_rule, which this includes), and
+    # our own sites are never read as a source (own_site_rule, which this includes too).
+    def self.page_rule = render_partial("page_reading_rule", open_library_rule: open_library_rule, own_site_rule: own_site_rule).strip
+
+    # How an agent reads Open Library: the admin lookup tools, not the page. page_rule carries
+    # it; the corrections and book submissions prompts, which do not use page_rule, take it
+    # by itself.
+    def self.open_library_rule = render_partial("open_library_rule").strip
+
+    # Our own sites are never a source: a page of ours shows the agent the record it is checking.
+    # page_rule carries it, and the corrections and book submissions prompts take it by itself,
+    # as they do open_library_rule.
+    def self.own_site_rule = render_partial("own_site_rule").strip
 
     # The rule that sends a problem found on a book outside the agent's task to
     # file_correction, tagged with the queue it came from. Templates that do not use the
@@ -220,6 +232,8 @@ module Services
 
       ERB.new(file.read).result_with_hash(
         {mcp_url: self.class.mcp_url, page_rule: self.class.page_rule, year_rule: self.class.year_rule,
+         open_library_rule: self.class.open_library_rule,
+         own_site_rule: self.class.own_site_rule,
          split_rule: self.class.render_partial("split_author_rule").strip,
          translator_rule: self.class.render_partial("translator_rule").strip,
          file_findings_rule: self.class.file_findings_rule(@queue.to_s)}
