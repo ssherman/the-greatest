@@ -17,6 +17,8 @@ module Api
   # failed, count on the much larger per-address guest window instead. That is
   # only known after the authenticator has run, so an app request over the
   # failure window is refused then, not before. App Check needs no database read.
+  # Having no keys to verify App Check with is our outage, not the caller's junk:
+  # that is a 503 and counts on no window.
   #
   # Requires VisitorIp, and apply_rate_limit_headers from Api::ErrorRendering.
   module Authentication
@@ -34,14 +36,15 @@ module Api
       shared_window = Services::Api::RateLimiter.connector_range?(visitor_ip)
       unless shared_window
         peek = Services::Api::RateLimiter.peek_unauthenticated(visitor_ip)
-        return refuse_over_limit(peek) if peek.exceeded? && !app_check_sent?
+        return refuse_over_limit(peek) if peek.exceeded? && !app_check_decides?
       end
 
       result = Services::Api::Authenticator.call(request)
+      return render_authentication_failure(:app_check_unavailable) if result.errors.first == :app_check_unavailable
       return refuse_over_limit(peek) if peek&.exceeded? && !result.app_verified
       return accept_principal(result.data) if result.success?
 
-      # Every failed-auth outcome below -- membership_required included -- counts
+      # Every other failed-auth outcome -- membership_required included -- counts
       # against a visitor-IP window, so a rejected token can't be replayed for
       # free database load.
       if result.app_verified
@@ -55,11 +58,13 @@ module Api
       render_authentication_failure(result.errors.first)
     end
 
-    # Whether App Check may vouch for this request; says nothing about whether
-    # the token is any good.
-    def app_check_sent?
+    # Whether the authenticator will ask App Check about this request; says
+    # nothing about whether the token is any good. It ignores App Check beside a
+    # personal token, so that header must not buy one a database lookup here.
+    def app_check_decides?
       Services::Api::Authenticator.app_path?(request.path) &&
-        request.headers[Services::Api::AppCheck::HEADER].present?
+        request.headers[Services::Api::AppCheck::HEADER].present? &&
+        !Services::Api::Tokens::SECRET_FORMAT.match?(request.authorization.to_s.b.split.last.to_s)
     end
 
     # A guest also counts on its address, a ceiling against floods. Its headers

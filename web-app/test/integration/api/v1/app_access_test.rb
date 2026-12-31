@@ -306,6 +306,45 @@ module Api
         assert_response :too_many_requests
       end
 
+      test "an App Check header does not buy a personal token a lookup once over the failure window" do
+        exhaust_failure_window
+        ::Services::Api::Tokens.expects(:authenticate).never
+
+        ["Bearer tg_#{"z" * 40}", "bearer  #{ApiTokenSecrets::MEMBER} "].each do |authorization|
+          get "/api/v1/books", headers: AppCheckTokenHelper.header.merge("Authorization" => authorization)
+          assert_response :too_many_requests
+          assert_equal "rate_limited", code
+        end
+      end
+
+      test "a key outage answers 503 and counts on no window" do
+        ::Services::Api::AppCheck.reset_key_cache!
+        AppCheckTokenHelper.stub_key_fetch_failure!
+        headers = AppCheckTokenHelper.guest_headers
+
+        freeze_time do
+          statuses = Array.new(61) do
+            get "/api/v1/books", headers: headers
+            response.status
+          end
+          assert_equal [503], statuses.uniq
+          assert_equal 6_000, RateLimiter.peek_ip(:app_guest_address, "127.0.0.1").minute.remaining
+
+          get "/api/v1/books", headers: bearer(ApiTokenSecrets::MEMBER)
+          assert_response :success
+        end
+      end
+
+      test "a key outage is a 503 even from an address over the failure window" do
+        ::Services::Api::AppCheck.reset_key_cache!
+        AppCheckTokenHelper.stub_key_fetch_failure!
+        exhaust_failure_window
+
+        get "/api/v1/books", headers: AppCheckTokenHelper.guest_headers
+
+        assert_response :service_unavailable
+      end
+
       test "an App Check header off the app's paths does not put off the refusal" do
         exhaust_failure_window
         ::Services::Api::Authenticator.expects(:call).never

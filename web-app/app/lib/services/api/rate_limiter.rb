@@ -110,8 +110,10 @@ module Services
         )
       end
 
-      # True when `ip` is inside a connector egress range, so its IP windows are
-      # a counter shared with every other caller of that connector.
+      # True when `ip` is inside a connector egress range. Its IP windows that
+      # have a connector-range budget are then a counter shared with every other
+      # caller of that connector; the mobile app's four windows have none and
+      # always count per address.
       def connector_range?(ip) = connector_range_for(ip).present?
 
       private
