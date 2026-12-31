@@ -11,6 +11,10 @@ module Services
     # quota. Two windows per tier -- a calendar minute and a UTC calendar day --
     # plus a per-IP minute window for unauthenticated failures.
     #
+    # The mobile app counts apart: a signed-in reader on their own app key, so
+    # phone use never spends the allowance of their API tokens, and a signed-out
+    # install on its install id, so phones behind one address do not share.
+    #
     # Not DistributedRateLimiter: that is a blocking sliding-window limiter for
     # OUTBOUND calls to third-party APIs. This one answers with the numbers the
     # X-RateLimit-* headers need.
@@ -45,11 +49,16 @@ module Services
       def self.connector_range?(ip) = new.connector_range?(ip)
 
       # The IP windows, each with its per-IP limit's config key. Connector
-      # ranges take their budget from config.connector_range_per_minute[window].
+      # ranges take their budget from config.connector_range_per_minute[window];
+      # a window with no budget there (the app's) counts per address everywhere.
       IP_WINDOWS = {
         unauthenticated: :unauthenticated_per_minute,
         oauth_register: :oauth_register_per_minute,
-        oauth_token: :oauth_token_per_minute
+        oauth_token: :oauth_token_per_minute,
+        app_guest_address: :app_guest_address_per_minute,
+        app_guest_pass: :app_guest_pass_per_minute,
+        app_session: :app_session_per_minute,
+        app_sign_in_hint: :app_sign_in_hint_per_minute
       }.freeze
 
       # Parsed CIDRs, keyed by the config hash they came from, so each set of
@@ -67,7 +76,7 @@ module Services
       # that exceeds a window still counts: hammering a 429 does not help.
       def hit(principal)
         limits = config.rate_limits.fetch(principal.tier)
-        subject = "u:#{principal.user.id}"
+        subject = principal_subject(principal)
 
         Verdict.new(
           minute: increment(minute_key(subject), limits.fetch(:per_minute), minute_end),
@@ -81,11 +90,11 @@ module Services
       # is already over the limit can be refused before the database is consulted.
       def peek_unauthenticated(ip) = peek_ip(:unauthenticated, ip)
 
-      # Counts one request from `ip` against `window` (:unauthenticated,
-      # :oauth_register or :oauth_token). An address inside a connector egress
-      # range shares that range's counter and budget, because a hosted connector
-      # presents thousands of users from a handful of addresses; any other
-      # address gets its own per-IP counter.
+      # Counts one request from `ip` against `window` (a key of IP_WINDOWS). An
+      # address inside a connector egress range shares that range's counter and
+      # budget, because a hosted connector presents thousands of users from a
+      # handful of addresses; any other address, and every address on a window
+      # with no range budget, gets its own per-IP counter.
       def hit_ip(window, ip)
         subject, limit = ip_budget(window, ip)
         Verdict.new(minute: increment(minute_key(subject), limit, minute_end), day: nil)
@@ -109,12 +118,21 @@ module Services
 
       attr_reader :now, :store, :config
 
+      def principal_subject(principal)
+        case principal.tier
+        when :app_guest then "app:g:#{principal.install_id}"
+        when :app then "app:u:#{principal.user.id}"
+        else "u:#{principal.user.id}"
+        end
+      end
+
       # [counter subject, limit]. The :unauthenticated per-IP subject predates
       # the other windows and keeps its original key.
       def ip_budget(window, ip)
         per_ip_limit = config.public_send(IP_WINDOWS.fetch(window))
+        range = connector_range_for(ip)
 
-        if (range = connector_range_for(ip))
+        if range && config.connector_range_per_minute.key?(window)
           ["#{window}:range:#{range}", config.connector_range_per_minute.fetch(window)]
         elsif window == :unauthenticated
           ["anon:#{subject_address(ip)}", per_ip_limit]
