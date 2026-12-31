@@ -197,6 +197,44 @@ module Api
           end
         end
 
+        test "a DELETE that finds no session counts on the guest address window, and one that ends a session does not" do
+          sign_in_to_app
+          token = app_token
+          remaining = -> { ::Services::Api::RateLimiter.peek_ip(:app_guest_address, "127.0.0.1").minute.remaining }
+
+          freeze_time do
+            delete "/api/v1/app/session", headers: app_headers(token)
+            assert_response :no_content
+            assert_equal 6_000, remaining.call
+
+            delete "/api/v1/app/session", headers: app_headers(token)
+            assert_response :no_content
+            assert_equal 5_999, remaining.call
+            assert_nil response.headers["X-RateLimit-Limit"]
+          end
+        end
+
+        test "over the guest address ceiling a DELETE that finds no session is a 429, and a real sign-out still works" do
+          sign_in_to_app
+          token = app_token
+          Rails.application.config.x.api.stubs(:app_guest_address_per_minute).returns(1)
+
+          freeze_time do
+            statuses = Array.new(2) do
+              delete "/api/v1/app/session", headers: app_headers("tga_#{"x" * 40}")
+              response.status
+            end
+            assert_equal [204, 429], statuses
+            assert_equal "rate_limited", code
+            assert response.headers["Retry-After"].present?
+
+            assert_difference -> { @reader.sessions.count }, -1 do
+              delete "/api/v1/app/session", headers: app_headers(token)
+            end
+            assert_response :no_content
+          end
+        end
+
         test "DELETE without App Check is app_check_failed and ends nothing" do
           sign_in_to_app
           token = app_token

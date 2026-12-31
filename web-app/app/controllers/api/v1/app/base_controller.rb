@@ -24,8 +24,14 @@ module Api
 
         # Sets @app_client, "ios" or "android", from the verified token: the
         # only source for it, never the request body.
+        #
+        # A refusal counts on the per-IP failure window, as Api::Authentication
+        # counts one, and is a 429 once that is exhausted. The window is not
+        # looked at before verifying: a real phone behind a busy address must
+        # get through. Having no keys is our outage, so it counts nowhere.
         def verify_app_check!
-          result = ::Services::Api::AppCheck.verify(request.headers[::Services::Api::AppCheck::HEADER])
+          token = request.headers[::Services::Api::AppCheck::HEADER]
+          result = ::Services::Api::AppCheck.verify(token)
           return @app_client = result.data.fetch(:client) if result.success?
 
           reason = result.errors.first
@@ -33,13 +39,18 @@ module Api
             return render_problem(::Api::Problem.new(:service_unavailable, detail: "App verification is unavailable right now. Try again shortly."))
           end
 
-          Rails.logger.info("event=api_app_check_refused reason=#{reason}")
+          # No token at all is any stray request, not an app that failed.
+          Rails.logger.info("event=api_app_check_refused reason=#{reason}") if token.present?
+          enforce_ip_window!(:unauthenticated)
+          return if performed?
+
           render_problem(::Api::Problem.new(:app_check_failed, detail: "This request could not be verified as coming from the app."))
         end
 
         # Not checked in any way: it may be dead, malformed, or nil.
         def bearer_secret = ::Services::Api::Authenticator.bearer_value(request)
 
+        # Counts the request on that window and renders the 429 when it is over.
         def enforce_ip_window!(window)
           verdict = ::Services::Api::RateLimiter.hit_ip(window, visitor_ip)
           return unless verdict.exceeded?

@@ -42,12 +42,18 @@ module Api
         end
 
         # A 204 whatever the bearer was: signing out with a token that is already
-        # dead has nothing left to do, and is not an error.
+        # dead has nothing left to do, and is not an error. One that ends nothing
+        # counts on the guest address window, as a dead app token does everywhere
+        # else, or made-up tokens would be free database lookups.
         def destroy
           session = ::Services::Api::AppSessions.revoke(bearer_secret)
-          Rails.logger.info("event=api_app_session_ended user_id=#{session.user_id} client=#{session.client}") if session
+          if session
+            Rails.logger.info("event=api_app_session_ended user_id=#{session.user_id} client=#{session.client}")
+          else
+            enforce_ip_window!(:app_guest_address)
+          end
 
-          head :no_content
+          head :no_content unless performed?
         end
 
         private

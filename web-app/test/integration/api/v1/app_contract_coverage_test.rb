@@ -24,6 +24,7 @@ module Api
         ["POST", "/api/v1/app/session", "503"] => -> { with_sign_in_error(:account_lookup_failed) { sign_in_to_app } },
         ["DELETE", "/api/v1/app/session", "204"] => -> { delete "/api/v1/app/session", headers: reader_headers },
         ["DELETE", "/api/v1/app/session", "401"] => -> { delete "/api/v1/app/session" },
+        ["DELETE", "/api/v1/app/session", "429"] => -> { with_ip_limit_of_zero(:app_guest_address) { delete "/api/v1/app/session", headers: AppCheckTokenHelper.header } },
         ["DELETE", "/api/v1/app/session", "503"] => -> { without_app_check_keys { delete "/api/v1/app/session", headers: reader_headers } },
         ["POST", "/api/v1/app/sign_in_hint", "200"] => -> { post_hint(users(:google_user).email) },
         ["POST", "/api/v1/app/sign_in_hint", "400"] => -> { post_hint("") },
@@ -79,6 +80,17 @@ module Api
 
         without_app_check_keys { sign_in_to_app }
         assert_app_conform(503, code: :service_unavailable)
+      end
+
+      test "App Check refusals over the failure window conform on every credential endpoint" do
+        requests = [-> { post_guest(headers: {}) }, -> { sign_in_to_app(headers: {}) },
+          -> { delete "/api/v1/app/session" }, -> { post_hint("a@example.com", headers: {}) }]
+
+        requests.each do |request|
+          with_ip_limit_of_zero(:unauthenticated) { instance_exec(&request) }
+
+          assert_app_conform(429, code: :rate_limited)
+        end
       end
 
       test "every way me refuses a caller conforms" do

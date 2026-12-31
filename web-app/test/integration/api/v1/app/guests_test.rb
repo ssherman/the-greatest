@@ -65,6 +65,15 @@ module Api
           refute_includes lines.join("\n"), headers["X-Firebase-AppCheck"]
         end
 
+        test "a request with no App Check token, or a blank one, logs no refusal" do
+          [{}, {"X-Firebase-AppCheck" => ""}, {"X-Firebase-AppCheck" => "  "}].each do |headers|
+            lines = capture_log_lines { post "/api/v1/app/guest", headers: headers }
+
+            assert_equal "app_check_failed", code
+            assert_empty lines.grep(/\Aevent=/)
+          end
+        end
+
         test "the 601st pass in a minute from one address is a 429, and another address is unaffected" do
           freeze_time do
             600.times do

@@ -421,6 +421,62 @@ module Api
           assert_response :success
         end
       end
+
+      # --- the credential endpoints -------------------------------------------------
+
+      CREDENTIAL_ENDPOINTS = [
+        [:post, "/api/v1/app/guest"], [:post, "/api/v1/app/session"],
+        [:delete, "/api/v1/app/session"], [:post, "/api/v1/app/sign_in_hint"]
+      ].freeze
+
+      test "what App Check refuses on the credential endpoints counts on the failure window" do
+        Rails.application.config.x.api.stubs(:unauthenticated_per_minute).returns(4)
+
+        freeze_time do
+          junk = [{}, AppCheckTokenHelper.header("sub" => "1:1:ios:other")]
+          statuses = CREDENTIAL_ENDPOINTS.each_with_index.map do |(verb, path), i|
+            public_send(verb, path, headers: junk[i % 2])
+            assert_equal "app_check_failed", code, path
+            assert_nil response.headers["X-RateLimit-Limit"], path
+            response.status
+          end
+          assert_equal [401] * 4, statuses
+
+          CREDENTIAL_ENDPOINTS.each do |verb, path|
+            public_send(verb, path)
+            assert_response :too_many_requests, path
+            assert_equal %w[4 0], response.headers.values_at("X-RateLimit-Limit", "X-RateLimit-Remaining"), path
+            assert response.headers["Retry-After"].present?, path
+          end
+        end
+      end
+
+      test "an address over the failure window still gets a guest pass with a valid App Check token" do
+        Rails.application.config.x.api.stubs(:unauthenticated_per_minute).returns(1)
+
+        freeze_time do
+          2.times { post "/api/v1/app/guest" }
+          assert_response :too_many_requests
+
+          post "/api/v1/app/guest", headers: AppCheckTokenHelper.header
+          assert_response :created
+        end
+      end
+
+      test "a key outage on the credential endpoints is a 503 and counts on no window" do
+        ::Services::Api::AppCheck.reset_key_cache!
+        AppCheckTokenHelper.stub_key_fetch_failure!
+
+        freeze_time do
+          CREDENTIAL_ENDPOINTS.each do |verb, path|
+            public_send(verb, path, headers: AppCheckTokenHelper.header)
+            assert_response :service_unavailable, path
+          end
+
+          assert_equal 60, RateLimiter.peek_unauthenticated("127.0.0.1").minute.remaining
+          assert_equal 6_000, RateLimiter.peek_ip(:app_guest_address, "127.0.0.1").minute.remaining
+        end
+      end
     end
   end
 end

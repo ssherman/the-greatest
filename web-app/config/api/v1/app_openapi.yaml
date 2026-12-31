@@ -103,7 +103,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "401":
-          description: The request was not verified as coming from the app (`app_check_failed`), or the Firebase ID token is malformed, expired or for another project (`invalid_firebase_token`).
+          description: The request was not verified as coming from the app (`app_check_failed`; after too many of these in a minute from one network address the answer is 429 instead), or the Firebase ID token is malformed, expired or for another project (`invalid_firebase_token`).
           content:
             application/problem+json:
               schema:
@@ -138,12 +138,14 @@ paths:
       operationId: deleteAppSession
       security: [{appCheck: [], bearerAuth: []}]
       summary: Sign out
-      description: Ends the session of the app token sent as the bearer. The answer is 204 whatever the bearer was, including a token that had already expired or been ended.
+      description: Ends the session of the app token sent as the bearer. The answer is 204 whatever the bearer was, including a token that had already expired or been ended. Of the requests that verify as coming from the app, only sign-outs that end nothing are counted towards the 429.
       responses:
         "204":
           description: The token no longer works.
         "401":
           $ref: "#/components/responses/AppCheckFailed"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "503":
           $ref: "#/components/responses/AppCheckUnavailable"
   /api/v1/app/sign_in_hint:
@@ -315,7 +317,7 @@ components:
       schema: {type: string}
   responses:
     AppCheckFailed:
-      description: The request was not verified as coming from the app (`app_check_failed`). Get a fresh App Check token and try again.
+      description: The request was not verified as coming from the app (`app_check_failed`). Get a fresh App Check token and try again. After too many of these in a minute from one network address the answer is 429 instead.
       content:
         application/problem+json:
           schema:
@@ -327,7 +329,7 @@ components:
           schema:
             $ref: "#/components/schemas/Problem"
     TooManyRequests:
-      description: Too many of these requests from one network address in a minute (`rate_limited`). `Retry-After` says when the window resets. Only this answer carries rate-limit headers.
+      description: Too many of these requests, or too many that App Check refused, from one network address in a minute (`rate_limited`). `Retry-After` says when the window resets. Only this answer carries rate-limit headers.
       headers:
         Retry-After:
           $ref: "#/components/headers/Retry-After"
