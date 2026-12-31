@@ -1,6 +1,6 @@
 # A way into the API for the mobile app
 
-Status: draft for Shane's review. First increment of `2026-12-29-books-mobile-app-design.md`.
+Status: approved by Shane 2026-12-30. First increment of `2026-12-29-books-mobile-app-design.md`.
 
 ## Why
 

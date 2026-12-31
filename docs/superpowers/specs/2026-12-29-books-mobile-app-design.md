@@ -1,6 +1,6 @@
 # Books mobile app: native iPhone first
 
-Status: draft for Shane's review. This is the overview. Each increment listed under "Order of work" gets
+Status: approved by Shane 2026-12-30. This is the overview. Each increment listed under "Order of work" gets
 its own design; the first is `2026-12-29-mobile-app-api-access-design.md`.
 
 ## Why
@@ -148,7 +148,7 @@ service, so the first scan shows a one-time notice.
 
 Each step has its own design and plan.
 
-1. Shane: renew the Apple developer account, install the current Xcode on the MacBook.
+1. Shane: renew the Apple developer account (done 2026-12-30), install the current Xcode on the MacBook.
 2. API: a way in for the app (app sign-in, free accounts, signed-out reading).
 3. A trial app on the Mac that signs in and loads the top books. It proves the Mac, Xcode and agent setup
    and the new API before real screens depend on them. It is thrown away.
