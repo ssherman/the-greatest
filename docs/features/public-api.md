@@ -177,7 +177,7 @@ Spec: `docs/superpowers/specs/2026-11-01-api-admin-permissions-design.md`. A tok
 
 Spec: `docs/superpowers/specs/2026-12-29-mobile-app-api-access-design.md`. The books mobile app calls this API for readers who have no membership, and for people who are not signed in. Nothing here changes for personal tokens or MCP connections.
 
-**It is off until an app is configured.** `app_check_apps` is empty and `app_check_project_number` is nil in `config/initializers/api.rb`, and with either one blank every App Check token is refused (outside development, see below), so no guest pass or app token can be issued or used.
+**It is on for the apps listed in configuration.** `app_check_apps` and `app_check_project_number` in `config/initializers/api.rb` name the Firebase project and the apps whose App Check tokens are accepted; the iOS app (bundle id `org.thegreatestbooks.www`) has been listed since 2026-12-31. With either one blank every App Check token is refused (outside development, see below), so no guest pass or app token can be issued or used.
 
 - **Two credentials.** The app sends both on every request. `X-Firebase-AppCheck` carries a Firebase App Check token, Google's signed statement that the request comes from our app; it names the app, not the person or the phone. `Authorization: Bearer` carries a guest pass (`tgg_…`) when nobody is signed in, or an app token (`tga_…`) when somebody is. Neither works without the other. `Services::Api::Authenticator` checks App Check first, because it needs no database read. This is what it answers on the endpoints that accept the app's credentials, which is all of `/api/v1` except the admin API, the two OpenAPI documents and the app's credential endpoints (see "Endpoints" below):
 
