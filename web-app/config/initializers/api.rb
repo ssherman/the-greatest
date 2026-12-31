@@ -81,4 +81,17 @@ Rails.application.configure do
 
   # Most list ids one ranking request may carry (exclude_list_ids, list_ids).
   config.x.api.ranking_lists_batch_max = 1000
+
+  # The mobile app proves it is our app with a Firebase App Check token
+  # (Services::Api::AppCheck). The project number and the app ids are public
+  # identifiers, not secrets; they are set in a later pull request, once the iOS
+  # app is registered in Firebase. app_check_apps maps a Firebase app id to
+  # "ios" or "android". While it is empty every App Check token is refused.
+  # Spec: docs/superpowers/specs/2026-12-29-mobile-app-api-access-design.md
+  config.x.api.app_check_project_number = nil
+  config.x.api.app_check_apps = {}
+
+  # Off in development only, so the API can be called with curl: any non-blank
+  # X-Firebase-AppCheck value is then accepted.
+  config.x.api.app_check_enforced = !Rails.env.development?
 end
