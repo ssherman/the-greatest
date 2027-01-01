@@ -92,12 +92,16 @@ Rails.application.configure do
 
   # The mobile app proves it is our app with a Firebase App Check token
   # (Services::Api::AppCheck). The project number and the app ids are public
-  # identifiers, not secrets; they are set in a later pull request, once the iOS
-  # app is registered in Firebase. app_check_apps maps a Firebase app id to
-  # "ios" or "android". While it is empty every App Check token is refused.
+  # identifiers, not secrets: every copy of the app carries them.
+  # app_check_apps maps a Firebase app id to "ios" or "android". With it empty,
+  # or the project number blank, every App Check token is refused.
+  # The iOS app is bundle id org.thegreatestbooks.www in the the-greatest-books
+  # Firebase project, registered 2026-12-31.
   # Spec: docs/superpowers/specs/2026-12-29-mobile-app-api-access-design.md
-  config.x.api.app_check_project_number = nil
-  config.x.api.app_check_apps = {}
+  config.x.api.app_check_project_number = "735268360576"
+  config.x.api.app_check_apps = {
+    "1:735268360576:ios:49519d8a2474807c5bf165" => "ios"
+  }
 
   # Off in development only, so the API can be called with curl: any non-blank
   # X-Firebase-AppCheck value is then accepted.
