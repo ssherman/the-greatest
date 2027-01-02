@@ -1,11 +1,11 @@
 module Services
   module Books
     module Profiles
-      # How much of the main ranking's top 100, 250 and 500 a reader has read,
-      # and how that compares with other readers.
+      # How much of the main ranking's top 100, 250, 500 and 1,000 a reader has
+      # read, and how that compares with other readers.
       #
       # The reader's own counts are live: one query, intersected in Ruby with at
-      # most 500 ranked ids, so marking a book read shows at once. The percentile
+      # most 1,000 ranked ids, so marking a book read shows at once. The percentile
       # needs every comparison reader's counts. That query reads every Read-list
       # item (about 670 ms on a production restore: 3.3 million items, 21,817
       # comparison readers) and grows with the reader base, so only its result,
@@ -17,7 +17,7 @@ module Services
       # refreshed by a job would buy nothing more but a leaderboard nobody asked
       # for.
       class CanonProgress
-        TIERS = [100, 250, 500].freeze
+        TIERS = [100, 250, 500, 1000].freeze
         # Readers with fewer books on their Read list are not compared: most of
         # the accounts that have a Read list have an empty or near-empty one,
         # and counting them would put almost everyone near the top.

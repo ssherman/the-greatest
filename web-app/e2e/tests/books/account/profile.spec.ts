@@ -50,14 +50,15 @@ test.describe('Books reader profile', () => {
     }
   });
 
-  test('the Greatest books read card shows a bar for each of the top 100, 250 and 500', async ({ page }) => {
+  test('the Greatest books read card shows a bar for each of the top 100, 250, 500 and 1,000', async ({ page }) => {
     await page.goto('/my/profile');
     const card = page.getByTestId('profile-canon-progress');
     await expect(card).toBeVisible();
     await expect(card.getByRole('heading', { name: 'Greatest books read' })).toBeVisible();
     // The E2E account's read count is not fixed, so assert the structure, not the numbers.
-    await expect(card.getByTestId('canon-tier')).toHaveCount(3);
-    await expect(card.getByRole('progressbar')).toHaveCount(3);
+    await expect(card.getByTestId('canon-tier')).toHaveCount(4);
+    await expect(card.getByRole('progressbar')).toHaveCount(4);
+    await expect(card.getByRole('heading', { name: 'Top 1,000' })).toBeVisible();
   });
 
   test('a full-width shelf keeps the card gap below the two-column cards above it', async ({ page }) => {
@@ -122,7 +123,7 @@ test.describe('Books reader profile', () => {
       await expect(guest.getByTestId('profile-top-rated')).toBeVisible();
       await expect(guest.getByTestId('profile-reviews')).toHaveCount(0);
       await expect(guest.getByTestId('profile-reviews-prompt')).toHaveCount(0);
-      // Switched on, but the E2E account has read none of the top 500 (its lists are
+      // Switched on, but the E2E account has read none of the top 1,000 (its lists are
       // emptied every run), so visitors get no card rather than empty bars.
       await expect(guest.getByTestId('profile-canon-progress')).toHaveCount(0);
       await expect(guest.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);

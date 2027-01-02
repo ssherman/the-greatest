@@ -18,7 +18,7 @@ choosing which sections visitors see. Sharing is off until the reader turns it o
 - **Favorites.** The cover shelf from the reader's Favorites list, with a "See all (N)" link to the
   list page.
 - **Reading goal.** Every active goal with progress and days left, plus the books being read now.
-- **Greatest books read.** How many of the top 100, 250 and 500 books of the main ranking (the
+- **Greatest books read.** How many of the top 100, 250, 500 and 1,000 books of the main ranking (the
   books default primary ranking) are on the reader's Read list: a bar and "N of 100" per tier,
   then "More than P% of readers", or a "Read them all" badge once every book in the tier is read.
   The badge is worked out from the live count and stored nowhere, so when a new book enters the
@@ -45,7 +45,7 @@ read, the small cards, Highest rated, then Recommended for you.
   the owner when empty, with a button to the place that fills them: find books, set a goal, and
   so on.
 - **Greatest books read** shows the owner zeroed bars and a link to the main ranking when none of
-  the top 500 is read. Visitors see it only once something is. With no default primary ranking,
+  the top 1,000 is read. Visitors see it only once something is. With no default primary ranking,
   or one with fewer than 100 ranked books, it renders for nobody.
 - **Taste** needs a minimum number of qualifying books (`Services::Books::Profiles::Taste::MIN_BOOKS`);
   below it the owner sees "N of M" progress instead.

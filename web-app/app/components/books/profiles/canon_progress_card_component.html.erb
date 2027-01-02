@@ -6,11 +6,11 @@
       <% tiers.each do |tier| %>
         <li class="space-y-1.5" data-testid="canon-tier">
           <div class="flex items-baseline justify-between gap-3">
-            <h3 class="font-semibold">Top <%= tier.size %></h3>
-            <span class="text-sm tabular-nums"><%= tier.read %> of <%= tier.size %></span>
+            <h3 class="font-semibold">Top <%= number_with_delimiter(tier.size) %></h3>
+            <span class="text-sm tabular-nums"><%= number_with_delimiter(tier.read) %> of <%= number_with_delimiter(tier.size) %></span>
           </div>
           <progress class="progress progress-primary w-full" max="<%= tier.size %>" value="<%= tier.read %>"
-                    aria-label="Top <%= tier.size %>: <%= tier.read %> of <%= tier.size %> read"></progress>
+                    aria-label="Top <%= number_with_delimiter(tier.size) %>: <%= number_with_delimiter(tier.read) %> of <%= number_with_delimiter(tier.size) %> read"></progress>
           <% if tier.complete? %>
             <span class="badge badge-soft badge-success gap-1" data-testid="canon-tier-complete">
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="size-4" aria-hidden="true">
