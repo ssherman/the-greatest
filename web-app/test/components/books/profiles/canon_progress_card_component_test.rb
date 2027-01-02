@@ -27,6 +27,15 @@ class Books::Profiles::CanonProgressCardComponentTest < ViewComponent::TestCase
     assert_no_selector "[data-testid='canon-tier-percentile']"
   end
 
+  test "a four-digit tier reads with a comma while the bar keeps plain numbers" do
+    render_inline component(progress(tier(1000, 1000, 99)))
+
+    row = page.find("[data-testid='canon-tier']")
+    assert_includes row.text, "Top 1,000"
+    assert_includes row.text, "1,000 of 1,000"
+    assert_selector "progress[max='1000'][value='1000'][aria-label='Top 1,000: 1,000 of 1,000 read']"
+  end
+
   test "nil progress renders nothing for either audience" do
     refute Books::Profiles::CanonProgressCardComponent.new(progress: nil, audience: :owner).render?
     refute Books::Profiles::CanonProgressCardComponent.new(progress: nil, audience: :public).render?

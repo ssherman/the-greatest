@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# How much of the main ranking's top 100, 250 and 500 the reader has read: a
+# How much of the main ranking's top 100, 250, 500 and 1,000 the reader has read: a
 # bar and a count per tier, the share of readers they are ahead of, and a
 # badge once a tier is fully read. The owner sees zeroed bars and a prompt when
 # nothing is read yet; visitors see the card only once something is.

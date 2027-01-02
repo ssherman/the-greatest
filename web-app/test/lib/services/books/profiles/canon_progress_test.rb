@@ -148,6 +148,38 @@ module Services
           end
         end
 
+        test "the default tiers are the top 100, 250, 500 and 1000" do
+          rank_rows(1000)
+
+          assert_equal [100, 250, 500, 1000], CanonProgress.call(user: @reader).data.tiers.map(&:size)
+        end
+
+        test "a ranking one book short of 1000 has no top 1000 tier" do
+          rank_rows(999)
+
+          assert_equal [100, 250, 500], CanonProgress.call(user: @reader).data.tiers.map(&:size)
+        end
+
+        test "a book only in the largest tier counts as started" do
+          rank(@b1, @b2, @b3, @b4)
+          read(@reader, @b4)
+
+          progress = call(tiers: [2, 4])
+          assert_equal [0, 1], progress.tiers.map(&:read)
+          assert progress.any_read?
+        end
+
+        test "a cached histogram for fewer tiers does not hide a new tier's percentile" do
+          rank(@b1, @b2, @b3, @b4)
+          read(@reader, @b1)
+          others(1).each { |user| read(user, @b5) }
+
+          with_memory_cache do
+            call(tiers: [2])
+            assert_equal [50, 50], call(tiers: [2, 4]).tiers.map(&:percentile)
+          end
+        end
+
         test "returns a successful Result" do
           rank(@b1, @b2)
           result = CanonProgress.call(user: @reader, tiers: [2], min_books: 1)
@@ -166,6 +198,14 @@ module Services
           books.each_with_index do |book, index|
             RankedItem.create!(ranking_configuration: @ranking, item: book, rank: index + 1)
           end
+        end
+
+        # Ranked rows with made-up book ids, for the full-size default tiers: the
+        # service only ever reads the ids.
+        def rank_rows(count)
+          RankedItem.insert_all!((1..count).map do |rank|
+            {ranking_configuration_id: @ranking.id, item_type: "Books::Book", item_id: 9_000_000_000 + rank, rank: rank}
+          end)
         end
 
         def read(user, *books)
